@@ -1,17 +1,11 @@
-import {
-  APIError,
-  asyncHandler,
-  authenticateMiddleware,
-  createOpenApiBuilder,
-  logger,
-} from "@terreno/api";
+import {APIError, asyncHandler, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
 import {type BlocksDocument, validateBlocks} from "@terreno/blocks";
 import type express from "express";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
-
 import {AIRequest} from "../models/aiRequest";
 import {GptHistory} from "../models/gptHistory";
+import {logFailureRef} from "../service/safeLog";
 import type {GptRouteOptions, HostActionResult} from "../types";
 
 /**
@@ -109,8 +103,10 @@ const logAction = async ({
       userId,
     });
   } catch (logError) {
-    logger.warn("Failed to log ui_action", {
-      error: logError instanceof Error ? logError.message : String(logError),
+    logFailureRef({
+      error: logError,
+      level: "warn",
+      message: "Failed to log ui_action",
     });
   }
 };

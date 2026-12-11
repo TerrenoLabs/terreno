@@ -1,7 +1,6 @@
 import {APIError, isAPIError, logger} from "@terreno/api";
 import {Duration} from "luxon";
 import mongoose from "mongoose";
-
 import {HARNESS_ERRORS} from "../harness/errors";
 import {liveTextOfTurn} from "../harness/events";
 import type {HarnessConversationHandle} from "../harness/harness";
@@ -23,6 +22,7 @@ import {
 import {conversationUiBlocksOf, isHeldReplyText, publicReplyText} from "./blockDrafts";
 import type {ChatTurnEvent} from "./chatTurn";
 import {askIdOf, clearPendingAsk, loadPendingCall} from "./harnessChatAsks";
+import {logFailureRef} from "./safeLog";
 import {INTERRUPTED_TOOL_RESULT} from "./turnInterrupts";
 
 type Harness = NonNullable<GptRouteOptions["harness"]>;
@@ -418,9 +418,8 @@ const abortTask = async ({
   }
   logger.warn(`Task ${taskId} did not stop within ${waitMs.toMillis()}ms of the abort`);
   aborting.catch((error: unknown) => {
-    logger.warn(
-      `Abort of task ${taskId} failed: ${error instanceof Error ? error.message : error}`
-    );
+    // The late failure's text can carry database or host content, so it is logged by ref.
+    logFailureRef({error, level: "warn", message: `Abort of task ${taskId} failed`});
   });
   return "timeout";
 };

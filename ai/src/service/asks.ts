@@ -27,7 +27,6 @@ import {
   type ToolResultPart,
   tool,
 } from "ai";
-
 import {toolArgsCopy} from "../harness/extensions";
 import type {AsksOptions} from "../types";
 import {askFilesToolModelOutput} from "./askFiles";
@@ -42,6 +41,7 @@ import {
   TERRENO_ASKS_SYSTEM_PROMPT,
   UNANSWERED_TOOL_CALL_RESULT,
 } from "./prompts";
+import {logFailureRef} from "./safeLog";
 
 /** Prefix of every ask tool name; host tools may not use it. */
 export const ASK_TOOL_PREFIX = "ask_";
@@ -245,9 +245,13 @@ export const approvalAskInput = ({
       toolName,
     });
   } catch (error) {
-    logger.warn("asks.approvals threw; using the default approval", {
-      error: error instanceof Error ? error.message : String(error),
-      toolName,
+    logFailureRef({
+      context: {
+        toolName,
+      },
+      error,
+      level: "warn",
+      message: "asks.approvals threw; using the default approval",
     });
   }
   return fallback;

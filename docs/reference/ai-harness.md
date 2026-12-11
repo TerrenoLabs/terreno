@@ -385,6 +385,11 @@ oldest first, for registered `name@version`s only. A stopping owner skips the sw
 whose interruption commit keeps failing for a non-conflict reason is logged and retried on
 the next sweep.
 
+Every failure the harness logs (a runner, recovery, a phase retry or commit, an abort handler, a
+delta write, an event stream) is logged with fixed text, the error's name and an opaque
+`errorRef`, never the error's text: a database, provider or tool error can quote a document or a
+prompt (D63).
+
 ## Replay and interruption
 
 A `running` task whose lease expired was cut off mid-phase: its runner crashed, froze, or

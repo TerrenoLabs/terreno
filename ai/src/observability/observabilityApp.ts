@@ -1,6 +1,6 @@
-import type {AnyTerrenoAccess} from "@terreno/api";
-import {type AdminContribution, logger, type TerrenoPlugin} from "@terreno/api";
+import type {AdminContribution, AnyTerrenoAccess, TerrenoPlugin} from "@terreno/api";
 import type express from "express";
+import {logFailureRef} from "../service/safeLog";
 import {observabilityAdminScreens} from "./adminScreens";
 import {LocalDatasetStore} from "./local/datasetStore";
 import {LocalEvaluatorStore} from "./local/evaluatorStore";
@@ -92,7 +92,7 @@ export class ObservabilityApp implements TerrenoPlugin {
     let persistedId: string | undefined;
     for (const result of results) {
       if (result.status === "rejected") {
-        logger.error("Observability TraceSink.export failed", {error: result.reason});
+        logFailureRef({error: result.reason, message: "Observability TraceSink.export failed"});
         continue;
       }
       if (!persistedId && result.value?.id) {

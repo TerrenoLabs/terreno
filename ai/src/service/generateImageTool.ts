@@ -8,7 +8,7 @@ import type mongoose from "mongoose";
 import {FileAttachment} from "../models/fileAttachment";
 import type {GptRouteOptions, ImageGenerationOptions} from "../types";
 import {GENERATE_IMAGE_TOOL_DESCRIPTION} from "./prompts";
-import {safeErrorName, uploadToStorage} from "./safeLog";
+import {logFailureRef, safeErrorName, uploadToStorage} from "./safeLog";
 import {findVisibleSkill} from "./skills";
 
 export const GENERATE_IMAGE_TOOL_NAME = "generate_image";
@@ -187,8 +187,10 @@ const resolveStylePrompt = async ({
       typeof stylePrompt === "function" ? await stylePrompt({req, userId}) : stylePrompt;
     return value?.trim() ?? "";
   } catch (error) {
-    logger.warn("Image style prompt lookup failed; generating without it", {
-      error: error instanceof Error ? error.message : String(error),
+    logFailureRef({
+      error,
+      level: "warn",
+      message: "Image style prompt lookup failed; generating without it",
     });
     return "";
   }

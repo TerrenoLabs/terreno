@@ -1,8 +1,8 @@
 import {randomUUID} from "node:crypto";
 import {hostname} from "node:os";
-import {logger} from "@terreno/api";
 import {type JobDocument, type JobsApp, tryGetJobsService} from "@terreno/jobs";
 import {DateTime, Duration, type DurationLike} from "luxon";
+import {logFailureRef} from "../../service/safeLog";
 
 import type {
   HarnessLeaseSettings,
@@ -10,7 +10,7 @@ import type {
   HarnessRunner,
   HarnessRunnerContext,
 } from "../../types/harness";
-import {errorMessage, harnessError} from "../errors";
+import {harnessError} from "../errors";
 
 /** Job that runs one phase of one harness task. */
 export const HARNESS_PHASE_JOB_NAME = "terreno.harness.phase";
@@ -203,7 +203,7 @@ export class JobsRunner implements HarnessRunner {
         await this.dispatch(task);
       }
     } catch (error: unknown) {
-      logger.error(`JobsRunner dispatch failed: ${errorMessage(error)}`);
+      logFailureRef({error, message: `JobsRunner dispatch failed`});
     }
   }
 

@@ -1,4 +1,3 @@
-import {logger} from "@terreno/api";
 import {Duration} from "luxon";
 import mongoose from "mongoose";
 
@@ -12,7 +11,7 @@ import {
 } from "../types/harness";
 import {type ChatTurnEvent, ownedUploadKeys} from "./chatTurn";
 import {storedImageOf, withoutStoredImage} from "./generateImageTool";
-import {signedUrlOrStored} from "./safeLog";
+import {logFailureRef, signedUrlOrStored} from "./safeLog";
 import {storedFileOf, withoutStoredFile} from "./toolFiles";
 
 /** The payload fields of the `delta`, `tool.*` and `turn.*` events a chat stream reads. */
@@ -364,8 +363,10 @@ export const createEventWaiter = async (
       streamId: String(conversationId),
     });
   } catch (error: unknown) {
-    logger.debug("Chat stream polls the event log: the event tail is unavailable", {
-      error: error instanceof Error ? error.message : String(error),
+    logFailureRef({
+      error,
+      level: "debug",
+      message: "Chat stream polls the event log: the event tail is unavailable",
     });
   }
   return {

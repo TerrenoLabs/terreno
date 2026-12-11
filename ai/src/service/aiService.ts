@@ -19,7 +19,6 @@ import {
 } from "ai";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
-
 import {redactModelFailure, streamErrorReadByCaller} from "../harness/modelCall";
 import {pairToolParts} from "../harness/toolModelOutput";
 import {AIRequest} from "../models/aiRequest";
@@ -49,6 +48,7 @@ import {
   TERRENO_UI_BLOCKS_SYSTEM_PROMPT,
   TRANSLATION_PROMPT,
 } from "./prompts";
+import {logFailureRef} from "./safeLog";
 
 export const TemperaturePresets = {
   BALANCED: 0.7,
@@ -176,6 +176,8 @@ const SENSITIVE_PLACEHOLDER = "[sensitive]";
 export const createTraceId = (): string => {
   return new mongoose.Types.ObjectId().toHexString();
 };
+
+const CONTENT_FREE_METADATA_KEYS = new Set(["finishReason", "rawModelTextCaptured"]);
 
 export class AIService {
   readonly model: LanguageModel;
@@ -489,7 +491,10 @@ export class AIService {
         : undefined;
     const error = redacted ? redacted.error : params.error;
     // An error stack starts with the error's message, so it goes with the message.
-    const {errorStack: _errorStack, ...metadataWithoutStack} = params.metadata ?? {};
+    // A sensitive row keeps only content-free metadata: the system prompt and raw text stay out.
+    const metadataWithoutStack = Object.fromEntries(
+      Object.entries(params.metadata ?? {}).filter(([key]) => CONTENT_FREE_METADATA_KEYS.has(key))
+    );
     await this.logRequest({
       aiModel: getModelId(this.model),
       error,
@@ -535,7 +540,7 @@ export class AIService {
     );
     for (const result of results) {
       if (result.status === "rejected") {
-        logger.error("Observability TraceSink.export failed", {error: result.reason});
+        logFailureRef({error: result.reason, message: "Observability TraceSink.export failed"});
       }
     }
   }

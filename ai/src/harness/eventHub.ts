@@ -1,8 +1,9 @@
-import {APIError, logger} from "@terreno/api";
+import {APIError} from "@terreno/api";
 import mongoose from "mongoose";
+import {logFailureRef} from "../service/safeLog";
 
 import type {HarnessEventDocument} from "../types/harness";
-import {errorMessage, harnessError} from "./errors";
+import {harnessError} from "./errors";
 import {registerHarnessEvent} from "./models/harnessEvent";
 
 /** How long one wait on the tail may block; also how soon a stop takes effect. */
@@ -148,7 +149,11 @@ export class HarnessEventHub {
 
   /** The tail failed: drop every subscriber (each closes its stream); the next one restarts it. */
   private fail(error: unknown): void {
-    logger.warn(`Harness event tail failed; closing its SSE streams: ${errorMessage(error)}`);
+    logFailureRef({
+      error,
+      level: "warn",
+      message: `Harness event tail failed; closing its SSE streams`,
+    });
     const subscribers = [...this.subscribers];
     this.subscribers.clear();
     this.changes = undefined;

@@ -1,4 +1,5 @@
 import {logger} from "@terreno/api";
+import {logFailureRef} from "./safeLog";
 
 /**
  * Helper for listing models available to the Gemini Developer API (the API-key based
@@ -99,7 +100,7 @@ export const listGeminiApiModels = async (
       pages += 1;
     } while (pageToken && pages < MAX_MODEL_LIST_PAGES);
   } catch (error) {
-    logger.warn(`Gemini model listing errored: ${(error as Error).message}`);
+    logFailureRef({error, level: "warn", message: "Gemini model listing errored"});
     return undefined;
   }
 

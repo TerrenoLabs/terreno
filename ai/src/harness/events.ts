@@ -1,7 +1,7 @@
-import {logger} from "@terreno/api";
 import {DateTime, Duration} from "luxon";
 import type mongoose from "mongoose";
 import type {ClientSession} from "mongoose";
+import {logFailureRef} from "../service/safeLog";
 
 import type {
   HarnessEventDocument,
@@ -13,7 +13,7 @@ import type {
 import {HARNESS_EVENT_TYPES, HARNESS_TERMINAL_STATUSES} from "../types/harness";
 import {AGENT_TOOL_TASK_NAME, AGENT_TURN_TASK_NAME} from "./agentTaskNames";
 import type {HarnessModels} from "./commit";
-import {errorMessage, harnessError} from "./errors";
+import {harnessError} from "./errors";
 import {inTransaction} from "./transaction";
 
 /** One event to append; `seq` and `created` are assigned on write. */
@@ -394,9 +394,11 @@ export class HarnessDeltaSealer {
         ? this.current.seal()
         : appendSealedMarker({models, options, source: {conversationId, turnTaskId}}).catch(
             (error: unknown) => {
-              logger.warn(
-                `Harness could not seal the deltas of turn ${turnTaskId}: ${errorMessage(error)}`
-              );
+              logFailureRef({
+                error,
+                level: "warn",
+                message: `Harness could not seal the deltas of turn ${turnTaskId}`,
+              });
             }
           );
     }
@@ -481,9 +483,11 @@ export class HarnessDeltaWriter {
       const {models, options, source} = this.context;
       this.pending = this.pending.then(() =>
         appendSealedMarker({models, options, source}).catch((error: unknown) => {
-          logger.warn(
-            `Harness could not seal the deltas of turn ${source.turnTaskId}: ${errorMessage(error)}`
-          );
+          logFailureRef({
+            error,
+            level: "warn",
+            message: `Harness could not seal the deltas of turn ${source.turnTaskId}`,
+          });
         })
       );
       this.sealing = this.pending.then(() => this.forgetLiveText());
@@ -527,9 +531,11 @@ export class HarnessDeltaWriter {
           streamId: source.conversationId,
         });
       } catch (error: unknown) {
-        logger.warn(
-          `Harness could not write a delta for turn ${source.turnTaskId}: ${errorMessage(error)}`
-        );
+        logFailureRef({
+          error,
+          level: "warn",
+          message: `Harness could not write a delta for turn ${source.turnTaskId}`,
+        });
       }
     });
   }

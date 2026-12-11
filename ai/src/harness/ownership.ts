@@ -1,6 +1,6 @@
-import {logger} from "@terreno/api";
 import {Duration} from "luxon";
 import type mongoose from "mongoose";
+import {logFailureRef} from "../service/safeLog";
 
 import type {
   HarnessAgentDefinition,
@@ -200,9 +200,10 @@ const runAbortHandler = async ({
     await definition.abort(toTaskView(task), {reason, taskId: String(task._id), userId});
     return {status: "ok"};
   } catch (error: unknown) {
-    logger.error(
-      `Harness abort handler for task ${task._id} (${definition.key}) failed; aborting anyway: ${errorMessage(error)}`
-    );
+    logFailureRef({
+      error,
+      message: `Harness abort handler for task ${task._id} (${definition.key}) failed; aborting anyway`,
+    });
     return {error: errorMessage(error), status: "error"};
   }
 };
@@ -507,9 +508,10 @@ const releaseConversation = async ({
     );
     await dropTurnAttachments({models: engine.models, turnTaskId: task._id});
   } catch (error: unknown) {
-    logger.error(
-      `Harness could not release conversation ${conversationId} after turn ${task._id}: ${errorMessage(error)}`
-    );
+    logFailureRef({
+      error,
+      message: `Harness could not release conversation ${conversationId} after turn ${task._id}`,
+    });
   }
 };
 
@@ -553,9 +555,10 @@ const startQueuedTurn = async ({
     });
     return started !== null;
   } catch (error: unknown) {
-    logger.error(
-      `Harness could not start the next queued turn of conversation ${conversationId}: ${errorMessage(error)}`
-    );
+    logFailureRef({
+      error,
+      message: `Harness could not start the next queued turn of conversation ${conversationId}`,
+    });
     return false;
   }
 };
@@ -651,9 +654,10 @@ export const settleTaskOwner = async ({
     await checkTaskWait({engine, taskId: task.ownership.id});
   } catch (error: unknown) {
     // The periodic wait sweep retries; the child's own outcome is already committed.
-    logger.error(
-      `Harness could not wake owner ${task.ownership.id} of task ${task._id}: ${errorMessage(error)}`
-    );
+    logFailureRef({
+      error,
+      message: `Harness could not wake owner ${task.ownership.id} of task ${task._id}`,
+    });
   }
 };
 
@@ -673,7 +677,7 @@ export const sweepWaitingTasks = async (engine: HarnessEngine): Promise<number> 
         woken += 1;
       }
     } catch (error: unknown) {
-      logger.error(`Harness could not re-check waiting task ${task._id}: ${errorMessage(error)}`);
+      logFailureRef({error, message: `Harness could not re-check waiting task ${task._id}`});
     }
   }
   return woken;

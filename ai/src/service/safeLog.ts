@@ -34,7 +34,7 @@ export const logFailureRef = ({
   /** Non-content ids for the log line, such as a history id or a `fileLogRef`. */
   context?: Record<string, string | number | undefined>;
   error: unknown;
-  level?: "error" | "warn";
+  level?: "debug" | "error" | "warn";
   message: string;
 }): string => {
   const errorRef = randomUUID();

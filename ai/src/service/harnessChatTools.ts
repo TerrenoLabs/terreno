@@ -253,9 +253,13 @@ const convertTool = ({
     // With approvals off a call that needs one cannot be shown to anyone, so it does not run.
     return isApprovalEnabled ? defined : withApprovalUnavailable(defined);
   } catch (error: unknown) {
-    logger.warn("Skipping a tool the durable engine cannot define", {
-      error: error instanceof Error ? error.message : String(error),
-      tool: name,
+    logFailureRef({
+      context: {
+        tool: name,
+      },
+      error,
+      level: "warn",
+      message: "Skipping a tool the durable engine cannot define",
     });
     return undefined;
   }

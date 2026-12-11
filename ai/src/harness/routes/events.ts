@@ -3,13 +3,13 @@ import {
   asyncHandler,
   authenticateMiddleware,
   ForbiddenError,
-  logger,
   NotFoundError,
   type User,
 } from "@terreno/api";
 import type express from "express";
 import {Duration, type DurationLike} from "luxon";
 import mongoose from "mongoose";
+import {logFailureRef} from "../../service/safeLog";
 
 import type {HarnessEventDocument} from "../../types/harness";
 import {harnessError} from "../errors";
@@ -133,7 +133,11 @@ const serveEvents = async ({
   };
   // Ends the stream; the client reconnects with Last-Event-ID and resumes where it stopped.
   const end = (failure: {error: unknown; stage: string}): void => {
-    logger.warn(`Harness event stream ${failure.stage} failed; closing: ${String(failure.error)}`);
+    logFailureRef({
+      error: failure.error,
+      level: "warn",
+      message: `Harness event stream ${failure.stage} failed; closing`,
+    });
     isFailed = true;
     if (isStreaming && !res.writableEnded) {
       res.end();

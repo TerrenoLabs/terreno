@@ -1,7 +1,7 @@
 import {logger} from "@terreno/api";
 import {DateTime, type DurationLike} from "luxon";
-
 import mongoose from "mongoose";
+import {logFailureRef} from "../service/safeLog";
 
 import type {
   HarnessAgentDefinition,
@@ -275,7 +275,7 @@ export const recoverExpiredTasks = async (engine: HarnessEngine): Promise<number
       if (error instanceof HarnessCommitConflictError) {
         continue;
       }
-      logger.error(`Harness could not recover task ${task._id}: ${errorMessage(error)}`);
+      logFailureRef({error, message: `Harness could not recover task ${task._id}`});
     }
   }
   return runnable + (await sweepWaitingTasks(engine)) + (await sweepQueuedConversations(engine));
@@ -738,9 +738,11 @@ const runPhase = async ({
           task,
           testHooks,
         });
-        logger.warn(
-          `Harness task ${taskId} phase "${task.phase}" failed (attempt ${failedAttempts} of ${policy.maxAttempts}); retrying at ${runAt.toISO()}: ${error}`
-        );
+        logFailureRef({
+          error,
+          level: "warn",
+          message: `Harness task ${taskId} phase "${task.phase}" failed (attempt ${failedAttempts} of ${policy.maxAttempts}); retrying at ${runAt.toISO()}`,
+        });
         return retried;
       }
       return await commitPhase({
@@ -754,9 +756,10 @@ const runPhase = async ({
         writes: failureWritesOf(definition),
       });
     } catch (commitError: unknown) {
-      logger.error(
-        `Harness task ${taskId} could not record failure of phase "${task.phase}": ${errorMessage(commitError)}`
-      );
+      logFailureRef({
+        error: commitError,
+        message: `Harness task ${taskId} could not record failure of phase "${task.phase}"`,
+      });
       return null;
     }
   };
@@ -834,16 +837,19 @@ const runPhase = async ({
     return null;
   }
   if (commitFailure !== undefined) {
-    logger.error(
-      `Harness task ${taskId} phase "${task.phase}" commit failed; task stays at its last checkpoint: ${errorMessage(commitFailure)}`
-    );
+    logFailureRef({
+      error: commitFailure,
+      message: `Harness task ${taskId} phase "${task.phase}" commit failed; task stays at its last checkpoint`,
+    });
     return null;
   }
   if (committed) {
     if (thrown && !(thrown.error instanceof HarnessSuspendSignal)) {
-      logger.warn(
-        `Harness task ${taskId} phase "${task.phase}" threw after committing; keeping the checkpoint: ${errorMessage(thrown.error)}`
-      );
+      logFailureRef({
+        error: thrown.error,
+        level: "warn",
+        message: `Harness task ${taskId} phase "${task.phase}" threw after committing; keeping the checkpoint`,
+      });
     }
     return committed;
   }

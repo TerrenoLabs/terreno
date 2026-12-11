@@ -2,6 +2,7 @@ import {randomUUID} from "node:crypto";
 import {hostname} from "node:os";
 import {logger} from "@terreno/api";
 import {Duration, type DurationLike} from "luxon";
+import {logFailureRef} from "../../service/safeLog";
 
 import type {
   HarnessLeaseSettings,
@@ -9,7 +10,7 @@ import type {
   HarnessRunnerContext,
   HarnessTaskDocument,
 } from "../../types/harness";
-import {errorMessage, harnessError} from "../errors";
+import {harnessError} from "../errors";
 
 export interface InProcessRunnerOptions {
   /** Most claimed tasks this runner executes at once. Default 8. */
@@ -123,7 +124,11 @@ export class InProcessRunner implements HarnessRunner {
       try {
         await context.releaseOwnerLease(this.lease);
       } catch (error: unknown) {
-        logger.warn(`InProcessRunner could not release the owner lease: ${errorMessage(error)}`);
+        logFailureRef({
+          error,
+          level: "warn",
+          message: `InProcessRunner could not release the owner lease`,
+        });
       }
     }
     this.currentRole = IN_PROCESS_RUNNER_ROLES.stopped;
@@ -170,7 +175,7 @@ export class InProcessRunner implements HarnessRunner {
       await context.recoverExpired();
       return true;
     } catch (error: unknown) {
-      logger.error(`InProcessRunner could not take ownership: ${errorMessage(error)}`);
+      logFailureRef({error, message: `InProcessRunner could not take ownership`});
       return this.currentRole === IN_PROCESS_RUNNER_ROLES.owner;
     }
   }
@@ -186,7 +191,7 @@ export class InProcessRunner implements HarnessRunner {
       try {
         task = await context.claimNext(this.lease);
       } catch (error: unknown) {
-        logger.error(`InProcessRunner iteration failed: ${errorMessage(error)}`);
+        logFailureRef({error, message: `InProcessRunner iteration failed`});
         return;
       }
       if (!task) {
@@ -206,7 +211,7 @@ export class InProcessRunner implements HarnessRunner {
     try {
       await context.runTask(task, this.lease);
     } catch (error: unknown) {
-      logger.error(`InProcessRunner task ${task._id} failed to run: ${errorMessage(error)}`);
+      logFailureRef({error, message: `InProcessRunner task ${task._id} failed to run`});
     }
   }
 
@@ -236,7 +241,7 @@ export class InProcessRunner implements HarnessRunner {
         this.wake();
       }
     } catch (error: unknown) {
-      logger.warn(`InProcessRunner heartbeat failed: ${errorMessage(error)}`);
+      logFailureRef({error, level: "warn", message: `InProcessRunner heartbeat failed`});
     }
   }
 

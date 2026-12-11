@@ -1,5 +1,6 @@
 import {APIError, logger} from "@terreno/api";
 import type {ImageModel, LanguageModel} from "ai";
+import {logFailureRef} from "./safeLog";
 
 /**
  * Helper for Google's Vertex AI provider, now part of the "Gemini Enterprise Agent Platform"
@@ -168,11 +169,11 @@ const getDefaultAccessToken = async (): Promise<string | undefined> => {
     const result = await client.getAccessToken();
     return result?.token ?? undefined;
   } catch (error) {
-    logger.warn(
-      `Unable to acquire Google access token for Vertex model verification: ${
-        (error as Error).message
-      }`
-    );
+    logFailureRef({
+      error,
+      level: "warn",
+      message: "Unable to acquire Google access token for Vertex model verification",
+    });
     return undefined;
   }
 };
@@ -298,7 +299,7 @@ export const listEnabledVertexModels = async (
       pages += 1;
     } while (pageToken && pages < MAX_MODEL_LIST_PAGES);
   } catch (error) {
-    logger.warn(`Vertex model listing errored: ${(error as Error).message}`);
+    logFailureRef({error, level: "warn", message: "Vertex model listing errored"});
     return undefined;
   }
 

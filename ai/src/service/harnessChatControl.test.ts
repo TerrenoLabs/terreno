@@ -1,5 +1,14 @@
-import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
-import {APIError, SyncApp, TerrenoApp} from "@terreno/api";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+  spyOn,
+} from "bun:test";
+import {APIError, logger, SyncApp, TerrenoApp} from "@terreno/api";
 import {expectAPIError} from "@terreno/test";
 import {jsonSchema, type LanguageModel, type Tool, tool} from "ai";
 import type express from "express";
@@ -1034,6 +1043,43 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     expect(secondCall).not.toContain(SECOND_PROMPT);
     const userRows = (await storedRows(historyId)).filter((row) => row.type === "user");
     expect(userRows.map((row) => row.text)).toEqual([FIRST_PROMPT, "Third", SECOND_PROMPT]);
+  });
+
+  it("logs only the shape of an abort that fails after its wait, never its message", async () => {
+    const {agent, arrived, harness, release} = await setup();
+    const {first, historyId} = await startTurnA(agent, arrived);
+    const history = await GptHistory.findById(historyId).lean();
+    const conversationId = history?.conversationId as mongoose.Types.ObjectId;
+    const running = await registerHarnessConversation().findById(conversationId).lean();
+    const realAbort = harness.abort.bind(harness);
+    spyOn(harness, "abort").mockImplementation(async () => {
+      await pause(250);
+      throw new Error("db host mongo-phi-7731 refused");
+    });
+    const realForce = harness.forceAbort.bind(harness);
+    spyOn(harness, "forceAbort").mockImplementation(async () => null as never);
+    const warn = spyOn(logger, "warn");
+    try {
+      await interruptConversation({
+        conversationId,
+        harness,
+        historyId: new mongoose.Types.ObjectId(historyId),
+        turnTaskId: String(running?.activeTurnTaskId),
+        waitMs: 100,
+      });
+      await pause(400);
+
+      expect(warn.mock.calls.map((call) => JSON.stringify(call))).toEqual(
+        expect.arrayContaining([expect.stringContaining("failed")])
+      );
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("mongo-phi-7731");
+    } finally {
+      warn.mockRestore();
+      (harness.abort as unknown) = realAbort;
+      (harness.forceAbort as unknown) = realForce;
+      release.resolve();
+      await first;
+    }
   });
 
   it("stops only the turn Send now saw running, never the turn that started after it", async () => {

@@ -1,4 +1,5 @@
 import {APIError, logger} from "@terreno/api";
+import {logFailureRef} from "../service/safeLog";
 import {LocalEvaluatorStore} from "./local/evaluatorStore";
 import {registerObsReviewItem} from "./local/models/obsReviewItem";
 import {registerObsTrace} from "./local/models/obsTrace";
@@ -131,7 +132,11 @@ const exportToSinks = async (score: ScoreRecord, store: LocalTraceStore): Promis
     if (sinks[index] instanceof LocalScoreSink) {
       throw result.reason;
     }
-    logger.error("Feedback ScoreSink.export failed", {error: result.reason, name: score.name});
+    logFailureRef({
+      context: {name: score.name},
+      error: result.reason,
+      message: "Feedback ScoreSink.export failed",
+    });
   });
 };
 

@@ -79,7 +79,7 @@ import {
   UI_BLOCKS_REPAIR_SYSTEM_PROMPT,
   uiBlocksSystemPrompt,
 } from "./prompts";
-import {fileLogRef, signedUrlOrStored, uploadToStorage} from "./safeLog";
+import {fileLogRef, logFailureRef, signedUrlOrStored, uploadToStorage} from "./safeLog";
 import {sanitizeBlocksText} from "./sanitizeHtml";
 import {resolveTurnSkills} from "./skills";
 import {interruptedResultsFor, interruptRunningTurn, registerRunningTurn} from "./turnInterrupts";
@@ -732,10 +732,13 @@ const restorePendingAsk = async ({
     );
     return restored !== null;
   } catch (error) {
-    logger.error("Failed to put back an ask whose answer's turn failed", {
-      error: error instanceof Error ? error.message : String(error),
-      historyId: history._id.toString(),
-      toolCallId: answer.toolCallId,
+    logFailureRef({
+      context: {
+        historyId: history._id.toString(),
+        toolCallId: answer.toolCallId,
+      },
+      error,
+      message: "Failed to put back an ask whose answer's turn failed",
     });
     return false;
   }
@@ -775,10 +778,13 @@ const cancelUnclaimedAsk = async ({
       {updatePipeline: true}
     );
   } catch (error) {
-    logger.error("Failed to cancel an ask a failed turn left pending", {
-      error: error instanceof Error ? error.message : String(error),
-      historyId: history._id.toString(),
-      toolCallId,
+    logFailureRef({
+      context: {
+        historyId: history._id.toString(),
+        toolCallId,
+      },
+      error,
+      message: "Failed to cancel an ask a failed turn left pending",
     });
   }
 };
@@ -1339,8 +1345,10 @@ const resolveDefaultSystemPrompt = async ({
     const trimmed = typeof value === "string" ? value.trim() : "";
     return trimmed || undefined;
   } catch (error) {
-    logger.warn("Default system prompt skipped: resolving it failed", {
-      error: (error as Error).message,
+    logFailureRef({
+      error,
+      level: "warn",
+      message: "Default system prompt skipped: resolving it failed",
     });
     return undefined;
   }
@@ -1360,9 +1368,13 @@ export const loadRegistrySystemPrompt = async (
       name: options.systemPromptName,
     });
   } catch (error) {
-    logger.warn("Registry system prompt skipped", {
-      error: error instanceof Error ? error.message : String(error),
-      promptName: options.systemPromptName,
+    logFailureRef({
+      context: {
+        promptName: options.systemPromptName,
+      },
+      error,
+      level: "warn",
+      message: "Registry system prompt skipped",
     });
     return undefined;
   }
@@ -1626,8 +1638,10 @@ export const repairBlockDocument = async ({
       redactModelFailure({cause: error, label: "block repair"});
       return undefined;
     }
-    logger.warn("Block document repair failed", {
-      error: error instanceof Error ? error.message : String(error),
+    logFailureRef({
+      error,
+      level: "warn",
+      message: "Block document repair failed",
     });
     return undefined;
   }
@@ -1934,8 +1948,10 @@ const consumeStream = async ({
     }
     logger.debug("Sent generated images", {count: generatedImages.length});
   } catch (fileErr) {
-    logger.debug("No files in response", {
-      error: fileErr instanceof Error ? fileErr.message : String(fileErr),
+    logFailureRef({
+      error: fileErr,
+      level: "debug",
+      message: "No files in response",
     });
   }
 };
@@ -2408,8 +2424,10 @@ const runRegisteredTurn = async ({
           }
         })
         .catch((persistErr: unknown) => {
-          logger.warn("Failed to persist partial GPT response", {
-            error: persistErr instanceof Error ? persistErr.message : String(persistErr),
+          logFailureRef({
+            error: persistErr,
+            level: "warn",
+            message: "Failed to persist partial GPT response",
           });
         })
         .finally(() => {
@@ -2436,9 +2454,12 @@ const runRegisteredTurn = async ({
       try {
         await removeStreamingPlaceholder();
       } catch (saveErr) {
-        logger.error("Failed to remove a streaming placeholder", {
-          error: saveErr instanceof Error ? saveErr.message : String(saveErr),
-          historyId: history._id.toString(),
+        logFailureRef({
+          context: {
+            historyId: history._id.toString(),
+          },
+          error: saveErr,
+          message: "Failed to remove a streaming placeholder",
         });
       }
     }
@@ -2458,8 +2479,10 @@ const runRegisteredTurn = async ({
         ...(Object.keys(metadata).length > 0 ? {metadata} : {}),
       });
     } catch (logErr) {
-      logger.warn("Failed to log AIRequest error", {
-        error: logErr instanceof Error ? logErr.message : String(logErr),
+      logFailureRef({
+        error: logErr,
+        level: "warn",
+        message: "Failed to log AIRequest error",
       });
     }
 
@@ -2515,9 +2538,12 @@ const runRegisteredTurn = async ({
         ]);
       }
     } catch (saveErr) {
-      logger.error("Failed to save a failed turn's rows", {
-        error: saveErr instanceof Error ? saveErr.message : String(saveErr),
-        historyId: history._id.toString(),
+      logFailureRef({
+        context: {
+          historyId: history._id.toString(),
+        },
+        error: saveErr,
+        message: "Failed to save a failed turn's rows",
       });
     }
     sink.emit({
@@ -2581,9 +2607,12 @@ const runRegisteredTurn = async ({
         }
       }
     } catch (saveErr) {
-      logger.error("Failed to save an interrupted turn's rows", {
-        error: saveErr instanceof Error ? saveErr.message : String(saveErr),
-        historyId: history._id.toString(),
+      logFailureRef({
+        context: {
+          historyId: history._id.toString(),
+        },
+        error: saveErr,
+        message: "Failed to save an interrupted turn's rows",
       });
     }
     try {
@@ -2599,8 +2628,10 @@ const runRegisteredTurn = async ({
         userId: userId ?? undefined,
       });
     } catch (logErr) {
-      logger.warn("Failed to log an interrupted AIRequest", {
-        error: logErr instanceof Error ? logErr.message : String(logErr),
+      logFailureRef({
+        error: logErr,
+        level: "warn",
+        message: "Failed to log an interrupted AIRequest",
       });
     }
     sink.emit({interrupted: true});
@@ -2825,8 +2856,10 @@ const runRegisteredTurn = async ({
         userId: userId ?? undefined,
       });
     } catch (logErr) {
-      logger.warn("Failed to log AIRequest", {
-        error: logErr instanceof Error ? logErr.message : String(logErr),
+      logFailureRef({
+        error: logErr,
+        level: "warn",
+        message: "Failed to log AIRequest",
       });
     }
 
@@ -2894,8 +2927,10 @@ const runRegisteredTurn = async ({
         userId: userId ?? undefined,
       });
     } catch (logError) {
-      logger.warn("Failed to log AIRequest error", {
-        error: logError instanceof Error ? logError.message : String(logError),
+      logFailureRef({
+        error: logError,
+        level: "warn",
+        message: "Failed to log AIRequest error",
       });
     }
     await endFailedTurn({

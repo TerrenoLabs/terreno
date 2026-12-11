@@ -170,12 +170,17 @@ describe("AIService", () => {
       const errorLog = spyOn(logger, "error");
       try {
         await expect(
-          service.generateJsonValue({prompt: "PHI-JSON-7710", sensitive: true})
+          service.generateJsonValue({
+            prompt: "PHI-JSON-7710",
+            sensitive: true,
+            systemPrompt: "SYSTEM-MARK-7710",
+          })
         ).rejects.toThrow();
 
         expect(JSON.stringify(errorLog.mock.calls)).not.toContain("PHI-JSON-7710");
         const [log] = await AIRequest.find({}).lean();
         expect(JSON.stringify(log)).not.toContain("PHI-JSON-7710");
+        expect(JSON.stringify(log)).not.toContain("SYSTEM-MARK-7710");
       } finally {
         errorLog.mockRestore();
       }

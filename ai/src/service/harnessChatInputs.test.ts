@@ -80,6 +80,7 @@ describe("harness chat model inputs", () => {
       const file = {...PNG, fileId: new mongoose.Types.ObjectId().toString()};
 
       const result = await storeAnswerFiles({
+        canUpload: true,
         fileStorageService: undefined,
         files: [file],
         userId: ownerId,
@@ -98,6 +99,7 @@ describe("harness chat model inputs", () => {
       } as unknown as FileStorage;
 
       const result = await storeAnswerFiles({
+        canUpload: true,
         fileStorageService: storage,
         files: [PNG],
         userId: ownerId,
@@ -118,6 +120,7 @@ describe("harness chat model inputs", () => {
       } as unknown as FileStorage;
 
       const result = await storeAnswerFiles({
+        canUpload: true,
         fileStorageService: storage,
         files: [PNG],
         userId: ownerId,
@@ -145,6 +148,7 @@ describe("harness chat model inputs", () => {
       await registerHarnessAttachmentPiece().deleteMany({});
 
       const result = await storeAnswerFiles({
+        canUpload: true,
         fileStorageService: undefined,
         files,
         userId: ownerId,

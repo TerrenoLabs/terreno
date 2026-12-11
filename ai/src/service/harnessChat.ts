@@ -67,7 +67,7 @@ import {
   withTurnSystemPrompt,
 } from "./chatTurn";
 import type {ConversationCredentials} from "./conversationCredentials";
-import {assertFileUploadsEnabled} from "./fileUploadsGate";
+import {assertFileUploadsEnabled, isFileUploadsEnabled} from "./fileUploadsGate";
 import {fillMissingActionIds} from "./fillActionIds";
 import {isImageOutputModel} from "./generateImageTool";
 import {CHAT_VIEW_HEADER, createViewTracker} from "./gptViewState";
@@ -1010,11 +1010,13 @@ const checkedFilesAnswer = async ({
   answer,
   ask,
   options,
+  req,
   userId,
 }: {
   answer: AskResponse;
   ask: HarnessAsk;
   options: GptRouteOptions;
+  req: express.Request;
   userId: mongoose.Types.ObjectId | undefined;
 }): Promise<{answer: AskResponse; resultAttachments?: HarnessFilePart[]}> => {
   if (ask.kind !== "files" || answer.action !== "accept") {
@@ -1027,6 +1029,8 @@ const checkedFilesAnswer = async ({
     userId,
   });
   const {attachments, files} = await storeAnswerFiles({
+    // A host that turned uploads off gets no file in its storage; the bytes stay in pieces.
+    canUpload: await isFileUploadsEnabled(req, options.fileUploadsEnabled),
     fileStorageService: options.fileStorageService,
     files: resolved,
     userId,
@@ -1049,6 +1053,7 @@ const resumePendingCall = async ({
   historyId,
   options,
   prompt,
+  req,
   requestId,
   turnOptions,
   userId,
@@ -1059,6 +1064,7 @@ const resumePendingCall = async ({
   historyId: mongoose.Types.ObjectId;
   options: GptRouteOptions;
   prompt: string | undefined;
+  req: express.Request;
   requestId: string;
   turnOptions: TurnSetupOptions;
   userId: mongoose.Types.ObjectId | undefined;
@@ -1074,7 +1080,7 @@ const resumePendingCall = async ({
     }
     assertValidAnswer({ask, response: answer.response});
     const response = answer.response as AskResponse;
-    const checked = await checkedFilesAnswer({answer: response, ask, options, userId});
+    const checked = await checkedFilesAnswer({answer: response, ask, options, req, userId});
     const result = toolResultOfAnswer({answer: checked.answer, pending});
     const turn = await answerPendingCall({
       conversation,
@@ -1575,6 +1581,7 @@ const runClaimedChatTurn = async ({
     historyId,
     options,
     prompt,
+    req,
     requestId,
     turnOptions,
     userId,

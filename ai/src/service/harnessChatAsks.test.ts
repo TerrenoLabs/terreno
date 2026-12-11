@@ -892,6 +892,40 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
       await FileAttachment.deleteMany({});
     });
 
+    it("keeps a data URL file in pieces, never in storage, when the host turned uploads off", async () => {
+      const uploads: string[] = [];
+      const fileStorageService = {
+        download: async (): Promise<Buffer> => Buffer.from(CSV_TEXT),
+        getSignedUrl: async (gcsKey: string): Promise<string> => `https://storage.test/${gcsKey}`,
+        upload: async (input: {filename: string}) => {
+          uploads.push(input.filename);
+          return {gcsKey: `uploads/${input.filename}`, url: "https://storage.test/x"};
+        },
+      } as unknown as GptRouteOptions["fileStorageService"];
+      const model = createScriptedModel({steps: [toolCallStep(FILES_CALL), textStep("Read it.")]});
+      const {harness} = await openProcess({model});
+      const agent = await authAsUser(
+        buildApp({
+          asks: true,
+          fileStorageService,
+          fileUploadsEnabled: async () => false,
+          harness,
+          model,
+        }),
+        "notAdmin"
+      );
+      const paused = await post(agent, {prompt: "Here is my export"});
+      const historyId = frameWith(paused, "started").historyId as string;
+
+      await post(agent, {
+        askResponse: {action: "accept", content: {files: [csvFile]}, toolCallId: "call_files"},
+        historyId,
+      });
+
+      expect(uploads).toEqual([]);
+      expect(asJson(modelCall(model, 1).prompt)).toContain("widgets,7");
+    });
+
     it("refuses an upload id the caller does not own and keeps the ask pending", async () => {
       const {agent, historyId, model} = await pause();
 

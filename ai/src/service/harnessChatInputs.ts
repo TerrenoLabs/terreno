@@ -49,16 +49,20 @@ const uploadIdOf = async ({
 
 /**
  * Gives each file of an accepted `files` answer a reference that outlives this process. With
- * storage that can upload, a file sent as a data URL is uploaded and named by its `fileId`.
+ * storage that can upload, and uploads on for the request, a file sent as a data URL is uploaded
+ * and named by its `fileId`.
  * Otherwise its bytes are kept in `HarnessAttachmentPiece` pieces, named beside the tool result
  * (never in it, so nothing projects or replays them), where only the answering turn's loader
  * reads them.
  */
 export const storeAnswerFiles = async ({
+  canUpload,
   files,
   fileStorageService,
   userId,
 }: {
+  /** False when the host turned uploads off for this request: no file goes to storage. */
+  canUpload: boolean;
   files: ResolvedAskFile[];
   fileStorageService: GptRouteOptions["fileStorageService"];
   userId: mongoose.Types.ObjectId | undefined;
@@ -70,7 +74,7 @@ export const storeAnswerFiles = async ({
       stored.push(file);
       continue;
     }
-    if (fileStorageService && "upload" in fileStorageService && userId) {
+    if (canUpload && fileStorageService && "upload" in fileStorageService && userId) {
       const uploaded = await fileStorageService.upload({
         buffer: Buffer.from(file.bytes),
         filename: file.filename,

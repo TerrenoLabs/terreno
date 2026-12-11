@@ -12,12 +12,20 @@ export const assertFileUploadsEnabled = async (
   req: express.Request,
   fileUploadsEnabled: FileUploadsEnabled | undefined
 ): Promise<void> => {
-  if (fileUploadsEnabled === undefined || fileUploadsEnabled === true) {
-    return;
-  }
-  const allowed =
-    typeof fileUploadsEnabled === "function" ? await fileUploadsEnabled(req) : fileUploadsEnabled;
-  if (!allowed) {
+  if (!(await isFileUploadsEnabled(req, fileUploadsEnabled))) {
     throw new APIError({status: 403, title: "File uploads are disabled"});
   }
+};
+
+/** Whether the host allows file uploads for this request. Missing or `true` allows them. */
+export const isFileUploadsEnabled = async (
+  req: express.Request,
+  fileUploadsEnabled: FileUploadsEnabled | undefined
+): Promise<boolean> => {
+  if (fileUploadsEnabled === undefined || fileUploadsEnabled === true) {
+    return true;
+  }
+  return typeof fileUploadsEnabled === "function"
+    ? Boolean(await fileUploadsEnabled(req))
+    : fileUploadsEnabled;
 };

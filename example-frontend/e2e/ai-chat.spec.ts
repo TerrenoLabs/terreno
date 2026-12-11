@@ -22,6 +22,7 @@ import {
   mockGptStreamSavingHistory,
   mockGptTurns,
   mockSavedHistory,
+  mockUnsavedHistories,
   savedHistory,
   unmockGptStream,
   userRow,
@@ -181,6 +182,7 @@ const startConversation = async (
 
 test.describe("AI Chat", () => {
   test.beforeEach(async ({page}) => {
+    await mockUnsavedHistories(page);
     await loginAs(page);
     await page.goto("/ai");
     await page.getByTestId("gpt-input").waitFor({state: "visible"});

@@ -102,33 +102,103 @@ export const mockGptTurns = async (
 
 export interface HeldGptStream {
   /**
-   * Fulfills the newest `/gpt/prompt` request with `events`. Until then the app stays in its
-   * streaming state. A request the app aborted (Send now) is never released.
+   * Ends the newest `/gpt/prompt` reply with `events`. Until then the app stays in its streaming
+   * state. A request the app aborted (Send now) is never released.
    */
   release: (events: SseEvent[]) => Promise<void>;
   /** Every `/gpt/prompt` request body, in order, recorded as each request arrives. */
   requests: Array<Record<string, unknown>>;
 }
 
+/** The page's own `fetch`, kept while `holdGptStream` serves `/gpt/prompt` in the page. */
+interface HeldGptWindow {
+  __e2eHeldGpt?: {
+    originalFetch: typeof fetch;
+    streams: Array<{close: (body: string) => void}>;
+  };
+  __e2eRecordGptPrompt?: (body: string) => Promise<void>;
+}
+
 /**
- * Mocks `/gpt/prompt` with replies the test releases: each request is recorded and held open, so
- * the reply keeps streaming until `release` fulfills it with SSE events.
+ * Mocks `/gpt/prompt` with replies the test releases: each request is recorded and its reply stays
+ * open until `release` ends it with SSE events. Like the server, each reply opens with a
+ * `{started}` frame naming the send's `x-request-id`, which tells the app the server has the send
+ * (a send behind it to the same chat waits for that frame). Playwright's `route.fulfill` can only
+ * send a whole body, so the reply is served by a `fetch` shim in the page; `unmockGptStream`
+ * removes it.
  */
 export const holdGptStream = async (page: Page): Promise<HeldGptStream> => {
   const requests: Array<Record<string, unknown>> = [];
-  let newest: Route | undefined;
-  await page.route(`${API_URL}/gpt/prompt`, (route) => {
-    requests.push((route.request().postDataJSON() ?? {}) as Record<string, unknown>);
-    newest = route;
+  await page.exposeFunction("__e2eRecordGptPrompt", (body: string): void => {
+    requests.push((body ? JSON.parse(body) : {}) as Record<string, unknown>);
   });
+  await page.evaluate((apiUrl) => {
+    const held = window as unknown as HeldGptWindow;
+    const originalFetch = window.fetch.bind(window);
+    const streams: Array<{close: (body: string) => void}> = [];
+    held.__e2eHeldGpt = {originalFetch, streams};
+    const heldFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url !== `${apiUrl}/gpt/prompt` || init?.method !== "POST") {
+        return originalFetch(input, init);
+      }
+      const body = typeof init.body === "string" ? init.body : "";
+      await held.__e2eRecordGptPrompt?.(body);
+      const requestId = new Headers(init.headers).get("x-request-id") ?? undefined;
+      const encoder = new TextEncoder();
+      const signal = init.signal ?? undefined;
+      let isOpen = true;
+      const stream = new ReadableStream<Uint8Array>({
+        // The app stopped reading this reply (it left the chat): nothing more goes to it.
+        cancel: (): void => {
+          isOpen = false;
+        },
+        start: (controller): void => {
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify({requestId, started: true})}\n\n`)
+          );
+          streams.push({
+            close: (rest: string): void => {
+              if (!isOpen) {
+                return;
+              }
+              isOpen = false;
+              controller.enqueue(encoder.encode(rest));
+              controller.close();
+            },
+          });
+          signal?.addEventListener("abort", () => {
+            if (isOpen) {
+              isOpen = false;
+              controller.error(new DOMException("The request was aborted", "AbortError"));
+            }
+          });
+        },
+      });
+      return new Response(stream, {
+        headers: {"Cache-Control": "no-cache", "Content-Type": "text/event-stream"},
+        status: 200,
+      });
+    };
+    window.fetch = heldFetch as typeof fetch;
+  }, API_URL);
+  let released = 0;
   return {
     release: async (events): Promise<void> => {
-      const route = newest;
-      if (!route) {
+      const newest = requests.length - 1;
+      if (newest < released) {
         throw new Error("No held /gpt/prompt request to release");
       }
-      newest = undefined;
-      await fulfillSse(route, events);
+      released = newest + 1;
+      const rest = events
+        .map((event, index) => `id: ${index + 1}\ndata: ${JSON.stringify(event)}\n\n`)
+        .join("");
+      await page.evaluate(
+        ({index, text}) => {
+          (window as unknown as HeldGptWindow).__e2eHeldGpt?.streams[index]?.close(text);
+        },
+        {index: newest, text: rest}
+      );
     },
     requests,
   };
@@ -293,6 +363,25 @@ export const savedHistory = ({
     updated: now,
     userId: "mock-user",
   };
+};
+
+/** A history id the mocks mint (`mock-history-…`); the backend has no such chat. */
+const MOCK_HISTORY_URL = /\/gpt\/histories\/mock-history-[^/?]+$/;
+
+/**
+ * Answers `GET /gpt/histories/mock-history-…` as a chat with no saved rows yet. The chat hook
+ * reads the saved chat when a legacy turn ends and keeps the rows the frames built when it has
+ * none, as it does when the read fails; a mocked chat exists only in the mocked stream, so the
+ * backend would answer 404. Register it before `mockSavedHistory`, which then serves its own id.
+ */
+export const mockUnsavedHistories = async (page: Page): Promise<void> => {
+  await page.route(MOCK_HISTORY_URL, (route) =>
+    route.fulfill({
+      body: JSON.stringify({data: {prompts: []}}),
+      contentType: "application/json",
+      status: 200,
+    })
+  );
 };
 
 /**
@@ -595,6 +684,14 @@ export const mockGptDocument = async (
 
 export const unmockGptStream = async (page: Page): Promise<void> => {
   await page.unroute(`${API_URL}/gpt/prompt`);
+  await page.evaluate(() => {
+    const held = window as unknown as HeldGptWindow;
+    if (held.__e2eHeldGpt) {
+      window.fetch = held.__e2eHeldGpt.originalFetch;
+      held.__e2eHeldGpt = undefined;
+    }
+  });
+  await page.unroute(MOCK_HISTORY_URL);
   await page.unroute(/\/gpt\/datasets\/ds_signups/);
   await page.unroute(/\/gpt\/actions$/);
 };

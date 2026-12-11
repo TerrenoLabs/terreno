@@ -558,27 +558,27 @@ export const createCompactionTask = (
         };
         try {
           const prompt = summarizerPrompt({instructions, summary, transcript});
-          const backendSummarize = agent.context?.summarize;
+          // A conversation on the caller's key is never handed to the backend's own summarizer: a
+          // callback that ignored the key would answer on server credentials. The keyed model
+          // resolver summarizes it with the originating turn's key (the binding above) instead.
+          const backendSummarize = requiresApiKey ? undefined : agent.context?.summarize;
           const answered = backendSummarize
             ? {
                 attempts: [] as ModelCallAttempt[],
                 model: {modelId: "backend", provider: "agent"} as HarnessModelRef,
-                result: await backendSummarize({
-                  // The key the AI SDK branch resolves with: the originating turn's, by its binding.
-                  ...(apiKey ? {apiKey} : {}),
-                  prompt,
-                  signal: rt.signal,
-                }).catch((backendError: unknown) => {
-                  // A backend that reports an overflow takes the same halving path as a model.
-                  if (isContextOverflowError(backendError) && !rt.signal.aborted) {
-                    throw new HarnessModelCallError(
-                      backendError instanceof Error ? backendError.message : "Context overflow",
-                      [],
-                      backendError
-                    );
+                result: await backendSummarize({prompt, signal: rt.signal}).catch(
+                  (backendError: unknown) => {
+                    // A backend that reports an overflow takes the same halving path as a model.
+                    if (isContextOverflowError(backendError) && !rt.signal.aborted) {
+                      throw new HarnessModelCallError(
+                        backendError instanceof Error ? backendError.message : "Context overflow",
+                        [],
+                        backendError
+                      );
+                    }
+                    throw backendError;
                   }
-                  throw backendError;
-                }),
+                ),
               }
             : await callModelWithFallback({
                 call: async (model) => {

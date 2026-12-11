@@ -5,6 +5,7 @@ import {
   describe,
   expect,
   it,
+  mock,
   setDefaultTimeout,
   spyOn,
 } from "bun:test";
@@ -643,21 +644,17 @@ describe("terreno.conversation.compact", () => {
     expect(summarizer.calls).toHaveLength(1);
   });
 
-  it("gives the backend summarizer the keyed turn's key, as the model branch gets it", async () => {
-    const seenKeys: Array<string | undefined> = [];
+  it("never hands a keyed conversation to a backend summarizer, which could ignore the key, and summarizes it with the keyed resolver", async () => {
+    // A summarizer written before keys reached compaction: it would answer on server credentials.
+    const backend = mock(async (_input: {prompt: string}) => ({text: "BACKEND-SUMMARY"}));
     const agent = defineAgent({
-      context: {
-        summarize: async ({apiKey}) => {
-          seenKeys.push(apiKey);
-          return {text: "BACKEND-SUMMARY"};
-        },
-      },
+      context: {compactionModel: SUMMARIZER, summarize: backend},
       instructions: "Answer the clinician.",
       model: PRIMARY,
       name: "test.compaction.backendKeyed",
       tools: [],
     });
-    const {conversation, harness} = await setup({agent});
+    const {conversation, harness, summarizer} = await setup({agent});
     harness.addApiKeySource(() => "caller-key");
     await seedMessages({conversationId: conversation.id, count: 10});
     await ConversationModel.updateOne({_id: conversation.id}, {$set: {requiresApiKey: true}});
@@ -666,59 +663,30 @@ describe("terreno.conversation.compact", () => {
     const done = await harness.waitForTask(task._id, {timeout: {seconds: 15}});
 
     expect(done.status).toBe("completed");
-    expect(seenKeys.length).toBeGreaterThan(0);
-    expect(seenKeys.every((key) => key === "caller-key")).toBe(true);
+    expect(backend).not.toHaveBeenCalled();
+    expect(summarizer.calls).toHaveLength(1);
     expect(JSON.stringify(await TaskModel.find({}).lean())).not.toContain("caller-key");
   });
 
-  it("gives a conversation on server credentials' backend summarizer no key", async () => {
-    const seenKeys: Array<string | undefined> = [];
+  it("still hands a conversation on server credentials to the backend summarizer", async () => {
+    const backend = mock(async (_input: {prompt: string}) => ({text: "BACKEND-SUMMARY"}));
     const agent = defineAgent({
-      context: {
-        summarize: async ({apiKey}) => {
-          seenKeys.push(apiKey);
-          return {text: "BACKEND-SUMMARY"};
-        },
-      },
+      context: {summarize: backend},
       instructions: "Answer the clinician.",
       model: PRIMARY,
       name: "test.compaction.backendUnkeyed",
       tools: [],
     });
-    const {conversation, harness} = await setup({agent});
+    const {conversation, harness, summarizer} = await setup({agent});
     harness.addApiKeySource(() => "caller-key");
     await seedMessages({conversationId: conversation.id, count: 10});
-
-    const task = await conversation.compact({});
-    await harness.waitForTask(task._id, {timeout: {seconds: 15}});
-
-    expect(seenKeys.length).toBeGreaterThan(0);
-    expect(seenKeys.every((key) => key === undefined)).toBe(true);
-  });
-
-  it("keeps the caller's key out of an error the backend summarizer throws", async () => {
-    const agent = defineAgent({
-      context: {
-        summarize: async ({apiKey}) => {
-          throw new Error(`Summarizer rejected ${apiKey}`);
-        },
-      },
-      instructions: "Answer the clinician.",
-      model: PRIMARY,
-      name: "test.compaction.backendLeaksKey",
-      tools: [],
-    });
-    const {conversation, harness} = await setup({agent});
-    harness.addApiKeySource(() => "caller-key");
-    await seedMessages({conversationId: conversation.id, count: 10});
-    await ConversationModel.updateOne({_id: conversation.id}, {$set: {requiresApiKey: true}});
 
     const task = await conversation.compact({});
     const done = await harness.waitForTask(task._id, {timeout: {seconds: 15}});
 
-    expect(done.status).toBe("failed");
-    expect(done.outcome?.error).toContain("Summarizer rejected");
-    expect(JSON.stringify(await TaskModel.find({}).lean())).not.toContain("caller-key");
+    expect(done.status).toBe("completed");
+    expect(backend).toHaveBeenCalled();
+    expect(summarizer.calls).toHaveLength(0);
   });
 
   it("is idempotent on requestId, even after the task finished", async () => {

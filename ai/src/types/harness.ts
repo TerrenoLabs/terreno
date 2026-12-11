@@ -786,13 +786,11 @@ export interface HarnessAgentContextOptions {
   backgroundTokens?: number;
   /**
    * The agent backend's own summarizer. When set, compaction calls it instead of any AI SDK
-   * model; `compactionModel` is then unused. A conversation on the caller's own API key gets the
-   * key of the turn that started the compaction as `apiKey` (never runs without it), and the
-   * summarizer must call its model with that key, never the server's credentials.
+   * model; `compactionModel` is then unused. A conversation on the caller's own API key never
+   * reaches it (it could answer on server credentials): the keyed model resolver summarizes that
+   * conversation with the key of the turn that started the compaction.
    */
   summarize?: (input: {
-    /** The originating turn's per-request key, when the conversation runs on the caller's key. */
-    apiKey?: string;
     prompt: string;
     signal: AbortSignal;
   }) => Promise<{text: string; usage?: {inputTokens?: number; outputTokens?: number}}>;

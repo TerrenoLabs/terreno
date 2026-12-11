@@ -33364,6 +33364,13 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
                             "type": "boolean",
                           },
+                          "deletesInFlight": {
+                            "description": "Tokens of the history deletes that closed this conversation and have not finished; a delete whose soft delete fails removes its token and reopens the conversation when no token is left",
+                            "items": {
+                              "type": "string",
+                            },
+                            "type": "array",
+                          },
                           "hasForks": {
                             "description": "Set when a fork is made from this conversation: a fork reads its messages by reference, so they are never removed (a migration rollback keeps the conversation)",
                             "type": "boolean",
@@ -33752,6 +33759,13 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "deleted": {
                       "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
                       "type": "boolean",
+                    },
+                    "deletesInFlight": {
+                      "description": "Tokens of the history deletes that closed this conversation and have not finished; a delete whose soft delete fails removes its token and reopens the conversation when no token is left",
+                      "items": {
+                        "type": "string",
+                      },
+                      "type": "array",
                     },
                     "hasForks": {
                       "description": "Set when a fork is made from this conversation: a fork reads its messages by reference, so they are never removed (a migration rollback keeps the conversation)",

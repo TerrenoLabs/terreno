@@ -69,7 +69,7 @@ const harnessConversationSchema = new mongoose.Schema<
     deletesInFlight: {
       default: undefined,
       description:
-        "Tokens of the history deletes that closed this conversation and have not finished; a delete whose soft delete fails reopens the conversation only when no other delete holds a token",
+        "Tokens of the history deletes that closed this conversation and have not finished; a delete whose soft delete fails removes its token and reopens the conversation when no token is left",
       type: [String],
     },
     hasForks: {

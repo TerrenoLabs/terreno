@@ -695,28 +695,28 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
   it("puts back only the answer of the restored ask, not an earlier turn's ask that reused its id", async () => {
     const writer = createAnswerRestoreWriter({options: {asks: true}});
     const conversationId = new mongoose.Types.ObjectId();
-    const askCall = (status: string) => ({
+    const askCall = (status: "answered" | "pending") => ({
       args: {prompt: "Delete it?"},
-      ask: {kind: "confirm", status},
+      ask: {kind: "confirm" as const, status},
       text: "Tool call: ask_confirm",
       toolCallId: "call_confirm",
       toolName: "ask_confirm",
-      type: "tool-call",
+      type: "tool-call" as const,
     });
     const askResult = (action: string) => ({
       result: {action},
       text: "Tool result: ask_confirm",
       toolCallId: "call_confirm",
       toolName: "ask_confirm",
-      type: "tool-result",
+      type: "tool-result" as const,
     });
     const history = await GptHistory.create({
       conversationId,
       prompts: [
-        {text: "first", type: "user"},
+        {text: "first", type: "user" as const},
         askCall("answered"),
         askResult("decline"),
-        {text: "second", type: "user"},
+        {text: "second", type: "user" as const},
         askCall("answered"),
         askResult("accept"),
       ],

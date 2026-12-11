@@ -446,11 +446,11 @@ describe("projectGptHistory", () => {
     const conversationId = new mongoose.Types.ObjectId();
     const askRow = {
       args: {},
-      ask: {kind: "confirm", status: "pending"},
+      ask: {kind: "confirm" as const, status: "pending" as const},
       text: "Tool call: ask_confirm",
       toolCallId: "c1",
       toolName: "ask_confirm",
-      type: "tool-call",
+      type: "tool-call" as const,
     };
     const history = await GptHistory.create({
       conversationId,

@@ -1594,21 +1594,21 @@ describe("harnessChatControl helpers", () => {
       output: {found: true},
       toolCallId: "call-1",
       toolName: "lookup",
-      type: "tool-result",
+      type: "tool-result" as const,
     };
     const resultRow = {
       result: {found: true},
       text: "Tool result: lookup",
       toolCallId: "call-1",
       toolName: "lookup",
-      type: "tool-result",
+      type: "tool-result" as const,
     };
     const callRow = {
       args: {},
       text: "Tool call: lookup",
       toolCallId: "call-1",
       toolName: "lookup",
-      type: "tool-call",
+      type: "tool-call" as const,
     };
     for (const isSameTurn of [false, true]) {
       const conversationId = new mongoose.Types.ObjectId();

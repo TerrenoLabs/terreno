@@ -1,6 +1,6 @@
 import {describe, expect, it} from "bun:test";
 import {API_ERROR_CODES, ApiError} from "@terreno/syncdb/api";
-import type {AskSubmission, GPTChatMessage, SelectedFile} from "@terreno/ui";
+import type {SelectedFile} from "@terreno/ui";
 
 import type {GptHistory} from "@/types/gptHistory";
 
@@ -35,13 +35,6 @@ const PLAN_PENDING_ASK: GptHistory["pendingAsk"] = {
   input: PLAN_INPUT,
   kind: "choice",
   simple: PLAN_CARD,
-  toolCallId: "call_plan",
-};
-
-const HELLO_MESSAGE: GPTChatMessage = {content: "Hello", role: "user"};
-
-const TEAM_ANSWER: AskSubmission = {
-  response: {action: "accept", content: {selected: ["team"]}},
   toolCallId: "call_plan",
 };
 

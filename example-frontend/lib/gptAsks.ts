@@ -1,8 +1,6 @@
 import {
   type AskFilesResolver,
-  type AskSubmission,
   type ChatAsk,
-  type GPTChatMessage,
   type GPTChatProps,
   resolveAskFilesAsDataUrls,
   type SelectedFile,
@@ -11,7 +9,6 @@ import {
 
 import type {GptHistory} from "@/types/gptHistory";
 
-type AskResponse = AskSubmission["response"];
 type AskFieldErrors = NonNullable<GPTChatProps["askErrors"]>[string];
 type AskFileRef = Awaited<ReturnType<AskFilesResolver>>[number];
 type HistoryPrompt = GptHistory["prompts"][number];

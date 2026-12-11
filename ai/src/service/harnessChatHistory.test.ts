@@ -640,6 +640,72 @@ describe("/gpt/histories routes on a harness-backed history", () => {
       expect(conversation?.deletesInFlight).toEqual(["the-other-delete"]);
     });
 
+    it("reopens the chat once the last of two overlapping failed deletes finishes, whatever their order", async () => {
+      const {conversationId, historyId} = await createMigrated();
+      const originalClose = ConversationModel.findOneAndUpdate.bind(ConversationModel);
+      // Each delete's soft delete fails its version check: a write lands right after its close.
+      const closeSpy = spyOn(ConversationModel, "findOneAndUpdate").mockImplementation(((
+        ...args: unknown[]
+      ) => {
+        const query = (originalClose as (...rest: unknown[]) => mongoose.Query<unknown, unknown>)(
+          ...args
+        );
+        const update = args[1] as {$set?: {closed?: boolean}} | undefined;
+        if (update?.$set?.closed !== true) {
+          return query;
+        }
+        return query.then(async (result) => {
+          await GptHistory.collection.updateOne(
+            {_id: new mongoose.Types.ObjectId(historyId)},
+            {$inc: {__v: 1}}
+          );
+          return result;
+        });
+      }) as never);
+      // Both failed deletes reach their token write while both tokens are still held.
+      const originalUpdate = ConversationModel.collection.updateOne.bind(
+        ConversationModel.collection
+      );
+      let arrived = 0;
+      let releaseBoth: () => void = () => undefined;
+      const bothArrived = new Promise<void>((resolve) => {
+        releaseBoth = resolve;
+      });
+      const updateSpy = spyOn(ConversationModel.collection, "updateOne").mockImplementation(((
+        ...args: unknown[]
+      ) => {
+        const filter = args[0] as {deletesInFlight?: unknown} | undefined;
+        if (filter?.deletesInFlight === undefined || arrived >= 2) {
+          return (originalUpdate as (...rest: unknown[]) => unknown)(...args);
+        }
+        arrived += 1;
+        if (arrived === 2) {
+          releaseBoth();
+        }
+        return bothArrived.then(() =>
+          (originalUpdate as (...rest: unknown[]) => Promise<unknown>)(...args)
+        );
+      }) as never);
+      try {
+        const [first, second] = await Promise.all([
+          agent.delete(`/gpt/histories/${historyId}`),
+          agent.delete(`/gpt/histories/${historyId}`),
+        ]);
+        expect([first.status, second.status]).toEqual([409, 409]);
+      } finally {
+        closeSpy.mockRestore();
+        updateSpy.mockRestore();
+      }
+
+      expect(arrived).toBe(2);
+      const conversation = await ConversationModel.collection.findOne({
+        _id: new mongoose.Types.ObjectId(conversationId),
+      });
+      expect(conversation?.closed).toBe(false);
+      expect(conversation?.deleted).toBe(false);
+      expect(conversation?.deletesInFlight ?? []).toEqual([]);
+    });
+
     it("answers a retryable 503 with no error text, and deletes nothing, when closing the chat fails", async () => {
       const {conversationId, historyId} = await createMigrated();
       const SECRET = "lost primary at db-7.internal";

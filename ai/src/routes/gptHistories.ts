@@ -736,10 +736,12 @@ const closeLinkedConversation = async ({
 };
 
 /**
- * Takes a failed delete's token off the conversation it closed, and reopens the chat, still
- * listed, so it takes prompts again, only when no other delete holds a token (D78): one write,
- * conditional on the token being the last, so a delete that failed cannot reopen a chat another
- * delete closed and is about to tombstone. A history some other delete did soft delete keeps it
+ * Takes a failed delete's token off the conversation it closed and, in the same single write,
+ * reopens the chat (still listed, so it takes prompts again) when that leaves no token (D78).
+ * Removing the token and deciding to reopen in one write means the last failed delete to finish
+ * reopens it, whatever order overlapping deletes fail in, and a delete that failed cannot reopen
+ * a chat another delete closed and is about to tombstone (that delete still holds its token). A
+ * history some other delete did soft delete, or a conversation already marked deleted, stays
  * closed. Never throws: the delete's own error is what the caller sees.
  */
 const reopenAfterFailedDelete = async ({
@@ -757,19 +759,32 @@ const reopenAfterFailedDelete = async ({
       {_id: historyId, deleted: true},
       {limit: 1}
     );
-    if (deleted > 0) {
-      return;
-    }
-    const reopened = await registerHarnessConversation().updateOne(
-      {_id: conversationId, closed: true, deletesInFlight: [deleteToken]},
-      {$set: {closed: false}, $unset: {deletesInFlight: 1}}
+    const remaining = {$setDifference: [{$ifNull: ["$deletesInFlight", []]}, [deleteToken]]};
+    // A raw write: the conversation model's update hook adds a `$set`, which a pipeline cannot take.
+    await registerHarnessConversation().collection.updateOne(
+      {_id: conversationId, deletesInFlight: deleteToken},
+      [
+        {
+          $set: {
+            closed: {
+              $cond: [
+                {
+                  $and: [
+                    {$eq: [{$size: remaining}, 0]},
+                    {$ne: ["$deleted", true]},
+                    {$literal: deleted === 0},
+                  ],
+                },
+                false,
+                "$closed",
+              ],
+            },
+            deletesInFlight: remaining,
+            updated: "$$NOW",
+          },
+        },
+      ]
     );
-    if (reopened.matchedCount === 0) {
-      await registerHarnessConversation().updateOne(
-        {_id: conversationId},
-        {$pull: {deletesInFlight: deleteToken}}
-      );
-    }
   } catch (error: unknown) {
     logFailureRef({
       context: {historyId: logToken(String(historyId))},

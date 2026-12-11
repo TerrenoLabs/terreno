@@ -3,12 +3,17 @@ import {useCallback, useEffect, useRef, useState} from "react";
 import {baseUrl as defaultBaseUrl} from "../config/baseUrl";
 import {generateObjectId} from "../mutations/entityIds";
 import type {AuthProvider} from "../types";
+import {gptConversationTestHooks} from "./gptConversationTestHooks";
 import {readSseEvents, type SseEvent} from "./sseReader";
 
 const VIEW_HEADER = "x-terreno-chat-view";
 const REQUEST_ID_HEADER = "x-request-id";
 const MAX_RECONNECTS = 5;
 const BACKOFF_SECONDS = [1, 2, 4, 4, 4];
+
+/** How long a retry waits after `attempt` failed tries. */
+const backoffMs = (attempt: number): number =>
+  (BACKOFF_SECONDS[attempt] ?? 4) * 1000 * gptConversationTestHooks.backoffScale;
 /** How long one try of a send waits for the server's response before it is sent again. */
 const SEND_TIMEOUT_MS = 30_000;
 /**
@@ -74,19 +79,28 @@ export interface GptConversationView {
   };
 }
 
-export interface GptConversationAskResponse {
+/**
+ * One ask, as the server names it: the chat, the turn that asked, the model's call id, and which
+ * call with that id in the asking turn it is (1 for the first). A provider can reuse a call id in
+ * a later step or turn, so the call id alone never names an ask. Two identities match when every
+ * field both of them name is equal.
+ */
+export interface GptConversationAskIdentity {
+  historyId?: string;
+  occurrence?: number;
+  toolCallId: string;
+  turnTaskId?: string;
+}
+
+/**
+ * An answer to one ask. Its identity is fixed when the ask's card rendered; an answer whose
+ * identity is not the open chat's pending ask (another chat, a later ask that reused the call id,
+ * or an ask no longer pending) is refused before anything is sent.
+ */
+export interface GptConversationAskResponse extends GptConversationAskIdentity {
   action: string;
   content?: unknown;
-  /**
-   * The chat whose ask the user answered, fixed when its card rendered. An answer naming another
-   * chat than the open one, or an ask other than the view's pending ask, is refused before
-   * anything is sent (a `files` answer prepared while the user switched chats).
-   */
-  historyId?: string;
   reason?: string;
-  toolCallId: string;
-  /** The turn that asked; filled from the view's pending ask, so a delayed answer cannot hit a later ask. */
-  turnTaskId?: string;
 }
 
 export interface UseGptConversationOptions {
@@ -115,7 +129,9 @@ export interface UseGptConversationOptions {
    * What the open chat's synced row saved, read with `followVersion`: its message count and its
    * pending ask. With it, a version change re-reads the chat only when the row holds something the
    * view lacks (more messages, or a pending ask the view does not show), so the saves of a turn
-   * this hook already showed never read the chat again.
+   * this hook already showed never read the chat again. A change that keeps the message count and
+   * the pending ask (a rename, or a cleared ask whose answer row is not saved yet) does not re-read
+   * the chat; the next change that adds rows does.
    */
   followSaved?: GptConversationFollowSaved;
 }
@@ -165,6 +181,12 @@ export interface UseGptConversationResult {
    */
   bindSend: () => GptConversationSendBinding;
   error: Error | undefined;
+  /**
+   * Whether `identity` is the open chat's pending ask, the check `answerAsk` makes. A screen calls
+   * it before it changes any state for an answer, so an answer to an ask no longer pending (a
+   * `files` answer prepared while the user switched chats) changes nothing.
+   */
+  isPendingAsk: (identity: GptConversationAskIdentity) => boolean;
   isStreaming: boolean;
   reconnect: () => Promise<void>;
   /**
@@ -363,8 +385,8 @@ const withoutHeld = (
  * the id alone never names a row: rows pair and dedupe by occurrence within the turn. `closedRows`
  * (which `finalizeStreaming` and `streamingRows` read) drops the k-th streamed row of a key only
  * when the turn's saved rows hold k of them (`withoutHeld`); `isReplayedToolRow`
- * (`applyReplyFrame`) takes a frame the run already applied (its event id) or a call still
- * waiting on its result as a replay, and a result as answering the latest open call
+ * (`applyReplyFrame`) takes a call still waiting on its result as a replay (a numbered frame
+ * the run already applied never reaches it), and a result as answering the latest open call
  * (`openCallIndexes`), which is also how a stopped reply cancels its calls (`storedReplyRows`).
  * Lookups by id (`applyAskResolvedFrame`, `withAskMarker`, `restoreAsk`) take the latest call
  * with that id. The run's `seenItems` (`isNewReplyItem`) counts each key's frames per response.
@@ -699,24 +721,65 @@ interface AskFrame {
   turnTaskId?: string;
 }
 
+/** Whether a field both identities name is equal; a field one of them leaves out matches. */
+const isSameWhereNamed = (a: unknown, b: unknown): boolean =>
+  a === undefined || b === undefined || a === b;
+
+/**
+ * Whether two asks are the same ask (`GptConversationAskIdentity`): the same call id, and the
+ * same chat, asking turn and occurrence wherever both name one. This is the one predicate every
+ * match, answer and resolution goes through.
+ */
+const isSameAsk = (
+  a: Partial<GptConversationAskIdentity> | undefined,
+  b: Partial<GptConversationAskIdentity> | undefined
+): boolean =>
+  a !== undefined &&
+  b !== undefined &&
+  a.toolCallId === b.toolCallId &&
+  isSameWhereNamed(a.historyId, b.historyId) &&
+  isSameWhereNamed(a.turnTaskId, b.turnTaskId) &&
+  isSameWhereNamed(a.occurrence, b.occurrence);
+
+/**
+ * Which call with its id the tool-call row at `index` is within its turn (1 for the first). The
+ * turn starts after the latest user message or answered ask's result before it (`turnRows`).
+ */
+export const askOccurrenceAt = (messages: GptConversationMessage[], index: number): number => {
+  const row = messages[index];
+  if (!row) {
+    return 0;
+  }
+  return turnRows(messages.slice(0, index + 1)).filter(
+    (other) => other.type === "tool-call" && other.toolCallId === row.toolCallId
+  ).length;
+};
+
+/** The identity of the view's pending ask: its chat, asking turn, call id and occurrence. */
+const pendingAskIdentity = (
+  view: GptConversationView | undefined
+): GptConversationAskIdentity | undefined => {
+  const pending = view?.pendingAsk;
+  if (!view || !pending) {
+    return undefined;
+  }
+  const index = lastIndexWhere(
+    view.messages,
+    (message) => message.type === "tool-call" && message.toolCallId === pending.toolCallId
+  );
+  return {
+    ...(view.historyId ? {historyId: view.historyId} : {}),
+    ...(index >= 0 ? {occurrence: askOccurrenceAt(view.messages, index)} : {}),
+    toolCallId: pending.toolCallId,
+    ...(typeof pending.turnTaskId === "string" ? {turnTaskId: pending.turnTaskId} : {}),
+  };
+};
+
 /**
  * A pending ask the server named again, keeping the card and input this client already has for
  * the same call id. The turn that asked comes only from `next`: a provider can reuse a call id in
  * a later turn, and that ask must not inherit the earlier one's turn.
  */
-/**
- * Whether two asks are the same ask: the same call id, and the same asking turn when both name
- * one. A provider can reuse a call id in a later turn, so the id alone does not identify an ask.
- */
-const isSameAsk = (
-  a: {toolCallId?: unknown; turnTaskId?: unknown} | undefined,
-  b: {toolCallId?: unknown; turnTaskId?: unknown} | undefined
-): boolean =>
-  a !== undefined &&
-  b !== undefined &&
-  a.toolCallId === b.toolCallId &&
-  (a.turnTaskId === undefined || b.turnTaskId === undefined || a.turnTaskId === b.turnTaskId);
-
 const mergePendingAsk = (
   prior: GptConversationView["pendingAsk"],
   next: NonNullable<GptConversationView["pendingAsk"]>
@@ -761,21 +824,33 @@ const applyAskFrame = (view: GptConversationView, ask: AskFrame): GptConversatio
   };
 };
 
-/** Marks an ask answered or cancelled and adds its result row right after it. */
+/**
+ * Marks the pending ask answered or cancelled and adds its result row right after it. Only the
+ * pending ask's own row changes: a resolution naming another ask, or arriving when no row waits
+ * on it, leaves the transcript alone, so a tool row that reused the call id is never relabelled.
+ */
 const applyAskResolvedFrame = ({
   action,
   submitted,
   toolCallId,
+  turnTaskId,
   view,
 }: {
   action: string;
   submitted?: unknown;
   toolCallId: string;
+  turnTaskId?: string;
   view: GptConversationView;
 }): GptConversationView => {
+  if (view.pendingAsk && !isSameAsk(view.pendingAsk, {toolCallId, turnTaskId})) {
+    return view;
+  }
   const index = lastIndexWhere(
     view.messages,
-    (message) => message.type === "tool-call" && message.toolCallId === toolCallId
+    (message) =>
+      message.type === "tool-call" &&
+      message.toolCallId === toolCallId &&
+      (message.ask as {status?: string} | undefined)?.status === "pending"
   );
   const row = view.messages[index];
   if (!row) {
@@ -940,17 +1015,10 @@ const closeSegment = (streaming: Streaming): Streaming => {
  * Whether a tool frame repeats a row the turn already shows, as the server's view reducer decides
  * it (D40): a call is its open call again (one still waiting on its result), and a result with no
  * open call to answer repeats one, unless the turn holds no row of its id (a resumed approval's
- * result, shown alone). A frame the run already applied (`isReplay`, by event id) is always a
- * repeat. Anything else is a new occurrence, such as a later step's call that reuses the id.
+ * result, shown alone). Anything else is a new occurrence, such as a later step's call that reuses
+ * the id. A numbered frame the run already applied never gets here (`consume` drops it).
  */
-const isReplayedToolRow = (
-  view: GptConversationView,
-  row: GptConversationMessage,
-  isReplay: boolean | undefined
-): boolean => {
-  if (isReplay) {
-    return true;
-  }
+const isReplayedToolRow = (view: GptConversationView, row: GptConversationMessage): boolean => {
   const held = [...turnRows(view.messages), ...closedRows(view)];
   const open = openCallIndexes(held);
   const hasOpenCall = [...open].some((index) => held[index]?.toolCallId === row.toolCallId);
@@ -968,14 +1036,15 @@ const isReplayedToolRow = (
 const applyReplyFrame = (
   view: GptConversationView,
   frame: Record<string, unknown>,
-  submitted?: SubmittedAnswer,
-  isReplay?: boolean
+  submitted?: SubmittedAnswer
 ): GptConversationView => {
   const streaming = view.streaming ?? emptyStreaming();
   if (frame.ask && typeof frame.ask === "object") {
     return applyAskFrame(view, frame.ask as AskFrame);
   }
-  const resolved = frame.askResolved as {action: string; toolCallId: string} | undefined;
+  const resolved = frame.askResolved as
+    | {action: string; toolCallId: string; turnTaskId?: string}
+    | undefined;
   if (resolved && typeof resolved === "object") {
     // Only the ask this client answered shows its answer; any other resolution is its own.
     const answer = isSameAsk(submitted, resolved) ? submitted?.answer : undefined;
@@ -1024,7 +1093,7 @@ const applyReplyFrame = (
           }
         : undefined;
   if (toolRow) {
-    if (isReplayedToolRow(view, toolRow, isReplay)) {
+    if (isReplayedToolRow(view, toolRow)) {
       return view;
     }
     const closed = closeSegment(streaming);
@@ -1074,8 +1143,6 @@ const isSavedAhead = (
 /** What a run knew when a frame arrived, taken then so the view update stays pure. */
 interface FrameContext {
   historyId?: string;
-  /** True for a frame whose event id the run already applied: a replay, never a new row. */
-  isReplay?: boolean;
   /** The latest `{ask}` of the run: the view after it names that ask by id only. */
   lastAsk?: AskFrame;
   /** True once the run took a server view: the server owns the transcript from then on. */
@@ -1132,7 +1199,7 @@ const applyFrame = (
   }
   const base = prev ?? emptyView(context.historyId);
   if (!context.sawView) {
-    return applyReplyFrame(base, frame, context.submitted, context.isReplay);
+    return applyReplyFrame(base, frame, context.submitted);
   }
   if (frame.done === true) {
     return prev ? {...prev, status: "idle"} : prev;
@@ -1143,7 +1210,7 @@ const applyFrame = (
     frame.toolResult !== undefined ||
     frame.image !== undefined ||
     frame.file !== undefined;
-  return isLive ? applyReplyFrame(base, frame, context.submitted, context.isReplay) : prev;
+  return isLive ? applyReplyFrame(base, frame, context.submitted) : prev;
 };
 
 /**
@@ -1521,7 +1588,7 @@ const deliverSend = async ({
         if (attempt + 1 >= MAX_RECONNECTS || sendError instanceof NoRetryError) {
           throw sendError;
         }
-        await sleep(BACKOFF_SECONDS[attempt] * 1000, signal);
+        await sleep(backoffMs(attempt), signal);
         continue;
       }
     }
@@ -1529,7 +1596,7 @@ const deliverSend = async ({
       if (response.status >= 500 && attempt + 1 < MAX_RECONNECTS) {
         // A server error is a drop too: send it again under the same request id.
         void response.body?.cancel().catch(noop);
-        await sleep(BACKOFF_SECONDS[attempt] * 1000, signal);
+        await sleep(backoffMs(attempt), signal);
         continue;
       }
       throw new GptConversationError(await failureOf(response, request.timeoutMs));
@@ -1548,7 +1615,7 @@ const deliverSend = async ({
         throw readError;
       }
       console.debug("Chat response failed before its first frame; retrying");
-      await sleep(BACKOFF_SECONDS[attempt] * 1000, signal);
+      await sleep(backoffMs(attempt), signal);
       continue;
     }
     if (isStarted) {
@@ -1557,7 +1624,7 @@ const deliverSend = async ({
     if (attempt + 1 >= MAX_RECONNECTS) {
       throw new GptConversationError({message: "The server did not start the message"});
     }
-    await sleep(BACKOFF_SECONDS[attempt] * 1000, signal);
+    await sleep(backoffMs(attempt), signal);
   }
 };
 
@@ -1574,8 +1641,8 @@ export const useGptConversation = (
   const baseUrl = options.baseUrl ?? defaultBaseUrl;
   const sendTimeoutMs = options.sendTimeoutMs ?? SEND_TIMEOUT_MS;
   const [view, setView] = useState<GptConversationView | undefined>(undefined);
-  const pendingAskRef = useRef(view?.pendingAsk);
-  pendingAskRef.current = view?.pendingAsk;
+  const viewRef = useRef(view);
+  viewRef.current = view;
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<Error | undefined>(undefined);
   const historyIdRef = useRef<string | undefined>(historyId);
@@ -1586,8 +1653,9 @@ export const useGptConversation = (
   // The run following the chat on screen, until another run or a chat switch lets it go.
   const activeRunRef = useRef<ActiveRun | undefined>(undefined);
   const runRef = useRef(0);
-  // Resolves once the latest run's first request has gone out (or failed to).
-  const issuedRef = useRef<Promise<void> | undefined>(undefined);
+  // Changes whenever the open chat or the signed-in account does, so work started for one chat
+  // (an abort) never writes to the next one.
+  const chatEpochRef = useRef(0);
   // False once the screen unmounted: a send still being delivered then reports nothing to it.
   const isMountedRef = useRef(true);
   // Read when a send starts, so a changed key or model applies to the next send.
@@ -1642,7 +1710,7 @@ export const useGptConversation = (
     activeRunRef.current = undefined;
     previous?.release();
     runRef.current += 1;
-    issuedRef.current = undefined;
+    chatEpochRef.current += 1;
     chatIssuedRef.current.clear();
     historyIdRef.current = historyIdPropRef.current;
     submittedRef.current = undefined;
@@ -1771,15 +1839,17 @@ export const useGptConversation = (
       // Stops reading this response alone, when it turns out to answer another send.
       const responseController = new AbortController();
       const stopResponse = (): void => responseController.abort();
-      const acceptTimer =
-        state.phase === "sendPending"
-          ? setTimeout(() => {
-              if (state.phase === "sendPending") {
-                state.acceptTimedOut = true;
-                stopResponse();
-              }
-            }, acceptTimeoutMs)
-          : undefined;
+      // True once this response sent any frame.
+      let hasFrame = false;
+      // One deadline per response: a send not yet answered needs the frame that answers it, and
+      // any other read needs its first frame. A body that stalls after its headers is a drop.
+      const isAwaitingFirstFrame = (): boolean => state.phase === "sendPending" || !hasFrame;
+      const acceptTimer = setTimeout(() => {
+        if (isAwaitingFirstFrame()) {
+          state.acceptTimedOut = true;
+          stopResponse();
+        }
+      }, acceptTimeoutMs);
       // A send's own response still tells whether the server has the send after the run is let
       // go, so it is read until its first frame; any other response stops at once.
       const isConfirming = (): boolean => state.isOwnResponse && state.phase === "sendPending";
@@ -1832,20 +1902,6 @@ export const useGptConversation = (
             stopResponse();
             return;
           }
-          const isNewEventId = event.id !== undefined && event.id !== state.lastEventId;
-          // A frame at or before the latest event the run applied (a view's included) is a replay:
-          // the view already shows it, however its call id compares with other rows.
-          const position = eventPosition(event.id);
-          const isReplay =
-            position !== undefined &&
-            state.cursor !== undefined &&
-            compareEventPositions(position, state.cursor) <= 0;
-          if (position && (!state.cursor || compareEventPositions(position, state.cursor) > 0)) {
-            state.cursor = position;
-          }
-          if (event.id !== undefined) {
-            state.lastEventId = event.id;
-          }
           let parsed: Record<string, unknown>;
           try {
             parsed = JSON.parse(event.data) as Record<string, unknown>;
@@ -1856,6 +1912,32 @@ export const useGptConversation = (
             return;
           }
           let frame = parsed;
+          // A numbered frame at or before the run's cursor is a replay: the run already applied
+          // it, so it changes nothing, moves no cursor and is no progress. `{done}` still ends the
+          // response (a server resends it under the client's own cursor when the client had the
+          // whole turn), and the frames that name a send still answer it.
+          const position = eventPosition(event.id);
+          const isAhead =
+            position !== undefined &&
+            (state.cursor === undefined || compareEventPositions(position, state.cursor) > 0);
+          const isControl =
+            frame.done === true ||
+            frame.started === true ||
+            frame.queued === true ||
+            frame.resumed === true;
+          if (position !== undefined && !isAhead && !isControl) {
+            return;
+          }
+          // A new event: a numbered frame past the cursor, or an id the server numbers otherwise.
+          const isNewEventId =
+            isAhead ||
+            (position === undefined && event.id !== undefined && event.id !== state.lastEventId);
+          if (isAhead) {
+            state.cursor = position;
+            state.lastEventId = event.id;
+          } else if (position === undefined && event.id !== undefined) {
+            state.lastEventId = event.id;
+          }
           // A legacy server answers a repeat of a delivered send with `{resumed}` naming the
           // send's request id; one naming another stream is not this send's answer.
           const isForeignResume =
@@ -1964,7 +2046,6 @@ export const useGptConversation = (
           const applied = frame;
           const context: FrameContext = {
             historyId: historyIdRef.current,
-            isReplay,
             lastAsk: state.lastAsk,
             sawView: state.sawView,
             submitted: submittedRef.current,
@@ -1978,7 +2059,11 @@ export const useGptConversation = (
             if (isDone) {
               return;
             }
+            hasFrame = true;
             applyEvent(event);
+            if (!isAwaitingFirstFrame()) {
+              clearTimeout(acceptTimer);
+            }
             if (isDone) {
               stopResponse();
             }
@@ -2083,7 +2168,6 @@ export const useGptConversation = (
       /** The settings of the send this run carries; its resumes use them too. */
       submission?: Submission;
     }): Promise<void> => {
-      const previousIssued = issuedRef.current;
       releasePrevious();
       // Stops what the run reads and shows. Its send's requests go out under `delivery`, which
       // only a change of signed-in user stops, so letting the run go never drops its send.
@@ -2173,25 +2257,13 @@ export const useGptConversation = (
       await (async (): Promise<void> => {
         try {
           let response: Response;
-          let markIssued: () => void = () => {};
-          const issued = new Promise<void>((resolve) => {
-            markIssued = resolve;
-          });
+          // A send follows the sends to its chat the server has not confirmed yet, so the server
+          // receives them in the order the user sent them. Only its own chat's sends hold it.
           const previousOnChat = startedWithPost ? queueOnChat(chatId, held.promise) : undefined;
           const starting = (async (): Promise<Response> => {
-            // A request sent while the one before it is still going out follows it, so the server
-            // receives them in the order the user sent them.
-            await previousIssued;
             await previousOnChat;
-            return start(requestSignal, markIssued);
+            return start(requestSignal, noop);
           })();
-          issuedRef.current = issued;
-          void starting.then(noop, noop).then(() => {
-            markIssued();
-            if (issuedRef.current === issued) {
-              issuedRef.current = undefined;
-            }
-          });
           try {
             response = await starting;
           } catch (startError) {
@@ -2358,11 +2430,11 @@ export const useGptConversation = (
             for (;;) {
               if (attempts >= MAX_RECONNECTS) {
                 // A send whose last try stalled before the frame naming it fails as a timeout.
-                throw state.acceptTimedOut
+                throw state.acceptTimedOut && state.droppedFrom === "sendPending"
                   ? new AcceptTimeoutError()
                   : new Error("Lost connection to the chat stream");
               }
-              await sleep(BACKOFF_SECONDS[attempts] * 1000, controller.signal);
+              await sleep(backoffMs(attempts), controller.signal);
               attempts += 1;
               if (!isCurrent()) {
                 return;
@@ -2623,27 +2695,26 @@ export const useGptConversation = (
     [freezeSubmission, postPrompt, queueOnChat]
   );
 
+  const isPendingAsk = useCallback((identity: GptConversationAskIdentity): boolean => {
+    const pending = pendingAskIdentity(viewRef.current);
+    const isOpenChat =
+      identity.historyId === undefined || identity.historyId === historyIdRef.current;
+    return isOpenChat && isSameAsk(pending, identity);
+  }, []);
+
   const answerAsk = useCallback(
     async (response: GptConversationAskResponse): Promise<void> => {
-      const {historyId: namedChat, toolCallId, turnTaskId: namedTurn, ...answer} = response;
-      // The answer must still be for the ask on screen: the open chat's pending ask, by call id
-      // and (when both name one) asking turn. Checked before anything changes, so a stale answer
-      // neither reaches the server nor shows as this chat's error.
-      const asked = pendingAskRef.current;
-      if (
-        (namedChat !== undefined && namedChat !== historyIdRef.current) ||
-        (asked !== undefined && !isSameAsk(asked, {toolCallId, turnTaskId: namedTurn}))
-      ) {
+      const {historyId, occurrence, toolCallId, turnTaskId: namedTurn, ...answer} = response;
+      // The answer must still be for the ask on screen: the open chat's pending ask, by its whole
+      // identity. Checked before anything changes, so a stale answer neither reaches the server
+      // nor shows as this chat's error.
+      if (!isPendingAsk({historyId, occurrence, toolCallId, turnTaskId: namedTurn})) {
         throw new GptConversationError({
           message: "That question is no longer waiting for an answer",
         });
       }
       // The answer names the turn that asked the ask the user saw.
-      const turnTaskId =
-        namedTurn ??
-        (asked?.toolCallId === toolCallId && typeof asked.turnTaskId === "string"
-          ? asked.turnTaskId
-          : undefined);
+      const turnTaskId = namedTurn ?? pendingAskIdentity(viewRef.current)?.turnTaskId;
       submittedRef.current = {answer, toolCallId, ...(turnTaskId ? {turnTaskId} : {})};
       const askResponse = {...answer, toolCallId, ...(turnTaskId ? {turnTaskId} : {})};
       const submission = freezeSubmission();
@@ -2654,7 +2725,7 @@ export const useGptConversation = (
         submission,
       });
     },
-    [freezeSubmission, postPrompt, run]
+    [freezeSubmission, isPendingAsk, postPrompt, run]
   );
 
   const reconnect = useCallback(async (): Promise<void> => {
@@ -2690,13 +2761,12 @@ export const useGptConversation = (
   followVersionRef.current = followVersion;
   const followSavedRef = useRef(options.followSaved);
   followSavedRef.current = options.followSaved;
-  const viewRef = useRef(view);
-  viewRef.current = view;
 
   const reset = useCallback<UseGptConversationResult["reset"]>(
     (nextHistoryId, initial) => {
       releasePrevious();
       runRef.current += 1;
+      chatEpochRef.current += 1;
       // The chat opened now is followed from the version the screen names now. A screen that has
       // not switched its `historyId` yet still names the previous chat's version: the chat's own
       // version then reads as a change and costs one extra read, never a missed turn.
@@ -2760,20 +2830,30 @@ export const useGptConversation = (
       if (!id) {
         return;
       }
+      // The stop goes out only under the account that pressed it, and its outcome shows only
+      // while that chat is still open for that account.
+      const epoch = chatEpochRef.current;
+      const submission = freezeSubmission();
+      const showError = (failure: Error): void => {
+        if (isMountedRef.current && chatEpochRef.current === epoch) {
+          setError(failure);
+        }
+      };
       try {
         const response = await fetch(`${baseUrl}/gpt/histories/${id}/abort`, {
           body: JSON.stringify(scope ? {scope} : {}),
-          headers: await buildHeaders({"Content-Type": "application/json"}),
+          headers: await buildHeaders({"Content-Type": "application/json"}, submission),
           method: "POST",
         });
         if (!response.ok) {
-          setError(new Error(`Abort failed (${response.status})`));
+          void response.body?.cancel().catch(noop);
+          showError(new Error(`Abort failed (${response.status})`));
         }
       } catch (caught) {
-        setError(caught instanceof Error ? caught : new Error(String(caught)));
+        showError(caught instanceof Error ? caught : new Error(String(caught)));
       }
     },
-    [baseUrl, buildHeaders]
+    [baseUrl, buildHeaders, freezeSubmission]
   );
 
   return {
@@ -2781,6 +2861,7 @@ export const useGptConversation = (
     answerAsk,
     bindSend: freezeSubmission,
     error,
+    isPendingAsk,
     isStreaming,
     reconnect,
     reset,

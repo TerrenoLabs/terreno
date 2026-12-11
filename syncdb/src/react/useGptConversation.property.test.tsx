@@ -1,0 +1,820 @@
+/**
+ * Randomized frame-sequence checks of `useGptConversation` against the invariants its transport
+ * and ask handling promise. Each family runs a fixed list of seeds through a seeded PRNG, so a
+ * failure names a seed that reproduces it: `GPT_PROPERTY_SEED=<n> bun test <this file>` runs that
+ * seed alone. The fake server answers by request order from the seed's script, never by time.
+ */
+import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it} from "bun:test";
+import {act, renderHook} from "@testing-library/react-native";
+
+import type {AuthProvider} from "../types";
+import {gptConversationTestHooks} from "./gptConversationTestHooks";
+import {
+  type GptConversationMessage,
+  type GptConversationView,
+  streamingRows,
+  useGptConversation,
+} from "./useGptConversation";
+
+const BASE_URL = "http://api.test";
+const SEND_TIMEOUT_MS = 150;
+const MAX_RECONNECTS = 5;
+const encoder = new TextEncoder();
+// Timers the scenarios use for their own deadlines: a wedged hook fails a check, not the runner.
+const realSetTimeout = globalThis.setTimeout;
+const realSleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    realSetTimeout(resolve, ms);
+  });
+
+/** mulberry32: a small seeded PRNG, so a failing seed replays the same script. */
+const prng = (seed: number): (() => number) => {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+interface Rng {
+  chance: (p: number) => boolean;
+  int: (min: number, max: number) => number;
+  pick: <T>(items: readonly T[]) => T;
+}
+
+const rngOf = (seed: number): Rng => {
+  const next = prng(seed);
+  return {
+    chance: (p) => next() < p,
+    int: (min, max) => min + Math.floor(next() * (max - min + 1)),
+    pick: (items) => items[Math.floor(next() * items.length)] as (typeof items)[number],
+  };
+};
+
+const seedsFor = (base: number, count: number): number[] => {
+  const only = process.env.GPT_PROPERTY_SEED;
+  if (only !== undefined) {
+    return [Number(only)];
+  }
+  return Array.from({length: count}, (_unused, index) => base + index);
+};
+
+const sse = (data: object, id?: string): string =>
+  `${id === undefined ? "" : `id: ${id}\n`}data: ${JSON.stringify(data)}\n\n`;
+
+interface OpenBody {
+  close: () => void;
+  push: (chunk: string) => void;
+  response: Response;
+}
+
+const openBody = (): OpenBody => {
+  let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const body = new ReadableStream<Uint8Array>({
+    start: (c) => {
+      controller = c;
+    },
+  });
+  return {
+    close: () => {
+      try {
+        controller?.close();
+      } catch {
+        // already closed or cancelled
+      }
+    },
+    push: (chunk) => {
+      try {
+        controller?.enqueue(encoder.encode(chunk));
+      } catch {
+        // cancelled by the reader
+      }
+    },
+    response: new Response(body, {headers: {"content-type": "text/event-stream"}, status: 200}),
+  };
+};
+
+const finishedBody = (chunks: string[]): Response => {
+  const body = openBody();
+  for (const chunk of chunks) {
+    body.push(chunk);
+  }
+  body.close();
+  return body.response;
+};
+
+interface Request {
+  at: number;
+  body?: Record<string, unknown>;
+  headers: Record<string, string>;
+  method: string;
+  url: string;
+}
+
+type Route = (request: Request, signal?: AbortSignal) => Promise<Response> | Response;
+
+const originalFetch = globalThis.fetch;
+let requests: Request[] = [];
+
+const installRoute = (route: Route): void => {
+  requests = [];
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    const headers: Record<string, string> = {};
+    new Headers(init?.headers).forEach((value, key) => {
+      headers[key.toLowerCase()] = value;
+    });
+    const request: Request = {
+      at: performance.now(),
+      body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+      headers,
+      method: init?.method ?? "GET",
+      url: String(input),
+    };
+    requests.push(request);
+    return route(request, init?.signal ?? undefined);
+  }) as typeof fetch;
+};
+
+/** A fetch that never answers until its signal aborts, like a connection that hangs. */
+const hang = (signal?: AbortSignal): Promise<Response> =>
+  new Promise((_resolve, reject) => {
+    signal?.addEventListener("abort", () => reject(new Error("aborted")), {once: true});
+  });
+
+const authProvider: AuthProvider = {
+  getToken: async () => "tok-1",
+  getUserId: async () => "u1",
+  onAuthChange: () => () => {},
+};
+
+/** Lets the hook run for `ms` of real time, flushing its state updates. */
+const settle = async (ms: number): Promise<void> => {
+  await act(async () => {
+    await realSleep(ms);
+  });
+};
+
+/** Waits until `isDone` holds or `ms` pass; returns whether it held. */
+const waitUntil = async (isDone: () => boolean, ms: number): Promise<boolean> => {
+  const deadline = performance.now() + ms;
+  while (performance.now() < deadline) {
+    if (isDone()) {
+      return true;
+    }
+    await settle(10);
+  }
+  return isDone();
+};
+
+/** Every row a screen would show, saved rows first, then the reply in flight. */
+const shownRows = (view: GptConversationView | undefined): GptConversationMessage[] =>
+  view ? [...view.messages, ...streamingRows(view)] : [];
+
+/** Seeds that broke an invariant in the running test, with what broke and the script. */
+let broken: string[] = [];
+
+const report = (family: string, seed: number, script: unknown, failures: string[]): void => {
+  if (failures.length > 0) {
+    broken.push(
+      `${family} seed ${seed}: ${failures.join("; ")}\n  script: ${JSON.stringify(script)}`
+    );
+  }
+};
+
+/** Fails with every broken seed of the test, so one run lists them all. */
+const expectNoBrokenSeeds = (): void => {
+  const found = broken;
+  broken = [];
+  expect(found.join("\n")).toBe("");
+};
+
+beforeAll(() => {
+  gptConversationTestHooks.backoffScale = 0.01;
+});
+
+afterAll(() => {
+  gptConversationTestHooks.backoffScale = 1;
+});
+
+beforeEach(() => {
+  requests = [];
+});
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
+
+// ---------------------------------------------------------------------------------------------
+// Family A: one turn's numbered frames over a flaky resume stream.
+// ---------------------------------------------------------------------------------------------
+
+interface TurnFrame {
+  data: Record<string, unknown>;
+  id: string;
+  /** The frame's text token, for text frames: each token must show at most once, in order. */
+  token?: string;
+}
+
+/**
+ * One turn as the server numbers it: each event's frames are `seq`, `seq.1`, ... Calls reuse the
+ * ids `c1` and `c2` across steps; an id is only called again once its last call has a result,
+ * as a provider does.
+ */
+const makeTurn = (rng: Rng): TurnFrame[] => {
+  const frames: TurnFrame[] = [];
+  const open = new Set<string>();
+  const events = rng.int(4, 10);
+  let seq = rng.int(2, 6);
+  for (let event = 0; event < events; event += 1) {
+    seq += rng.int(1, 3);
+    const count = rng.int(1, 2);
+    for (let k = 0; k < count; k += 1) {
+      const id = k === 0 ? String(seq) : `${seq}.${k}`;
+      const free = ["c1", "c2"].filter((callId) => !open.has(callId));
+      const roll = rng.int(0, 9);
+      if (roll < 2 && free.length > 0) {
+        const toolCallId = rng.pick(free);
+        open.add(toolCallId);
+        frames.push({data: {toolCall: {args: {}, toolCallId, toolName: "lookup"}}, id});
+      } else if (roll < 4 && open.size > 0) {
+        const toolCallId = rng.pick([...open]);
+        open.delete(toolCallId);
+        frames.push({
+          data: {toolResult: {result: {ok: id}, toolCallId, toolName: "lookup"}},
+          id,
+        });
+      } else {
+        const token = `<${id}>`;
+        frames.push({data: {text: token}, id, token});
+      }
+    }
+  }
+  for (const toolCallId of open) {
+    seq += 1;
+    frames.push({
+      data: {toolResult: {result: {ok: "end"}, toolCallId, toolName: "lookup"}},
+      id: String(seq),
+    });
+  }
+  seq += 1;
+  frames.push({data: {done: true, historyId: "h1"}, id: String(seq)});
+  return frames;
+};
+
+type ResponsePlan =
+  | {kind: "deliver"; count: number; replay: number}
+  | {kind: "rewind"; count: number}
+  | {kind: "stall"}
+  | {kind: "serverError"}
+  | {kind: "finish"; replay: number};
+
+const makeResponsePlans = (rng: Rng): ResponsePlan[] => {
+  const plans: ResponsePlan[] = [];
+  const length = rng.int(2, 9);
+  for (let index = 0; index < length; index += 1) {
+    const roll = rng.int(0, 9);
+    if (roll < 4) {
+      plans.push({count: rng.int(1, 3), kind: "deliver", replay: rng.int(0, 3)});
+    } else if (roll < 6) {
+      plans.push({count: rng.int(1, 3), kind: "rewind"});
+    } else if (roll < 8) {
+      plans.push({kind: "stall"});
+    } else {
+      plans.push({kind: "serverError"});
+    }
+  }
+  if (rng.chance(0.6)) {
+    plans.push({kind: "finish", replay: rng.int(0, 3)});
+  }
+  return plans;
+};
+
+/** A frame id as a comparable position, as the server numbers frames. */
+const positionOf = (id: string): [number, number] => {
+  const [seq, index] = id.split(".");
+  return [Number(seq), index === undefined ? 0 : Number(index)];
+};
+
+const isAfter = (a: string, b: string): boolean => {
+  const [x, y] = [positionOf(a), positionOf(b)];
+  return x[0] === y[0] ? x[1] > y[1] : x[0] > y[0];
+};
+
+const runReplayScenario = async (seed: number): Promise<void> => {
+  const rng = rngOf(seed);
+  const turn = makeTurn(rng);
+  const plans = makeResponsePlans(rng);
+  const failures: string[] = [];
+  /** The highest frame index the server delivered so far. */
+  let delivered = -1;
+  /** Per stream response: whether it delivered a frame past `delivered`. */
+  const progress: boolean[] = [];
+  const bodies: OpenBody[] = [];
+  let planIndex = 0;
+
+  installRoute((request, signal) => {
+    // A send another scenario let go may still be retrying: it never reaches this turn's stream.
+    if (!request.url.endsWith("/gpt/histories/h1/stream")) {
+      return hang(signal);
+    }
+    const header = request.headers["last-event-id"];
+    const cursor = header === undefined ? -1 : turn.findIndex((item) => item.id === header);
+    // A script that ran out answers with replays only: the hook must give up within its budget.
+    const plan: ResponsePlan = plans[planIndex] ?? {count: 2, kind: "rewind"};
+    planIndex += 1;
+    if (plan.kind === "serverError") {
+      progress.push(false);
+      return new Response("{}", {status: 503});
+    }
+    const body = openBody();
+    bodies.push(body);
+    if (plan.kind === "stall") {
+      progress.push(false);
+      return body.response;
+    }
+    let from = cursor + 1;
+    let to = from;
+    if (plan.kind === "rewind") {
+      // Frames strictly older than the client's cursor, with their own ids.
+      from = Math.max(0, cursor - plan.count);
+      to = Math.max(0, cursor);
+    } else if (plan.kind === "deliver") {
+      from = Math.max(0, cursor + 1 - plan.replay);
+      to = Math.min(turn.length - 1, cursor + 1 + plan.count);
+    } else {
+      from = Math.max(0, cursor + 1 - plan.replay);
+      to = turn.length;
+    }
+    const sent = turn.slice(from, to);
+    const isProgress = sent.some((_item, offset) => from + offset > delivered);
+    delivered = Math.max(delivered, from + sent.length - 1);
+    progress.push(isProgress);
+    for (const item of sent) {
+      body.push(sse(item.data, item.id));
+    }
+    body.close();
+    return body.response;
+  });
+
+  const {result, unmount} = renderHook(() =>
+    useGptConversation({authProvider, baseUrl: BASE_URL, historyId: "h1", sendTimeoutMs: 150})
+  );
+  try {
+    await act(async () => {
+      void result.current.reconnect();
+    });
+    const released = await waitUntil(
+      () => !result.current.isStreaming && requests.length > 0,
+      6000
+    );
+    if (!released) {
+      failures.push(`run still streaming after 6 s (${requests.length} requests)`);
+    }
+    await settle(20);
+
+    // Last-Event-ID never rewinds.
+    let lastHeader: string | undefined;
+    for (const request of requests.filter((item) => item.url.endsWith("/h1/stream"))) {
+      const header = request.headers["last-event-id"];
+      if (header === undefined) {
+        continue;
+      }
+      if (lastHeader !== undefined && isAfter(lastHeader, header)) {
+        failures.push(`Last-Event-ID rewound from ${lastHeader} to ${header}`);
+      }
+      lastHeader = header;
+    }
+
+    // The retry budget resets only on a response that delivered a new frame.
+    let streak = 0;
+    for (const [index, isProgress] of progress.entries()) {
+      streak = isProgress ? 0 : streak + 1;
+      const limit = progress.slice(0, index).some(Boolean) ? MAX_RECONNECTS : MAX_RECONNECTS + 1;
+      if (streak > limit) {
+        failures.push(`${streak} responses in a row without progress were tried (limit ${limit})`);
+        break;
+      }
+    }
+
+    // No text token shows twice, and tokens show in the order the turn sent them.
+    const rows = shownRows(result.current.view);
+    const text = [
+      ...rows.filter((row) => row.type === "assistant").map((row) => String(row.text ?? "")),
+    ].join("");
+    const tokens = text.match(/<[\d.]+>/g) ?? [];
+    const expected = turn.flatMap((item) => (item.token ? [item.token] : []));
+    const seen = new Set<string>();
+    for (const token of tokens) {
+      if (seen.has(token)) {
+        failures.push(`text ${token} shows twice`);
+      }
+      seen.add(token);
+    }
+    const order = tokens.map((token) => expected.indexOf(token));
+    if (order.some((at, index) => index > 0 && at < (order[index - 1] ?? -1))) {
+      failures.push(`text out of order: ${tokens.join("")}`);
+    }
+
+    // Each tool call and result shows once.
+    const deliveredFrames = turn.slice(0, delivered + 1);
+    const callCount = deliveredFrames.filter((item) => item.data.toolCall).length;
+    const resultCount = deliveredFrames.filter((item) => item.data.toolResult).length;
+    const shownCalls = rows.filter((row) => row.type === "tool-call").length;
+    const shownResults = rows.filter((row) => row.type === "tool-result").length;
+    if (shownCalls > callCount) {
+      failures.push(`${shownCalls} tool calls shown for ${callCount} sent`);
+    }
+    if (shownResults > resultCount + callCount) {
+      failures.push(`${shownResults} tool results shown for ${resultCount} sent`);
+    }
+  } finally {
+    unmount();
+    for (const body of bodies) {
+      body.close();
+    }
+  }
+  report("replay", seed, {plans, turn: turn.map((item) => item.id)}, failures);
+};
+
+// ---------------------------------------------------------------------------------------------
+// Family B: sends in two chats while chat A's sends and abort stall.
+// ---------------------------------------------------------------------------------------------
+
+type StallKind = "hang" | "headersOnly" | "serverError";
+
+interface TwoChatScript {
+  aAbort: "none" | "lateError" | "lateFailure";
+  aSends: number;
+  aStall: StallKind;
+  switchBeforeAbortSettles: boolean;
+}
+
+const makeTwoChatScript = (rng: Rng): TwoChatScript => ({
+  aAbort: rng.pick(["none", "lateError", "lateFailure"] as const),
+  aSends: rng.int(2, 3),
+  aStall: rng.pick(["hang", "headersOnly", "serverError"] as const),
+  switchBeforeAbortSettles: rng.chance(0.8),
+});
+
+const runTwoChatScenario = async (seed: number): Promise<void> => {
+  const rng = rngOf(seed);
+  const script = makeTwoChatScript(rng);
+  const failures: string[] = [];
+  const bodies: OpenBody[] = [];
+  let settleAbort: () => void = () => {};
+  const abortSettled = new Promise<void>((resolve) => {
+    settleAbort = resolve;
+  });
+
+  installRoute(async (request, signal) => {
+    if (request.url.endsWith("/gpt/histories/hA/abort")) {
+      await abortSettled;
+      if (script.aAbort === "lateFailure") {
+        throw new Error("network down");
+      }
+      return new Response("{}", {status: 500});
+    }
+    if (request.url.endsWith("/gpt/prompt") && request.body?.historyId === "hA") {
+      if (script.aStall === "hang") {
+        return hang(signal);
+      }
+      if (script.aStall === "serverError") {
+        return new Response("{}", {status: 503});
+      }
+      const body = openBody();
+      bodies.push(body);
+      return body.response;
+    }
+    if (request.url.endsWith("/gpt/prompt") && request.body?.historyId === "hB") {
+      const requestId = request.headers["x-request-id"];
+      return finishedBody([
+        sse({historyId: "hB", requestId, started: true, streamId: "tb"}, "1"),
+        sse(
+          {
+            view: {
+              historyId: "hB",
+              messages: [
+                {text: "to b", type: "user"},
+                {text: "b reply", type: "assistant"},
+              ],
+              queued: 0,
+              status: "idle",
+            },
+          },
+          "1.1"
+        ),
+        sse({done: true, historyId: "hB"}, "2"),
+      ]);
+    }
+    if (request.url.includes("/gpt/histories/hA")) {
+      return new Response("{}", {status: 404});
+    }
+    return hang(signal);
+  });
+
+  const {result, rerender, unmount} = renderHook(
+    ({historyId}: {historyId: string}) =>
+      useGptConversation({authProvider, baseUrl: BASE_URL, historyId, sendTimeoutMs: 150}),
+    {initialProps: {historyId: "hA"}}
+  );
+  try {
+    for (let index = 0; index < script.aSends; index += 1) {
+      await act(async () => {
+        void result.current.send({prompt: `to a ${index}`}).catch(() => {});
+      });
+      await settle(5);
+    }
+    if (script.aAbort !== "none") {
+      await act(async () => {
+        void result.current.abort();
+      });
+    }
+    if (!script.switchBeforeAbortSettles) {
+      settleAbort();
+      await settle(20);
+    }
+    rerender({historyId: "hB"});
+    await settle(5);
+    const sentAt = performance.now();
+    await act(async () => {
+      void result.current.send({prompt: "to b"}).catch(() => {});
+    });
+    settleAbort();
+    const isIssued = await waitUntil(
+      () => requests.some((request) => request.body?.historyId === "hB"),
+      1000
+    );
+    const issue = requests.find((request) => request.body?.historyId === "hB");
+    if (!isIssued || !issue) {
+      failures.push("chat B's send never went out while chat A's sends stalled");
+    } else if (issue.at - sentAt > 100) {
+      failures.push(`chat B's send waited ${Math.round(issue.at - sentAt)} ms on chat A`);
+    }
+    await waitUntil(() => !result.current.isStreaming, 2000);
+    await settle(SEND_TIMEOUT_MS * 2);
+    if (result.current.error) {
+      failures.push(`chat B shows an error from chat A: ${result.current.error.message}`);
+    }
+    if (result.current.view && result.current.view.historyId !== "hB") {
+      failures.push(`the open view names ${result.current.view.historyId}, not hB`);
+    }
+    const leaked = shownRows(result.current.view).filter((row) =>
+      String(row.text ?? "").startsWith("to a")
+    );
+    if (leaked.length > 0) {
+      failures.push("chat A's prompt shows in chat B");
+    }
+  } finally {
+    unmount();
+    for (const body of bodies) {
+      body.close();
+    }
+  }
+  report("twoChats", seed, script, failures);
+};
+
+// ---------------------------------------------------------------------------------------------
+// Family C: answers and resolutions of asks whose call ids repeat across turns and steps.
+// ---------------------------------------------------------------------------------------------
+
+interface AskRow extends GptConversationMessage {
+  ask?: {kind: string; status: string};
+  toolCallId?: string;
+}
+
+interface AskScript {
+  messages: AskRow[];
+  pending?: {occurrence: number; toolCallId: string; turnTaskId: string};
+  resolution: {toolCallId: string; turnTaskId?: string};
+  submission: {
+    historyId: string;
+    occurrence: number;
+    toolCallId: string;
+    turnTaskId: string;
+  };
+}
+
+/**
+ * A transcript of turns whose calls reuse the ids `c1` and `c2`. A user prompt starts a turn, and
+ * so does an answered ask (the answer runs as its own turn), so each ask's identity is its call
+ * id, its turn and which call with that id in its turn it is.
+ */
+const makeAskScript = (rng: Rng): AskScript => {
+  const messages: AskRow[] = [];
+  const prompts = rng.int(1, 3);
+  let pending: AskScript["pending"];
+  const occurrences: Array<{occurrence: number; toolCallId: string; turnTaskId: string}> = [];
+  let turn = -1;
+  let turnStart = 0;
+  const startTurn = (): void => {
+    turn += 1;
+    turnStart = messages.length;
+  };
+  for (let prompt = 0; prompt < prompts; prompt += 1) {
+    messages.push({text: `prompt ${prompt}`, type: "user"});
+    startTurn();
+    const steps = rng.int(1, 3);
+    for (let step = 0; step < steps; step += 1) {
+      const toolCallId = rng.pick(["c1", "c2"]);
+      const isLast = prompt === prompts - 1 && step === steps - 1;
+      const isAsk = rng.chance(0.6) || isLast;
+      const isPending = isLast && rng.chance(0.75);
+      messages.push({
+        args: {},
+        ...(isAsk ? {ask: {kind: "confirm", status: isPending ? "pending" : "answered"}} : {}),
+        toolCallId,
+        toolName: isAsk ? "ask_confirm" : "lookup",
+        type: "tool-call",
+      });
+      const occurrence = messages
+        .slice(turnStart)
+        .filter((row) => row.type === "tool-call" && row.toolCallId === toolCallId).length;
+      const turnTaskId = `t${turn}`;
+      occurrences.push({occurrence, toolCallId, turnTaskId});
+      if (isPending) {
+        pending = {occurrence, toolCallId, turnTaskId};
+        continue;
+      }
+      messages.push({
+        result: isAsk ? {action: "submit"} : {ok: true},
+        toolCallId,
+        toolName: isAsk ? "ask_confirm" : "lookup",
+        type: "tool-result",
+      });
+      if (isAsk) {
+        startTurn();
+      }
+    }
+  }
+  const stale = rng.pick(occurrences);
+  const submission = rng.pick([
+    {...(pending ?? stale), historyId: "h1"},
+    {...(pending ?? stale), historyId: "h2"},
+    {...stale, historyId: "h1"},
+    {...(pending ?? stale), historyId: "h1", turnTaskId: "t9"},
+    {...(pending ?? stale), historyId: "h1", occurrence: (pending ?? stale).occurrence + 1},
+  ]);
+  const resolution = rng.pick([
+    {toolCallId: pending?.toolCallId ?? "c1", turnTaskId: pending?.turnTaskId},
+    {toolCallId: "c1"},
+    {toolCallId: "c2", turnTaskId: "t9"},
+  ]);
+  return {messages, pending, resolution, submission};
+};
+
+const isPendingIdentity = (script: AskScript): boolean =>
+  script.pending !== undefined &&
+  script.submission.historyId === "h1" &&
+  script.submission.toolCallId === script.pending.toolCallId &&
+  script.submission.turnTaskId === script.pending.turnTaskId &&
+  script.submission.occurrence === script.pending.occurrence;
+
+const runAskScenario = async (seed: number): Promise<void> => {
+  const rng = rngOf(seed);
+  const script = makeAskScript(rng);
+  const failures: string[] = [];
+  const doneStream = (): Response => finishedBody([sse({done: true, historyId: "h1"}, "50")]);
+  installRoute((request) => {
+    if (request.url.endsWith("/gpt/prompt")) {
+      return finishedBody([
+        sse({historyId: "h1", requestId: request.headers["x-request-id"], started: true}, "40"),
+        sse({done: true, historyId: "h1"}, "41"),
+      ]);
+    }
+    if (request.url.endsWith("/gpt/histories/h1/stream")) {
+      return finishedBody([
+        sse({askResolved: {action: "submit", ...script.resolution}}),
+        sse({done: true, historyId: "h1"}),
+      ]);
+    }
+    if (request.url.includes("/gpt/histories/h1")) {
+      return new Response("{}", {status: 404});
+    }
+    return doneStream();
+  });
+
+  const {result, unmount} = renderHook(() =>
+    useGptConversation({authProvider, baseUrl: BASE_URL, historyId: "h1", sendTimeoutMs: 150})
+  );
+  try {
+    await act(async () => {
+      result.current.reset("h1", {
+        messages: script.messages,
+        ...(script.pending
+          ? {
+              pendingAsk: {
+                toolCallId: script.pending.toolCallId,
+                turnTaskId: script.pending.turnTaskId,
+              },
+            }
+          : {}),
+      });
+    });
+    const {occurrence, ...identity} = script.submission;
+    await act(async () => {
+      await result.current
+        .answerAsk({action: "submit", ...identity, ...{occurrence}})
+        .catch(() => {});
+    });
+    await settle(20);
+    const posted = requests.some(
+      (request) => request.url.endsWith("/gpt/prompt") && request.body?.historyId === "h1"
+    );
+    if (posted !== isPendingIdentity(script)) {
+      failures.push(
+        posted
+          ? "an answer posted for an ask that is not the pending one"
+          : "the pending ask's own answer did not post"
+      );
+    }
+
+    // A resolution changes only the pending ask's own row.
+    await act(async () => {
+      result.current.reset("h1", {
+        messages: script.messages,
+        ...(script.pending
+          ? {
+              pendingAsk: {
+                toolCallId: script.pending.toolCallId,
+                turnTaskId: script.pending.turnTaskId,
+              },
+            }
+          : {}),
+      });
+    });
+    requests = [];
+    await act(async () => {
+      await result.current.reconnect();
+    });
+    await settle(20);
+    const after = (result.current.view?.messages ?? []) as AskRow[];
+    const pendingIndex = script.messages.reduce(
+      (found, row, index) => (row.ask?.status === "pending" ? index : found),
+      -1
+    );
+    const isPendingResolution =
+      script.pending !== undefined &&
+      script.resolution.toolCallId === script.pending.toolCallId &&
+      (script.resolution.turnTaskId === undefined ||
+        script.resolution.turnTaskId === script.pending.turnTaskId);
+    let afterIndex = 0;
+    for (const [index, row] of script.messages.entries()) {
+      const shown = after[afterIndex];
+      afterIndex += 1;
+      if (!shown) {
+        failures.push(`row ${index} disappeared`);
+        break;
+      }
+      if (row.ask === undefined && shown.ask !== undefined) {
+        failures.push(`row ${index} (${row.toolName}) was relabelled as an ask`);
+      }
+      if (index !== pendingIndex && row.ask && shown.ask?.status !== row.ask.status) {
+        failures.push(`ask row ${index} changed from ${row.ask.status} to ${shown.ask?.status}`);
+      }
+      if (index === pendingIndex && isPendingResolution) {
+        // Its result row follows it.
+        afterIndex += 1;
+      }
+    }
+    if (!isPendingResolution && after.length !== script.messages.length) {
+      failures.push(
+        `a resolution of no pending ask added ${after.length - script.messages.length} rows`
+      );
+    }
+  } finally {
+    unmount();
+  }
+  report("asks", seed, script, failures);
+};
+
+describe("useGptConversation frame-sequence properties", () => {
+  it("replays, rewinds, stalls and server errors never duplicate text, rewind the cursor, or retry past the budget", async () => {
+    for (const seed of seedsFor(1000, 14)) {
+      await runReplayScenario(seed);
+    }
+    expectNoBrokenSeeds();
+  }, 120_000);
+
+  it("a chat's stalled sends and abort never hold or write to another chat", async () => {
+    for (const seed of seedsFor(2000, 8)) {
+      await runTwoChatScenario(seed);
+    }
+    expectNoBrokenSeeds();
+  }, 120_000);
+
+  it("an answer posts only for the pending ask, and a resolution changes only its own row", async () => {
+    for (const seed of seedsFor(3000, 24)) {
+      await runAskScenario(seed);
+    }
+    expectNoBrokenSeeds();
+  }, 60_000);
+
+  it("the PRNG replays a seed", () => {
+    const a = rngOf(7);
+    const b = rngOf(7);
+    expect([a.int(0, 100), a.int(0, 100)]).toEqual([b.int(0, 100), b.int(0, 100)]);
+  });
+});

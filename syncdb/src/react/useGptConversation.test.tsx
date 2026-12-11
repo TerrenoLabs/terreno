@@ -2,6 +2,7 @@ import {afterEach, beforeEach, describe, expect, it} from "bun:test";
 import {act, renderHook, waitFor} from "@testing-library/react-native";
 
 import type {AuthProvider} from "../types";
+import {gptConversationTestHooks} from "./gptConversationTestHooks";
 import {
   GptConversationError,
   type GptConversationFollowSaved,
@@ -160,6 +161,28 @@ const authProvider: AuthProvider = {
 const renderConversation = (...args: [historyId?: string | undefined]) => {
   const historyId = args.length === 0 ? "h1" : args[0];
   return renderHook(() => useGptConversation({authProvider, baseUrl: BASE_URL, historyId}));
+};
+
+/** Opens chat h1 waiting on the ask `toolCallId`, as a screen holding its saved history does. */
+const openPendingAsk = async (
+  result: {current: ReturnType<typeof useGptConversation>},
+  toolCallId: string
+): Promise<void> => {
+  await act(async () => {
+    result.current.reset("h1", {
+      messages: [
+        {text: "Plan it", type: "user"},
+        {
+          args: {},
+          ask: {kind: "confirm", status: "pending"},
+          toolCallId,
+          toolName: "ask_confirm",
+          type: "tool-call",
+        },
+      ],
+      pendingAsk: {toolCallId},
+    });
+  });
 };
 
 describe("useGptConversation", () => {
@@ -757,6 +780,7 @@ describe("useGptConversation", () => {
       fixedStream([frame({askResolved: {action: "accept", toolCallId: "t1"}}), frame({done: true})])
     );
     const {result} = renderConversation();
+    await openPendingAsk(result, "t1");
 
     await act(async () => {
       void result.current.answerAsk({action: "accept", toolCallId: "t1"});
@@ -1004,10 +1028,10 @@ describe("useGptConversation", () => {
               status: "idle",
             },
           },
-          3
+          3.1
         )
       );
-      stream.handle?.push(frame({done: true, historyId: "h1"}, 3));
+      stream.handle?.push(frame({done: true, historyId: "h1"}, 3.2));
       stream.handle?.close();
     });
 
@@ -1540,6 +1564,7 @@ describe("useGptConversation", () => {
   it("answerAsk sends the response to /gpt/prompt for the history", async () => {
     responses.push(fixedStream([frame({done: true})]));
     const {result} = renderConversation();
+    await openPendingAsk(result, "ask-1");
     const response = {action: "accept", toolCallId: "ask-1"};
 
     await act(async () => {
@@ -1708,7 +1733,7 @@ describe("useGptConversation", () => {
         fixedStream([
           frame({askResolved: {action: "accept", toolCallId: "call_plan"}}, 7),
           frame({error: "The model is unavailable"}, 9),
-          frame({ask: ASK, historyId: "h1"}, 9),
+          frame({ask: ASK, historyId: "h1"}, 9.1),
           frame(
             {
               view: {
@@ -1719,12 +1744,13 @@ describe("useGptConversation", () => {
                 status: "idle",
               },
             },
-            9
+            9.2
           ),
-          frame({done: true, historyId: "h1", pendingAsk: {toolCallId: "call_plan"}}, 9),
+          frame({done: true, historyId: "h1", pendingAsk: {toolCallId: "call_plan"}}, 9.3),
         ])
       );
       const {result} = renderConversation();
+      await openPendingAsk(result, "call_plan");
 
       await act(async () => {
         await result.current.answerAsk({action: "accept", toolCallId: "call_plan"} as never);
@@ -1747,6 +1773,7 @@ describe("useGptConversation", () => {
         ])
       );
       const {result} = renderConversation();
+      await openPendingAsk(result, "call_plan");
 
       await act(async () => {
         await result.current.answerAsk({action: "accept", toolCallId: "call_plan"} as never);
@@ -1770,9 +1797,9 @@ describe("useGptConversation", () => {
               status: "idle",
             },
           },
-          9
+          9.1
         ),
-        frame({done: true, historyId: "h1", pendingAsk: {toolCallId: "call_plan"}}, 9),
+        frame({done: true, historyId: "h1", pendingAsk: {toolCallId: "call_plan"}}, 9.2),
       ]);
 
     it("resumes the stream that closes after the error frame, and shows the restored ask", async () => {
@@ -1785,6 +1812,7 @@ describe("useGptConversation", () => {
         restoredTail()
       );
       const {result} = renderConversation();
+      await openPendingAsk(result, "call_plan");
 
       await act(async () => {
         void result.current.answerAsk({action: "accept", toolCallId: "call_plan"} as never);
@@ -1825,6 +1853,7 @@ describe("useGptConversation", () => {
         restoredTail()
       );
       const {result} = renderConversation();
+      await openPendingAsk(result, "call_plan");
 
       await act(async () => {
         void result.current.answerAsk({action: "accept", toolCallId: "call_plan"} as never);
@@ -1844,6 +1873,7 @@ describe("useGptConversation", () => {
     it("resumes rather than sends the answer again after an error frame with no started frame", async () => {
       responses.push(fixedStream([frame({error: "The model is unavailable"}, 8)]), restoredTail());
       const {result} = renderConversation();
+      await openPendingAsk(result, "call_plan");
 
       await act(async () => {
         void result.current.answerAsk({action: "accept", toolCallId: "call_plan"} as never);
@@ -3360,6 +3390,7 @@ describe("useGptConversation", () => {
         ])
       );
       const {result} = renderConversation();
+      await openPendingAsk(result, "t1");
 
       let rejection: unknown;
       await act(async () => {
@@ -3785,8 +3816,8 @@ describe("useGptConversation", () => {
                 status: "busy",
                 streaming: {media: [{image}], text: "A cat", toolCalls: []},
               },
-            },
-            2
+            }
+            // A reconnect's first view is unnumbered: it folds in the frames up to the cursor.
           )
         );
       });
@@ -5207,5 +5238,323 @@ describe("useGptConversation", () => {
       expect(result.current.error).toBeUndefined();
       expect(isShownInChat(failure)).toBe(false);
     }, 10000);
+  });
+  describe("review round 16", () => {
+    beforeEach(() => {
+      gptConversationTestHooks.backoffScale = 0.01;
+    });
+    afterEach(() => {
+      gptConversationTestHooks.backoffScale = 1;
+    });
+
+    const renderFast = (historyId = "h1") =>
+      renderHook(
+        ({id}: {id: string}) =>
+          useGptConversation({authProvider, baseUrl: BASE_URL, historyId: id, sendTimeoutMs: 100}),
+        {initialProps: {id: historyId}}
+      );
+
+    it("retries a reconnect whose stream opens and sends no frame, then lets it go", async () => {
+      for (let index = 0; index < 6; index += 1) {
+        responses.push(openStream());
+      }
+      const {result} = renderFast();
+
+      await act(async () => {
+        void result.current.reconnect();
+      });
+
+      await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+      expect(calls).toHaveLength(6);
+      expect(result.current.error?.message).toBe("Lost connection to the chat stream");
+    });
+
+    it("drops numbered frames at or before its cursor, so replays neither repeat text nor rewind", async () => {
+      const second = openStream();
+      responses.push(
+        fixedStream([frame({text: "Hel"}, 2), frame({text: "lo"}, 3)]),
+        second,
+        fixedStream([frame({text: "!"}, 4), frame({done: true}, 5)])
+      );
+      const {result} = renderFast();
+
+      await act(async () => {
+        void result.current.reconnect();
+      });
+      await waitFor(() => expect(calls).toHaveLength(2), {timeout: 2000});
+      expect(calls[1].headers["last-event-id"]).toBe("3");
+      await act(async () => {
+        second.handle?.push(frame({text: "lo"}, 3));
+        second.handle?.push(frame({text: "Hel"}, 2));
+        second.handle?.close();
+      });
+      await waitFor(() => expect(calls).toHaveLength(3), {timeout: 2000});
+      // The replay made no progress and moved no cursor.
+      expect(calls[2].headers["last-event-id"]).toBe("3");
+      await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 2000});
+      const text = result.current.view?.messages
+        .filter((row) => row.type === "assistant")
+        .map((row) => row.text)
+        .join("");
+      expect(text).toBe("Hello!");
+    });
+
+    it("ends a stream on a {done} the server resends under the client's own cursor", async () => {
+      responses.push(
+        fixedStream([frame({text: "Hi"}, 4)]),
+        fixedStream([frame({done: true, historyId: "h1"}, 4)])
+      );
+      const {result} = renderFast();
+
+      await act(async () => {
+        void result.current.reconnect();
+      });
+
+      await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 2000});
+      expect(calls).toHaveLength(2);
+      expect(result.current.error).toBeUndefined();
+    });
+
+    it("posts another chat's send at once while this chat's sends wait on an acknowledgement", async () => {
+      const fake = globalThis.fetch;
+      // Chat h1's sends hang (each try times out and goes out again); chat h2's answers at once.
+      globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        if (body?.historyId === "h1") {
+          calls.push({
+            body,
+            headers: {},
+            method: "POST",
+            signalAborted: false,
+            url: String(input),
+          });
+          return new Promise<Response>(() => {});
+        }
+        responses.push(
+          fixedStream([
+            frame({historyId: "h2", requestId: REQUEST_ID, started: true}, 1),
+            frame({done: true}, 2),
+          ])
+        );
+        return fake(input as RequestInfo, init);
+      }) as typeof fetch;
+      const {rerender, result} = renderFast();
+      await act(async () => {
+        void result.current.send({prompt: "a first"}).catch(() => {});
+      });
+      await act(async () => {
+        void result.current.send({prompt: "a second"}).catch(() => {});
+      });
+
+      rerender({id: "h2"});
+      const sentAt = performance.now();
+      await act(async () => {
+        void result.current.send({prompt: "b only"}).catch(() => {});
+      });
+
+      await waitFor(() => expect(calls.some((call) => call.body?.prompt === "b only")).toBe(true), {
+        timeout: 1000,
+      });
+      const posted = calls.find((call) => call.body?.prompt === "b only");
+      expect(performance.now() - sentAt).toBeLessThan(500);
+      expect(posted?.body?.historyId).toBe("h2");
+    });
+
+    it("drops a stop's late failure once its chat is no longer open", async () => {
+      let failAbort: () => void = () => {};
+      responses.push({
+        response: new Promise<Response>((_resolve, reject) => {
+          failAbort = () => reject(new TypeError("network error"));
+        }) as unknown as Response,
+      });
+      const {rerender, result} = renderFast();
+      await act(async () => {
+        void result.current.abort();
+      });
+      expect(calls[0].url).toBe(`${BASE_URL}/gpt/histories/h1/abort`);
+
+      rerender({id: "h2"});
+      await act(async () => {
+        failAbort();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+      expect(result.current.error).toBeUndefined();
+    });
+
+    it("still shows a stop's failure while its chat is open", async () => {
+      responses.push(jsonResponse(500));
+      const {result} = renderFast();
+
+      await act(async () => {
+        await result.current.abort();
+      });
+
+      expect(result.current.error?.message).toBe("Abort failed (500)");
+    });
+
+    it("keeps a reply whose resumes ran out in flight, never among the saved rows", async () => {
+      responses.push(fixedStream([frame({text: "Part"}, 1)]));
+      for (let index = 0; index < 5; index += 1) {
+        responses.push(fixedStream([]));
+      }
+      const {result} = renderFast();
+      await act(async () => {
+        result.current.reset("h1", {messages: [{text: "hi", type: "user"}]});
+      });
+
+      await act(async () => {
+        void result.current.reconnect();
+      });
+
+      await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+      expect(result.current.error?.message).toBe("Lost connection to the chat stream");
+      const view = result.current.view;
+      expect(view?.messages).toEqual([{text: "hi", type: "user"}]);
+      expect(view ? streamingRows(view).map((row) => row.text) : []).toEqual(["Part"]);
+    });
+
+    it("refuses an answer when no ask is pending, before sending anything", async () => {
+      const {result} = renderFast();
+      await act(async () => {
+        result.current.reset("h1", {messages: [{text: "hi", type: "user"}]});
+      });
+
+      let failure: unknown;
+      await act(async () => {
+        await result.current
+          .answerAsk({action: "accept", historyId: "h1", toolCallId: "a1"})
+          .catch((caught: unknown) => {
+            failure = caught;
+          });
+      });
+
+      expect(failure).toBeInstanceOf(GptConversationError);
+      expect(calls).toHaveLength(0);
+      expect(result.current.isPendingAsk({historyId: "h1", toolCallId: "a1"})).toBe(false);
+    });
+
+    it("refuses an answer to an earlier occurrence of the pending ask's call id in its turn", async () => {
+      const {result} = renderFast();
+      const ask = (status: string): GptConversationMessage => ({
+        args: {},
+        ask: {kind: "confirm", status},
+        toolCallId: "a1",
+        toolName: "ask_confirm",
+        type: "tool-call",
+      });
+      await act(async () => {
+        result.current.reset("h1", {
+          messages: [
+            {text: "hi", type: "user"},
+            {args: {}, toolCallId: "a1", toolName: "lookup", type: "tool-call"},
+            {result: {}, toolCallId: "a1", toolName: "lookup", type: "tool-result"},
+            ask("pending"),
+          ],
+          pendingAsk: {toolCallId: "a1", turnTaskId: "t1"},
+        });
+      });
+
+      expect(
+        result.current.isPendingAsk({
+          historyId: "h1",
+          occurrence: 1,
+          toolCallId: "a1",
+          turnTaskId: "t1",
+        })
+      ).toBe(false);
+      expect(
+        result.current.isPendingAsk({
+          historyId: "h1",
+          occurrence: 2,
+          toolCallId: "a1",
+          turnTaskId: "t1",
+        })
+      ).toBe(true);
+      let failure: unknown;
+      await act(async () => {
+        await result.current
+          .answerAsk({
+            action: "accept",
+            historyId: "h1",
+            occurrence: 1,
+            toolCallId: "a1",
+            turnTaskId: "t1",
+          })
+          .catch((caught: unknown) => {
+            failure = caught;
+          });
+      });
+      expect(failure).toBeInstanceOf(GptConversationError);
+      expect(calls).toHaveLength(0);
+    });
+
+    it("sends the pending ask's answer without its occurrence in the body", async () => {
+      responses.push(fixedStream([frame({done: true})]));
+      const {result} = renderFast();
+      await openPendingAsk(result, "a1");
+
+      await act(async () => {
+        await result.current.answerAsk({
+          action: "accept",
+          historyId: "h1",
+          occurrence: 1,
+          toolCallId: "a1",
+        });
+      });
+
+      expect(calls[0].body?.askResponse).toEqual({action: "accept", toolCallId: "a1"});
+    });
+
+    it("leaves the transcript alone when a resolution names no pending ask", async () => {
+      responses.push(
+        fixedStream([
+          frame({askResolved: {action: "accept", toolCallId: "a1"}}),
+          frame({done: true}),
+        ])
+      );
+      const {result} = renderFast();
+      const messages: GptConversationMessage[] = [
+        {text: "hi", type: "user"},
+        {args: {}, toolCallId: "a1", toolName: "lookup", type: "tool-call"},
+        {result: {}, toolCallId: "a1", toolName: "lookup", type: "tool-result"},
+      ];
+      await act(async () => {
+        result.current.reset("h1", {messages});
+      });
+
+      await act(async () => {
+        await result.current.reconnect();
+      });
+
+      expect(result.current.view?.messages).toEqual(messages);
+    });
+
+    it("leaves the pending ask alone when a resolution names another turn's ask", async () => {
+      responses.push(
+        fixedStream([
+          frame({askResolved: {action: "accept", toolCallId: "a1", turnTaskId: "t0"}}),
+          frame({done: true}),
+        ])
+      );
+      const {result} = renderFast();
+      await openPendingAsk(result, "a1");
+      await act(async () => {
+        result.current.reset("h1", {
+          messages: result.current.view?.messages ?? [],
+          pendingAsk: {toolCallId: "a1", turnTaskId: "t1"},
+        });
+      });
+
+      await act(async () => {
+        await result.current.reconnect();
+      });
+
+      expect(result.current.view?.messages.at(-1)?.ask).toEqual({
+        kind: "confirm",
+        status: "pending",
+      });
+      expect(result.current.view?.messages).toHaveLength(2);
+    });
   });
 });

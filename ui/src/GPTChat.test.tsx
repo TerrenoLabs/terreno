@@ -1459,6 +1459,40 @@ describe("GPTChat asks", () => {
       assert.isNull(queryByTestId("gpt-tool-call_notes"));
     });
 
+    it("shows an approved tool's own result after its approval ask's answer", () => {
+      const {getByTestId} = renderChat({
+        currentMessages: [
+          userMessage,
+          {
+            ask: {
+              input: {prompt: "Archive 12 chats?"},
+              kind: "confirm",
+              status: "answered",
+              toolCallId: "call_archive",
+            } as ChatAsk,
+            content: "Tool call: archive",
+            role: "tool-call",
+            toolCall: {args: {}, toolCallId: "call_archive", toolName: "archive"},
+          },
+          {
+            content: "",
+            role: "tool-result",
+            toolResult: {
+              result: {action: "accept", content: {confirmed: true}},
+              toolCallId: "call_archive",
+              toolName: "archive",
+            },
+          },
+          {
+            content: "",
+            role: "tool-result",
+            toolResult: {result: {archived: 12}, toolCallId: "call_archive", toolName: "archive"},
+          },
+        ],
+      });
+      assert.isOk(getByTestId("gpt-tool-call_archive"));
+    });
+
     it("summarizes an answered files ask from the stored metadata", () => {
       const {getByText} = renderChat({
         currentMessages: [

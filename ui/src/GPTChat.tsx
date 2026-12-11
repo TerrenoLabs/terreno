@@ -1527,8 +1527,13 @@ const MessageList = memo(
     uiBlocks,
   }: MessageListProps): React.ReactElement => {
     const pairs = pairToolRows(currentMessages);
-    const askCallIds = new Set(
-      currentMessages.flatMap((message) => (message.ask ? [message.ask.toolCallId] : []))
+    // Asks with no result paired to their row: an unpaired result with that id is the ask's own
+    // answer (a host that trims or reorders rows). An approved tool's result, which follows an
+    // ask that already has its answer, still shows.
+    const unansweredAskIds = new Set(
+      currentMessages.flatMap((message, index) =>
+        message.ask && !pairs.resultOfCall.has(index) ? [message.ask.toolCallId] : []
+      )
     );
     const resultOf = (callIndex: number): GPTChatMessage | undefined => {
       const resultIndex = pairs.resultOfCall.get(callIndex);
@@ -1579,10 +1584,10 @@ const MessageList = memo(
           }
           if (message.role === "tool-result" && message.toolResult) {
             // A paired result shows on its call's row, and an ask's result is its card's summary
-            // even when no call row pairs it (a host that trims or reorders rows).
+            // even when no call row before it pairs it.
             if (
               pairs.callOfResult.has(sourceIndex) ||
-              askCallIds.has(message.toolResult.toolCallId)
+              unansweredAskIds.has(message.toolResult.toolCallId)
             ) {
               return null;
             }

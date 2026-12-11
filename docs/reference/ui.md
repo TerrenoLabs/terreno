@@ -962,7 +962,8 @@ the ask's `tool-call` message and pass `onAskSubmit`:
 | `resolveAskFiles` | `AskFilesResolver` | Turns the files picked for a `files` ask into the refs its answer sends. Defaults to `resolveAskFilesAsDataUrls`. Pass an uploader to send `{fileId}` refs; see [Accept uploads with or without GCS](../how-to/agent-ui-asks.md#accept-uploads-with-or-without-gcs). |
 
 - The ask's `tool-result` message stays in `currentMessages` but is not shown, even when no call
-  row before it pairs it (a host that trims or reorders rows). Keep it: message indexes must match
+  row before it pairs it (a host that trims or reorders rows) while the ask has no answer row of
+  its own. An approved host tool's result after its approval ask's answer still shows. Keep it: message indexes must match
   the stored `prompts` rows that ratings use. When `ask.response` is unset, the card reads the
   answer from that message.
 - An ask card is keyed by its chat, asking turn, call id and row, so another chat's ask, or a

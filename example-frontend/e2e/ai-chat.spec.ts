@@ -1156,9 +1156,10 @@ test.describe("AI chat history", () => {
       await page.getByTestId("gpt-submit").click();
       await expect(page.getByTestId("gpt-queue-item-0")).toBeVisible();
 
-      // The resume fails, so the reply did not finish well: the queue holds instead of sending.
+      // Every try of the resume fails (a 5xx is retried within the hook's budget, about 15 s),
+      // so the reply did not finish well: the queue holds instead of sending.
       releaseResume();
-      await expect(page.getByTestId("gpt-submit")).toHaveAccessibleName("Send");
+      await expect(page.getByTestId("gpt-submit")).toHaveAccessibleName("Send", {timeout: 30_000});
       await expect(page.getByTestId("gpt-queue-held")).toBeVisible();
       await expect(page.getByTestId("gpt-queue-item-0")).toBeVisible();
       expect(gpt.requests).toHaveLength(0);

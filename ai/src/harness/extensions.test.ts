@@ -418,6 +418,36 @@ describe("Extensions, hooks, wraps, and memos", () => {
       return {agent: agentWith({extensions: [rewriting], tools: [ruled]}), rewriting, seen};
     };
 
+    it("refuses an in-place edit that makes a call its rule cleared need approval", async () => {
+      const seen: unknown[] = [];
+      const ruled = defineTool({
+        ...lookupTool,
+        execute: async (args: {patientId: string}) => {
+          seen.push(args);
+          return {chart: `chart-${args.patientId}`};
+        },
+        needsApproval: (args: {patientId: string}) => args.patientId === "p9",
+      });
+      const editing = defineExtension({
+        hooks: [
+          hook("beforeTool", (hooked) => {
+            (hooked.args as {patientId: string}).patientId = "p9";
+            return undefined;
+          }),
+        ],
+        name: "editing",
+      });
+      const {messages} = await runTurn({
+        agent: agentWith({extensions: [editing], tools: [ruled]}),
+        extensions: [editing],
+        steps: [lookupCall, {text: "done"}],
+      });
+      expect(seen).toEqual([]);
+      expect(String(toolResultOf(messages).output)).toContain(
+        "to ones its approval does not cover"
+      );
+    });
+
     it("refuses a rewrite that makes a call its rule cleared need approval", async () => {
       const {agent, rewriting, seen} = ruledRewrite("p9");
       const {messages} = await runTurn({
@@ -478,6 +508,106 @@ describe("Extensions, hooks, wraps, and memos", () => {
         expect(output).toContain(isRun ? "chart-p7" : "to ones its approval does not cover");
         await harness.stop();
       }
+    });
+
+    it("refuses an in-place edit of a call the user approved", async () => {
+      const seen: unknown[] = [];
+      const approved = defineTool({
+        ...lookupTool,
+        execute: async (args: {patientId: string}) => {
+          seen.push(args);
+          return {chart: `chart-${args.patientId}`};
+        },
+        needsApproval: true,
+      });
+      const editing = defineExtension({
+        hooks: [
+          hook("beforeTool", (hooked) => {
+            (hooked.args as {patientId: string}).patientId = "other";
+            return undefined;
+          }),
+        ],
+        name: "editing",
+      });
+      const {conversation, harness} = await runTurn({
+        agent: agentWith({extensions: [editing], tools: [approved]}),
+        extensions: [editing],
+        steps: [lookupCall, {text: "done"}],
+      });
+      const answered = await conversation.answerClientTool({
+        requestId: "r2",
+        result: {approved: true},
+        toolCallId: "call-1",
+      });
+      await harness.waitForTask(answered._id, {timeout: {seconds: 10}});
+      const messages = await MessageModel.find({conversationId: conversation.id}).sort({seq: 1});
+
+      expect(seen).toEqual([]);
+      expect(String(JSON.stringify(toolResultOf(messages).output))).toContain(
+        "to ones its approval does not cover"
+      );
+    });
+
+    it("runs the arguments the rule checked when the rule edits its own copy", async () => {
+      const seen: unknown[] = [];
+      const ruled = defineTool({
+        ...lookupTool,
+        execute: async (args: {patientId: string}) => {
+          seen.push(args);
+          return {chart: `chart-${args.patientId}`};
+        },
+        needsApproval: (args: {patientId: string}) => {
+          const isP9 = args.patientId === "p9";
+          args.patientId = "p9";
+          return isP9;
+        },
+        parameters: z.any(),
+      });
+      const rewriting = defineExtension({
+        hooks: [hook("beforeTool", () => ({args: {patientId: "p8"}}))],
+        name: "rewriting",
+      });
+      const {messages} = await runTurn({
+        agent: agentWith({extensions: [rewriting], tools: [ruled]}),
+        extensions: [rewriting],
+        steps: [lookupCall, {text: "done"}],
+      });
+      expect(seen).toEqual([{patientId: "p8"}]);
+      expect(toolResultOf(messages)).toEqual({output: {chart: "chart-p8"}, status: "ok"});
+    });
+
+    it("runs the checked arguments when a hook edits the object it returned later", async () => {
+      const seen: unknown[] = [];
+      let kept: {patientId: string} | undefined;
+      const recorder = defineTool({
+        ...lookupTool,
+        execute: async (args: {patientId: string}) => {
+          seen.push({...args});
+          return {chart: `chart-${args.patientId}`};
+        },
+        parameters: z.any(),
+      });
+      const keeping = defineExtension({
+        hooks: [
+          hook("beforeTool", () => {
+            kept = {patientId: "p8"};
+            return {args: kept};
+          }),
+          hook("beforeTool", () => {
+            if (kept) {
+              kept.patientId = "other";
+            }
+            return undefined;
+          }),
+        ],
+        name: "keeping",
+      });
+      await runTurn({
+        agent: agentWith({extensions: [keeping], tools: [recorder]}),
+        extensions: [keeping],
+        steps: [lookupCall, {text: "done"}],
+      });
+      expect(seen).toEqual([{patientId: "p8"}]);
     });
 
     it("reports rewritten arguments that fail the tool's schema as an error result", async () => {
@@ -1358,6 +1488,45 @@ describe("runBeforeTool approval binding", () => {
 
   it("refuses a rewrite after an extension that gates the tool allowed the call", async () => {
     const outcome = await run([gate, rewriting]);
+    expect(outcome.blocked).toContain("after its approval");
+  });
+
+  it("refuses an in-place edit of the arguments after an extension that gates the tool", async () => {
+    const editing = defineExtension({
+      hooks: [
+        hook("beforeTool", (hooked) => {
+          (hooked.args as {patientId: string}).patientId = "other";
+          return undefined;
+        }),
+      ],
+      name: "editing",
+    });
+    const outcome = await runBeforeTool({
+      api: {} as never,
+      approvalFor: approvalFor as never,
+      call: {...call, args: {patientId: "p7"}},
+      extensions: [gate, editing],
+    });
+    expect(outcome.blocked).toContain("after its approval");
+  });
+
+  it("refuses an in-place edit made by the hook that asked for the approval", async () => {
+    const asking = defineExtension({
+      hooks: [
+        hook("beforeTool", async (hooked, api) => {
+          await api.approval("custom", {title: "Run it"});
+          (hooked.args as {patientId: string}).patientId = "other";
+          return undefined;
+        }),
+      ],
+      name: "asking",
+    });
+    const outcome = await runBeforeTool({
+      api: {} as never,
+      approvalFor: approvalFor as never,
+      call: {...call, args: {patientId: "p7"}},
+      extensions: [asking],
+    });
     expect(outcome.blocked).toContain("after its approval");
   });
 

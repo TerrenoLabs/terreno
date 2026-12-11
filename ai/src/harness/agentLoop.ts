@@ -107,6 +107,7 @@ import {
   runAfterTool,
   runBeforeModelRequest,
   runBeforeTool,
+  toolArgsCopy,
 } from "./extensions";
 import {loadContextHistory} from "./history";
 import {internalRuntime, withFailureWrites} from "./internalRuntime";
@@ -409,7 +410,13 @@ const callNeedsApproval = async ({
     if (!parsed.success) {
       return false;
     }
-    return (await rule(parsed.data as never, {loadMessages, toolCallId: call.toolCallId})) === true;
+    // The rule's own copy: an edit it makes never reaches the arguments that run.
+    return (
+      (await rule(toolArgsCopy(parsed.data) as never, {
+        loadMessages,
+        toolCallId: call.toolCallId,
+      })) === true
+    );
   } catch {
     // A rule that cannot decide keeps the call waiting for the user rather than running it.
     return true;
@@ -1607,6 +1614,8 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     let value: unknown;
     try {
       const api = await toolHookApi({conversationId, extensions, rt});
+      // Taken before any hook sees the arguments: a hook may edit them in place.
+      const gatedHash = hashToolInput(parsed.data);
       const before = await runBeforeTool({
         api,
         approvalFor: internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).approvalFor,
@@ -1627,7 +1636,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       // The decision to run was made for the arguments the gate saw. A hook's rewrite of a call
       // the user approved runs input nobody approved, so it is refused; a call its tool's rule
       // let through is asked again with the rewritten arguments, and refused when it needs approval.
-      const isRewritten = hashToolInput(args.data) !== hashToolInput(parsed.data);
+      const isRewritten = hashToolInput(args.data) !== gatedHash;
       const refusesRewrite =
         isRewritten &&
         (disposition === TOOL_DISPOSITIONS.approved ||

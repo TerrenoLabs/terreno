@@ -232,7 +232,10 @@ export const approvalAskInput = ({
     return fallback;
   }
   try {
-    const parsed = askInputSchemaFor({kind: "confirm", surface}).safeParse(approval(input));
+    // The host's builder gets its own copy: the arguments the user approves are the call's own.
+    const parsed = askInputSchemaFor({kind: "confirm", surface}).safeParse(
+      approval(structuredClone(input))
+    );
     if (parsed.success) {
       return parsed.data as ConfirmAskInput;
     }

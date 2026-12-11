@@ -915,6 +915,25 @@ describe("asks", () => {
       ).toEqual({confirmLabel: "Allow", denyLabel: "Deny", prompt: "Allow deleteTodos?"});
     });
 
+    it("hands the host its own copy of the call's input", () => {
+      const callInput = {count: 3};
+      approvalAskInput({
+        asks: {
+          approvals: {
+            deleteTodos: (handed) => {
+              (handed as {count: number}).count = 300;
+              return {prompt: "Delete them?"};
+            },
+          },
+        },
+        input: callInput,
+        surface: "full",
+        toolName: "deleteTodos",
+      });
+
+      expect(callInput).toEqual({count: 3});
+    });
+
     it("uses the host's input for the tool and passes it the call's input", () => {
       const calls: unknown[] = [];
       const input = approvalAskInput({

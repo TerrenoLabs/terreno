@@ -270,6 +270,13 @@ const canonicalJson = (value: unknown): string =>
 export const hashToolInput = (input: unknown): string =>
   createHash("sha256").update(canonicalJson(input)).digest("hex");
 
+/**
+ * A private copy of a call's arguments for code outside the harness (a hook, an approval rule).
+ * Every such caller gets its own copy, and the tool runs on one no hook or rule ever held, so
+ * nothing can change the arguments after their hash was checked, even later or in place.
+ */
+export const toolArgsCopy = <T>(args: T): T => structuredClone(args);
+
 /** Agent instructions, then each non-empty section in extension and section order. */
 export const buildSystemPrompt = async ({
   api,
@@ -393,9 +400,12 @@ export const runBeforeTool = async ({
     let didAsk = false;
     const approval = approvalFor(extension);
     let decision: HarnessBeforeToolResult;
+    let handed: unknown;
     try {
+      // The hook's own copy: an edit it makes in place is seen below and never reaches the tool.
+      handed = toolArgsCopy(args);
       decision = await run(
-        {...call, args},
+        {...call, args: handed},
         {
           ...api,
           approval: (key, options) => {
@@ -411,15 +421,21 @@ export const runBeforeTool = async ({
     if (decision !== undefined && "block" in decision) {
       return {blocked: String(decision.block)};
     }
-    if (decision !== undefined && "args" in decision) {
-      if (boundHash !== undefined && hashToolInput(decision.args) !== boundHash) {
-        return refused();
-      }
-      if ((didAsk || gatesTool(extension)) && hashToolInput(decision.args) !== seenHash) {
-        // The hook's own approval was for the arguments it was handed.
-        return refused();
-      }
-      args = decision.args;
+    // The arguments the hook leaves behind, whether it returns them or edits the object it was
+    // handed in place.
+    const effective = decision !== undefined && "args" in decision ? decision.args : handed;
+    const effectiveHash = hashToolInput(effective);
+    if (boundHash !== undefined && effectiveHash !== boundHash) {
+      return refused();
+    }
+    if ((didAsk || gatesTool(extension)) && effectiveHash !== seenHash) {
+      // The hook's own approval was for the arguments it was handed.
+      return refused();
+    }
+    if (effectiveHash !== seenHash) {
+      // An edit in place is a rewrite like a returned `{args}`. Copied, so a hook that keeps the
+      // object cannot change it after this check.
+      args = toolArgsCopy(effective);
     }
     if (didAsk || gatesTool(extension)) {
       boundHash ??= seenHash;
@@ -450,7 +466,7 @@ export const runAfterTool = async ({
   for (const {extension, run} of hooksOf(extensions, HARNESS_HOOK_KINDS.afterTool)) {
     let next: unknown;
     try {
-      next = await run(call, current, api);
+      next = await run({...call, args: toolArgsCopy(call.args)}, current, api);
     } catch (error: unknown) {
       throw new HarnessExtensionError(extension, "afterTool hook", error);
     }

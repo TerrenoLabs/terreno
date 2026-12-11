@@ -1758,7 +1758,6 @@ const consumeStream = async ({
         ...(part.type === "file" && isGeneratedImageFile(part.file)
           ? {mediaType: part.file.mediaType}
           : {}),
-        ...(part.type === "error" && !isSensitive ? {error: String(part.error ?? part)} : {}),
       });
     }
 
@@ -1787,7 +1786,7 @@ const consumeStream = async ({
           ? part.error.message
           : String(part.error ?? "Unknown stream error");
       if (!isSensitive) {
-        logger.error("AI stream error part", {error: errMsg});
+        logFailureRef({error: part.error, message: "AI stream error part"});
       }
       record.streamError = errMsg;
       sink.emit({error: errMsg});
@@ -2912,7 +2911,11 @@ const runRegisteredTurn = async ({
         ? error.message
         : String(error);
     if (!redacted) {
-      logger.error("Error in GPT stream", {error: errorMessage});
+      logFailureRef({
+        context: {historyId: history._id.toString()},
+        error,
+        message: "Error in GPT stream",
+      });
     }
     try {
       await aiService.recordGenerate({

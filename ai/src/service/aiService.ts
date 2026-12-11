@@ -255,23 +255,21 @@ export class AIService {
           : params.error.stack
         : undefined;
 
-    // A sensitive call's prompt, raw reply and provider error stay out of the log; the request
-    // log row below carries the placeholder and a ref.
-    if (!params.observability.sensitive) {
-      logger.error("AIService structured JSON generation failed", {
-        aiModel: getModelId(this.model),
-        error: errorDescription,
-        finishReason,
-        prompt: params.prompt,
-        requestType: params.requestType,
-        response: rawText ?? "",
-        system: params.system,
-      });
-    }
+    // The process log never carries the prompt, system, raw reply or provider error (D63): it
+    // names the failure by ref, and the request log row (access-controlled) keeps the detail.
+    // A sensitive call's request log row carries the placeholder and its own ref.
+    const errorRef = params.observability.sensitive
+      ? undefined
+      : logFailureRef({
+          context: {aiModel: getModelId(this.model), finishReason, requestType: params.requestType},
+          error: params.error,
+          message: "AIService structured JSON generation failed",
+        });
 
     await this.logRequestAndTrace({
       error: errorDescription,
       metadata: {
+        ...(errorRef ? {errorRef} : {}),
         errorStack,
         finishReason,
         rawModelTextCaptured: Boolean(rawText && rawText.length > 0),

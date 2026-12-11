@@ -609,7 +609,11 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
           });
         } catch (error) {
           // The rating is already saved; the trace score is best-effort.
-          logger.error("Failed to record chat rating as trace feedback", {error, traceId});
+          logFailureRef({
+            context: {traceId},
+            error,
+            message: "Failed to record chat rating as trace feedback",
+          });
         }
       }
 

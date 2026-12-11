@@ -1,6 +1,7 @@
-import {APIError, logger} from "@terreno/api";
+import {APIError} from "@terreno/api";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
+import {logFailureRef} from "../../service/safeLog";
 
 import type {ScoreRecord, ScoreSink, TraceRecord, TraceSink} from "../types";
 import {registerObsScore} from "./models/obsScore";
@@ -417,10 +418,11 @@ const ensureObsScoreIndexes = (): Promise<unknown> => {
         obsScoreIndexes = undefined;
         throw error;
       }
-      logger.error(
-        "ObsScore indexes failed to build; remove duplicate live user-feedback/user-signal scores per trace and name",
-        {error}
-      );
+      logFailureRef({
+        error,
+        message:
+          "ObsScore indexes failed to build; remove duplicate live user-feedback/user-signal scores per trace and name",
+      });
     });
   return obsScoreIndexes;
 };

@@ -602,7 +602,9 @@ describe("LocalTraceStore score index build failure", () => {
     resetObsScoreIndexBuild();
     const ObsScore = registerObsScore();
     // Existing duplicates make the unique index build fail with Mongo's duplicate-key code.
-    const duplicateError = Object.assign(new Error("E11000 duplicate key"), {code: 11000});
+    const duplicateError = Object.assign(new Error("E11000 duplicate key PHI-DUP-5120"), {
+      code: 11000,
+    });
     const initSpy = spyOn(ObsScore, "init").mockImplementation((() =>
       Promise.reject(duplicateError)) as unknown as typeof ObsScore.init);
     const errorSpy = spyOn(logger, "error").mockImplementation(() => logger);
@@ -626,6 +628,9 @@ describe("LocalTraceStore score index build failure", () => {
       expect(
         errorSpy.mock.calls.filter((call) => String(call[0]).startsWith("ObsScore indexes"))
       ).toHaveLength(1);
+      // A duplicate-key error quotes the duplicate key's values: the log names it by ref.
+      expect(JSON.stringify(errorSpy.mock.calls)).not.toContain("PHI-DUP-5120");
+      expect(JSON.stringify(errorSpy.mock.calls)).toContain("errorRef");
       const live = await ObsScore.find({traceId});
       expect(live).toHaveLength(1);
       expect(live[0]?.value).toBe(true);

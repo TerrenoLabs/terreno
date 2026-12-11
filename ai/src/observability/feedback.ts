@@ -177,7 +177,11 @@ const enqueueFeedbackReview = async (traceId: string): Promise<string | undefine
       return (await reviewStore.findOpen({evaluatorId: evaluator.id, traceId}))?.id;
     }
   } catch (error) {
-    logger.error("Failed to queue thumbs-down trace for review", {error, evaluatorName, traceId});
+    logFailureRef({
+      context: {evaluatorName, traceId},
+      error,
+      message: "Failed to queue thumbs-down trace for review",
+    });
     return undefined;
   }
 };

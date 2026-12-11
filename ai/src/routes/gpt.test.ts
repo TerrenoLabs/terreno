@@ -3848,6 +3848,26 @@ describe("chat trace ids and ratings", () => {
       expect(await registerObsReviewItem().countDocuments({})).toBe(0);
     });
 
+    it("logs a failed trace score by ref, without the error's text, and keeps the rating", async () => {
+      const agent = await chatAgent();
+      const {historyId} = await chatTurn(agent);
+      const findTrace = spyOn(registerObsTrace(), "findOneOrNone").mockRejectedValue(
+        new Error("Read failed near PHI-RATE-3390")
+      );
+      const errorLog = spyOn(logger, "error");
+      try {
+        const res = await rate(agent, historyId, {rating: "down"});
+
+        expect(res.status).toBe(200);
+        const logged = JSON.stringify(errorLog.mock.calls);
+        expect(logged).toContain("errorRef");
+        expect(logged).not.toContain("PHI-RATE-3390");
+      } finally {
+        findTrace.mockRestore();
+        errorLog.mockRestore();
+      }
+    });
+
     it("a row whose trace was deleted returns 200, updates the history, and writes no score", async () => {
       const agent = await chatAgent();
       const {historyId, traceId} = await chatTurn(agent);

@@ -1251,7 +1251,7 @@ describe("AI Routes", () => {
               controller.enqueue({delta: "partial", id: "t1", type: "text-delta" as const});
               controller.enqueue({id: "t1", type: "text-end" as const});
               controller.enqueue({
-                error: new Error("mid-stream failure"),
+                error: new Error("mid-stream failure PHI-PART-4410"),
                 type: "error" as const,
               });
               controller.enqueue({
@@ -1281,14 +1281,77 @@ describe("AI Routes", () => {
         userModel: terrenoUserModel,
       }).build();
       const agent = await authAsUser(errApp, "notAdmin");
-      const res = await agent
-        .post("/gpt/prompt")
-        .send({prompt: "Hi"})
-        .buffer(true)
-        .parse(sseCollect);
-      expect(res.status).toBe(200);
-      const body = (res as SseResponse).body;
-      expect(body).toContain("mid-stream failure");
+      const spies = (["debug", "info", "warn", "error"] as const).map((level) =>
+        spyOn(logger, level)
+      );
+      try {
+        const res = await agent
+          .post("/gpt/prompt")
+          .send({prompt: "Hi"})
+          .buffer(true)
+          .parse(sseCollect);
+        expect(res.status).toBe(200);
+        const body = (res as SseResponse).body;
+        expect(body).toContain("mid-stream failure");
+        // The process log names the failure by ref; a provider error can quote the prompt.
+        const logged = JSON.stringify(spies.map((spy) => spy.mock.calls));
+        expect(logged).toContain("errorRef");
+        expect(logged).not.toContain("PHI-PART-4410");
+      } finally {
+        for (const spy of spies) {
+          spy.mockRestore();
+        }
+      }
+    });
+
+    it("logs a failed turn by ref, without the provider error's text", async () => {
+      const failingModel = {
+        doGenerate: mock(async () => {
+          throw new Error("unused");
+        }),
+        doStream: mock(async () => ({
+          stream: new ReadableStream({
+            start(controller) {
+              controller.enqueue({id: "t1", type: "text-start" as const});
+              controller.error(new Error("Rejected input PHI-TURN-4411"));
+            },
+          }),
+        })),
+        modelId: "mock-failing",
+        provider: "mock-provider",
+        specificationVersion: "v2" as const,
+        supportedUrls: {},
+      };
+      const failApp = new TerrenoApp({
+        configureApp: (router, options) => {
+          addGptRoutes(router, {
+            aiService: new AIService({model: failingModel as unknown as LanguageModel}),
+            openApiOptions: options,
+          });
+        },
+        skipListen: true,
+        userModel: terrenoUserModel,
+      }).build();
+      const agent = await authAsUser(failApp, "notAdmin");
+      const spies = (["debug", "info", "warn", "error"] as const).map((level) =>
+        spyOn(logger, level)
+      );
+      try {
+        const res = await agent
+          .post("/gpt/prompt")
+          .send({prompt: "Hi"})
+          .buffer(true)
+          .parse(sseCollect);
+        expect(res.status).toBe(200);
+        const logged = JSON.stringify(spies.map((spy) => spy.mock.calls));
+        expect(logged).toContain("Error in GPT stream");
+        expect(logged).toContain("errorRef");
+        expect(logged).not.toContain("PHI-TURN-4411");
+      } finally {
+        for (const spy of spies) {
+          spy.mockRestore();
+        }
+      }
     });
 
     it("swallows title generation errors without failing the stream", async () => {

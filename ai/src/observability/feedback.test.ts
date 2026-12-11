@@ -580,6 +580,24 @@ describe("thumbs down enqueues human review (feedbackReview)", () => {
     }
   });
 
+  it("logs a failed review queue by ref, without the error's text", async () => {
+    startApp({evaluatorName: "feedback-human"});
+    const getByName = spyOn(LocalEvaluatorStore.prototype, "getByName").mockRejectedValue(
+      new Error("Query failed on PHI-QUEUE-6610")
+    );
+    const errorSpy = spyOn(logger, "error").mockImplementation(() => logger);
+    try {
+      const result = await down();
+      expect(result.reviewItemId).toBeUndefined();
+      const logged = JSON.stringify(errorSpy.mock.calls);
+      expect(logged).toContain("errorRef");
+      expect(logged).not.toContain("PHI-QUEUE-6610");
+    } finally {
+      getByName.mockRestore();
+      errorSpy.mockRestore();
+    }
+  });
+
   it("an llm-judge evaluator logs an error and enqueues nothing", async () => {
     startApp({evaluatorName: "feedback-judge-eval"});
     const errorSpy = spyOn(logger, "error").mockImplementation(() => logger);

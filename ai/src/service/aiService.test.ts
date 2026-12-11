@@ -164,6 +164,25 @@ describe("AIService", () => {
       }
     });
 
+    it("logs any failed structured call by ref, without its prompt, system, reply or error", async () => {
+      const model = createMockModel("not json REPLY-JSON-7711");
+      const service = new AIService({model: model as unknown as LanguageModel});
+      const errorLog = spyOn(logger, "error");
+      try {
+        await expect(
+          service.generateJsonValue({prompt: "PROMPT-JSON-7711", systemPrompt: "SYSTEM-JSON-7711"})
+        ).rejects.toThrow();
+
+        const logged = JSON.stringify(errorLog.mock.calls);
+        expect(logged).toContain("errorRef");
+        for (const marker of ["PROMPT-JSON-7711", "SYSTEM-JSON-7711", "REPLY-JSON-7711"]) {
+          expect(logged).not.toContain(marker);
+        }
+      } finally {
+        errorLog.mockRestore();
+      }
+    });
+
     it("keeps a sensitive structured call's prompt and raw reply out of the log when it fails", async () => {
       const model = createMockModel("not json PHI-JSON-7710");
       const service = new AIService({model: model as unknown as LanguageModel});

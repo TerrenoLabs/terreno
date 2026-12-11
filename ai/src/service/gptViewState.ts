@@ -193,31 +193,20 @@ export const viewEventOfFrame = (frame: Record<string, unknown>): GptChatViewEve
  * signed.
  */
 const loadViewMessages = async ({
-  conversationId,
   fileStorageService,
   historyId,
 }: {
-  conversationId: mongoose.Types.ObjectId;
   fileStorageService?: GptRouteOptions["fileStorageService"];
   historyId: mongoose.Types.ObjectId;
 }): Promise<{messages: GptHistoryPrompt[]; pendingAsk?: GptViewPendingAsk}> => {
+  // One read: the ask's call id and asking turn come from the same snapshot as the transcript,
+  // so an answer and a later ask that reuses the call id cannot pair the old card with a new turn.
   const history = await GptHistory.findById(historyId)
-    .select({"pendingAsk.toolCallId": 1, prompts: 1, userId: 1})
+    .select({"pendingAsk.toolCallId": 1, "pendingAsk.turnTaskId": 1, prompts: 1, userId: 1})
     .lean();
   const prompts = (history?.prompts ?? []) as GptHistoryPrompt[];
   const toolCallId = history?.pendingAsk?.toolCallId;
-  const pending = toolCallId
-    ? (
-        await registerHarnessConversation()
-          .findById(conversationId)
-          .select({pendingToolCall: 1})
-          .lean()
-      )?.pendingToolCall
-    : undefined;
-  const turnTaskId =
-    pending && (pending.askId ?? pending.toolCallId) === toolCallId
-      ? pending.turnTaskId
-      : undefined;
+  const turnTaskId = history?.pendingAsk?.turnTaskId;
   return {
     messages: await resolveStoredAttachmentUrls(prompts, history?.userId, fileStorageService),
     ...(toolCallId
@@ -273,7 +262,7 @@ export const createViewTracker = ({
   let view = createGptChatView(String(historyId));
   const refresh = async (): Promise<void> => {
     const [{messages, pendingAsk}, queued] = await Promise.all([
-      loadViewMessages({conversationId, fileStorageService, historyId}),
+      loadViewMessages({fileStorageService, historyId}),
       loadQueuedCount(conversationId),
     ]);
     view = reduceGptChatView(view, {messages, type: "messages"});

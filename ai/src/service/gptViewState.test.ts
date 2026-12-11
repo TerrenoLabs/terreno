@@ -271,6 +271,41 @@ describe("createViewTracker", () => {
     expect(view.pendingAsk).toEqual({toolCallId: "ask1"});
   });
 
+  it("names the asking turn the history stored with the ask, not a later ask's that reused the call id", async () => {
+    const {conversationId, historyId} = await seed();
+    const olderTurn = new mongoose.Types.ObjectId();
+    const newerTurn = new mongoose.Types.ObjectId();
+    // The history still holds the older ask; the conversation already waits on a newer ask that
+    // reused its call id.
+    await GptHistory.updateOne(
+      {_id: historyId},
+      {$set: {pendingAsk: {kind: "confirm", toolCallId: "c1", turnTaskId: olderTurn}}}
+    );
+    await registerHarnessConversation().updateOne(
+      {_id: conversationId},
+      {
+        $set: {
+          pendingToolCall: {
+            input: {},
+            kind: "client",
+            toolCallId: "c1",
+            toolName: "ask_confirm",
+            turnTaskId: newerTurn,
+          },
+        },
+      }
+    );
+    const {frames, write} = capture();
+    const tracker = createViewTracker({conversationId, historyId, write});
+
+    await tracker.sendTurnEnd({id: 1});
+
+    expect(frames[0].view.pendingAsk).toEqual({
+      toolCallId: "c1",
+      turnTaskId: String(olderTurn),
+    });
+  });
+
   it("ends a replayed older turn with the history's current ask, never the older turn's own", async () => {
     const {conversationId, historyId} = await seed();
     await GptHistory.updateOne(

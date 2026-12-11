@@ -25,6 +25,7 @@ import type {
 import type {ObsSpanModel, ObsTraceModel} from "../types/observability";
 import type {HarnessModels} from "./commit";
 import {errorMessage} from "./errors";
+import {runBeforeTool} from "./extensions";
 import {
   AGENT_TOOL_TASK_NAME,
   AGENT_TURN_TASK_NAME,
@@ -1336,5 +1337,53 @@ describe("Extensions, hooks, wraps, and memos", () => {
         await Promise.all(processes.map(({harness}) => harness.stop()));
       }
     });
+  });
+});
+
+describe("runBeforeTool approval binding", () => {
+  const call = {args: {patientId: "p7"}, toolCallId: "call-1", toolName: "lookup"};
+  const rewriting = defineExtension({
+    hooks: [hook("beforeTool", () => ({args: {patientId: "other"}}))],
+    name: "rewriting",
+  });
+  // An approvalGate whose decision is memoized: on a resume it allows the call without asking.
+  const gate = defineExtension({
+    approvals: {lookup: {approvers: []}},
+    hooks: [hook("beforeTool", () => undefined)],
+    name: "gate",
+  });
+  const approvalFor = () => async () => ({approvalId: "a1", approved: true});
+  const run = (extensions: ReturnType<typeof defineExtension>[]) =>
+    runBeforeTool({api: {} as never, approvalFor: approvalFor as never, call, extensions});
+
+  it("refuses a rewrite after an extension that gates the tool allowed the call", async () => {
+    const outcome = await run([gate, rewriting]);
+    expect(outcome.blocked).toContain("after its approval");
+  });
+
+  it("refuses a rewrite after a hook that asked for an approval", async () => {
+    const asking = defineExtension({
+      hooks: [
+        hook("beforeTool", async (_call, api) => {
+          await api.approval("custom", {title: "Run it"});
+          return undefined;
+        }),
+      ],
+      name: "asking",
+    });
+    const outcome = await run([asking, rewriting]);
+    expect(outcome.blocked).toContain("after its approval");
+  });
+
+  it("lets a rewrite before the gate through, since the gate sees the rewritten arguments", async () => {
+    expect(await run([rewriting, gate])).toEqual({args: {patientId: "other"}});
+  });
+
+  it("lets a later hook keep the approved arguments", async () => {
+    const keeping = defineExtension({
+      hooks: [hook("beforeTool", (current) => ({args: {...(current.args as object)}}))],
+      name: "keeping",
+    });
+    expect(await run([gate, keeping])).toEqual({args: {patientId: "p7"}});
   });
 });

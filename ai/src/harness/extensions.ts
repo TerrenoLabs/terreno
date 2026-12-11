@@ -375,22 +375,56 @@ export const runBeforeTool = async ({
   extensions: ReadonlyArray<HarnessExtensionDefinition>;
 }): Promise<BeforeToolOutcome> => {
   let {args} = call;
+  // The arguments an approval-bearing hook let through: no later hook may change them, since
+  // nobody approved what it would run. A hook bears an approval when it asked for one, or when
+  // its extension gates this tool (`approvals[toolName]`, as `approvalGate` does), which covers a
+  // resumed gate that reused its memoized decision without asking again.
+  let boundHash: string | undefined;
+  const gatesTool = (extension: string): boolean =>
+    extensions.some(
+      (definition) =>
+        definition.name === extension && Object.hasOwn(definition.approvals, call.toolName)
+    );
+  const refused = (): BeforeToolOutcome => ({
+    blocked: `A beforeTool hook changed the arguments of "${call.toolName}" after its approval, which does not cover them`,
+  });
   for (const {extension, run} of hooksOf(extensions, HARNESS_HOOK_KINDS.beforeTool)) {
+    const seenHash = hashToolInput(args);
+    let didAsk = false;
+    const approval = approvalFor(extension);
     let decision: HarnessBeforeToolResult;
     try {
-      decision = await run({...call, args}, {...api, approval: approvalFor(extension)});
+      decision = await run(
+        {...call, args},
+        {
+          ...api,
+          approval: (key, options) => {
+            didAsk = true;
+            return approval(key, options);
+          },
+        }
+      );
     } catch (error: unknown) {
       rethrowSuspend(error);
       throw new HarnessExtensionError(extension, "beforeTool hook", error);
     }
-    if (decision === undefined) {
-      continue;
-    }
-    if ("block" in decision) {
+    if (decision !== undefined && "block" in decision) {
       return {blocked: String(decision.block)};
     }
-    if ("args" in decision) {
+    if (decision !== undefined && "args" in decision) {
+      if (boundHash !== undefined && hashToolInput(decision.args) !== boundHash) {
+        return refused();
+      }
+      if ((didAsk || gatesTool(extension)) && hashToolInput(decision.args) !== seenHash) {
+        // The hook's own approval was for the arguments it was handed.
+        return refused();
+      }
       args = decision.args;
+    }
+    if (didAsk || gatesTool(extension)) {
+      boundHash ??= seenHash;
+    }
+    if (decision === undefined || "args" in decision) {
       continue;
     }
     throw new HarnessDefinitionError(

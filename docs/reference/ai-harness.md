@@ -659,7 +659,7 @@ runAt <= now}`).
 
 ## Approvals
 
-`rt.approval(key, options)` asks a human to approve, waits for the decision, and returns it.
+`rt.approval(key, options)` asks a human to approve, waits for the decision, and returns it. The decision covers the request it was made for: the approval stores a hash of its key and `payload`, and a replay that asks the same call again with a different payload (a hook or phase that now builds other data) returns `{approved: false, reason: "The request changed after it was approved, so the approval does not cover it"}` (D44).
 It is an [event wait](#events-waits-and-sleep) on a dedicated event plus a
 `HarnessApproval` row.
 
@@ -1212,14 +1212,19 @@ task (a recovered call included) before `execute` runs:
    alone: a later step's call that reuses an id is decided afresh, and an approval answered by
    `answerClientTool` covers only the call it resumed, with that tool and that input. A call task
    runs only what its decision allows; a call decided against a tool with no rule fails if its
-   tool now declares one, and a call the gate found no tool for fails with `Unknown tool "<name>"`
-   even when a tool of that name resolves later.
+   tool now declares one, a call its predicate cleared fails if its tool now has
+   `needsApproval: true` (D44), and a call the gate found no tool for fails with
+   `Unknown tool "<name>"` even when a tool of that name resolves later.
 5. A decision covers the arguments it was made for. When `beforeTool` hooks rewrite the
    arguments of a call the user approved, the call fails (`A beforeTool hook changed the
    arguments of "<name>" to ones its approval does not cover`); for a call a `needsApproval`
    predicate cleared, the predicate is asked again with the rewritten arguments and the call
-   fails the same way when it now needs approval. A hook that returns the same arguments changes
-   nothing.
+   fails the same way when it now needs approval. Once a `beforeTool` hook that bears an approval
+   lets the call through (a hook that called `api.approval`, or any hook of an extension whose
+   `approvals` names the tool, as `approvalGate`'s do, also when it reuses a memoized decision), a
+   later hook that changes the arguments blocks the call (`A beforeTool hook changed the arguments
+   of "<name>" after its approval, which does not cover them`), and so does such a hook changing
+   the arguments it was handed (D44). A hook that returns the same arguments changes nothing.
 6. The predicate and `execute` see the transcript the model saw for that step (`loadMessages`).
 
 A tool without `execute` (or with `needsApproval`) hands the call to the client. When the model

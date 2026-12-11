@@ -312,9 +312,11 @@ const repeatedCallId = (calls: ReadonlyArray<PendingToolCall>): string | undefin
 };
 
 /**
- * Whether a call task may run the tool it resolved, given what its turn's gate decided. Fails
- * closed: a call decided without an approval rule never runs a tool that now declares one, and a
- * call the gate held for approval or refused never runs.
+ * Whether a call task may run the tool it resolved, given what its turn's gate decided, against
+ * the tool's approval rule now. Fails closed: a call decided without an approval rule never runs
+ * a tool that now declares one, a call its predicate cleared never runs a tool that now needs
+ * approval for every call, and a call the gate held for approval or refused never runs. Only the
+ * user's approval covers any rule.
  */
 const mayRunDecided = ({
   declared,
@@ -323,8 +325,11 @@ const mayRunDecided = ({
   declared: AnyHarnessToolDefinition;
   disposition: ToolDisposition | undefined;
 }): boolean => {
-  if (disposition === TOOL_DISPOSITIONS.approved || disposition === TOOL_DISPOSITIONS.checked) {
+  if (disposition === TOOL_DISPOSITIONS.approved) {
     return true;
+  }
+  if (disposition === TOOL_DISPOSITIONS.checked) {
+    return declared.needsApproval !== true;
   }
   // A call task recorded before the gate stored its decision runs only a tool with no rule.
   const isUndecided = disposition === undefined || disposition === TOOL_DISPOSITIONS.run;

@@ -1632,6 +1632,8 @@ export interface HarnessApprovalDocument extends mongoose.Document<mongoose.Type
   /** Approval key; selects the approvers policy. */
   key: string;
   payload?: unknown;
+  /** Hash of the key and payload it was requested with; a request that differs is not covered. */
+  payloadHash?: string;
   reason?: string;
   rootTaskId: mongoose.Types.ObjectId;
   status: HarnessApprovalStatus;

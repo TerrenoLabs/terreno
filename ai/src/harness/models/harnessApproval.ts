@@ -47,6 +47,11 @@ const harnessApprovalSchema = new mongoose.Schema<HarnessApprovalDocument, Harne
       description: "What the approver reviews (JSON)",
       type: mongoose.Schema.Types.Mixed,
     },
+    payloadHash: {
+      description:
+        "Hash of the key and payload the approval was requested with; a replayed request with other data is not covered by its decision",
+      type: String,
+    },
     reason: {description: "Why the approver approved or rejected", type: String},
     rootTaskId: {
       description: "Root task of the requesting task's ownership tree",

@@ -216,6 +216,10 @@ const approvalEventPayload = (approval: HarnessApprovalDocument): Record<string,
   title: approval.title,
 });
 
+/** Why an approval does not cover a replayed request whose key or payload changed. */
+export const APPROVAL_REQUEST_CHANGED_REASON =
+  "The request changed after it was approved, so the approval does not cover it";
+
 export const approvalWaitPlan = ({
   callKey,
   extension,
@@ -234,6 +238,9 @@ export const approvalWaitPlan = ({
   timeout?: Duration;
 }): ApprovalWaitPlan => {
   const filter = {callKey, taskId: task._id};
+  // A decision covers the request it was made for: a replay that asks this call again with
+  // another key or payload (a hook or phase that now builds different data) is not approved.
+  const payloadHash = hashToolInput({key, payload: options.payload ?? null});
   let isInserted = false;
   return {
     afterPark: async () => {
@@ -263,6 +270,7 @@ export const approvalWaitPlan = ({
             ...(extension === undefined ? {} : {extension}),
             key,
             payload: options.payload,
+            payloadHash,
             rootTaskId: task.rootTaskId,
             status: HARNESS_APPROVAL_STATUSES.pending,
             ...(options.summary === undefined ? {} : {summary: options.summary}),
@@ -327,7 +335,17 @@ export const approvalWaitPlan = ({
         });
       },
     },
-    result: async () => approvalResult(await models.approval.findExactlyOne(filter)),
+    result: async () => {
+      const approval = await models.approval.findExactlyOne(filter);
+      if (approval.payloadHash !== payloadHash) {
+        return {
+          approvalId: String(approval._id),
+          approved: false,
+          reason: APPROVAL_REQUEST_CHANGED_REASON,
+        };
+      }
+      return approvalResult(approval);
+    },
   };
 };
 

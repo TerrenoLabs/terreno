@@ -387,6 +387,37 @@ describe("The tool-call gate", () => {
     expect(tool?.outcome?.error).toContain("approval");
   });
 
+  it("runs no call its rule cleared when its tool now needs approval for every call", async () => {
+    const ran: unknown[] = [];
+    const {harness, runTurn} = await openGateHarness({
+      steps: [toolCallStep({...DELETE_CALL, toolName: "purgeRecord"}), textStep("Done.")],
+      tools: [],
+    });
+    // The turn's rule clears the call; the recovered call task resolves an unconditional rule.
+    harness.addConversationTools(async () => {
+      const isCallTask = (await TaskModel.exists({name: "terreno.agent.tool"})) !== null;
+      return [
+        defineTool({
+          description: "Purge a record",
+          execute: async (args: {id: string}) => {
+            ran.push(args);
+            return {purged: args.id};
+          },
+          name: "purgeRecord",
+          needsApproval: isCallTask ? true : () => false,
+          parameters: z.object({id: z.string()}),
+        }),
+      ];
+    });
+
+    await runTurn("Purge it", "r1");
+
+    expect(ran).toEqual([]);
+    const tool = await TaskModel.findOne({name: "terreno.agent.tool"}).lean();
+    expect(tool?.status).toBe("failed");
+    expect(tool?.outcome?.error).toContain("approval");
+  });
+
   it("gives the rule and the tool the transcript of the call's own turn when an id repeats", async () => {
     const seen: string[] = [];
     const executed: string[] = [];

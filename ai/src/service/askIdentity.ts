@@ -43,3 +43,12 @@ export const askIdentityOf = ({
   toolCallId,
   turnTaskId: turnTaskId ? String(turnTaskId) : undefined,
 });
+
+/**
+ * Whether two identities name the same ask: the same call, and the same asking turn whenever
+ * both name one (D62). Every server check of an answer or a press against the pending ask uses
+ * this, as the client's matching does.
+ */
+export const isSameAsk = (a: AskIdentityFrame, b: AskIdentityFrame): boolean =>
+  a.toolCallId === b.toolCallId &&
+  (a.turnTaskId === undefined || b.turnTaskId === undefined || a.turnTaskId === b.turnTaskId);

@@ -38,7 +38,7 @@ import {
 } from "../types/harness";
 import {AIService} from "./aiService";
 import {resolveAskFiles, storedFilesAnswer} from "./askFiles";
-import {type AskIdentity, askIdentityFrame, askIdentityOf} from "./askIdentity";
+import {type AskIdentity, askIdentityFrame, askIdentityOf, isSameAsk} from "./askIdentity";
 import {resolveAskKinds, resolveMaxFileSizeBytes} from "./asks";
 import {conversationUiBlocksOf, isHoldingStreamText, publicReplyText} from "./blockDrafts";
 import {
@@ -1098,12 +1098,16 @@ const resumePendingCall = async ({
   if (answer) {
     // An answer that names the turn that asked is for that ask only: a later turn's ask may
     // reuse the call id.
-    const isAskNamed =
-      !answer.turnTaskId ||
-      (pending?.turnTaskId && String(pending.turnTaskId) === answer.turnTaskId);
+    const pendingAsk = pending
+      ? askOfPendingCall({askingTurn: undefined, historyId, options, pending})
+      : undefined;
     const ask =
-      pending && isAskNamed && askIdOf(pending) === answer.toolCallId
-        ? askOfPendingCall({askingTurn: undefined, historyId, options, pending})
+      pendingAsk &&
+      isSameAsk(askIdentityFrame(pendingAsk), {
+        toolCallId: answer.toolCallId,
+        turnTaskId: answer.turnTaskId,
+      })
+        ? pendingAsk
         : undefined;
     if (!pending || !ask) {
       throw staleAskError(answer.toolCallId);

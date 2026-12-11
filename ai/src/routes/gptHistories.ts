@@ -24,7 +24,7 @@ import type mongoose from "mongoose";
 
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {GptHistory} from "../models/gptHistory";
-import {askIdentityFrame, askIdentityOf} from "../service/askIdentity";
+import {askIdentityFrame, askIdentityOf, isSameAsk} from "../service/askIdentity";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
 import {
   collectBufferedTurn,
@@ -400,11 +400,19 @@ const pressedAskOf = ({
   turnTaskId?: string;
 }): NonNullable<GptHistoryDocument["pendingAsk"]> => {
   const {pendingAsk} = history;
-  const isOtherTurn =
-    turnTaskId !== undefined &&
-    pendingAsk?.turnTaskId !== undefined &&
-    pendingAsk.turnTaskId !== turnTaskId;
-  if (!pendingAsk || pendingAsk.toolCallId !== toolCallId || isOtherTurn) {
+  if (
+    !pendingAsk ||
+    !isSameAsk(
+      askIdentityFrame(
+        askIdentityOf({
+          historyId: history._id,
+          toolCallId: pendingAsk.toolCallId,
+          turnTaskId: pendingAsk.turnTaskId,
+        })
+      ),
+      {toolCallId, turnTaskId}
+    )
+  ) {
     throw staleAskError(toolCallId);
   }
   return pendingAsk;

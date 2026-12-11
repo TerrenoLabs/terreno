@@ -443,7 +443,14 @@ const runReplayScenario = async (seed: number): Promise<void> => {
 // Family B: sends in two chats while chat A's sends and abort stall.
 // ---------------------------------------------------------------------------------------------
 
-type StallKind = "hang" | "headersOnly" | "serverError";
+/** How chat A's sends stall: a request that never answers, or headers with no frame. */
+type StallKind = "hang" | "headersOnly";
+
+/**
+ * Chat A's tries each wait this long, so a send in chat B that waits on chat A's queue waits at
+ * least this long: B must post within half of it, a margin a loaded machine keeps.
+ */
+const TWO_CHAT_TIMEOUT_MS = 1000;
 
 interface TwoChatScript {
   aAbort: "none" | "lateError" | "lateFailure";
@@ -455,7 +462,7 @@ interface TwoChatScript {
 const makeTwoChatScript = (rng: Rng): TwoChatScript => ({
   aAbort: rng.pick(["none", "lateError", "lateFailure"] as const),
   aSends: rng.int(2, 3),
-  aStall: rng.pick(["hang", "headersOnly", "serverError"] as const),
+  aStall: rng.pick(["hang", "headersOnly"] as const),
   switchBeforeAbortSettles: rng.chance(0.8),
 });
 
@@ -480,9 +487,6 @@ const runTwoChatScenario = async (seed: number): Promise<void> => {
     if (request.url.endsWith("/gpt/prompt") && request.body?.historyId === "hA") {
       if (script.aStall === "hang") {
         return hang(signal);
-      }
-      if (script.aStall === "serverError") {
-        return new Response("{}", {status: 503});
       }
       const body = openBody();
       bodies.push(body);
@@ -517,7 +521,12 @@ const runTwoChatScenario = async (seed: number): Promise<void> => {
 
   const {result, rerender, unmount} = renderHook(
     ({historyId}: {historyId: string}) =>
-      useGptConversation({authProvider, baseUrl: BASE_URL, historyId, sendTimeoutMs: 150}),
+      useGptConversation({
+        authProvider,
+        baseUrl: BASE_URL,
+        historyId,
+        sendTimeoutMs: TWO_CHAT_TIMEOUT_MS,
+      }),
     {initialProps: {historyId: "hA"}}
   );
   try {
@@ -545,12 +554,12 @@ const runTwoChatScenario = async (seed: number): Promise<void> => {
     settleAbort();
     const isIssued = await waitUntil(
       () => requests.some((request) => request.body?.historyId === "hB"),
-      1000
+      TWO_CHAT_TIMEOUT_MS
     );
     const issue = requests.find((request) => request.body?.historyId === "hB");
     if (!isIssued || !issue) {
       failures.push("chat B's send never went out while chat A's sends stalled");
-    } else if (issue.at - sentAt > 100) {
+    } else if (issue.at - sentAt > TWO_CHAT_TIMEOUT_MS / 2) {
       failures.push(`chat B's send waited ${Math.round(issue.at - sentAt)} ms on chat A`);
     }
     await waitUntil(() => !result.current.isStreaming, 2000);

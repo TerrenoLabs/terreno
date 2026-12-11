@@ -1482,6 +1482,42 @@ describe("GPTChat asks", () => {
       assert.lengthOf(onAskSubmit.mock.calls, 0);
     });
 
+    it("drops files still being prepared when the ask stops waiting (dismissed or cancelled)", async () => {
+      const onAskSubmit = mock(async (_submission: AskSubmission) => {});
+      let finishPreparing: (refs: Array<typeof NOTES_REF>) => void = () => {};
+      const resolveAskFiles = mock(
+        () =>
+          new Promise<Array<typeof NOTES_REF>>((resolve) => {
+            finishPreparing = resolve;
+          })
+      );
+      const chat = (status: ChatAsk["status"]): React.ReactElement => (
+        <GPTChat
+          currentHistoryId="h1"
+          currentMessages={[userMessage, filesMessage(notesAsk({status}))]}
+          histories={histories}
+          onAskSubmit={onAskSubmit}
+          onCreateHistory={() => {}}
+          onDeleteHistory={() => {}}
+          onSelectHistory={() => {}}
+          onSubmit={() => {}}
+          resolveAskFiles={resolveAskFiles}
+        />
+      );
+      const {getByTestId, getByText, rerender} = renderWithTheme(chat("pending"));
+      await press(getByTestId("gpt-ask-call_notes-picker"));
+      await waitFor(() => assert.isOk(getByText("notes.txt")));
+      await press(getByTestId("gpt-ask-call_notes-submit"));
+
+      rerender(chat("cancelled"));
+      await act(async () => {
+        finishPreparing([NOTES_REF]);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      assert.lengthOf(onAskSubmit.mock.calls, 0);
+    });
+
     it("hides an ask's result row that no call row before it pairs", () => {
       const {queryByTestId} = renderChat({
         currentMessages: [

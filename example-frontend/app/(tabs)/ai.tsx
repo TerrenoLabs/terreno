@@ -214,9 +214,16 @@ const AiScreenBody: React.FC = () => {
   const deletedHistoryIdsRef = useRef<Set<string>>(new Set());
   const [selectedModel, setSelectedModel] = useState<string>(DEFAULT_MODEL_VALUE);
   // The durable conversation: it streams the reply, reattaches after a drop and queues server-side.
+  // Local-first: the synced store holds the user's conversations. New ones that /gpt/prompt
+  // saves, and every rename or delete from another device, arrive over sync.
+  const historyRows = useQuery<GptHistory>(GPT_HISTORIES_COLLECTION, {sort: HISTORIES_SORT});
+  // A turn sent from another tab or device changes the open chat's synced row; the conversation
+  // then reads the chat again, so this screen shows that turn without reopening the chat.
+  const followVersion = historyRows.find((row) => historyIdOf(row) === currentHistoryId)?.updated;
   const conversation = useGptConversation({
     authProvider,
     body: {model: selectedModel},
+    followVersion,
     headers: geminiApiKey ? {"x-ai-api-key": geminiApiKey} : undefined,
     historyId: currentHistoryId,
   });
@@ -340,9 +347,6 @@ const AiScreenBody: React.FC = () => {
     () => (modelsData?.models?.length ? modelsData.models : FALLBACK_MODELS),
     [modelsData]
   );
-  // Local-first: the synced store holds the user's conversations. New ones that /gpt/prompt
-  // saves, and every rename or delete from another device, arrive over sync.
-  const historyRows = useQuery<GptHistory>(GPT_HISTORIES_COLLECTION, {sort: HISTORIES_SORT});
   const {remove: removeHistory, update: updateHistory} = useMutate(GPT_HISTORIES_COLLECTION);
   const isSyncDbReady = useSyncDbReady();
   const {tools: mcpToolsRaw} = useMCPTools({authProvider});

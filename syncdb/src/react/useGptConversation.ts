@@ -98,6 +98,13 @@ export interface UseGptConversationOptions {
    * its upload time. Defaults to 30 s.
    */
   sendTimeoutMs?: number;
+  /**
+   * The open chat's saved version, such as its synced history row's `updated`. A turn another
+   * client (another tab or device) sends changes it; when it changes while this hook is idle on
+   * the chat, the hook reads the chat's stream again (`reconnect()`), so that turn shows here
+   * without reopening the chat. A change during a stream waits for the stream to end.
+   */
+  followVersion?: number | string;
 }
 
 /** A failed request, with the HTTP status and parsed JSON body the server answered with. */
@@ -2536,6 +2543,29 @@ export const useGptConversation = (
       reset(historyId);
     }
   }, [historyId, reset]);
+
+  // Follow the turns another client runs in the open chat. The resume stream ends with the turn
+  // it follows, so an idle chat hears of a later turn only through `followVersion`. The first
+  // version seen for a chat is where it was opened; a change while streaming waits until idle.
+  const followedRef = useRef<{historyId?: string; version?: number | string}>({});
+  const followVersion = options.followVersion;
+  useEffect(() => {
+    if (followVersion === undefined) {
+      return;
+    }
+    const followed = followedRef.current;
+    const openId = historyIdRef.current;
+    if (followed.historyId !== openId) {
+      followedRef.current = {historyId: openId, version: followVersion};
+      return;
+    }
+    if (followed.version === followVersion || isStreaming) {
+      return;
+    }
+    followedRef.current = {historyId: openId, version: followVersion};
+    // A failed re-read shows as the hook's error, like any reconnect.
+    reconnect().catch(noop);
+  }, [followVersion, isStreaming, reconnect]);
 
   const abort = useCallback(
     async ({scope}: {scope?: "all" | "foreground"} = {}): Promise<void> => {

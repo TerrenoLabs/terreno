@@ -1945,6 +1945,92 @@ describe("useGptConversation", () => {
     expect(result.current.view?.messages.at(-1)?.text).toBe("Back");
   });
 
+  describe("an idle chat follows turns sent from another client", () => {
+    const renderFollowing = (followVersion: string) =>
+      renderHook(
+        ({version}: {version: string}) =>
+          useGptConversation({
+            authProvider,
+            baseUrl: BASE_URL,
+            followVersion: version,
+            historyId: "h1",
+          }),
+        {initialProps: {version: followVersion}}
+      );
+
+    const TURN_TWO_VIEW = {
+      historyId: "h1",
+      messages: [
+        {text: "First", type: "user"},
+        {text: "Reply one", type: "assistant"},
+        {text: "Second", type: "user"},
+        {text: "Reply two", type: "assistant"},
+      ],
+      status: "idle",
+    };
+
+    it("re-reads the chat when its version changes while another client sends", async () => {
+      const sender = renderConversation();
+      const observer = renderFollowing("v1");
+      responses.push(
+        fixedStream([
+          frame({requestId: REQUEST_ID, started: true}),
+          frame({view: TURN_TWO_VIEW}),
+          frame({done: true, historyId: "h1"}),
+        ])
+      );
+      await act(async () => {
+        await sender.result.current.send({prompt: "Second"});
+      });
+      expect(observer.result.current.view).toBeUndefined();
+
+      // The synced history row changed: the turn the other client sent ran in this chat.
+      responses.push(fixedStream([frame({view: TURN_TWO_VIEW}), frame({done: true})]));
+      await act(async () => {
+        observer.rerender({version: "v2"});
+      });
+
+      await waitFor(() =>
+        expect(observer.result.current.view?.messages.at(-1)?.text).toBe("Reply two")
+      );
+      expect(calls.at(-1)?.method).toBe("GET");
+      expect(calls.at(-1)?.url).toBe(`${BASE_URL}/gpt/histories/h1/stream`);
+    });
+
+    it("re-reads nothing while the version stays the same", async () => {
+      const observer = renderFollowing("v1");
+      await act(async () => {
+        observer.rerender({version: "v1"});
+      });
+      expect(calls).toEqual([]);
+    });
+
+    it("waits for its own stream to end, then re-reads a version that changed during it", async () => {
+      const stream = openStream();
+      responses.push(stream);
+      const observer = renderFollowing("v1");
+      await act(async () => {
+        void observer.result.current.reconnect();
+      });
+      await waitFor(() => expect(observer.result.current.isStreaming).toBe(true));
+      await act(async () => {
+        observer.rerender({version: "v2"});
+      });
+      expect(calls).toHaveLength(1);
+
+      responses.push(fixedStream([frame({view: TURN_TWO_VIEW}), frame({done: true})]));
+      await act(async () => {
+        stream.handle?.push(frame({done: true}));
+        stream.handle?.close();
+      });
+
+      await waitFor(() =>
+        expect(observer.result.current.view?.messages.at(-1)?.text).toBe("Reply two")
+      );
+      expect(calls).toHaveLength(2);
+    });
+  });
+
   it("reconnect() after reset() fetches with a live signal and shows the reply", async () => {
     responses.push(fixedStream([frame({text: "Late"}, 1), frame({done: true}, 2)]));
     const {result} = renderConversation();

@@ -328,4 +328,43 @@ test.describe("AI chat on the durable engine", () => {
       await secondContext.close();
     }
   });
+
+  test("an idle chat in a second browser shows a turn sent from the first", async ({
+    browser,
+    page,
+  }) => {
+    await send(page, "Say hello");
+    await expect(page.getByText(HELLO, {exact: true})).toBeVisible({timeout: 30_000});
+    await expect(page.getByTestId("gpt-submit")).toHaveAccessibleName("Send");
+    const chatTestId = await page
+      .getByTestId(/^gpt-history-[0-9a-f]{24}-clickable$/)
+      .first()
+      .getAttribute("data-testid");
+    expect(chatTestId).toBeTruthy();
+
+    const secondContext = await browser.newContext();
+    try {
+      const second = await secondContext.newPage();
+      await loginAs(second, AI_HARNESS_USER);
+      await second.goto("/ai");
+      await second.getByTestId("gpt-input").waitFor({state: "visible"});
+      await second.getByTestId(chatTestId as string).click();
+      // The second browser opened the chat and sits idle on it.
+      await expect(second.getByText(HELLO, {exact: true})).toBeVisible({timeout: 30_000});
+      await expect(second.getByTestId("gpt-submit")).toHaveAccessibleName("Send");
+
+      await send(page, "Write something slow");
+      // Without any navigation, the idle browser shows the new turn once it runs.
+      await expect(second.getByText(SLOW_REPLY, {exact: true})).toBeVisible({timeout: 60_000});
+      await second.screenshot({path: test.info().outputPath("idle-browser-follows-turn.png")});
+      for (const shown of [page, second]) {
+        await expect(shown.getByTestId("gpt-submit")).toHaveAccessibleName("Send", {
+          timeout: 30_000,
+        });
+        await expect(assistantRowsOf(shown)).toHaveCount(2);
+      }
+    } finally {
+      await secondContext.close();
+    }
+  });
 });

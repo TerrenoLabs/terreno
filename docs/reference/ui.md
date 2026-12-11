@@ -899,9 +899,12 @@ items joined by a blank line (`"\n\n"`). The queue holds instead, with a line sa
 the user presses **Send**. Send then sends the queue plus any typed text as one prompt. The
 queue lives in memory only: it is cleared when `currentHistoryId` changes from one conversation
 to another, another chat is picked in the sidebar, or **New chat** is pressed. It is kept when a new
-chat gets its first id: the id goes from unset to one that is not in `histories` yet. A change
-from unset to a chat already in `histories` is the user opening that chat (for example from the
-host's own chat picker), so the queue typed in the new chat is dropped rather than sent there.
+chat gets its first id after the user sent from it: a prompt sent through `onSubmit` while
+`currentHistoryId` was unset marks the next id as that chat's own, even when sync already lists
+it in `histories`. Picking a chat in the sidebar or **New chat** clears that mark. Without such a
+send, a change from unset to a chat already in `histories` is the user opening that chat (for
+example from the host's own chat picker), so the queue is dropped rather than sent there. A host
+picker used after the first send but before its id lands is not told apart from the first id.
 
 Pass `onSendNow` to show **Send now** (`gpt-send-now`) beside the submit button during a reply
 and beside a held queue. It is disabled while the input and queue are both empty, and while a
@@ -958,6 +961,10 @@ the ask's `tool-call` message and pass `onAskSubmit`:
 - The ask's `tool-result` message stays in `currentMessages` but is not shown. Keep it: message
   indexes must match the stored `prompts` rows that ratings use. When `ask.response` is unset, the
   card reads the answer from that message.
+- Each tool call (an ask or a host tool) pairs with the first `tool-result` after it that has its
+  call id, never past the next call that reuses the id. A provider can reuse a call id, so an
+  answered ask, a later ask and a later host tool with the same id each show their own result, and
+  only the result paired with a resolved ask ends the live reply.
 - A pending ask takes focus when it appears: DOM focus on the card, labelled with the ask's
   `title`, on web; accessibility focus on the question, an accessibility header, on native.
 - Answered and cancelled asks collapse to a one-line summary.

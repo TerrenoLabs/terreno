@@ -214,10 +214,15 @@ export const interruptedTurnFrames = async ({
 const isDuplicateKey = (error: unknown): boolean =>
   (error as {code?: unknown} | null)?.code === 11000;
 
+/** Characters as MongoDB's `$strLenCP` counts them (code points), so both sides compare alike. */
+const codePointLength = (text: string): number => [...text].length;
+
 /**
  * Grows the partial reply an earlier call recorded for this turn to `streamed`, in place: the
  * same message (so it keeps its place before any later turn's messages) and the same
- * `interrupted` row. A shorter or equal text changes nothing.
+ * `interrupted` row. A shorter or equal text changes nothing. The length check is part of the
+ * message's write, inside the transaction, so finalizers racing on one stale read cannot commit
+ * a shorter text after a longer one: the later write matches nothing and leaves both copies.
  */
 const growRecordedReply = async ({
   historyId,
@@ -238,11 +243,40 @@ const growRecordedReply = async ({
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
-      await registerHarnessMessage().updateOne(
-        {_id: recorded._id},
+      const grown = await registerHarnessMessage().updateOne(
+        {
+          _id: recorded._id,
+          $expr: {
+            $lt: [
+              {
+                $reduce: {
+                  // The text parts' length, as `textOf` reads the recorded reply.
+                  in: {
+                    $add: [
+                      "$$value",
+                      {
+                        $cond: [
+                          {$eq: ["$$this.type", "text"]},
+                          {$strLenCP: {$ifNull: ["$$this.text", ""]}},
+                          0,
+                        ],
+                      },
+                    ],
+                  },
+                  initialValue: 0,
+                  input: "$parts",
+                },
+              },
+              codePointLength(streamed),
+            ],
+          },
+        },
         {$set: {parts: [{text: streamed, type: "text"}]}},
         {session}
       );
+      if (grown.modifiedCount !== 1) {
+        return;
+      }
       await GptHistory.updateOne(
         {_id: historyId},
         {$set: {"prompts.$[row].text": publicReplyText({text: streamed, uiBlocks})}},

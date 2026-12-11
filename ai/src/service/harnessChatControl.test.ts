@@ -2121,6 +2121,60 @@ describe("harnessChatControl helpers", () => {
     ]);
   });
 
+  it("never shrinks a recorded reply when a finalizer that read a shorter text writes after a longer one", async () => {
+    const fixture = await stoppedTurnFixture();
+    await finalizeInterruptedTurn(fixture);
+    const addDelta = (seq: number, text: string): Promise<unknown> =>
+      registerHarnessEvent().collection.insertOne({
+        created: new Date(),
+        expiresAt: new Date(Date.now() + 60_000),
+        payload: {requestKey: "request-1", step: 0, text, turnTaskId: fixture.turnTaskId},
+        seq,
+        streamId: fixture.conversationId,
+        type: HARNESS_EVENT_TYPES.delta,
+      });
+    // The shorter finalizer reads "Hello worl" and is held just before its write.
+    await addDelta(2, "l");
+    const realStartSession = mongoose.startSession.bind(mongoose);
+    let releaseShorter: () => void = () => undefined;
+    const shorterHeld = new Promise<void>((resolve) => {
+      releaseShorter = resolve;
+    });
+    let reachedWrite: () => void = () => undefined;
+    const shorterAtWrite = new Promise<void>((resolve) => {
+      reachedWrite = resolve;
+    });
+    let calls = 0;
+    const startSession = spyOn(mongoose, "startSession").mockImplementation((async () => {
+      calls += 1;
+      if (calls === 1) {
+        reachedWrite();
+        await shorterHeld;
+      }
+      return realStartSession();
+    }) as never);
+    try {
+      const shorter = finalizeInterruptedTurn(fixture);
+      await shorterAtWrite;
+      // The longer finalizer reads the whole reply and lands first.
+      await addDelta(3, "d");
+      await finalizeInterruptedTurn(fixture);
+      releaseShorter();
+      await shorter;
+    } finally {
+      startSession.mockRestore();
+    }
+
+    expect(await assistantRows(String(fixture.historyId))).toEqual([
+      {status: "interrupted", text: FULL_FIRST},
+    ]);
+    const reply = await MessageModel.findOne({
+      conversationId: fixture.conversationId,
+      role: "assistant",
+    }).lean();
+    expect(reply?.parts).toEqual([{text: FULL_FIRST, type: "text"}]);
+  });
+
   /** A harness whose abort never returns; `forceAbort` records the history it sees when called. */
   const stuckHarness = (historyId: mongoose.Types.ObjectId) => {
     const seenAtForce: Array<Array<{status?: unknown; text?: unknown}>> = [];

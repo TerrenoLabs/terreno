@@ -7,7 +7,7 @@ import {
   parseBlocksPartial,
 } from "@terreno/blocks";
 import {DateTime} from "luxon";
-import React, {memo, useCallback, useEffect, useRef, useState} from "react";
+import React, {memo, useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {
   AccessibilityInfo,
   findNodeHandle,
@@ -1226,20 +1226,38 @@ const withStoredResponse = (ask: ChatAsk, result: GPTChatMessage | undefined): C
 
 const AskTranscriptItem = ({
   ask,
+  chatId,
   errors,
   onAskSubmit,
   resolveAskFiles,
 }: {
   ask: ChatAsk;
+  /** The chat the ask belongs to; the card is keyed by it, so it never outlives its chat. */
+  chatId?: string;
   errors?: AskValidationError[];
   onAskSubmit?: AskSubmitHandler;
   resolveAskFiles?: AskFilesResolver;
 }): React.ReactElement => {
+  const {turnTaskId} = ask;
+  // Every answer names the ask this card showed (chat, turn and call), however long it took to
+  // prepare, so the host can refuse one whose ask is no longer pending.
+  const handleSubmit = useMemo(
+    (): AskSubmitHandler | undefined =>
+      onAskSubmit
+        ? (submission) =>
+            onAskSubmit({
+              ...submission,
+              ...(chatId !== undefined ? {historyId: chatId} : {}),
+              ...(turnTaskId !== undefined ? {turnTaskId} : {}),
+            })
+        : undefined,
+    [chatId, onAskSubmit, turnTaskId]
+  );
   const renderCard = (promptRef?: React.Ref<TextInstance>): React.ReactElement => (
     <AskCard
       ask={ask}
       errors={errors}
-      onSubmit={onAskSubmit}
+      onSubmit={handleSubmit}
       promptRef={promptRef}
       resolveAskFiles={resolveAskFiles}
       testID={`gpt-ask-${ask.toolCallId}`}
@@ -1465,6 +1483,8 @@ interface MessageListProps {
   appendedByMessage: Record<string, GPTChatMessage[]>;
   askErrors?: Record<string, AskValidationError[]>;
   blockOverrides: Record<string, Record<string, Block>>;
+  /** The open chat, for asks that do not name theirs. */
+  chatId?: string;
   currentMessages: GPTChatMessage[];
   handleCopyMessage: (message: GPTChatMessage, index: number) => void;
   hostActions?: readonly string[];
@@ -1489,6 +1509,7 @@ const MessageList = memo(
     appendedByMessage,
     askErrors,
     blockOverrides,
+    chatId,
     currentMessages,
     handleCopyMessage,
     hostActions,
@@ -1506,6 +1527,9 @@ const MessageList = memo(
     uiBlocks,
   }: MessageListProps): React.ReactElement => {
     const pairs = pairToolRows(currentMessages);
+    const askCallIds = new Set(
+      currentMessages.flatMap((message) => (message.ask ? [message.ask.toolCallId] : []))
+    );
     const resultOf = (callIndex: number): GPTChatMessage | undefined => {
       const resultIndex = pairs.resultOfCall.get(callIndex);
       return resultIndex === undefined ? undefined : currentMessages[resultIndex];
@@ -1529,12 +1553,15 @@ const MessageList = memo(
       <>
         {rows.map(({message, messageKey, sourceIndex}, index) => {
           if (message.role === "tool-call" && message.ask) {
+            const askChatId = message.ask.historyId ?? chatId;
             return (
               <AskTranscriptItem
                 ask={withStoredResponse(message.ask, resultOf(sourceIndex))}
+                chatId={askChatId}
                 errors={askErrors?.[message.ask.toolCallId]}
-                // Keyed by row: a later ask may reuse the call id, and must not keep this card's state.
-                key={`ask-${message.ask.toolCallId}-${sourceIndex}`}
+                // Keyed by chat, asking turn, call and row: another chat's ask, or a later ask that
+                // reuses the call id at the same row, must not keep this card's state.
+                key={`ask-${askChatId ?? ""}-${message.ask.turnTaskId ?? ""}-${message.ask.toolCallId}-${sourceIndex}`}
                 onAskSubmit={onAskSubmit}
                 resolveAskFiles={resolveAskFiles}
               />
@@ -1551,8 +1578,12 @@ const MessageList = memo(
             );
           }
           if (message.role === "tool-result" && message.toolResult) {
-            // A paired result shows on its call's row (an ask's answer is its card's summary).
-            if (pairs.callOfResult.has(sourceIndex)) {
+            // A paired result shows on its call's row, and an ask's result is its card's summary
+            // even when no call row pairs it (a host that trims or reorders rows).
+            if (
+              pairs.callOfResult.has(sourceIndex) ||
+              askCallIds.has(message.toolResult.toolCallId)
+            ) {
               return null;
             }
             return (
@@ -2528,6 +2559,7 @@ export const GPTChat = ({
                       appendedByMessage={appendedByMessage}
                       askErrors={askErrors}
                       blockOverrides={blockOverrides}
+                      chatId={currentHistoryId}
                       currentMessages={currentMessages}
                       handleCopyMessage={handleCopyMessage}
                       hostActions={hostActions}

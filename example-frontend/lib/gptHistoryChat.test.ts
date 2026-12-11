@@ -223,6 +223,37 @@ describe("mapViewToChat", () => {
     expect(messages.at(-1)?.content).toBe("Working");
   });
 
+  it("names the chat and asking turn on the pending ask, and on no other ask", () => {
+    const askRow = (status: "answered" | "pending") => ({
+      args: {},
+      ask: {kind: "confirm" as const, status},
+      toolCallId: "a1",
+      toolName: "ask_confirm",
+      type: "tool-call",
+    });
+    const messages = mapViewToChat({
+      historyId: "h7",
+      messages: [
+        {text: "hi", type: "user"},
+        askRow("answered"),
+        {
+          result: {action: "accept"},
+          toolCallId: "a1",
+          toolName: "ask_confirm",
+          type: "tool-result",
+        },
+        askRow("pending"),
+      ],
+      pendingAsk: {input: {}, simple: {}, toolCallId: "a1", turnTaskId: "turn-2"},
+      status: "idle",
+    });
+    const asks = messages.flatMap((message) => (message.ask ? [message.ask] : []));
+    expect(asks.map((ask) => [ask.status, ask.historyId, ask.turnTaskId])).toEqual([
+      ["answered", undefined, undefined],
+      ["pending", "h7", "turn-2"],
+    ]);
+  });
+
   it("skips result-only calls and calls the saved rows already hold", () => {
     const messages = mapViewToChat({
       messages: [

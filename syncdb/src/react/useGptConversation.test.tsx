@@ -1604,21 +1604,57 @@ describe("useGptConversation", () => {
     });
   });
 
-  it("answerAsk names no turn for an ask other than the one pending", async () => {
-    responses.push(fixedStream([frame({done: true})]));
-    const {result} = renderConversation();
-    await act(async () => {
-      result.current.reset("h1", {
-        messages: [{text: "Plan it", type: "user"}],
-        pendingAsk: {toolCallId: "ask-2", turnTaskId: "turn-3"},
+  describe("an answer for an ask that is no longer the one on screen", () => {
+    const seedPending = async (
+      result: {current: ReturnType<typeof useGptConversation>},
+      pendingAsk: {toolCallId: string; turnTaskId?: string}
+    ): Promise<void> => {
+      await act(async () => {
+        result.current.reset("h1", {messages: [{text: "Plan it", type: "user"}], pendingAsk});
+      });
+    };
+
+    it.each([
+      ["another call than the pending ask", {toolCallId: "ask-1"}],
+      ["the pending call id of another asking turn", {toolCallId: "ask-2", turnTaskId: "turn-1"}],
+      ["another chat than the open one", {historyId: "h2", toolCallId: "ask-2"}],
+    ])("is refused before anything is sent when it names %s", async (_name, identity) => {
+      const {result} = renderConversation();
+      await seedPending(result, {toolCallId: "ask-2", turnTaskId: "turn-3"});
+
+      let refusal: unknown;
+      await act(async () => {
+        await result.current.answerAsk({action: "accept", ...identity}).catch((caught) => {
+          refusal = caught;
+        });
+      });
+
+      expect(refusal).toBeInstanceOf(GptConversationError);
+      expect(calls).toEqual([]);
+      expect(result.current.error).toBeUndefined();
+      expect(result.current.isStreaming).toBe(false);
+    });
+
+    it("goes out for the open chat's pending ask, without the chat it names", async () => {
+      responses.push(fixedStream([frame({done: true})]));
+      const {result} = renderConversation();
+      await seedPending(result, {toolCallId: "ask-2", turnTaskId: "turn-3"});
+
+      await act(async () => {
+        await result.current.answerAsk({
+          action: "accept",
+          historyId: "h1",
+          toolCallId: "ask-2",
+          turnTaskId: "turn-3",
+        });
+      });
+
+      expect(calls[0].body?.askResponse).toEqual({
+        action: "accept",
+        toolCallId: "ask-2",
+        turnTaskId: "turn-3",
       });
     });
-
-    await act(async () => {
-      await result.current.answerAsk({action: "accept", toolCallId: "ask-1"} as never);
-    });
-
-    expect(calls[0].body?.askResponse).toEqual({action: "accept", toolCallId: "ask-1"});
   });
 
   it("answerAsk keeps no earlier turn for a later ask that reuses the call id", async () => {
@@ -4345,12 +4381,16 @@ describe("useGptConversation", () => {
         void result.current.send({prompt: "again"});
       });
       await act(async () => {
-        stream.handle?.push(frame({toolCall: {args: {}, toolCallId: "call_0", toolName: "stats"}}));
         stream.handle?.push(
-          frame({toolResult: {result: {count: 2}, toolCallId: "call_0", toolName: "stats"}})
+          frame({toolCall: {args: {}, toolCallId: "call_0", toolName: "stats"}}, 1)
         );
-        // A replay of the same turn's frames still shows once.
-        stream.handle?.push(frame({toolCall: {args: {}, toolCallId: "call_0", toolName: "stats"}}));
+        stream.handle?.push(
+          frame({toolResult: {result: {count: 2}, toolCallId: "call_0", toolName: "stats"}}, 2)
+        );
+        // A replay of a frame this turn already applied (its event id) still shows once.
+        stream.handle?.push(
+          frame({toolCall: {args: {}, toolCallId: "call_0", toolName: "stats"}}, 1)
+        );
       });
       await waitFor(() =>
         expect(shape(result.current.view ? streamingRows(result.current.view) : [])).toEqual([
@@ -4371,6 +4411,196 @@ describe("useGptConversation", () => {
         "tool-result:call_0",
         "assistant:Two.",
       ]);
+    });
+
+    const CALL_0 = {toolCall: {args: {}, toolCallId: "call_0", toolName: "stats"}};
+    const resultOf = (count: number): object => ({
+      toolResult: {result: {count}, toolCallId: "call_0", toolName: "stats"},
+    });
+
+    it("keeps a later step's call and result that reuse an id in the same turn", async () => {
+      const stream = openStream();
+      responses.push(stream);
+      const {result} = renderConversation();
+      await act(async () => {
+        void result.current.send({prompt: "twice"});
+      });
+      await act(async () => {
+        stream.handle?.push(frame(CALL_0));
+        stream.handle?.push(frame(resultOf(1)));
+        stream.handle?.push(frame(CALL_0));
+        stream.handle?.push(frame(resultOf(2)));
+      });
+      await waitFor(() =>
+        expect(shape(result.current.view ? streamingRows(result.current.view) : [])).toEqual([
+          "tool-call:call_0",
+          "tool-result:call_0",
+          "tool-call:call_0",
+          "tool-result:call_0",
+        ])
+      );
+      await act(async () => {
+        stream.handle?.push(frame({text: "Done."}));
+        stream.handle?.push(frame({done: true}));
+        stream.handle?.close();
+      });
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+      expect(result.current.view?.messages.map((row) => row.result)).toEqual([
+        undefined,
+        undefined,
+        {count: 1},
+        undefined,
+        {count: 2},
+        undefined,
+      ]);
+    });
+
+    it("shows a call still waiting on its result once when its frame comes again", async () => {
+      const stream = openStream();
+      responses.push(stream);
+      const {result} = renderConversation();
+      await act(async () => {
+        void result.current.send({prompt: "once"});
+      });
+      await act(async () => {
+        stream.handle?.push(frame(CALL_0));
+        stream.handle?.push(frame(CALL_0));
+        stream.handle?.push(frame(resultOf(1)));
+        stream.handle?.push(frame(resultOf(1)));
+      });
+      await waitFor(() =>
+        expect(shape(result.current.view ? streamingRows(result.current.view) : [])).toEqual([
+          "tool-call:call_0",
+          "tool-result:call_0",
+        ])
+      );
+      await act(async () => {
+        stream.handle?.push(frame({done: true}));
+        stream.handle?.close();
+      });
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    });
+
+    it("cancels a later step's call that reuses an id when the reply stops before its result", async () => {
+      const stream = openStream();
+      responses.push(stream);
+      const {result} = renderConversation();
+      await act(async () => {
+        void result.current.send({prompt: "stop"});
+      });
+      await act(async () => {
+        stream.handle?.push(frame(CALL_0));
+        stream.handle?.push(frame(resultOf(1)));
+        stream.handle?.push(frame(CALL_0));
+        stream.handle?.push(frame({interrupted: true}));
+        stream.handle?.push(frame({done: true}));
+        stream.handle?.close();
+      });
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+      expect(
+        result.current.view?.messages.map((row) => [row.type, row.toolCallId, row.result])
+      ).toEqual([
+        ["user", undefined, undefined],
+        ["tool-call", "call_0", undefined],
+        ["tool-result", "call_0", {count: 1}],
+        ["tool-call", "call_0", undefined],
+        ["tool-result", "call_0", {cancelled: true, reason: "interrupted"}],
+        ["assistant", undefined, undefined],
+      ]);
+    });
+
+    it("cancels a later step's reused call when Send now stops the reply", async () => {
+      const first = openStream();
+      const second = openStream();
+      responses.push(first, second);
+      const {result} = renderConversation();
+      await act(async () => {
+        void result.current.send({prompt: "stop"});
+      });
+      await act(async () => {
+        first.handle?.push(frame(CALL_0));
+        first.handle?.push(frame(resultOf(1)));
+        first.handle?.push(frame(CALL_0));
+      });
+      await waitFor(() =>
+        expect(result.current.view ? streamingRows(result.current.view) : []).toHaveLength(3)
+      );
+      await act(async () => {
+        void result.current.send({interrupt: true, prompt: "now"});
+      });
+      expect(
+        result.current.view?.messages.map((row) => [row.type, row.toolCallId, row.result])
+      ).toEqual([
+        ["user", undefined, undefined],
+        ["tool-call", "call_0", undefined],
+        ["tool-result", "call_0", {count: 1}],
+        ["tool-call", "call_0", undefined],
+        ["tool-result", "call_0", {cancelled: true, reason: "interrupted"}],
+        ["assistant", undefined, undefined],
+        ["user", undefined, undefined],
+      ]);
+      await act(async () => {
+        second.handle?.push(frame({done: true}));
+        second.handle?.close();
+      });
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    });
+
+    it("keeps a later step's reused call a view's saved rows already pair", async () => {
+      const stream = openStream();
+      responses.push(stream);
+      const {result} = renderConversation();
+      await act(async () => {
+        void result.current.send({prompt: "again"});
+      });
+      await act(async () => {
+        stream.handle?.push(
+          frame(
+            {
+              view: {
+                historyId: "h1",
+                messages: [
+                  {text: "again", type: "user"},
+                  {args: {}, toolCallId: "call_0", toolName: "stats", type: "tool-call"},
+                  {
+                    result: {count: 1},
+                    toolCallId: "call_0",
+                    toolName: "stats",
+                    type: "tool-result",
+                  },
+                ],
+                queued: 0,
+                status: "busy",
+                streaming: {
+                  text: "",
+                  toolCalls: [
+                    {args: {}, result: {count: 1}, toolCallId: "call_0", toolName: "stats"},
+                    {args: {}, toolCallId: "call_0", toolName: "stats"},
+                  ],
+                },
+              },
+            },
+            5
+          )
+        );
+        // A replay of the view's own event, then the reused call's result.
+        stream.handle?.push(frame(CALL_0, 5));
+        stream.handle?.push(frame(resultOf(2), 6));
+      });
+      await waitFor(() =>
+        expect(shape(result.current.view ? streamingRows(result.current.view) : [])).toEqual([
+          "tool-call:call_0",
+          "tool-result:call_0",
+        ])
+      );
+      expect(
+        (result.current.view ? streamingRows(result.current.view) : []).map((row) => row.result)
+      ).toEqual([undefined, {count: 2}]);
+      await act(async () => {
+        stream.handle?.push(frame({done: true}, 7));
+        stream.handle?.close();
+      });
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
     });
 
     it("keeps the new turn's call and result from frames after a server view", async () => {

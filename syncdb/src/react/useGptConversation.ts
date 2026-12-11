@@ -77,6 +77,12 @@ export interface GptConversationView {
 export interface GptConversationAskResponse {
   action: string;
   content?: unknown;
+  /**
+   * The chat whose ask the user answered, fixed when its card rendered. An answer naming another
+   * chat than the open one, or an ask other than the view's pending ask, is refused before
+   * anything is sent (a `files` answer prepared while the user switched chats).
+   */
+  historyId?: string;
   reason?: string;
   toolCallId: string;
   /** The turn that asked; filled from the view's pending ask, so a delayed answer cannot hit a later ask. */
@@ -292,19 +298,76 @@ type Streaming = NonNullable<GptConversationView["streaming"]>;
 
 const emptyStreaming = (): Streaming => ({text: "", toolCalls: []});
 
-/** The key that tells a tool row of one call apart from the rest of the transcript. */
+/** The key of a tool row's call id and kind; a turn can hold several rows with one key (D40). */
 const toolRowKey = (row: GptConversationMessage): string =>
   `${row.type}:${String(row.toolCallId ?? "")}`;
 
 /**
+ * The indexes of the calls in `rows` that have no result yet. A result answers the latest call
+ * with its id that has none, as the server's view reducer pairs them (`openCallIndex`, D40): a
+ * provider can reuse a call id in a later step of the same turn, so the id alone never names a
+ * call.
+ */
+const openCallIndexes = (rows: GptConversationMessage[]): Set<number> => {
+  const open = new Set<number>();
+  rows.forEach((row, index) => {
+    if (row.toolCallId === undefined) {
+      return;
+    }
+    if (row.type === "tool-call") {
+      open.add(index);
+      return;
+    }
+    if (row.type !== "tool-result") {
+      return;
+    }
+    const call = [...open].reverse().find((at) => rows[at]?.toolCallId === row.toolCallId);
+    if (call !== undefined) {
+      open.delete(call);
+    }
+  });
+  return open;
+};
+
+/**
+ * `rows` without the first rows of each key that `held` already has, matched by occurrence: the
+ * k-th row with a key is the k-th one `held` has, so a later row that reuses a call id stays.
+ */
+const withoutHeld = (
+  rows: GptConversationMessage[],
+  held: GptConversationMessage[]
+): GptConversationMessage[] => {
+  const remaining = new Map<string, number>();
+  for (const row of held) {
+    if (row.toolCallId !== undefined) {
+      remaining.set(toolRowKey(row), (remaining.get(toolRowKey(row)) ?? 0) + 1);
+    }
+  }
+  return rows.filter((row) => {
+    if (row.toolCallId === undefined) {
+      return true;
+    }
+    const count = remaining.get(toolRowKey(row)) ?? 0;
+    if (count === 0) {
+      return true;
+    }
+    remaining.set(toolRowKey(row), count - 1);
+    return false;
+  });
+};
+
+/**
  * The transcript rows of the turn in flight: those after the latest user message, or after the
  * result of the latest ask the user answered (an answer starts a turn with no user message).
- * Providers may use a tool call id again in a later turn, so a tool row is the same row only
- * when it has the same id in the same turn. Every place that dedupes tool rows by id looks only
- * here and at the reply in flight: `closedRows` (which `finalizeStreaming` and `streamingRows`
- * read) and `holdsToolRow` (`applyReplyFrame`). Lookups by id (`applyAskResolvedFrame`,
- * `withAskMarker`, `restoreAsk`) take the latest call with that id. The run's `seenItems`
- * (`isNewReplyItem`) belongs to one send, so one turn.
+ * Providers may use a tool call id again, in a later turn or a later step of the same turn, so
+ * the id alone never names a row: rows pair and dedupe by occurrence within the turn. `closedRows`
+ * (which `finalizeStreaming` and `streamingRows` read) drops the k-th streamed row of a key only
+ * when the turn's saved rows hold k of them (`withoutHeld`); `isReplayedToolRow`
+ * (`applyReplyFrame`) takes a frame the run already applied (its event id) or a call still
+ * waiting on its result as a replay, and a result as answering the latest open call
+ * (`openCallIndexes`), which is also how a stopped reply cancels its calls (`storedReplyRows`).
+ * Lookups by id (`applyAskResolvedFrame`, `withAskMarker`, `restoreAsk`) take the latest call
+ * with that id. The run's `seenItems` (`isNewReplyItem`) counts each key's frames per response.
  */
 const turnRows = (messages: GptConversationMessage[]): GptConversationMessage[] => {
   const start = lastIndexWhere(messages, (message, index) => {
@@ -389,13 +452,9 @@ const closedRows = (view: GptConversationView): GptConversationMessage[] => {
   if (!streaming) {
     return [];
   }
-  const known = new Set(
+  return withoutHeld(
+    [...toolCallRows(streaming.toolCalls), ...(streaming.rows ?? [])],
     turnRows(view.messages)
-      .filter((row) => row.toolCallId)
-      .map(toolRowKey)
-  );
-  return [...toolCallRows(streaming.toolCalls), ...(streaming.rows ?? [])].filter(
-    (row) => !row.toolCallId || !known.has(toolRowKey(row))
   );
 };
 
@@ -447,11 +506,9 @@ const storedReplyRows = ({
   toolRows: GptConversationMessage[];
 }): GptConversationMessage[] => {
   if (end === "interrupted") {
-    const answered = new Set(
-      toolRows.filter((row) => row.type === "tool-result").map((row) => row.toolCallId)
-    );
+    const open = openCallIndexes(toolRows);
     const cancelled = toolRows
-      .filter((row) => row.type === "tool-call" && !answered.has(row.toolCallId))
+      .filter((_row, index) => open.has(index))
       .map((call) => ({
         result: INTERRUPTED_TOOL_RESULT,
         toolCallId: call.toolCallId,
@@ -818,6 +875,8 @@ const withAskMarker = (view: GptConversationView, ask: AskFrame): GptConversatio
 interface SubmittedAnswer {
   answer: unknown;
   toolCallId: string;
+  /** The turn that asked, when known: a reused call id must not show this answer (D55). */
+  turnTaskId?: string;
 }
 
 /**
@@ -877,11 +936,29 @@ const closeSegment = (streaming: Streaming): Streaming => {
   return {...streaming, parts: undefined, rows: [...(streaming.rows ?? []), row], text: ""};
 };
 
-/** Whether the reply in flight (or the turn in the transcript) already holds this tool row. */
-const holdsToolRow = (view: GptConversationView, row: GptConversationMessage): boolean =>
-  [...turnRows(view.messages), ...(view.streaming?.rows ?? [])].some(
-    (held) => held.toolCallId !== undefined && toolRowKey(held) === toolRowKey(row)
-  );
+/**
+ * Whether a tool frame repeats a row the turn already shows, as the server's view reducer decides
+ * it (D40): a call is its open call again (one still waiting on its result), and a result with no
+ * open call to answer repeats one, unless the turn holds no row of its id (a resumed approval's
+ * result, shown alone). A frame the run already applied (`isReplay`, by event id) is always a
+ * repeat. Anything else is a new occurrence, such as a later step's call that reuses the id.
+ */
+const isReplayedToolRow = (
+  view: GptConversationView,
+  row: GptConversationMessage,
+  isReplay: boolean | undefined
+): boolean => {
+  if (isReplay) {
+    return true;
+  }
+  const held = [...turnRows(view.messages), ...closedRows(view)];
+  const open = openCallIndexes(held);
+  const hasOpenCall = [...open].some((index) => held[index]?.toolCallId === row.toolCallId);
+  if (row.type === "tool-call") {
+    return hasOpenCall;
+  }
+  return !hasOpenCall && held.some((other) => other.toolCallId === row.toolCallId);
+};
 
 /**
  * Applies a reply frame (text, tool, media, end) to the reply in flight, in arrival order: a
@@ -891,7 +968,8 @@ const holdsToolRow = (view: GptConversationView, row: GptConversationMessage): b
 const applyReplyFrame = (
   view: GptConversationView,
   frame: Record<string, unknown>,
-  submitted?: SubmittedAnswer
+  submitted?: SubmittedAnswer,
+  isReplay?: boolean
 ): GptConversationView => {
   const streaming = view.streaming ?? emptyStreaming();
   if (frame.ask && typeof frame.ask === "object") {
@@ -900,7 +978,7 @@ const applyReplyFrame = (
   const resolved = frame.askResolved as {action: string; toolCallId: string} | undefined;
   if (resolved && typeof resolved === "object") {
     // Only the ask this client answered shows its answer; any other resolution is its own.
-    const answer = submitted?.toolCallId === resolved.toolCallId ? submitted.answer : undefined;
+    const answer = isSameAsk(submitted, resolved) ? submitted?.answer : undefined;
     return applyAskResolvedFrame({...resolved, submitted: answer, view});
   }
   const part = mediaPart(frame);
@@ -946,7 +1024,7 @@ const applyReplyFrame = (
           }
         : undefined;
   if (toolRow) {
-    if (holdsToolRow(view, toolRow)) {
+    if (isReplayedToolRow(view, toolRow, isReplay)) {
       return view;
     }
     const closed = closeSegment(streaming);
@@ -996,6 +1074,8 @@ const isSavedAhead = (
 /** What a run knew when a frame arrived, taken then so the view update stays pure. */
 interface FrameContext {
   historyId?: string;
+  /** True for a frame whose event id the run already applied: a replay, never a new row. */
+  isReplay?: boolean;
   /** The latest `{ask}` of the run: the view after it names that ask by id only. */
   lastAsk?: AskFrame;
   /** True once the run took a server view: the server owns the transcript from then on. */
@@ -1052,7 +1132,7 @@ const applyFrame = (
   }
   const base = prev ?? emptyView(context.historyId);
   if (!context.sawView) {
-    return applyReplyFrame(base, frame, context.submitted);
+    return applyReplyFrame(base, frame, context.submitted, context.isReplay);
   }
   if (frame.done === true) {
     return prev ? {...prev, status: "idle"} : prev;
@@ -1063,7 +1143,7 @@ const applyFrame = (
     frame.toolResult !== undefined ||
     frame.image !== undefined ||
     frame.file !== undefined;
-  return isLive ? applyReplyFrame(base, frame, context.submitted) : prev;
+  return isLive ? applyReplyFrame(base, frame, context.submitted, context.isReplay) : prev;
 };
 
 /**
@@ -1167,6 +1247,8 @@ interface StreamState {
    * this send's, so nothing more of it is shown and the send goes out again.
    */
   isForeignResponse?: boolean;
+  /** The latest event position the run applied, from its frames' ids (`seq` or `seq.k`). */
+  cursor?: [number, number];
   lastAsk?: AskFrame;
   lastEventId?: string;
   /** True when the latest response added something the run had not shown yet. */
@@ -1185,8 +1267,16 @@ interface StreamState {
   textLength: number;
 }
 
-/** Whether a tool, media, or ask frame adds an item this run has not shown. */
-const isNewReplyItem = (frame: Record<string, unknown>, state: StreamState): boolean => {
+/**
+ * Whether a tool, media, or ask frame adds an item this run has not shown. Each key is counted per
+ * response, so the k-th frame of a key in a response is the item that k-th frame stood for in an
+ * earlier response: a replay of it is not new, and a later step that reuses a call id is.
+ */
+const isNewReplyItem = (
+  frame: Record<string, unknown>,
+  state: StreamState,
+  responseCounts: Map<string, number>
+): boolean => {
   const call = frame.toolCall as {toolCallId?: string} | undefined;
   const outcome = frame.toolResult as {toolCallId?: string} | undefined;
   const media = (frame.image ?? frame.file) as {url?: string} | undefined;
@@ -1206,12 +1296,27 @@ const isNewReplyItem = (frame: Record<string, unknown>, state: StreamState): boo
   if (key === undefined) {
     return true;
   }
-  if (state.seenItems.has(key)) {
+  const occurrence = (responseCounts.get(key) ?? 0) + 1;
+  responseCounts.set(key, occurrence);
+  const item = `${key}#${occurrence}`;
+  if (state.seenItems.has(item)) {
     return false;
   }
-  state.seenItems.add(key);
+  state.seenItems.add(item);
   return true;
 };
+
+/** A `Last-Event-ID` as `[seq, index]` (`seq`, or `seq.k` for an event's frame k), if it is one. */
+const eventPosition = (id: string | undefined): [number, number] | undefined => {
+  const match = id === undefined ? null : /^(\d+)(?:\.(\d+))?$/.exec(id);
+  if (!match) {
+    return undefined;
+  }
+  return [Number(match[1]), match[2] === undefined ? 0 : Number(match[2])];
+};
+
+const compareEventPositions = (a: [number, number], b: [number, number]): number =>
+  a[0] === b[0] ? a[1] - b[1] : a[0] - b[0];
 
 /** Whether a server view shows a reply (or one in flight) after the latest user message. */
 const viewShowsReply = (view: GptConversationView): boolean => {
@@ -1711,6 +1816,9 @@ export const useGptConversation = (
           advance(state, "confirm");
         }
       };
+      // How many frames of each tool, media and ask key this response sent, so a later step that
+      // reuses a call id is a new item and only a replay of one this run showed is not.
+      const responseCounts = new Map<string, number>();
       try {
         const applyEvent = (event: SseEvent): void => {
           if (state.isForeignResponse) {
@@ -1725,6 +1833,16 @@ export const useGptConversation = (
             return;
           }
           const isNewEventId = event.id !== undefined && event.id !== state.lastEventId;
+          // A frame at or before the latest event the run applied (a view's included) is a replay:
+          // the view already shows it, however its call id compares with other rows.
+          const position = eventPosition(event.id);
+          const isReplay =
+            position !== undefined &&
+            state.cursor !== undefined &&
+            compareEventPositions(position, state.cursor) <= 0;
+          if (position && (!state.cursor || compareEventPositions(position, state.cursor) > 0)) {
+            state.cursor = position;
+          }
           if (event.id !== undefined) {
             state.lastEventId = event.id;
           }
@@ -1809,8 +1927,9 @@ export const useGptConversation = (
             typeof frame.error === "string";
           if (isReplyFrame) {
             showReply();
+            const isNewItem = isNewReplyItem(frame, state, responseCounts);
             if (!isNewEventId) {
-              state.progressed = isNewReplyItem(frame, state) || state.progressed;
+              state.progressed = isNewItem || state.progressed;
             }
           }
           if (frame.ask !== undefined || frame.interrupted === true) {
@@ -1845,6 +1964,7 @@ export const useGptConversation = (
           const applied = frame;
           const context: FrameContext = {
             historyId: historyIdRef.current,
+            isReplay,
             lastAsk: state.lastAsk,
             sawView: state.sawView,
             submitted: submittedRef.current,
@@ -2505,16 +2625,27 @@ export const useGptConversation = (
 
   const answerAsk = useCallback(
     async (response: GptConversationAskResponse): Promise<void> => {
-      const {toolCallId, turnTaskId: namedTurn, ...answer} = response;
-      submittedRef.current = {answer, toolCallId};
-      // The answer names the turn that asked the ask the user saw.
+      const {historyId: namedChat, toolCallId, turnTaskId: namedTurn, ...answer} = response;
+      // The answer must still be for the ask on screen: the open chat's pending ask, by call id
+      // and (when both name one) asking turn. Checked before anything changes, so a stale answer
+      // neither reaches the server nor shows as this chat's error.
       const asked = pendingAskRef.current;
+      if (
+        (namedChat !== undefined && namedChat !== historyIdRef.current) ||
+        (asked !== undefined && !isSameAsk(asked, {toolCallId, turnTaskId: namedTurn}))
+      ) {
+        throw new GptConversationError({
+          message: "That question is no longer waiting for an answer",
+        });
+      }
+      // The answer names the turn that asked the ask the user saw.
       const turnTaskId =
         namedTurn ??
         (asked?.toolCallId === toolCallId && typeof asked.turnTaskId === "string"
           ? asked.turnTaskId
           : undefined);
-      const askResponse = turnTaskId ? {...response, turnTaskId} : response;
+      submittedRef.current = {answer, toolCallId, ...(turnTaskId ? {turnTaskId} : {})};
+      const askResponse = {...answer, toolCallId, ...(turnTaskId ? {turnTaskId} : {})};
       const submission = freezeSubmission();
       await run({
         chatId: historyIdRef.current,

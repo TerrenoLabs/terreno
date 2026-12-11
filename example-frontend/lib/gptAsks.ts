@@ -45,10 +45,13 @@ const toChatAsk = ({
  * ask's input comes from `pendingAsk`, which the server validated when it paused the turn.
  */
 export const askFromHistoryPrompt = ({
+  historyId,
   isLatestCall = true,
   pendingAsk,
   prompt,
 }: {
+  /** The chat the row belongs to; the pending ask carries it, so its answer names its chat. */
+  historyId?: string;
   /**
    * False when a later row reuses this row's call id: the pending ask is that later row's, so
    * this one takes none of its input or card.
@@ -62,13 +65,20 @@ export const askFromHistoryPrompt = ({
   }
   const isPendingAsk = isLatestCall && pendingAsk?.toolCallId === prompt.toolCallId;
   const status = prompt.ask.status === "pending" && !isPendingAsk ? "cancelled" : prompt.ask.status;
-  return toChatAsk({
+  const ask = toChatAsk({
     input: (isPendingAsk ? pendingAsk?.input : undefined) ?? prompt.args ?? {},
     kind: prompt.ask.kind,
     simple: isPendingAsk ? pendingAsk?.simple : undefined,
     status,
     toolCallId: prompt.toolCallId,
   });
+  if (!isPendingAsk) {
+    return ask;
+  }
+  // The pending ask names its chat and asking turn, so its card and answer belong to this ask
+  // alone: another chat's ask, or a later turn's that reuses the call id, is a different one.
+  const turnTaskId = pendingAsk?.turnTaskId;
+  return {...ask, ...(historyId ? {historyId} : {}), ...(turnTaskId ? {turnTaskId} : {})};
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

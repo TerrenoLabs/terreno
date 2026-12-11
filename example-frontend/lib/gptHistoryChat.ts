@@ -62,11 +62,13 @@ const answerRowOf = ({
  * answered ask finds the result row that holds the user's answer when the ask row has none.
  */
 const mapPromptToChat = ({
+  historyId,
   index,
   pendingAsk,
   prompt: p,
   rows,
 }: {
+  historyId?: string;
   index: number;
   pendingAsk?: GptHistory["pendingAsk"];
   prompt: HistoryPrompt;
@@ -75,7 +77,7 @@ const mapPromptToChat = ({
   const isLatestCall = !rows
     .slice(index + 1)
     .some((row) => row.type === "tool-call" && row.toolCallId === p.toolCallId);
-  const rawAsk = askFromHistoryPrompt({isLatestCall, pendingAsk, prompt: p});
+  const rawAsk = askFromHistoryPrompt({historyId, isLatestCall, pendingAsk, prompt: p});
   const answer =
     rawAsk && rawAsk.status === "answered" && !rawAsk.response
       ? (answerRowOf({ask: p, index, rows})?.result as AskResponse | undefined)
@@ -113,7 +115,13 @@ const mapPromptToChat = ({
 export const mapHistoryToChat = (history: GptHistory): GPTChatHistory => ({
   id: historyIdOf(history),
   prompts: history.prompts.map((prompt, index) =>
-    mapPromptToChat({index, pendingAsk: history.pendingAsk, prompt, rows: history.prompts})
+    mapPromptToChat({
+      historyId: historyIdOf(history),
+      index,
+      pendingAsk: history.pendingAsk,
+      prompt,
+      rows: history.prompts,
+    })
   ),
   title: history.title,
   updated: history.updated,
@@ -127,7 +135,9 @@ export const mapHistoryToChat = (history: GptHistory): GPTChatHistory => ({
 export const mapViewToChat = (view: GptConversationView): GPTChatMessage[] => {
   const pendingAsk = view.pendingAsk as unknown as GptHistory["pendingAsk"];
   const rows = [...view.messages, ...streamingRows(view)] as unknown as HistoryPrompt[];
-  return rows.map((prompt, index) => mapPromptToChat({index, pendingAsk, prompt, rows}));
+  return rows.map((prompt, index) =>
+    mapPromptToChat({historyId: view.historyId, index, pendingAsk, prompt, rows})
+  );
 };
 
 /**

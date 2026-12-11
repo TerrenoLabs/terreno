@@ -1269,7 +1269,9 @@ describe("GPTChat asks", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
+    // The answer names the chat the restored ask belongs to.
     assert.deepEqual(onAskSubmit.mock.calls[0]?.[0], {
+      historyId: "h3",
       response: {action: "decline"},
       toolCallId: "call_plan",
     });
@@ -1313,6 +1315,7 @@ describe("GPTChat asks", () => {
     await press(getByTestId("gpt-ask-call_toppings-submit"));
 
     assert.deepEqual(onAskSubmit.mock.calls[0]?.[0], {
+      historyId: "h4",
       response: {action: "accept", content: {other: "Basil", selected: ["cheese", "olives"]}},
       toolCallId: "call_toppings",
     });
@@ -1365,6 +1368,95 @@ describe("GPTChat asks", () => {
         },
         toolCallId: "call_notes",
       });
+    });
+
+    const NOTES_REF = {fileId: "f1", filename: "notes.txt", mimeType: "text/plain", size: 3};
+
+    const filesChat = ({
+      historyId,
+      onAskSubmit,
+      resolveAskFiles,
+      turnTaskId,
+    }: {
+      historyId: string;
+      onAskSubmit: GPTChatProps["onAskSubmit"];
+      resolveAskFiles: GPTChatProps["resolveAskFiles"];
+      turnTaskId?: string;
+    }): React.ReactElement => (
+      <GPTChat
+        currentHistoryId={historyId}
+        currentMessages={[userMessage, filesMessage(notesAsk(turnTaskId ? {turnTaskId} : {}))]}
+        histories={histories}
+        onAskSubmit={onAskSubmit}
+        onCreateHistory={() => {}}
+        onDeleteHistory={() => {}}
+        onSelectHistory={() => {}}
+        onSubmit={() => {}}
+        resolveAskFiles={resolveAskFiles}
+      />
+    );
+
+    it("names the chat and turn of the ask its answer was given for", async () => {
+      const onAskSubmit = mock(async (_submission: AskSubmission) => {});
+      const resolveAskFiles = mock(async () => [NOTES_REF]);
+      const {getByTestId, getByText} = renderWithTheme(
+        filesChat({historyId: "h1", onAskSubmit, resolveAskFiles, turnTaskId: "turn-1"})
+      );
+      await press(getByTestId("gpt-ask-call_notes-picker"));
+      await waitFor(() => assert.isOk(getByText("notes.txt")));
+      await press(getByTestId("gpt-ask-call_notes-submit"));
+
+      assert.deepEqual(onAskSubmit.mock.calls[0]?.[0], {
+        historyId: "h1",
+        response: {action: "accept", content: {files: [NOTES_REF]}},
+        toolCallId: "call_notes",
+        turnTaskId: "turn-1",
+      });
+    });
+
+    it("drops files still being prepared when another chat shows an ask with the same call id at the same row", async () => {
+      const onAskSubmit = mock(async (_submission: AskSubmission) => {});
+      let finishPreparing: (refs: Array<typeof NOTES_REF>) => void = () => {};
+      const resolveAskFiles = mock(
+        () =>
+          new Promise<Array<typeof NOTES_REF>>((resolve) => {
+            finishPreparing = resolve;
+          })
+      );
+      const {getByTestId, getByText, rerender} = renderWithTheme(
+        filesChat({historyId: "h1", onAskSubmit, resolveAskFiles})
+      );
+      await press(getByTestId("gpt-ask-call_notes-picker"));
+      await waitFor(() => assert.isOk(getByText("notes.txt")));
+      await press(getByTestId("gpt-ask-call_notes-submit"));
+      assert.lengthOf(resolveAskFiles.mock.calls, 1);
+
+      rerender(filesChat({historyId: "h2", onAskSubmit, resolveAskFiles}));
+      await act(async () => {
+        finishPreparing([NOTES_REF]);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      assert.lengthOf(onAskSubmit.mock.calls, 0);
+    });
+
+    it("hides an ask's result row that no call row before it pairs", () => {
+      const {queryByTestId} = renderChat({
+        currentMessages: [
+          userMessage,
+          {
+            content: "",
+            role: "tool-result",
+            toolResult: {
+              result: {action: "decline"},
+              toolCallId: "call_notes",
+              toolName: "ask_files",
+            },
+          },
+          filesMessage(notesAsk({status: "answered"})),
+        ],
+      });
+      assert.isNull(queryByTestId("gpt-tool-call_notes"));
     });
 
     it("summarizes an answered files ask from the stored metadata", () => {
@@ -1433,6 +1525,7 @@ describe("GPTChat asks", () => {
       await press(getByTestId("gpt-ask-call_archive-button-deny"));
 
       assert.deepEqual(onAskSubmit.mock.calls[0]?.[0], {
+        historyId: "h5",
         response: {action: "accept", content: {confirmed: false}},
         toolCallId: "call_archive",
       });

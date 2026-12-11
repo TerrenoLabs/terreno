@@ -16,6 +16,7 @@ export interface GptHistory {
     simple: unknown;
     toolCallId: string;
     toolName?: string;
+    turnTaskId?: string;
   };
   projectId?: string;
   prompts?: {
@@ -67,6 +68,7 @@ export interface CreateGptHistoryBody {
     simple: unknown;
     toolCallId: string;
     toolName?: string;
+    turnTaskId?: string;
   };
   projectId?: string;
   prompts?: {
@@ -118,6 +120,7 @@ export interface UpdateGptHistoryBody {
     simple: unknown;
     toolCallId: string;
     toolName?: string;
+    turnTaskId?: string;
   };
   projectId?: string;
   prompts?: {

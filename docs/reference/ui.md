@@ -956,14 +956,18 @@ the ask's `tool-call` message and pass `onAskSubmit`:
 
 | Prop or field | Type | Description |
 | --- | --- | --- |
-| `GPTChatMessage.ask` | `ChatAsk` | On a `tool-call` message: the ask (`kind`, `input`), its `toolCallId`, `status` (`pending`, `answered`, or `cancelled`), and optional `response` and `simple` card. The chat shows an `AskCard` instead of the tool call. |
-| `onAskSubmit` | `(submission: {toolCallId, response}) => void \| Promise<void>` | Called when the user answers a pending ask. `response` is the answer envelope. The pressed control shows a loading state until the promise settles. Without it, asks show but cannot be answered. |
+| `GPTChatMessage.ask` | `ChatAsk` | On a `tool-call` message: the ask (`kind`, `input`), its `toolCallId`, `status` (`pending`, `answered`, or `cancelled`), and optional `response`, `simple` card, `historyId` (the chat that asked) and `turnTaskId` (the turn that asked). The chat shows an `AskCard` instead of the tool call. |
+| `onAskSubmit` | `(submission: {toolCallId, response, historyId?, turnTaskId?}) => void \| Promise<void>` | Called when the user answers a pending ask. `response` is the answer envelope. `historyId` (the ask's, else `currentHistoryId`) and `turnTaskId` (the ask's) name the ask the card showed when it rendered, so a host can refuse an answer that arrives after its ask stopped being the pending one, such as a `files` answer still being prepared when the user switched chats. The pressed control shows a loading state until the promise settles. Without it, asks show but cannot be answered. |
 | `askErrors` | `Record<string, AskValidationError[]>` | Errors for the last answer to each ask, keyed by tool call id, such as the `fields` of a 400 `Invalid askResponse`. Shown inside the card. |
 | `resolveAskFiles` | `AskFilesResolver` | Turns the files picked for a `files` ask into the refs its answer sends. Defaults to `resolveAskFilesAsDataUrls`. Pass an uploader to send `{fileId}` refs; see [Accept uploads with or without GCS](../how-to/agent-ui-asks.md#accept-uploads-with-or-without-gcs). |
 
-- The ask's `tool-result` message stays in `currentMessages` but is not shown. Keep it: message
-  indexes must match the stored `prompts` rows that ratings use. When `ask.response` is unset, the
-  card reads the answer from that message.
+- The ask's `tool-result` message stays in `currentMessages` but is not shown, even when no call
+  row before it pairs it (a host that trims or reorders rows). Keep it: message indexes must match
+  the stored `prompts` rows that ratings use. When `ask.response` is unset, the card reads the
+  answer from that message.
+- An ask card is keyed by its chat, asking turn, call id and row, so another chat's ask, or a
+  later ask that reuses the call id at the same row, never keeps a card's selections or an answer
+  it is still preparing.
 - Each tool call (an ask or a host tool) pairs with the first `tool-result` after it that has its
   call id, never past the next call that reuses the id. A provider can reuse a call id, so an
   answered ask, a later ask and a later host tool with the same id each show their own result, and

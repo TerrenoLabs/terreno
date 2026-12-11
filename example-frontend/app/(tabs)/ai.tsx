@@ -227,15 +227,23 @@ const AiScreenBody: React.FC = () => {
   // so the saves of this screen's own turn never do.
   const openRowCount = openRow?.prompts?.length;
   const openRowAskId = openRow?.pendingAsk?.toolCallId;
+  const openRowAskTurn = openRow?.pendingAsk?.turnTaskId;
   const followSaved = useMemo(
     () =>
       openRowCount === undefined
         ? undefined
         : {
             messageCount: openRowCount,
-            ...(openRowAskId ? {pendingAsk: {toolCallId: openRowAskId}} : {}),
+            ...(openRowAskId
+              ? {
+                  pendingAsk: {
+                    toolCallId: openRowAskId,
+                    ...(openRowAskTurn ? {turnTaskId: openRowAskTurn} : {}),
+                  },
+                }
+              : {}),
           },
-    [openRowAskId, openRowCount]
+    [openRowAskId, openRowAskTurn, openRowCount]
   );
   const conversation = useGptConversation({
     authProvider,
@@ -864,7 +872,7 @@ const AiScreenBody: React.FC = () => {
 
   const handleAskSubmit = useCallback(
     async (submission: AskSubmission): Promise<void> => {
-      const {response, toolCallId} = submission;
+      const {historyId, response, toolCallId, turnTaskId} = submission;
       setAskErrors(({[toolCallId]: _cleared, ...rest}) => rest);
       setLastTurnFailed(false);
       setNotices([]);
@@ -872,7 +880,14 @@ const AiScreenBody: React.FC = () => {
       turnRef.current += 1;
       const chatSession = chatSessionRef.current;
       try {
-        await answerConversationAsk({...response, toolCallId});
+        // The chat and turn the card showed go with the answer, so one prepared after a switch
+        // (a `files` answer) is refused instead of answering the ask now on screen.
+        await answerConversationAsk({
+          ...response,
+          ...(historyId ? {historyId} : {}),
+          toolCallId,
+          ...(turnTaskId ? {turnTaskId} : {}),
+        });
       } catch (error) {
         // An answer delivered after its chat was left can fail there. The hook shows it when the
         // user is back on that chat; otherwise it shows here.

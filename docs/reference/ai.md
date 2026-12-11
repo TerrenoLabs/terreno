@@ -573,7 +573,10 @@ With `harness` set, the same `interrupt: true` contract runs on the harness conv
   never stopped. That turn is read by the same write that queues the prompt
   (`HarnessSubmitResult.queuedBehind`), so a turn that ended, and a queued turn that started,
   between the request's arrival and its queueing is never the one stopped or the one missed (D53). A request that fails before its prompt queues (a bad model, an invalid body)
-  leaves the running turn alone.
+  leaves the running turn alone. The stop is recorded with the queued prompt in that same
+  write, so it survives the request: a retry with the same `x-request-id` that finds the prompt
+  still queued stops that turn, and when no retry comes, the harness's recovery sweep stops it
+  after 30 seconds (D64).
 - The abort uses `harness.abort`, which reaches
   a turn running on another instance. The reply it was streaming is saved as an `interrupted`
   row with its partial text, and also added to the conversation so the new turn's model

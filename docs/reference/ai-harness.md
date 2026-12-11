@@ -1357,6 +1357,11 @@ Rules:
 - `queueFirst: true` (with `whenBusy: "queue"`) puts the entry at the head of `queued`
   instead of the back, so it is the next turn to start. The chat's Send now uses it: its
   prompt takes the head, then the running turn is stopped. Ignored for `steer`.
+- `stopRunning: true` (with `whenBusy: "queue"`) records the turn running when the entry
+  queued on the entry (`queued[].stopTurnTaskId`), in the commit that queues it. The caller
+  still stops that turn; when the caller dies first, recovery's queue sweep stops it once the
+  entry is `QUEUED_STOP_GRACE` (30 seconds) old, unless that turn already ended or another
+  aborter holds it. The chat's Send now sets it with `queueFirst` (D64).
 - Queued submissions start one per turn, oldest first, when a turn ends (completed,
   failed, or aborted). A start is one transaction: claim the idle conversation (fenced on
   the entry being first), remove the entry, insert the user message, create the turn.

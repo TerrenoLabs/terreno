@@ -12,6 +12,7 @@ import {APIError, logger, SyncApp, TerrenoApp} from "@terreno/api";
 import {expectAPIError} from "@terreno/test";
 import {jsonSchema, type LanguageModel, type Tool, tool} from "ai";
 import type express from "express";
+import {DateTime} from "luxon";
 import mongoose from "mongoose";
 import supertest from "supertest";
 
@@ -27,6 +28,7 @@ import {registerHarnessConversation} from "../harness/models/harnessConversation
 import {registerHarnessEvent, registerHarnessEventStream} from "../harness/models/harnessEvent";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
+import {QUEUED_STOP_GRACE} from "../harness/ownership";
 import {FileAttachment} from "../models/fileAttachment";
 import {GptHistory} from "../models/gptHistory";
 import {Project} from "../models/project";
@@ -1129,6 +1131,91 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       release.resolve();
       await first;
     }
+  });
+
+  /** Turn A running, and a Send now queued behind it whose sender died before stopping it. */
+  const queueSendNowThenDie = async ({
+    harness,
+    historyId,
+    requestId,
+  }: {
+    harness: Harness;
+    historyId: string;
+    requestId: string;
+  }): Promise<{conversationId: mongoose.Types.ObjectId; turnA: string}> => {
+    const history = await GptHistory.findById(historyId).lean();
+    const conversationId = history?.conversationId as mongoose.Types.ObjectId;
+    const running = await ConversationModel.findById(conversationId).lean();
+    const turnA = String(running?.activeTurnTaskId);
+    const handle = await harness.conversation(conversationId);
+    const sent = await handle.send({
+      content: SECOND_PROMPT,
+      queueFirst: true,
+      requestId,
+      stopRunning: true,
+      whenBusy: "queue",
+    });
+    expect(sent.queuedBehind).toBe(turnA);
+    const queued = await ConversationModel.findById(conversationId).lean();
+    expect(queued?.queued[0]).toMatchObject({requestId, stopTurnTaskId: turnA});
+    return {conversationId, turnA};
+  };
+
+  it("stops the turn a Send now queued behind when its sender died after the queue commit, by recovery (D64)", async () => {
+    const {agent, arrived, harness} = await setup();
+    const {first, historyId} = await startTurnA(agent, arrived);
+    const {conversationId, turnA} = await queueSendNowThenDie({
+      harness,
+      historyId,
+      requestId: "req-sender-died",
+    });
+
+    // Recovery leaves the stop to a live sender for the grace period, then makes it.
+    await ConversationModel.updateOne(
+      {_id: conversationId, "queued.requestId": "req-sender-died"},
+      {
+        $set: {
+          "queued.$.submittedAt": DateTime.now()
+            .minus(QUEUED_STOP_GRACE)
+            .minus({seconds: 1})
+            .toJSDate(),
+        },
+      }
+    );
+
+    endsInterrupted((await first).frames, historyId);
+    expect((await TaskModel.findById(turnA).lean())?.status).toBe("aborted");
+    expect(
+      await waitUntil(async () => {
+        const rows = await assistantRows(historyId);
+        return rows.at(-1)?.status === "complete" ? rows : false;
+      }, "the Send now prompt's reply")
+    ).toEqual([
+      {status: "interrupted", text: PARTIAL},
+      {status: "complete", text: B_REPLY},
+    ]);
+  });
+
+  it("stops the turn a Send now queued behind when the sender died and its retry arrives (D64)", async () => {
+    const {agent, arrived, harness} = await setup();
+    const {first, historyId} = await startTurnA(agent, arrived);
+    const {turnA} = await queueSendNowThenDie({harness, historyId, requestId: "req-retried"});
+
+    const {frames: retryFrames} = await readFrames(
+      agent
+        .post("/gpt/prompt")
+        .set("x-request-id", "req-retried")
+        .send({historyId, interrupt: true, prompt: SECOND_PROMPT})
+    );
+
+    endsInterrupted((await first).frames, historyId);
+    expect((await TaskModel.findById(turnA).lean())?.status).toBe("aborted");
+    expect(retryFrames.filter((frame) => frame.queued === true)).toHaveLength(1);
+    expect(textOf(retryFrames)).toBe(B_REPLY);
+    expect(await assistantRows(historyId)).toEqual([
+      {status: "interrupted", text: PARTIAL},
+      {status: "complete", text: B_REPLY},
+    ]);
   });
 
   it("stops only the turn Send now saw running, never the turn that started after it", async () => {

@@ -1563,14 +1563,27 @@ const runClaimedChatTurn = async ({
         historyId: body.historyId,
         isClosed,
         // A retry of a queued prompt acknowledges it again: the first acknowledgement may have
-        // been lost, and a later Send now must not wait behind this request's turn (D6, D54).
-        onQueued: () => {
+        // been lost, and a later Send now must not wait behind this request's turn (D6, D54). A
+        // Send now's stop was recorded with its acceptance, so the retry makes it in case the
+        // first request died before it could; stopping a turn that already ended does nothing (D64).
+        onQueued: async ({conversationId: queuedOn, stopTurnTaskId}): Promise<void> => {
+          const queuedHistoryId = new mongoose.Types.ObjectId(String(body.historyId));
           sink.open();
           sink.emit({
-            historyId: new mongoose.Types.ObjectId(String(body.historyId)).toHexString(),
+            historyId: queuedHistoryId.toHexString(),
             queued: true,
             requestId: sentRequestId,
           });
+          if (stopTurnTaskId && options.harness) {
+            await interruptConversation({
+              conversationId: queuedOn,
+              harness: options.harness,
+              historyId: queuedHistoryId,
+              turnTaskId: stopTurnTaskId,
+              userId,
+              waitMs: options.interruptWaitMs,
+            });
+          }
         },
         requestId: sentRequestId,
         userId,

@@ -1,4 +1,4 @@
-import {Duration} from "luxon";
+import {DateTime, Duration} from "luxon";
 import type mongoose from "mongoose";
 import {logFailureRef} from "../service/safeLog";
 
@@ -608,12 +608,75 @@ const releaseStaleConversations = async (engine: HarnessEngine): Promise<number>
 const QUEUE_SWEEP_BATCH_SIZE = 100;
 
 /**
- * Start the next queued submission of every conversation that still has one, after
- * freeing conversations stuck `busy` on a finished turn. A turn frees its conversation in
+ * How long a Send now's own request has to stop the turn it queued behind before recovery does.
+ * Longer than that request's wait on the abort, so a live sender is never raced.
+ */
+export const QUEUED_STOP_GRACE = Duration.fromObject({seconds: 30});
+
+/** The reason recovery records on a turn it stops for a Send now whose sender died. */
+export const QUEUED_STOP_REASON = "interrupted";
+
+/**
+ * Stop each turn a Send now queued behind but did not stop: the entry records its target in the
+ * commit that queued it, so a sender that died between that commit and the abort leaves the
+ * stop here. A turn that already ended, or that another aborter is stopping, is left alone.
+ * Returns how many turns were stopped.
+ */
+const applyQueuedStops = async (engine: HarnessEngine): Promise<number> => {
+  const {conversation, task} = engine.models;
+  const cutoff = DateTime.now().minus(QUEUED_STOP_GRACE);
+  const waiting = await conversation
+    .find({
+      "queued.requestId": {$exists: true},
+      "queued.stopTurnTaskId": {$exists: true},
+      status: "busy",
+    })
+    .select({activeTurnTaskId: 1, queued: 1})
+    .limit(QUEUE_SWEEP_BATCH_SIZE)
+    .lean();
+  let stopped = 0;
+  for (const {activeTurnTaskId, queued} of waiting) {
+    const target = activeTurnTaskId ? String(activeTurnTaskId) : undefined;
+    const isDue = queued.some(
+      (entry) =>
+        target !== undefined &&
+        entry.stopTurnTaskId === target &&
+        (!entry.submittedAt || DateTime.fromJSDate(entry.submittedAt) <= cutoff)
+    );
+    if (!isDue) {
+      continue;
+    }
+    const turn = await task.findOneOrNone({_id: target, status: {$in: NON_TERMINAL_STATUSES}});
+    const claimExpiresAt = turn?.abortRequested?.handlerClaimExpiresAt;
+    if (!turn || (claimExpiresAt && DateTime.fromJSDate(claimExpiresAt) > DateTime.now())) {
+      continue;
+    }
+    try {
+      await abortTaskTree({engine, reason: QUEUED_STOP_REASON, top: turn});
+      stopped += 1;
+    } catch (error: unknown) {
+      // It ended on its own, or another aborter committed first.
+      if (error instanceof HarnessCommitConflictError) {
+        continue;
+      }
+      logFailureRef({
+        error,
+        message: `Harness could not stop turn ${target} for a queued Send now`,
+      });
+    }
+  }
+  return stopped;
+};
+
+/**
+ * Make the stops Send now entries recorded but their senders never made, then start the next
+ * queued submission of every conversation that still has one, after freeing conversations stuck
+ * `busy` on a finished turn. A turn frees its conversation in
  * its terminal commit and starts the next queued turn right after; this covers a process
  * that died between the two. Returns how many turns started.
  */
 export const sweepQueuedConversations = async (engine: HarnessEngine): Promise<number> => {
+  await applyQueuedStops(engine);
   await releaseStaleConversations(engine);
   const stranded = await engine.models.conversation
     .find({"queued.requestId": {$exists: true}, status: "idle"})

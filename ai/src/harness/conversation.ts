@@ -882,6 +882,7 @@ export class HarnessConversationHandle {
       queueFirst,
       requestId,
       settings,
+      stopRunning,
       trace,
       whenBusy,
     } = options;
@@ -930,6 +931,7 @@ export class HarnessConversationHandle {
         queueFirst: queueFirst === true && whenBusy === HARNESS_WHEN_BUSY.queue,
         requestId,
         settings,
+        stopRunning: stopRunning === true && whenBusy === HARNESS_WHEN_BUSY.queue,
         trace,
         // Behind a backlog on an idle conversation there is no turn to steer.
         whenBusy: isFree ? HARNESS_WHEN_BUSY.queue : whenBusy,
@@ -996,6 +998,7 @@ export class HarnessConversationHandle {
     queueFirst,
     requestId,
     settings,
+    stopRunning,
     trace,
     whenBusy,
   }: {
@@ -1007,6 +1010,8 @@ export class HarnessConversationHandle {
     queueFirst: boolean;
     requestId: string;
     settings?: HarnessTurnSettings;
+    /** Record the running turn on the entry as the turn Send now stops. */
+    stopRunning: boolean;
     trace?: HarnessSubmitOptions["trace"];
     whenBusy: HarnessWhenBusy;
   }): Promise<string | undefined> {
@@ -1036,6 +1041,15 @@ export class HarnessConversationHandle {
       );
       if (appended?.activeTurnTaskId && appended.status === HARNESS_CONVERSATION_STATUSES.busy) {
         runningTurn = String(appended.activeTurnTaskId);
+        // The stop is part of the acceptance: a sender that dies before stopping the turn leaves
+        // the record for its retry or recovery to apply.
+        if (stopRunning) {
+          await models.conversation.updateOne(
+            {_id: conversationId, "queued.requestId": requestId},
+            {$set: {"queued.$.stopTurnTaskId": runningTurn}},
+            {session}
+          );
+        }
       }
       if (!appended) {
         if (

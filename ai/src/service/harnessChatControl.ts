@@ -558,9 +558,11 @@ export const submitOrQueue = async ({
   }
   // The queued entry keeps the prompt's own attachments, prompts, trace and settings; they
   // apply when it starts, so queueing never changes the running turn.
+  // Send now records its stop with the entry, so a retry or recovery makes the stop when this
+  // request dies before `stopRunningTurn` runs (D64).
   const sent = await conversation.send({
     ...submit,
-    ...(stopRunningTurn ? {queueFirst: true} : {}),
+    ...(stopRunningTurn ? {queueFirst: true, stopRunning: true} : {}),
     whenBusy: "queue",
   });
   if (sent.turnTaskId) {

@@ -1090,6 +1090,11 @@ export interface HarnessQueuedSubmission {
   prompts?: unknown[];
   requestId?: string;
   settings?: unknown;
+  /**
+   * Send now: the turn that was running when the entry was queued, recorded by the same commit.
+   * Whoever finds the entry still waiting on that turn (the sender, its retry, recovery) stops it.
+   */
+  stopTurnTaskId?: string;
   submittedAt?: Date;
   trace?: unknown;
   whenBusy?: HarnessWhenBusy;
@@ -1437,6 +1442,12 @@ export interface HarnessSendOptions extends HarnessSubmitOptions {
    * turn to start (the prompt that interrupts the running turn). Default false: last in line.
    */
   queueFirst?: boolean;
+  /**
+   * With `whenBusy: "queue"`, record the running turn on the entry as the turn to stop, in the
+   * commit that queues it (Send now). The caller still stops it; when the caller dies first, a
+   * retry or recovery stops it from that record. Default false.
+   */
+  stopRunning?: boolean;
   /** What to do when a turn is already running. */
   whenBusy: HarnessWhenBusy;
 }

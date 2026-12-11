@@ -30,7 +30,16 @@ interface AcceptedRequest {
   conversationId?: mongoose.Types.ObjectId;
   historyId: mongoose.Types.ObjectId;
   isQueued: boolean;
+  /** Send now: the turn the queued entry stops, recorded when it was queued. */
+  stopTurnTaskId?: string;
   turnTaskId?: string;
+}
+
+/** A request found waiting in the chat's queue: what its retry acknowledges and applies. */
+export interface QueuedChatRequest {
+  conversationId: mongoose.Types.ObjectId;
+  /** Send now: the turn the request stops, recorded with its acceptance (D64). */
+  stopTurnTaskId?: string;
 }
 
 /** What a request with an `x-request-id` does: run its effects, join its turn, or stop. */
@@ -95,13 +104,15 @@ const acceptedRequestOf = async ({
       requestId: turnRequestId(String(conversationId), requestId),
     }),
     registerHarnessMessage().findOneOrNone({conversationId, requestId}),
-    registerHarnessConversation().exists({_id: conversationId, "queued.requestId": requestId}),
+    registerHarnessConversation().findById(conversationId).select({queued: 1}).lean(),
   ]);
   const turnTaskId = task?._id ?? message?.turnTaskId;
+  const entry = queued?.queued?.find((submission) => submission.requestId === requestId);
   return {
     conversationId,
     historyId,
-    isQueued: Boolean(queued),
+    isQueued: Boolean(entry),
+    ...(entry?.stopTurnTaskId ? {stopTurnTaskId: entry.stopTurnTaskId} : {}),
     ...(turnTaskId ? {turnTaskId: String(turnTaskId)} : {}),
   };
 };
@@ -126,9 +137,10 @@ export const claimChatRequest = async ({
   isClosed: () => boolean;
   /**
    * Called once when the request is found queued: the retry acknowledges it as the first
-   * request did, since the first request's acknowledgement may never have reached the client.
+   * request did, since the first request's acknowledgement may never have reached the client,
+   * and applies the Send now stop the first request may have died before making.
    */
-  onQueued?: () => void;
+  onQueued?: (queued: QueuedChatRequest) => Promise<void> | void;
   requestId: string;
   staleAfter?: Duration;
   userId: mongoose.Types.ObjectId | undefined;
@@ -140,7 +152,9 @@ export const claimChatRequest = async ({
   const chatId = new mongoose.Types.ObjectId(historyId);
   // Keyed by the normalized id, so two spellings of one history (hex letter case) share a claim.
   const key = `${userId ? String(userId) : ""}:${chatId.toHexString()}:${requestId}`;
-  const read = async (): Promise<ChatRequestClaim | "queued" | undefined> => {
+  const read = async (): Promise<
+    ChatRequestClaim | ({kind: "queued"} & QueuedChatRequest) | undefined
+  > => {
     const accepted = await acceptedRequestOf({historyId: chatId, requestId, userId});
     if (accepted.turnTaskId && accepted.conversationId) {
       return {
@@ -150,17 +164,29 @@ export const claimChatRequest = async ({
         turnTaskId: accepted.turnTaskId,
       };
     }
-    return accepted.isQueued ? "queued" : undefined;
+    if (!accepted.isQueued || !accepted.conversationId) {
+      return undefined;
+    }
+    return {
+      conversationId: accepted.conversationId,
+      kind: "queued",
+      ...(accepted.stopTurnTaskId ? {stopTurnTaskId: accepted.stopTurnTaskId} : {}),
+    };
   };
   let isAcknowledged = false;
   while (!isClosed()) {
     const found = await claimUnlessFound({key, read, staleAfter});
-    if (found !== "queued" && found !== undefined) {
+    if (found === undefined) {
+      await sleep(JOIN_POLL_INTERVAL_MS);
+      continue;
+    }
+    if (found.kind !== "queued") {
       return found;
     }
-    if (found === "queued" && !isAcknowledged) {
+    if (!isAcknowledged) {
       isAcknowledged = true;
-      onQueued?.();
+      const {kind: _kind, ...queued} = found;
+      await onQueued?.(queued);
     }
     await sleep(JOIN_POLL_INTERVAL_MS);
   }

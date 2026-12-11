@@ -173,6 +173,11 @@ const harnessConversationSchema = new mongoose.Schema<
                 "Per-turn instructions and chat surface, written to the conversation when the queued turn starts",
               type: mongoose.Schema.Types.Mixed,
             },
+            stopTurnTaskId: {
+              description:
+                "Send now: the turn running when the entry was queued, which is stopped so the entry runs next",
+              type: String,
+            },
             submittedAt: {description: "When the submission arrived", type: Date},
             trace: {
               description: "Trace fields of the queued turn, applied when it starts",

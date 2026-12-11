@@ -5926,6 +5926,7 @@ export type GetHarnessConversationsRes = {
       askId?: string;
       input?: unknown;
       kind?: "approval" | "client";
+      surface?: string;
       toolCallId?: string;
       toolName?: string;
       turnTaskId?: string;
@@ -5936,6 +5937,7 @@ export type GetHarnessConversationsRes = {
       prompts?: unknown[];
       requestId?: string;
       settings?: unknown;
+      stopTurnTaskId?: string;
       submittedAt?: string;
       trace?: unknown;
       whenBusy?: "queue" | "steer";
@@ -6034,6 +6036,7 @@ export type GetHarnessConversationsByIdRes = {
     askId?: string;
     input?: unknown;
     kind?: "approval" | "client";
+    surface?: string;
     toolCallId?: string;
     toolName?: string;
     turnTaskId?: string;
@@ -6044,6 +6047,7 @@ export type GetHarnessConversationsByIdRes = {
     prompts?: unknown[];
     requestId?: string;
     settings?: unknown;
+    stopTurnTaskId?: string;
     submittedAt?: string;
     trace?: unknown;
     whenBusy?: "queue" | "steer";
@@ -7112,6 +7116,7 @@ export type GpthistoriesTurnRes = {
       toolCallId: string;
     };
     toolCallId: string;
+    turnTaskId?: string;
   };
   text: string;
   title?: string;

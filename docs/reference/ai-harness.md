@@ -1592,10 +1592,11 @@ request brought a different one. When
 no source has the key, the turn ends `failed` with `HARNESS_API_KEY_MISSING_ERROR`
 (`per-request-api-key-missing`) and compaction fails the same way, before any model is resolved.
 Otherwise the resolver receives `{conversationId, requiresApiKey: true, apiKey}`, and every
-host callback that may call a model receives the same key as `apiKey`: the turn's finalizers, a
-custom compactor (`context.summarize({apiKey, prompt, signal})`), every extension hook and section
-(`HarnessHookApi.apiKey`) and each tool call (`HarnessToolApi.apiKey`, the owning turn's key).
-Such a callback must call its model with that key, never server credentials. A resolver must build the model from `context.apiKey` and never
+host callback that may call a model receives the same key as `apiKey`: the turn's finalizers,
+every extension hook and section (`HarnessHookApi.apiKey`) and each tool call
+(`HarnessToolApi.apiKey`, the owning turn's key). Such a callback must call its model with that
+key, never server credentials. A custom compactor (`context.summarize`) is never given a keyed
+conversation, since it could ignore the key: the resolver summarizes it with the key instead. A resolver must build the model from `context.apiKey` and never
 fall back to server credentials when `requiresApiKey` is set. Deleting the history
 (`DELETE /gpt/histories/:id`) forgets the chat's key and every key its requests brought. The key never reaches durable
 data through an error either: wherever a resolver or provider failure is recorded (each attempt

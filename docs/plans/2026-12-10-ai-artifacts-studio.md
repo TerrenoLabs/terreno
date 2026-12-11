@@ -355,7 +355,7 @@ components, and its criteria are written in T15.
   - Blast radius: tab layout change → existing tab e2e (`ai-chat.spec.ts` navigation) must still pass
   - Test skills: terreno-frontend-tests, verify-ui-changes, accessibility-testing
 
-- [ ] **T16** — Docs: explanation, reference, how-to
+- [x] **T16** — Docs: explanation, reference, how-to
   - Depends on: T7, T13
   - Files: docs/explanation/ai-artifacts.md, docs/reference/ai.md, docs/how-to/manage-artifacts-and-templates.md, docs/how-to/configure-gpt-skills-and-images.md, docs/explanation/ai-skills.md, docs/regression/ai.md
   - Criteria: the explanation covers the model, access roles, workspace and personal scope, the template format and character resolution. The reference lists the `artifacts` and `builtInSkills` options, every route with its status codes, the tool names and the content part. The how-to enables artifacts with Nano Banana 3 end to end. AI-new-1 and AI-new-2 are added to the regression suite with real IDs.

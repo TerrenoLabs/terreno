@@ -88,6 +88,11 @@ Every folder is checked before anything is written, so a typo in one skill fails
 instead of leaving a half-updated set. See
 [Built-in skills](../reference/ai.md#built-in-skills).
 
+`@terreno/ai` ships three such folders for the artifact library as
+`BUILT_IN_ARTIFACT_SKILL_DIRS` (`artifact-studio`, `svg-templates`, `characters`). They teach the
+model when to make a template instead of a one-off design and to create a character before
+drawing a series. See [AI artifacts](ai-artifacts.md).
+
 ## The image tool flow
 
 ```
@@ -116,6 +121,11 @@ has to accept reference images as message parts, and chat already handles `resul
 
 Each call costs money, so a turn is capped at 4 calls by default (`maxCallsPerTurn`), and each
 call makes one image.
+
+`generate_image` makes a one-off picture that lives only in that chat. For named, versioned
+images, SVG templates, and characters that keep a person looking the same across pictures, the
+artifact library adds five more tools on Nano Banana 3 (`gemini-nano-banana-3`). They share the
+same per-turn limit. See [AI artifacts](ai-artifacts.md).
 
 ## PHI and storage
 

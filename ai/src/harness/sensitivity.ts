@@ -90,7 +90,9 @@ const TASK_SENSITIVITY_LIMIT = 10_000;
 
 /**
  * Per task, for the run: the conversation's whole chain is read once, then only the messages
- * written since. A conversation never becomes less sensitive, so `true` is final.
+ * written since. A conversation never becomes less sensitive, so `true` is final. The cache relies
+ * on `trace.sensitive` and `migratedSensitive` being written only when the trace or conversation
+ * is created: a later write of either has to clear the cache.
  */
 const taskSensitivity = new Map<string, TaskSensitivity>();
 

@@ -292,6 +292,17 @@ const allDocumentsJson = async (): Promise<string> => {
   return chunks.join("\n");
 };
 
+/** A durable `{file}` frame without the replay `id` a kept file carries (checked for its shape). */
+const withoutKeptId = (frame: unknown): unknown => {
+  const file = (frame as {file?: Record<string, unknown>} | undefined)?.file;
+  if (!file || file.id === undefined) {
+    return frame;
+  }
+  expect(String(file.id)).toMatch(/^kept-[0-9a-f]{24}$/);
+  const {id: _id, ...rest} = file;
+  return {...(frame as Record<string, unknown>), file: rest};
+};
+
 describe("/gpt/prompt harness engine parity with the legacy engine", () => {
   const MessageModel = registerHarnessMessage();
   const ConversationModel = registerHarnessConversation();
@@ -372,7 +383,8 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
       const fromHarness = await post(harnessAgent, {prompt: "Export"});
 
       expect(kindsOf(fromHarness)).toEqual(kindsOf(fromLegacy));
-      expect(frameWith(fromHarness, "file")).toEqual(frameWith(fromLegacy, "file"));
+      // The durable engine adds the kept file's replay id, which clients key the frame by.
+      expect(withoutKeptId(frameWith(fromHarness, "file"))).toEqual(frameWith(fromLegacy, "file"));
       expect(frameWith(fromHarness, "toolResult")).toEqual(frameWith(fromLegacy, "toolResult"));
       expect(JSON.stringify(frameWith(fromHarness, "toolResult"))).not.toContain(CSV_BASE64);
       const history = await GptHistory.findById(historyIdOf(fromHarness)).lean();
@@ -414,7 +426,7 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
       expect(kindsOf(fromHarness)).toEqual(kindsOf(fromLegacy));
       const legacyFile = frameWith(fromLegacy, "file") as {file?: {url?: string}};
       expect(legacyFile.file?.url?.length).toBeGreaterThan(16 * 1024 * 1024);
-      expect(frameWith(fromHarness, "file")).toEqual(legacyFile);
+      expect(withoutKeptId(frameWith(fromHarness, "file"))).toEqual(legacyFile);
       expect(frameWith(fromHarness, "toolResult")).toEqual(frameWith(fromLegacy, "toolResult"));
       const history = await GptHistory.findById(historyIdOf(fromHarness)).lean();
       expect(JSON.stringify(history)).not.toContain(largeBase64.slice(0, 64));

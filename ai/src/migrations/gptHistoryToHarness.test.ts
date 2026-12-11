@@ -1231,6 +1231,48 @@ describe("GptHistory to harness migration", () => {
         expect(execute.mock.calls[0]?.[0]).toEqual(DELETE_CALL.input);
       });
 
+      it("keeps a pending approval whose host call reuses the id of an earlier finished call in the same turn", async () => {
+        const listTodos = tool({
+          description: "List the user's todos.",
+          execute: async () => ({todos: 2}),
+          inputSchema: jsonSchema<Record<string, never>>({properties: {}, type: "object"}),
+        });
+        const model = createScriptedModel({
+          steps: [
+            toolCallStep({input: {}, toolCallId: DELETE_CALL.toolCallId, toolName: "listTodos"}),
+            toolCallStep(DELETE_CALL),
+          ],
+        });
+        const agent = await authAsUser(
+          buildApp({asks: true, model, tools: {...hostTools().tools, listTodos}}),
+          "notAdmin"
+        );
+        const {events} = await streamPrompt(agent, {prompt: "List and delete my completed todos"});
+        const historyId = (events.find((event) => "historyId" in event) as {historyId: string})
+          .historyId;
+        const approvalId = (events.find((event) => "ask" in event) as {ask: {toolCallId: string}})
+          .ask.toolCallId;
+
+        // The paused host call is only in the turn's response messages; the turn's rows keep the
+        // earlier step's finished call, which has the same provider id.
+        await GptHistory.collection.updateOne({_id: new mongoose.Types.ObjectId(historyId)}, {
+          $pull: {
+            prompts: {toolCallId: DELETE_CALL.toolCallId, toolName: DELETE_CALL.toolName},
+          },
+        } as never);
+        await migrateGptHistoriesToHarness({db: mongoose.connection.db as never, dryRun: false});
+
+        const conversation = await ConversationModel.findById(await conversationIdOf(historyId));
+        expect(plain<unknown>(conversation?.pendingToolCall)).toEqual({
+          askId: approvalId,
+          input: DELETE_CALL.input,
+          kind: "approval",
+          toolCallId: DELETE_CALL.toolCallId,
+          toolName: DELETE_CALL.toolName,
+        });
+        expect((await GptHistory.findById(historyId))?.pendingAsk?.toolCallId).toBe(approvalId);
+      });
+
       it("is answered on the legacy engine after a rollback", async () => {
         const {approvalId, historyId} = await pauseOnLegacyApproval();
         await migrateGptHistoriesToHarness({db: mongoose.connection.db as never, dryRun: false});

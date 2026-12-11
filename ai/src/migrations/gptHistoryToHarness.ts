@@ -151,10 +151,14 @@ type MigratedPendingCall = NonNullable<HarnessConversationDocument["pendingToolC
 /**
  * The host call a legacy approval ask asks to run, read from the paused turn's messages: its
  * `tool-approval-request` names the call, and the call's `tool-call` part holds its input.
+ * `occurrence` is which call with that provider id in the paused turn it is (1 for the first): a
+ * step of the turn can reuse an earlier step's id, so the id alone does not name the call.
  */
 const approvalCallOf = (
   pendingAsk: LegacyPendingAsk
-): {input: unknown; toolCallId: string; toolName: string} | undefined => {
+):
+  | {call: {input: unknown; toolCallId: string; toolName: string}; occurrence: number}
+  | undefined => {
   const approvalId = pendingAsk.approvalId ?? pendingAsk.toolCallId;
   const parts = (pendingAsk.responseMessages ?? []).flatMap((message) =>
     message.role === "assistant" && Array.isArray(message.content)
@@ -167,13 +171,17 @@ const approvalCallOf = (
   const request = parts[requestIndex];
   const toolCallId = typeof request?.toolCallId === "string" ? request.toolCallId : undefined;
   // The call the request follows: a step of the paused turn can reuse an earlier step's id.
-  const call = parts
+  const sameIdCalls = parts
     .slice(0, Math.max(requestIndex, 0))
-    .findLast((part) => part.type === "tool-call" && part.toolCallId === toolCallId);
+    .filter((part) => part.type === "tool-call" && part.toolCallId === toolCallId);
+  const call = sameIdCalls.at(-1);
   if (!toolCallId || typeof call?.toolName !== "string") {
     return undefined;
   }
-  return {input: call.input ?? {}, toolCallId, toolName: call.toolName};
+  return {
+    call: {input: call.input ?? {}, toolCallId, toolName: call.toolName},
+    occurrence: sameIdCalls.length,
+  };
 };
 
 /**
@@ -216,13 +224,25 @@ const pendingToolCallFor = ({
       : pausedParts.some((part) => part.type === "tool-result" && part.toolCallId === id);
   };
   if (pendingAsk.origin === "approval") {
-    const call = approvalCallOf(pendingAsk);
-    if (!call || isAnswered(call.toolCallId)) {
+    const paused = approvalCallOf(pendingAsk);
+    if (!paused) {
+      return undefined;
+    }
+    const {call, occurrence} = paused;
+    // The approval's call is its occurrence of the id in the paused turn, never another call of
+    // that turn or an earlier one that reused the id and finished.
+    const stored = pausedParts.filter(
+      (part) => part.type === "tool-call" && part.toolCallId === call.toolCallId
+    )[occurrence - 1];
+    const resultCount = pausedParts.filter(
+      (part) => part.type === "tool-result" && part.toolCallId === call.toolCallId
+    ).length;
+    if (stored ? !open.has(stored) : resultCount >= occurrence) {
       return undefined;
     }
     // The paused host call is often only in the turn's response messages: it is added as its
-    // own occurrence, whatever earlier occurrences of the id the transcript has.
-    if (!pausedCallOf(call.toolCallId)) {
+    // own occurrence, after the turn's earlier occurrences of the id.
+    if (!stored) {
       drafts.push({
         aborted: false,
         parts: [{...call, type: "tool-call"}],

@@ -731,6 +731,15 @@ const AiScreenBody: React.FC = () => {
     }
   }, [conversationView?.historyId, currentHistoryId]);
 
+  // A prompt sent before the open chat's id was known waits under its session only; once the id
+  // lands, link the session to it so the chat opened again later waits for that prompt too.
+  const landedHistoryId = conversationView?.historyId;
+  useEffect(() => {
+    if (landedHistoryId) {
+      sendChainsRef.current.linkChat({historyId: landedHistoryId, session: chatSession});
+    }
+  }, [chatSession, landedHistoryId]);
+
   /**
    * Sends a prompt turn. `interrupt` asks the server to stop the reply still streaming. A prompt
    * waits for the one before it to go out, so a Send now pressed while that one still prepares

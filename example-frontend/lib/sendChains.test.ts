@@ -62,6 +62,43 @@ describe("createSendChains", () => {
     expect(await settlesSoon(third.previous)).toBe(true);
   });
 
+  it("orders a chat reopened after its id landed behind a prompt entered before the id was known", async () => {
+    const chains = createSendChains();
+    // A new chat's prompt still reads its files; only its session is known.
+    const first = chains.enter(sendChainKeys({session: 1}));
+    // The chat's id lands while it prepares.
+    chains.linkChat({historyId: "landed", session: 1});
+    // The user leaves and opens the chat again, then presses Send now.
+    const sendNow = chains.enter(sendChainKeys({historyId: "landed", session: 2}));
+    expect(await settlesSoon(sendNow.previous)).toBe(false);
+    first.release();
+    expect(await settlesSoon(sendNow.previous)).toBe(true);
+  });
+
+  it("keeps a chat's own earlier prompt in order when its session is linked to it", async () => {
+    const chains = createSendChains();
+    const earlier = chains.enter(sendChainKeys({historyId: "a", session: 1}));
+    const preparing = chains.enter(sendChainKeys({session: 2}));
+    chains.linkChat({historyId: "a", session: 2});
+    const later = chains.enter(sendChainKeys({historyId: "a", session: 3}));
+    preparing.release();
+    expect(await settlesSoon(later.previous)).toBe(false);
+    earlier.release();
+    expect(await settlesSoon(later.previous)).toBe(true);
+  });
+
+  it("links nothing when the session holds no prompt, and lets the linked key go", async () => {
+    const chains = createSendChains();
+    chains.linkChat({historyId: "idle", session: 1});
+    expect(chains.size()).toBe(0);
+    const first = chains.enter(sendChainKeys({session: 2}));
+    chains.linkChat({historyId: "b", session: 2});
+    expect(chains.size()).toBe(2);
+    first.release();
+    await settlesSoon(Promise.resolve());
+    expect(chains.size()).toBe(0);
+  });
+
   it("lets every key go once its prompts are handed off", async () => {
     const chains = createSendChains();
     const first = chains.enter(sendChainKeys({historyId: "a", session: 1}));

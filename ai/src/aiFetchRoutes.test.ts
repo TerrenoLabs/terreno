@@ -1,10 +1,10 @@
-import {describe, expect, it} from "bun:test";
+import {afterEach, describe, expect, it} from "bun:test";
 import {type RouteTable, toFetch} from "@terreno/api";
 
 import {AiApp} from "./aiApp";
 import {HarnessApp} from "./harness/harnessApp";
 import {createLocalObservabilityPlugin} from "./observability/local/localPlugin";
-import {ObservabilityApp} from "./observability/observabilityApp";
+import {ObservabilityApp, resetObservabilityApp} from "./observability/observabilityApp";
 
 // The AI plugins hand `toFetch` the route tables `register` mounts on Express.
 const serve = (table: RouteTable): ((request: Request) => Promise<Response>) => {
@@ -16,6 +16,11 @@ const keys = (table: RouteTable): string[] => {
 };
 
 describe("AI plugins over toFetch", () => {
+  // ObservabilityApp registers itself process-wide; later suites in the shard must not trace.
+  afterEach(() => {
+    resetObservabilityApp();
+  });
+
   it("AiApp serves chat, histories, projects, and the explorer", async () => {
     const table = new AiApp({aiService: {} as never}).fetchRoutes;
     expect(keys(table)).toEqual(

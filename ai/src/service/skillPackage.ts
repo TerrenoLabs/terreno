@@ -35,6 +35,8 @@ const MIME_TYPES_BY_EXTENSION: Record<string, string> = {
   md: "text/markdown",
   pdf: "application/pdf",
   png: "image/png",
+  // Stored as text so a browser never runs an SVG's markup; the model reads it as source.
+  svg: "text/plain",
   txt: "text/plain",
   webp: "image/webp",
 };

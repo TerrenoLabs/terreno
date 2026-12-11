@@ -326,7 +326,7 @@ components, and its criteria are written in T15.
   - Blast radius: existing GPTChat image rendering is unchanged (existing tests)
   - Test skills: terreno-frontend-tests
 
-- [ ] **T13** — Three built-in skills: studio, svg-templates, characters
+- [x] **T13** — Three built-in skills: studio, svg-templates, characters
   - Depends on: T7, T8
   - Files: ai/skills/artifact-studio/SKILL.md, ai/skills/svg-templates/SKILL.md, ai/skills/svg-templates/example-template.svg, ai/skills/characters/SKILL.md, ai/package.json (files), ai/src/service/builtInSkills.test.ts, ai/src/index.ts
   - Criteria: `@terreno/ai` exports `BUILT_IN_ARTIFACT_SKILL_DIRS`. Each skill names the T7 tools it uses. The svg-templates skill ships an example template that passes `parseSvgTemplate`. The published package includes `skills/`.

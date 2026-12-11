@@ -8,6 +8,19 @@ import type {OwnedObjectStorage} from "./fileStorage";
 import {deleteStoredSkillFiles, storeSkillFiles} from "./skillFiles";
 import {parseSkillDirectory, type SkillPackage} from "./skillPackage";
 
+/** Root of the skills shipped with the package; `../../skills` from both `src/service` and `dist/service`. */
+const BUILT_IN_SKILLS_ROOT = path.resolve(__dirname, "../../skills");
+
+/**
+ * Folders of the built-in artifact skills (`artifact-studio`, `svg-templates`, `characters`),
+ * for `seedBuiltInSkills({dirs: BUILT_IN_ARTIFACT_SKILL_DIRS})`.
+ */
+export const BUILT_IN_ARTIFACT_SKILL_DIRS: string[] = [
+  "artifact-studio",
+  "svg-templates",
+  "characters",
+].map((name) => path.join(BUILT_IN_SKILLS_ROOT, name));
+
 export interface SeedBuiltInSkillsOptions {
   /** Skill folders, each holding a `SKILL.md` (with a frontmatter `version`) and reference files. */
   dirs: string[];

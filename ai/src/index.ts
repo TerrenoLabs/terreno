@@ -127,7 +127,7 @@ export {
 } from "./service/artifactCharacters";
 export {createAskTools} from "./service/asks";
 export type {SeedBuiltInSkillsOptions, SeedBuiltInSkillsResult} from "./service/builtInSkills";
-export {seedBuiltInSkills} from "./service/builtInSkills";
+export {BUILT_IN_ARTIFACT_SKILL_DIRS, seedBuiltInSkills} from "./service/builtInSkills";
 export {runBufferedChatTurn} from "./service/chatTurn";
 export {FileStorageService} from "./service/fileStorage";
 export type {ListGeminiApiModelsOptions} from "./service/gemini";

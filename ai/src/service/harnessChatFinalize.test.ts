@@ -288,6 +288,30 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
     }
   });
 
+  it("stores a block reply's text when the follow-up model factory fails", async () => {
+    const DOCUMENT = 'v: 1\nblocks:\n  - type: text\n    text: "Hi there"\n';
+    const model = createScriptedModel({steps: [textStep(DOCUMENT)]});
+    const harness = await openHarness({model});
+    registerRoutes({
+      createServerModelFn: () => {
+        throw new Error("model factory is down");
+      },
+      harness,
+      model,
+      uiBlocks: {repair: true},
+    });
+    const {conversationId, historyId} = await createChat(harness);
+    const turnTaskId = await submitUnread({conversationId, harness, prompt: "hi"});
+    await harness.waitForTask(turnTaskId);
+
+    const reply = await waitFor(async () => {
+      const history = await GptHistory.findById(historyId).lean();
+      const row = history?.prompts.find((candidate) => candidate.type === "assistant");
+      return row?.text ? row : undefined;
+    }, "the stored reply");
+    expect(reply.text).toContain("Hi there");
+  });
+
   it("keeps the text a plain reply streamed before its request failed, even with a blocks: line", async () => {
     const PROSE = "Here:\nblocks: three of them\n";
     const model = createScriptedModel({steps: [textThenFailureStep(PROSE, "provider dropped")]});

@@ -140,6 +140,8 @@ const messagesFor = (prompts: ReadonlyArray<GptHistoryPrompt>): MessageDraft[] =
 interface LegacyPendingAsk {
   approvalId?: string;
   origin?: string;
+  /** Rows before the paused turn's own; the turn's rows (and its calls) start here. */
+  promptIndex?: number;
   responseMessages?: ReadonlyArray<{content?: unknown; role?: string}>;
   toolCallId?: string;
 }
@@ -159,11 +161,15 @@ const approvalCallOf = (
       ? (message.content as Array<Record<string, unknown>>)
       : []
   );
-  const request = parts.find(
+  const requestIndex = parts.findIndex(
     (part) => part.type === "tool-approval-request" && part.approvalId === approvalId
   );
+  const request = parts[requestIndex];
   const toolCallId = typeof request?.toolCallId === "string" ? request.toolCallId : undefined;
-  const call = parts.find((part) => part.type === "tool-call" && part.toolCallId === toolCallId);
+  // The call the request follows: a step of the paused turn can reuse an earlier step's id.
+  const call = parts
+    .slice(0, Math.max(requestIndex, 0))
+    .findLast((part) => part.type === "tool-call" && part.toolCallId === toolCallId);
   if (!toolCallId || typeof call?.toolName !== "string") {
     return undefined;
   }
@@ -180,32 +186,43 @@ const approvalCallOf = (
 const pendingToolCallFor = ({
   drafts,
   pendingAsk,
+  prompts,
 }: {
   drafts: MessageDraft[];
   pendingAsk?: LegacyPendingAsk | null;
+  prompts: ReadonlyArray<GptHistoryPrompt>;
 }): MigratedPendingCall | undefined => {
   const toolCallId = pendingAsk?.toolCallId;
   if (!pendingAsk || !toolCallId) {
     return undefined;
   }
   const parts = drafts.flatMap((draft) => draft.parts);
-  // The latest call with the id is the one the ask waits on; a result answers its own call by
-  // order (D40), so an earlier call's result with a reused id does not answer it.
+  // The paused call is an occurrence in the paused turn's own rows, which start at its
+  // `promptIndex`: a call an earlier turn made and finished with the same provider id is another
+  // occurrence. Drafts only append to the rows before, so the turn's parts follow theirs.
+  const pausedFrom = messagesFor(prompts.slice(0, pendingAsk.promptIndex ?? 0)).flatMap(
+    (draft) => draft.parts
+  ).length;
+  const pausedParts = parts.slice(pausedFrom);
+  // A result answers its own call by order (D40), so an earlier call's result with a reused id
+  // does not answer the paused one.
   const open = new Set<object>(unansweredCalls(toolPartRefsOf(drafts)));
-  const lastCallOf = (id: string): (typeof parts)[number] | undefined =>
-    parts.findLast((part) => part.type === "tool-call" && part.toolCallId === id);
+  const pausedCallOf = (id: string): (typeof parts)[number] | undefined =>
+    pausedParts.findLast((part) => part.type === "tool-call" && part.toolCallId === id);
   const isAnswered = (id: string): boolean => {
-    const call = lastCallOf(id);
+    const call = pausedCallOf(id);
     return call
       ? !open.has(call)
-      : parts.some((part) => part.type === "tool-result" && part.toolCallId === id);
+      : pausedParts.some((part) => part.type === "tool-result" && part.toolCallId === id);
   };
   if (pendingAsk.origin === "approval") {
     const call = approvalCallOf(pendingAsk);
     if (!call || isAnswered(call.toolCallId)) {
       return undefined;
     }
-    if (!parts.some((part) => part.type === "tool-call" && part.toolCallId === call.toolCallId)) {
+    // The paused host call is often only in the turn's response messages: it is added as its
+    // own occurrence, whatever earlier occurrences of the id the transcript has.
+    if (!pausedCallOf(call.toolCallId)) {
       drafts.push({
         aborted: false,
         parts: [{...call, type: "tool-call"}],
@@ -217,7 +234,7 @@ const pendingToolCallFor = ({
   if (isAnswered(toolCallId)) {
     return undefined;
   }
-  const call = lastCallOf(toolCallId);
+  const call = pausedCallOf(toolCallId);
   if (call?.type !== "tool-call") {
     return undefined;
   }
@@ -297,6 +314,7 @@ export const migrateGptHistory = async ({
   const pendingToolCall = pendingToolCallFor({
     drafts,
     pendingAsk: history.pendingAsk as LegacyPendingAsk | undefined,
+    prompts: history.prompts ?? [],
   });
   const isSensitive = await hasSensitiveLegacyTurn({prompts: history.prompts ?? [], session});
   const [conversation] = await registerHarnessConversation().create(

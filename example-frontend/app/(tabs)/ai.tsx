@@ -258,6 +258,7 @@ const AiScreenBody: React.FC = () => {
     answerAsk: answerConversationAsk,
     bindSend: bindConversationSend,
     error: conversationError,
+    isPendingAsk: isConversationAskPending,
     isStreaming,
     reconnect: reconnectConversation,
     reset: resetConversation,
@@ -872,7 +873,13 @@ const AiScreenBody: React.FC = () => {
 
   const handleAskSubmit = useCallback(
     async (submission: AskSubmission): Promise<void> => {
-      const {historyId, response, toolCallId, turnTaskId} = submission;
+      const {historyId, occurrence, response, toolCallId, turnTaskId} = submission;
+      // The card's ask must still be the open chat's pending ask (a `files` answer can finish
+      // after the user switched chats or the ask was dismissed); otherwise nothing changes.
+      if (!isConversationAskPending({historyId, occurrence, toolCallId, turnTaskId})) {
+        console.info("Dropped an answer to an ask that is no longer pending");
+        return;
+      }
       setAskErrors(({[toolCallId]: _cleared, ...rest}) => rest);
       setLastTurnFailed(false);
       setNotices([]);
@@ -885,6 +892,7 @@ const AiScreenBody: React.FC = () => {
         await answerConversationAsk({
           ...response,
           ...(historyId ? {historyId} : {}),
+          ...(occurrence !== undefined ? {occurrence} : {}),
           toolCallId,
           ...(turnTaskId ? {turnTaskId} : {}),
         });
@@ -903,7 +911,7 @@ const AiScreenBody: React.FC = () => {
         }
       }
     },
-    [answerConversationAsk]
+    [answerConversationAsk, isConversationAskPending]
   );
 
   const handleBlockAction = useCallback((event: BlockChatEvent): void => {

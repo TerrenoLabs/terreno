@@ -1,5 +1,11 @@
 import {parseBlocks} from "@terreno/blocks";
-import {type GptConversationView, isShownInChat, streamingRows} from "@terreno/syncdb/react";
+import {
+  askOccurrenceAt,
+  type GptConversationMessage,
+  type GptConversationView,
+  isShownInChat,
+  streamingRows,
+} from "@terreno/syncdb/react";
 import type {GPTChatHistory, GPTChatMessage, MessageContentPart} from "@terreno/ui";
 
 import {askFromHistoryPrompt} from "@/lib/gptAsks";
@@ -77,7 +83,13 @@ const mapPromptToChat = ({
   const isLatestCall = !rows
     .slice(index + 1)
     .some((row) => row.type === "tool-call" && row.toolCallId === p.toolCallId);
-  const rawAsk = askFromHistoryPrompt({historyId, isLatestCall, pendingAsk, prompt: p});
+  const rawAsk = askFromHistoryPrompt({
+    historyId,
+    isLatestCall,
+    occurrence: askOccurrenceAt(rows as unknown as GptConversationMessage[], index),
+    pendingAsk,
+    prompt: p,
+  });
   const answer =
     rawAsk && rawAsk.status === "answered" && !rawAsk.response
       ? (answerRowOf({ask: p, index, rows})?.result as AskResponse | undefined)
@@ -130,14 +142,17 @@ export const mapHistoryToChat = (history: GptHistory): GPTChatHistory => ({
 /**
  * The transcript of a live chat: the view's saved rows, then the reply in flight so a streaming
  * reply shows as it arrives. The reply's rows come from `streamingRows`, in the order its frames
- * arrived, the order the hook saves them in when the reply finishes.
+ * arrived, the order the hook saves them in when the reply finishes. They are not saved yet (a
+ * stream that dropped and could not resume leaves them on screen), so they show no rating.
  */
 export const mapViewToChat = (view: GptConversationView): GPTChatMessage[] => {
   const pendingAsk = view.pendingAsk as unknown as GptHistory["pendingAsk"];
   const rows = [...view.messages, ...streamingRows(view)] as unknown as HistoryPrompt[];
-  return rows.map((prompt, index) =>
-    mapPromptToChat({historyId: view.historyId, index, pendingAsk, prompt, rows})
-  );
+  const savedCount = view.messages.length;
+  return rows.map((prompt, index) => {
+    const message = mapPromptToChat({historyId: view.historyId, index, pendingAsk, prompt, rows});
+    return index < savedCount ? message : {...message, isUnsaved: true};
+  });
 };
 
 /**

@@ -130,6 +130,11 @@ export interface GPTChatMessage {
    * shows a "Stopped" caption under the partial reply, even when it has no text.
    */
   isInterrupted?: boolean;
+  /**
+   * Set on a row the server has not saved yet, such as the reply of a stream that dropped and
+   * could not resume. It shows no rating or comment controls: a rating names a saved row.
+   */
+  isUnsaved?: boolean;
   contentParts?: MessageContentPart[];
   rating?: "up" | "down";
   /** A comment already sent with `rating`; shows the sent state instead of the comment field. */
@@ -1238,9 +1243,9 @@ const AskTranscriptItem = ({
   onAskSubmit?: AskSubmitHandler;
   resolveAskFiles?: AskFilesResolver;
 }): React.ReactElement => {
-  const {turnTaskId} = ask;
-  // Every answer names the ask this card showed (chat, turn and call), however long it took to
-  // prepare, so the host can refuse one whose ask is no longer pending.
+  const {occurrence, turnTaskId} = ask;
+  // Every answer names the ask this card showed (chat, turn, call and occurrence), however long
+  // it took to prepare, so the host can refuse one whose ask is no longer pending.
   const handleSubmit = useMemo(
     (): AskSubmitHandler | undefined =>
       onAskSubmit
@@ -1249,9 +1254,10 @@ const AskTranscriptItem = ({
               ...submission,
               ...(chatId !== undefined ? {historyId: chatId} : {}),
               ...(turnTaskId !== undefined ? {turnTaskId} : {}),
+              ...(occurrence !== undefined ? {occurrence} : {}),
             })
         : undefined,
-    [chatId, onAskSubmit, turnTaskId]
+    [chatId, occurrence, onAskSubmit, turnTaskId]
   );
   const renderCard = (promptRef?: React.Ref<TextInstance>): React.ReactElement => (
     <AskCard
@@ -1612,8 +1618,8 @@ const MessageList = memo(
               message={message}
               messageId={messageKey}
               onBlockEvent={onBlockEvent}
-              onRateComment={sourceIndex >= 0 ? onRateComment : undefined}
-              onRateFeedback={sourceIndex >= 0 ? onRateFeedback : undefined}
+              onRateComment={sourceIndex >= 0 && !message.isUnsaved ? onRateComment : undefined}
+              onRateFeedback={sourceIndex >= 0 && !message.isUnsaved ? onRateFeedback : undefined}
               overrides={blockOverrides[messageKey]}
               pendingElementIds={pendingElements[messageKey]}
               resolveDataset={resolveDataset}

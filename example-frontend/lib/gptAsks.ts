@@ -47,6 +47,7 @@ const toChatAsk = ({
 export const askFromHistoryPrompt = ({
   historyId,
   isLatestCall = true,
+  occurrence,
   pendingAsk,
   prompt,
 }: {
@@ -57,6 +58,8 @@ export const askFromHistoryPrompt = ({
    * this one takes none of its input or card.
    */
   isLatestCall?: boolean;
+  /** Which call with this id in its turn the row is (`askOccurrenceAt`); the answer names it. */
+  occurrence?: number;
   pendingAsk?: GptHistory["pendingAsk"];
   prompt: HistoryPrompt;
 }): ChatAsk | undefined => {
@@ -78,7 +81,12 @@ export const askFromHistoryPrompt = ({
   // The pending ask names its chat and asking turn, so its card and answer belong to this ask
   // alone: another chat's ask, or a later turn's that reuses the call id, is a different one.
   const turnTaskId = pendingAsk?.turnTaskId;
-  return {...ask, ...(historyId ? {historyId} : {}), ...(turnTaskId ? {turnTaskId} : {})};
+  return {
+    ...ask,
+    ...(historyId ? {historyId} : {}),
+    ...(occurrence !== undefined ? {occurrence} : {}),
+    ...(turnTaskId ? {turnTaskId} : {}),
+  };
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

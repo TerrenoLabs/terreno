@@ -156,6 +156,18 @@ test.describe("AI chat on the durable engine", () => {
     );
     await page.getByTestId("gpt-rate-up-1").click();
     expect((await rated).ok()).toBe(true);
+    // A saved rating opens its comment field; it is still there after the chat is reopened.
+    await expect(page.getByTestId("gpt-rating-comment-1")).toBeVisible();
+    const chatTestId = await page
+      .getByTestId(/^gpt-history-[0-9a-f]{24}-clickable$/)
+      .first()
+      .getAttribute("data-testid");
+    expect(chatTestId).toBeTruthy();
+    await page.reload();
+    await page.getByTestId("gpt-input").waitFor({state: "visible"});
+    await page.getByTestId(chatTestId as string).click();
+    await expect(page.getByText(HELLO)).toBeVisible();
+    await expect(page.getByTestId("gpt-rating-comment-1")).toBeVisible();
   });
 
   test("tool call lists only the signed-in user's todos", async ({page}) => {

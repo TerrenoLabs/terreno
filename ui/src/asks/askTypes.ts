@@ -9,6 +9,11 @@ export interface ChatAskState {
    * ask: a provider can reuse a call id, so the id alone does not.
    */
   historyId?: string;
+  /**
+   * Which call with this `toolCallId` in the asking turn the ask is (1 for the first), when the
+   * host knows it. A later step of the same turn can reuse the call id for another ask.
+   */
+  occurrence?: number;
   /** The answer the ask received. Set once the ask is answered or cancelled. */
   response?: AskResponse;
   /** The simple card the server derived when the model asked. Derived on the client when absent. */
@@ -32,6 +37,8 @@ export interface AskSubmission {
    * when the user switched chats.
    */
   historyId?: string;
+  /** Which call with this id in the asking turn the ask is, from the ask's `occurrence`. */
+  occurrence?: number;
   response: AskResponse;
   toolCallId: string;
   /** The turn that asked, from the ask's `turnTaskId`. */

@@ -805,6 +805,22 @@ describe("GPTChat", () => {
     ]);
   });
 
+  it("hides rating buttons on a reply the server has not saved", () => {
+    const onRateFeedback = mock((_index: number, _rating: "up" | "down" | null) => {});
+    const {getByTestId, queryByTestId} = renderChat({
+      currentMessages: [
+        {content: "Saved", role: "assistant"},
+        {content: "Hi", role: "user"},
+        {content: "Partial reply", isUnsaved: true, role: "assistant"},
+      ],
+      onRateFeedback,
+    });
+
+    assert.isOk(getByTestId("gpt-rate-up-0"));
+    assert.isNull(queryByTestId("gpt-rate-up-2"));
+    assert.isNull(queryByTestId("gpt-rate-down-2"));
+  });
+
   it("hides rating buttons without a feedback handler", () => {
     const {queryByTestId} = renderChat({
       currentMessages: [{content: "Hello!", role: "assistant"}],
@@ -1412,6 +1428,32 @@ describe("GPTChat asks", () => {
         toolCallId: "call_notes",
         turnTaskId: "turn-1",
       });
+    });
+
+    it("names the occurrence of the ask its answer was given for", async () => {
+      const onAskSubmit = mock(async (_submission: AskSubmission) => {});
+      const resolveAskFiles = mock(async () => [NOTES_REF]);
+      const {getByTestId, getByText} = renderWithTheme(
+        <GPTChat
+          currentHistoryId="h1"
+          currentMessages={[
+            userMessage,
+            filesMessage(notesAsk({occurrence: 2, turnTaskId: "turn-1"})),
+          ]}
+          histories={histories}
+          onAskSubmit={onAskSubmit}
+          onCreateHistory={() => {}}
+          onDeleteHistory={() => {}}
+          onSelectHistory={() => {}}
+          onSubmit={() => {}}
+          resolveAskFiles={resolveAskFiles}
+        />
+      );
+      await press(getByTestId("gpt-ask-call_notes-picker"));
+      await waitFor(() => assert.isOk(getByText("notes.txt")));
+      await press(getByTestId("gpt-ask-call_notes-submit"));
+
+      assert.equal(onAskSubmit.mock.calls[0]?.[0]?.occurrence, 2);
     });
 
     it("drops files still being prepared when another chat shows an ask with the same call id at the same row", async () => {

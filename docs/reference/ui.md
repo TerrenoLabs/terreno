@@ -933,6 +933,7 @@ even when the partial reply has no text.
 | `lastTurnFailed` | `boolean` | True when the last turn ended in an error. A queue left from that turn is held instead of sent. |
 | `onSendNow` | `(prompt: string) => void` | Stops the running reply and sends `prompt` as the next turn. Shows the Send now button. |
 | `GPTChatMessage.isInterrupted` | `boolean` | The reply was stopped before it finished. Shows "Stopped" under the message. |
+| `GPTChatMessage.isUnsaved` | `boolean` | The server has not saved this row yet, such as the reply in flight or one left on screen after its stream could not resume. It shows no rating or comment controls, since a rating names a saved row. |
 
 Demo story: `GPTChat` → `Steering`.
 
@@ -956,8 +957,8 @@ the ask's `tool-call` message and pass `onAskSubmit`:
 
 | Prop or field | Type | Description |
 | --- | --- | --- |
-| `GPTChatMessage.ask` | `ChatAsk` | On a `tool-call` message: the ask (`kind`, `input`), its `toolCallId`, `status` (`pending`, `answered`, or `cancelled`), and optional `response`, `simple` card, `historyId` (the chat that asked) and `turnTaskId` (the turn that asked). The chat shows an `AskCard` instead of the tool call. |
-| `onAskSubmit` | `(submission: {toolCallId, response, historyId?, turnTaskId?}) => void \| Promise<void>` | Called when the user answers a pending ask. `response` is the answer envelope. `historyId` (the ask's, else `currentHistoryId`) and `turnTaskId` (the ask's) name the ask the card showed when it rendered, so a host can refuse an answer that arrives after its ask stopped being the pending one, such as a `files` answer still being prepared when the user switched chats. The pressed control shows a loading state until the promise settles. Without it, asks show but cannot be answered. |
+| `GPTChatMessage.ask` | `ChatAsk` | On a `tool-call` message: the ask (`kind`, `input`), its `toolCallId`, `status` (`pending`, `answered`, or `cancelled`), and optional `response`, `simple` card, `historyId` (the chat that asked), `turnTaskId` (the turn that asked) and `occurrence` (which call with that `toolCallId` in the asking turn it is, 1 for the first). The chat shows an `AskCard` instead of the tool call. |
+| `onAskSubmit` | `(submission: {toolCallId, response, historyId?, turnTaskId?, occurrence?}) => void \| Promise<void>` | Called when the user answers a pending ask. `response` is the answer envelope. `historyId` (the ask's, else `currentHistoryId`), `turnTaskId` and `occurrence` (the ask's) name the ask the card showed when it rendered, so a host can refuse an answer that arrives after its ask stopped being the pending one, such as a `files` answer still being prepared when the user switched chats. The pressed control shows a loading state until the promise settles. Without it, asks show but cannot be answered. |
 | `askErrors` | `Record<string, AskValidationError[]>` | Errors for the last answer to each ask, keyed by tool call id, such as the `fields` of a 400 `Invalid askResponse`. Shown inside the card. |
 | `resolveAskFiles` | `AskFilesResolver` | Turns the files picked for a `files` ask into the refs its answer sends. Defaults to `resolveAskFilesAsDataUrls`. Pass an uploader to send `{fileId}` refs; see [Accept uploads with or without GCS](../how-to/agent-ui-asks.md#accept-uploads-with-or-without-gcs). |
 

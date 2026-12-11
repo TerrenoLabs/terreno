@@ -254,6 +254,45 @@ describe("mapViewToChat", () => {
     ]);
   });
 
+  it("marks the reply in flight unsaved, so only saved rows can be rated", () => {
+    const messages = mapViewToChat({
+      messages: [
+        {text: "hi", type: "user"},
+        {text: "Saved reply", type: "assistant"},
+        {text: "again", type: "user"},
+      ],
+      status: "idle",
+      streaming: {text: "Partial", toolCalls: []},
+    });
+    expect(messages.map((message) => Boolean(message.isUnsaved))).toEqual([
+      false,
+      false,
+      false,
+      true,
+    ]);
+  });
+
+  it("names which call with its id in the turn the pending ask is", () => {
+    const messages = mapViewToChat({
+      historyId: "h7",
+      messages: [
+        {text: "hi", type: "user"},
+        {args: {}, toolCallId: "a1", toolName: "lookup", type: "tool-call"},
+        {result: {}, toolCallId: "a1", toolName: "lookup", type: "tool-result"},
+        {
+          args: {},
+          ask: {kind: "confirm", status: "pending"},
+          toolCallId: "a1",
+          toolName: "ask_confirm",
+          type: "tool-call",
+        },
+      ],
+      pendingAsk: {input: {}, simple: {}, toolCallId: "a1", turnTaskId: "turn-2"},
+      status: "idle",
+    });
+    expect(messages.at(-1)?.ask?.occurrence).toBe(2);
+  });
+
   it("skips result-only calls and calls the saved rows already hold", () => {
     const messages = mapViewToChat({
       messages: [

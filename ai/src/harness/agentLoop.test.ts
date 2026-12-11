@@ -508,6 +508,59 @@ describe("Agent turns", () => {
     }
   });
 
+  it("keeps a successful sensitive conversation's prompt, text, tool arguments and results off every span and trace", async () => {
+    const PROMPT = "PHI-PROMPT-7709";
+    const FIRST = "PHI-ANSWER-7710";
+    const SECOND = "PHI-LATER-7711";
+    const ARGS = "PHI-ARGS-7712";
+    const RESULT = "PHI-RESULT-7713";
+    const LATER_PROMPT = "PHI-PROMPT-7714";
+    const primary = scriptedModel("primary-model", [
+      {toolCalls: [{id: "call-1", input: {patientId: ARGS}, name: "chart"}]},
+      {text: FIRST},
+      {text: SECOND},
+    ]);
+    const chartTool = defineTool({
+      description: "Read a chart",
+      execute: async () => ({note: RESULT}),
+      name: "chart",
+      parameters: z.object({patientId: z.string()}),
+    });
+    const agent = agentWith({name: "test.sensitive-ok", tools: [chartTool]});
+    const harness = await openHarness({
+      models: {"primary-model": primary.model},
+      registry: [agent],
+    });
+    const conversation = await harness.createConversation({agent});
+    // The first turn is flagged; the second is not, but its conversation holds the flagged one.
+    for (const [requestId, content] of [
+      ["r1", PROMPT],
+      ["r2", LATER_PROMPT],
+    ] as const) {
+      const done = await harness.waitForTask(
+        (
+          await conversation.submit({
+            content,
+            requestId,
+            ...(requestId === "r1" ? {trace: {sensitive: true}} : {}),
+          })
+        )._id,
+        {timeout: {seconds: 10}}
+      );
+      expect(done.status).toBe("completed");
+      const spans = await SpanModel.find({traceId: done.traceId});
+      const trace = await TraceModel.findExactlyOne({_id: done.traceId});
+      const stored = JSON.stringify([...spans.map((span) => span.toObject()), trace.toObject()]);
+      for (const marker of [PROMPT, FIRST, SECOND, ARGS, RESULT, LATER_PROMPT]) {
+        expect(stored).not.toContain(marker);
+      }
+    }
+    // The authorized transcript still holds the replies and the tool's result.
+    const transcript = JSON.stringify(await messagesOf(conversation.id));
+    expect(transcript).toContain(SECOND);
+    expect(transcript).toContain(RESULT);
+  });
+
   it("parses structured output when the agent declares an output schema", async () => {
     const primary = scriptedModel("primary-model", [
       {text: '```json\n{"summary": "stable", "risk": 2}\n```'},

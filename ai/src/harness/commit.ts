@@ -44,6 +44,7 @@ import {dropAttachmentPieces} from "./attachmentPieces";
 import {HarnessDefinitionError} from "./definitionError";
 import {HARNESS_ERRORS, harnessError} from "./errors";
 import {appendTaskTransitionEvents} from "./events";
+import {isSensitiveModelCall} from "./sensitivity";
 import {inTransaction} from "./transaction";
 
 export interface HarnessModels {
@@ -78,6 +79,32 @@ export class HarnessCommitConflictError extends APIError {
 }
 
 const DUPLICATE_KEY_CODE = 11000;
+
+/**
+ * Whether the task's spans keep no state or results: its trace is sensitive, or its conversation
+ * holds a sensitive turn, since the transcript every call on it sends carries that turn's text.
+ */
+const isSensitiveSpanIo = async ({
+  models,
+  task,
+  trace,
+}: {
+  models: HarnessModels;
+  task: HarnessTaskDocument;
+  trace: {sensitive?: boolean};
+}): Promise<boolean> => {
+  if (trace.sensitive === true) {
+    return true;
+  }
+  const conversationId = (task.input as {conversationId?: unknown} | undefined)?.conversationId;
+  if (typeof conversationId !== "string") {
+    return false;
+  }
+  return isSensitiveModelCall({conversationId, models, taskId: String(task._id)});
+};
+
+/** What a sensitive trace's phase and terminal spans store in place of their state and results. */
+const SENSITIVE_SPAN_IO = {redacted: "sensitive"};
 
 export const isDuplicateKeyError = (error: unknown): boolean => {
   return (
@@ -437,7 +464,9 @@ export const createChildTaskRecords = async ({
   const spanId = new mongoose.Types.ObjectId();
   const startedAt = DateTime.now();
   const spanIdentity = span ?? taskSpanIdentity(definition, input);
-  const spanInput = span && "input" in span ? span.input : input;
+  // A sensitive trace's child spans keep no input: a tool call's input is the model's arguments.
+  const isRedacted = await isSensitiveSpanIo({models, task: parent, trace});
+  const spanInput = isRedacted ? SENSITIVE_SPAN_IO : span && "input" in span ? span.input : input;
 
   try {
     return await inTransaction(async (session) => {
@@ -568,6 +597,8 @@ const commitTransition = async ({
       : traceStartedAt;
   const endedAt = DateTime.now();
 
+  // A sensitive trace's spans keep no phase state or results, as its LLM spans keep no text.
+  const redact = await isSensitiveSpanIo({models, task, trace});
   return inTransaction(async (session) => {
     const updated = await models.task.findOneAndUpdate({_id: task._id, ...filter}, update, {
       returnDocument: "after",
@@ -583,10 +614,10 @@ const commitTransition = async ({
           durationMs: endedAt.diff(span.startedAt).toMillis(),
           endedAt: endedAt.toJSDate(),
           error: span.error,
-          input: span.input,
+          input: redact ? SENSITIVE_SPAN_IO : span.input,
           kind: "CHAIN",
           name: span.name,
-          output: span.output,
+          output: redact ? SENSITIVE_SPAN_IO : span.output,
           parentSpanId: task.rootSpanId,
           startedAt: span.startedAt.toJSDate(),
           startOffsetMs: span.startedAt.diff(traceStartedAt).toMillis(),
@@ -606,7 +637,7 @@ const commitTransition = async ({
             durationMs: endedAt.diff(taskSpanStartedAt).toMillis(),
             endedAt: endedAt.toJSDate(),
             error: close.error,
-            output: close.output,
+            output: redact ? SENSITIVE_SPAN_IO : close.output,
             status: close.status,
           },
         },
@@ -620,7 +651,7 @@ const commitTransition = async ({
           $set: {
             endedAt: endedAt.toJSDate(),
             errorSummary: close.error,
-            output: close.output,
+            output: redact ? SENSITIVE_SPAN_IO : close.output,
             status: close.status,
           },
         },

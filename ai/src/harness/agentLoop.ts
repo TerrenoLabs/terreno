@@ -2077,9 +2077,13 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     }
     // A fallback that answered after a failed attempt keeps no provider text on a sensitive
     // conversation (D35).
-    const isSensitiveTurn =
-      call.attempts.some((attempt) => attempt.error !== undefined) &&
-      (await isSensitiveModelCall({conversationId, models, taskId: rt.taskId}));
+    // A sensitive conversation's successful call keeps no text or tool arguments on its span
+    // either, as the legacy engine's telemetry records no outputs for it (T6).
+    const isSensitiveTurn = await isSensitiveModelCall({
+      conversationId,
+      models,
+      taskId: rt.taskId,
+    });
     const {result} = call;
     const text = result.text ?? "";
     const toolCalls: PendingToolCall[] = result.toolCalls.map((toolCall) => ({
@@ -2142,7 +2146,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
                     : call.attempts,
                 finishReason: result.finishReason,
                 ...(failure?.errorRef ? {errorRef: failure.errorRef} : {}),
-                ...(failure?.isSensitive ? {} : {text, toolCalls}),
+                ...(isSensitiveTurn || failure?.isSensitive ? {} : {text, toolCalls}),
               },
               parentSpanId: turn.rootSpanId,
               startedAt: startedAt.toJSDate(),

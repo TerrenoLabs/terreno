@@ -32602,6 +32602,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           "payload": {
                             "description": "What the approver reviews (JSON)",
                           },
+                          "payloadHash": {
+                            "description": "Hash of the key and payload the approval was requested with; a replayed request with other data is not covered by its decision",
+                            "type": "string",
+                          },
                           "reason": {
                             "description": "Why the approver approved or rejected",
                             "type": "string",
@@ -32802,6 +32806,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     },
                     "payload": {
                       "description": "What the approver reviews (JSON)",
+                    },
+                    "payloadHash": {
+                      "description": "Hash of the key and payload the approval was requested with; a replayed request with other data is not covered by its decision",
+                      "type": "string",
                     },
                     "reason": {
                       "description": "Why the approver approved or rejected",

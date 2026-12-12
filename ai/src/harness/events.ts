@@ -1,7 +1,7 @@
 import {DateTime, Duration} from "luxon";
 import type mongoose from "mongoose";
 import type {ClientSession} from "mongoose";
-import {logFailureRef} from "../service/safeLog";
+import {logFailureRef, publicDetail} from "../service/safeLog";
 
 import type {
   HarnessEventDocument,
@@ -44,13 +44,13 @@ export const resolveStreamingOptions = (
   };
   if (!Number.isInteger(resolved.deltaFlushChars) || resolved.deltaFlushChars < 1) {
     throw harnessError({
-      detail: "Harness streaming.deltaFlushChars must be a positive integer",
+      detail: publicDetail("Harness streaming.deltaFlushChars must be a positive integer"),
       kind: "configInvalid",
     });
   }
   if (resolved.deltaFlushInterval.toMillis() <= 0 || resolved.deltaTtl.toMillis() <= 0) {
     throw harnessError({
-      detail: "Harness streaming.deltaFlushInterval and deltaTtl must be positive",
+      detail: publicDetail("Harness streaming.deltaFlushInterval and deltaTtl must be positive"),
       kind: "configInvalid",
     });
   }

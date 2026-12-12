@@ -24,7 +24,7 @@ import type {ModelPrice} from "../observability/types";
 import {withStrippedJsonFencesModel} from "../service/jsonFenceModel";
 import {redactCredential} from "../service/keyedModel";
 import {normalizeLlmJsonTextForStructuredOutput} from "../service/parseAiJson";
-import {aiLog, logFailureRef, logToken} from "../service/safeLog";
+import {aiLog, logFailureRef, logToken, publicDetail} from "../service/safeLog";
 import type {
   AnyHarnessToolDefinition,
   HarnessAgentDefinition,
@@ -1852,7 +1852,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     }
     if (!context.resolveModel) {
       throw harnessError({
-        detail: "Harness.open needs a models resolver to run agents",
+        detail: publicDetail("Harness.open needs a models resolver to run agents"),
         kind: "configInvalid",
       });
     }
@@ -2131,8 +2131,9 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         : overflowed
           ? errorMessage(
               harnessError({
-                detail:
-                  "The conversation is too long for the model even after compaction, so the turn was stopped",
+                detail: publicDetail(
+                  "The conversation is too long for the model even after compaction, so the turn was stopped"
+                ),
                 kind: "contextOverflow",
               })
             )

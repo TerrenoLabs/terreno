@@ -1,5 +1,5 @@
 import type mongoose from "mongoose";
-
+import {publicDetail} from "../service/safeLog";
 import type {
   HarnessApprovalRequest,
   HarnessCommit,
@@ -62,7 +62,7 @@ export const internalRuntime = (
   const internals = (rt as RuntimeWithInternals)[HARNESS_INTERNAL_RUNTIME];
   if (!internals) {
     throw harnessError({
-      detail: "This runtime was not built by the harness engine",
+      detail: publicDetail("This runtime was not built by the harness engine"),
       kind: "internal",
     });
   }

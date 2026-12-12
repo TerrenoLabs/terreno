@@ -4,7 +4,7 @@ import {DateTime, Duration, type DurationLike} from "luxon";
 import mongoose from "mongoose";
 import {getObservabilityApp} from "../observability/observabilityAppRegistry";
 import type {ModelPrice} from "../observability/types";
-import {trustModelIdsForLogs} from "../service/safeLog";
+import {publicDetail, trustModelIdsForLogs} from "../service/safeLog";
 import type {
   HarnessAbortOptions,
   HarnessAgentDefinition,
@@ -326,7 +326,7 @@ const assertReplicaSet = async (): Promise<void> => {
   const db = mongoose.connection.db;
   if (!db) {
     throw harnessError({
-      detail: "Harness.open requires a connected mongoose default connection",
+      detail: publicDetail("Harness.open requires a connected mongoose default connection"),
       kind: "configInvalid",
     });
   }
@@ -335,8 +335,9 @@ const assertReplicaSet = async (): Promise<void> => {
   const isReplicaSet = typeof hello.setName === "string" && hello.setName.length > 0;
   if (!isReplicaSet && hello.msg !== "isdbgrid") {
     throw harnessError({
-      detail:
-        "Harness.open requires a MongoDB replica set: checkpoints and audit spans commit in one transaction",
+      detail: publicDetail(
+        "Harness.open requires a MongoDB replica set: checkpoints and audit spans commit in one transaction"
+      ),
       kind: "replicaSetRequired",
     });
   }
@@ -347,8 +348,9 @@ const resolveObservabilityModels = (): {span: ObsSpanModel; trace: ObsTraceModel
   const trace = mongoose.models.ObsTrace as ObsTraceModel | undefined;
   if (!span || !trace) {
     throw harnessError({
-      detail:
-        "Harness.open requires the local observability plugin: call createLocalObservabilityPlugin() (or register ObservabilityApp with it) before opening the harness",
+      detail: publicDetail(
+        "Harness.open requires the local observability plugin: call createLocalObservabilityPlugin() (or register ObservabilityApp with it) before opening the harness"
+      ),
       kind: "configInvalid",
     });
   }
@@ -470,7 +472,9 @@ export class Harness {
     ]);
     if (agents.size > 0 && !options.models) {
       throw harnessError({
-        detail: "Harness.open: the registry lists agents; pass `models` to resolve them",
+        detail: publicDetail(
+          "Harness.open: the registry lists agents; pass `models` to resolve them"
+        ),
         kind: "configInvalid",
       });
     }
@@ -550,7 +554,10 @@ export class Harness {
    */
   async start(): Promise<void> {
     if (this.isStarted) {
-      throw harnessError({detail: "Harness is already started", kind: "alreadyStarted"});
+      throw harnessError({
+        detail: publicDetail("Harness is already started"),
+        kind: "alreadyStarted",
+      });
     }
     // Claimed before the first await so overlapping start() calls cannot both start the runner.
     this.isStarted = true;
@@ -638,7 +645,7 @@ export class Harness {
     options: HarnessAbortOptions
   ): Promise<HarnessTaskDocument> {
     if (typeof options?.reason !== "string" || !options.reason.trim()) {
-      throw harnessError({detail: "abort requires a reason", kind: "invalidRequest"});
+      throw harnessError({detail: publicDetail("abort requires a reason"), kind: "invalidRequest"});
     }
     const task = await this.models.task.findExactlyOne({_id: taskId});
     if (HARNESS_TERMINAL_STATUSES.has(task.status)) {
@@ -670,7 +677,10 @@ export class Harness {
     options: HarnessAbortOptions
   ): Promise<HarnessTaskDocument | null> {
     if (typeof options?.reason !== "string" || !options.reason.trim()) {
-      throw harnessError({detail: "forceAbort requires a reason", kind: "invalidRequest"});
+      throw harnessError({
+        detail: publicDetail("forceAbort requires a reason"),
+        kind: "invalidRequest",
+      });
     }
     return forceAbortTask({
       engine: this.engine,
@@ -695,7 +705,10 @@ export class Harness {
     options: HarnessSendEventOptions = {}
   ): Promise<HarnessInboxEventDocument> {
     if (typeof event !== "string" || !event.trim()) {
-      throw harnessError({detail: "sendEvent requires an event name", kind: "invalidRequest"});
+      throw harnessError({
+        detail: publicDetail("sendEvent requires an event name"),
+        kind: "invalidRequest",
+      });
     }
     if (event.startsWith(HARNESS_RESERVED_EVENT_PREFIX)) {
       throw harnessError({
@@ -729,13 +742,13 @@ export class Harness {
   ): Promise<HarnessApprovalDocument> {
     if (typeof options?.approved !== "boolean") {
       throw harnessError({
-        detail: "decideApproval requires approved: true or false",
+        detail: publicDetail("decideApproval requires approved: true or false"),
         kind: "invalidRequest",
       });
     }
     if (!options.approved && !options.reason?.trim()) {
       throw harnessError({
-        detail: "decideApproval: a rejection requires a reason",
+        detail: publicDetail("decideApproval: a rejection requires a reason"),
         kind: "invalidRequest",
       });
     }
@@ -794,7 +807,10 @@ export class Harness {
       });
     }
     if (typeof options.reason !== "string" || !options.reason.trim()) {
-      throw harnessError({detail: "resolveInterrupted requires a reason", kind: "invalidRequest"});
+      throw harnessError({
+        detail: publicDetail("resolveInterrupted requires a reason"),
+        kind: "invalidRequest",
+      });
     }
     const task = await this.models.task.findExactlyOne({_id: taskId});
     if (task.status !== HARNESS_TASK_STATUSES.interrupted) {
@@ -880,7 +896,7 @@ export class Harness {
     const extensionNames = extensions?.map((entry) => extensionName("createConversation", entry));
     if (extensionNames && new Set(extensionNames).size !== extensionNames.length) {
       throw harnessError({
-        detail: "createConversation: an extension is listed more than once",
+        detail: publicDetail("createConversation: an extension is listed more than once"),
         kind: "invalidRequest",
       });
     }
@@ -1014,7 +1030,7 @@ export class Harness {
   resolveModel(ref: HarnessModelRef, context?: HarnessModelResolverContext): LanguageModel {
     if (!this.modelResolver) {
       throw harnessError({
-        detail: "Harness.open was given no models resolver",
+        detail: publicDetail("Harness.open was given no models resolver"),
         kind: "invalidRequest",
       });
     }

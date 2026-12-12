@@ -2,7 +2,7 @@ import {randomUUID} from "node:crypto";
 import {hostname} from "node:os";
 
 import {Duration, type DurationLike} from "luxon";
-import {aiLog, logFailureRef} from "../../service/safeLog";
+import {aiLog, logFailureRef, publicDetail} from "../../service/safeLog";
 
 import type {
   HarnessLeaseSettings,
@@ -62,14 +62,16 @@ export class InProcessRunner implements HarnessRunner {
     const heartbeat = Duration.fromDurationLike(options.heartbeatInterval ?? {seconds: 10});
     if (heartbeat.toMillis() <= 0 || heartbeat.toMillis() >= duration.toMillis()) {
       throw harnessError({
-        detail: "InProcessRunner heartbeatInterval must be positive and shorter than leaseDuration",
+        detail: publicDetail(
+          "InProcessRunner heartbeatInterval must be positive and shorter than leaseDuration"
+        ),
         kind: "configInvalid",
       });
     }
     const concurrency = options.concurrency ?? 8;
     if (!Number.isInteger(concurrency) || concurrency < 1) {
       throw harnessError({
-        detail: "InProcessRunner concurrency must be a positive integer",
+        detail: publicDetail("InProcessRunner concurrency must be a positive integer"),
         kind: "configInvalid",
       });
     }
@@ -96,7 +98,10 @@ export class InProcessRunner implements HarnessRunner {
 
   async start(context: HarnessRunnerContext): Promise<void> {
     if (this.loop !== undefined) {
-      throw harnessError({detail: "InProcessRunner is already started", kind: "alreadyStarted"});
+      throw harnessError({
+        detail: publicDetail("InProcessRunner is already started"),
+        kind: "alreadyStarted",
+      });
     }
     this.context = context;
     this.isStopping = false;

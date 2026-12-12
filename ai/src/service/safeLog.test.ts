@@ -223,6 +223,57 @@ describe("modelLogToken", () => {
     }
   });
 
+  it("hands the framework only an APIError's status, code, title, code-shaped detail and fields", () => {
+    const logged = spyOn(logger, "error").mockImplementation((() => undefined) as never);
+    const warned = spyOn(logger, "warn").mockImplementation((() => undefined) as never);
+    try {
+      // A cause-free APIError whose text quotes content: a host callback's, or one of ours that
+      // interpolates a client's value. Neither its detail nor its meta reaches the framework.
+      const quoting = publicChatFailure({
+        error: new APIError({
+          code: "probe-code",
+          detail: `Patient ${ID_SHAPED_PHI} has no chart`,
+          meta: {fields: {chart: "required"}, note: ID_SHAPED_PHI},
+          status: 422,
+          title: "Probe unprocessable",
+        }),
+        message: "probe",
+      });
+      const caused = publicChatFailure({
+        error: new APIError({
+          cause: new Error(ID_SHAPED_PHI),
+          code: `code ${ID_SHAPED_PHI}`,
+          detail: `quoted ${ID_SHAPED_PHI}`,
+          status: 400,
+          title: "Probe bad",
+        }),
+        message: "probe",
+      });
+      const coded = new APIError({detail: "probe-failed", status: 409, title: "Probe conflict"});
+      expect([quoting.status, quoting.code, quoting.title, quoting.detail]).toEqual([
+        422,
+        "probe-code",
+        "Probe unprocessable",
+        undefined,
+      ]);
+      expect(quoting.meta).toEqual({errorRef: expect.any(String), fields: {chart: "required"}});
+      expect([caused.status, caused.code, caused.detail]).toEqual([400, undefined, undefined]);
+      // A fixed code passes as is.
+      expect(publicChatFailure({error: coded, message: "probe"})).toBe(coded);
+      logAndCaptureAPIError(quoting);
+      logAndCaptureAPIError(caused);
+      const sent = JSON.stringify([
+        logged.mock.calls,
+        warned.mock.calls,
+        [quoting, caused].map((error) => [error.stack, error.detail, error.code, error.meta]),
+      ]);
+      expect(sent).not.toContain(ID_SHAPED_PHI);
+    } finally {
+      logged.mockRestore();
+      warned.mockRestore();
+    }
+  });
+
   it("hands the framework's log and error tracking a chat failure with no content", () => {
     const logged = spyOn(logger, "error").mockImplementation((() => undefined) as never);
     const warned = spyOn(logger, "warn").mockImplementation((() => undefined) as never);

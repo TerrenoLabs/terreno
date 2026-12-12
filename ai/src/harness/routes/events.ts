@@ -8,7 +8,7 @@ import {
 import type express from "express";
 import {Duration, type DurationLike} from "luxon";
 import mongoose from "mongoose";
-import {logFailureRef, safeHandler} from "../../service/safeLog";
+import {logFailureRef, publicDetail, safeHandler} from "../../service/safeLog";
 
 import type {HarnessEventDocument} from "../../types/harness";
 import {harnessError} from "../errors";
@@ -44,7 +44,7 @@ const resumeAfter = (req: express.Request): number => {
   }
   if (typeof raw !== "string" || !/^\d+$/.test(raw)) {
     throw new APIError({
-      detail: "Last-Event-ID and after must be a non-negative integer event seq",
+      detail: publicDetail("Last-Event-ID and after must be a non-negative integer event seq"),
       status: 400,
       title: "Invalid event id",
     });
@@ -210,7 +210,7 @@ export const addHarnessEventRoutes = (
   const heartbeat = Duration.fromDurationLike(heartbeatInterval ?? {seconds: 15});
   if (heartbeat.toMillis() <= 0) {
     throw harnessError({
-      detail: "HarnessApp heartbeatInterval must be positive",
+      detail: publicDetail("HarnessApp heartbeatInterval must be positive"),
       kind: "configInvalid",
     });
   }

@@ -1,5 +1,5 @@
-import {afterEach, describe, expect, it} from "bun:test";
-import {z} from "@terreno/api";
+import {afterEach, describe, expect, it, spyOn} from "bun:test";
+import {APIError, logger, z} from "@terreno/api";
 
 import {AIRequest} from "../models/aiRequest";
 import {GptHistory} from "../models/gptHistory";
@@ -130,6 +130,64 @@ describe("POST /gpt/actions", () => {
       messageId: "m1",
       name: "export_csv",
     });
+  });
+
+  it("keeps a host handler's error text out of logs, the request log and the response", async () => {
+    const phi = "jane-doe_dob-1990-01-02_mdd";
+    const created = await ensureTestUsers();
+    const history = await GptHistory.create({
+      prompts: [{text: "Hello", type: "user"}],
+      userId: created[1]._id,
+    });
+    const app = buildApp({
+      model,
+      uiBlocks: {
+        hostActions: {
+          coded: {
+            handler: async () => {
+              throw new APIError({detail: `No chart for ${phi}`, status: 422, title: "No chart"});
+            },
+          },
+          plain: {
+            handler: async () => {
+              throw new Error(`database quoted ${phi}`);
+            },
+          },
+        },
+      },
+    });
+    const agent = await authAsUser(app, "notAdmin");
+    const tap = (name: string): Record<string, unknown> => ({
+      blockId: "row",
+      elementId: "run_btn",
+      historyId: history._id.toString(),
+      messageId: "m1",
+      name,
+    });
+    const logged = [spyOn(logger, "error"), spyOn(logger, "warn")];
+    try {
+      const coded = await agent.post("/gpt/actions").send(tap("coded"));
+      const plain = await agent.post("/gpt/actions").send(tap("plain"));
+
+      expect([coded.status, coded.body.title]).toEqual([422, "No chart"]);
+      expect(plain.status).toBe(500);
+      const rows = await AIRequest.find({requestType: "ui_action"}).lean();
+      expect(rows).toHaveLength(2);
+      for (const row of rows) {
+        expect(row.error).toEqual(expect.stringMatching(/^Action failed \(ref [0-9a-f-]+\)$/));
+      }
+      const sent = JSON.stringify([
+        logged.map((spy) => spy.mock.calls),
+        rows,
+        coded.body,
+        plain.body,
+      ]);
+      expect(sent).not.toContain(phi);
+    } finally {
+      for (const spy of logged) {
+        spy.mockRestore();
+      }
+    }
   });
 
   it("returns 504 and logs the timeout", async () => {

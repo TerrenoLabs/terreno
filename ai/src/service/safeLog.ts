@@ -355,12 +355,45 @@ export const signedUrlOrStored = async ({
 export const PROMPT_FAILED_ERROR = "prompt-failed";
 
 /**
- * The error a chat-owned step (a history hook's migration, link or close, the headless turn)
- * hands to `@terreno/api`, whose error middleware and sync executor log an error's detail and
- * its cause's stack and send it to error tracking. An `APIError` built here without a cause has
- * fixed text and passes as is; one with a cause keeps its status, code, title and detail but not
- * the cause; any other failure (a provider's or Mongo's, which can quote the chat) becomes a
- * fixed 500. Each of the last two is logged here by an opaque ref, which the error carries.
+ * A fixed code: lowercase words joined by `-` or `_` (`prompt-failed`), or uppercase words joined
+ * by `_` (`UNKNOWN_BUTTON`). Only a detail or
+ * a code of this shape reaches the framework, since anything else can be text a host, a client
+ * or a provider chose.
+ */
+const FIXED_CODE_PATTERN = /^(?:[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*)$/;
+
+/** `text` when it is a fixed code, else undefined. */
+const fixedCodeOf = (text: unknown): string | undefined =>
+  typeof text === "string" && FIXED_CODE_PATTERN.test(text) ? text : undefined;
+
+/** The details `publicDetail` marked: fixed sentences this package wrote. */
+const PUBLIC_DETAILS = new Set<string>();
+
+/**
+ * `detail` marked as fixed text this package wrote, which `publicChatFailure` passes to the
+ * framework's log, error tracking and the client. Only a string whose type is a literal
+ * type-checks: a template that interpolates a string (a client's id, a filename, a host's text)
+ * is a `string` and is refused at compile time (D84). Any other detail reaches the framework only
+ * when it is a fixed code.
+ */
+export const publicDetail = <D extends string>(detail: string extends D ? never : D): D => {
+  PUBLIC_DETAILS.add(detail);
+  return detail;
+};
+
+/** `text` when it is a fixed code or a detail `publicDetail` marked, else undefined. */
+const publicDetailOf = (text: unknown): string | undefined =>
+  typeof text === "string" && PUBLIC_DETAILS.has(text) ? text : fixedCodeOf(text);
+
+/**
+ * The error a chat-owned step (a route, an action, a history hook, the headless turn) hands to
+ * `@terreno/api`, whose error middleware and sync executor log an error's title and detail and
+ * its cause's stack and send the error, its meta included, to error tracking. Whoever built an
+ * `APIError` (this package, a host callback), only its status, its title, its `meta.fields`, and
+ * its code when it is a fixed code (`prompt-failed`) and its detail when it is one or a sentence
+ * `publicDetail` marked pass: never a cause, never a detail with other text, never any other meta. An `APIError` that already has only those passes
+ * as is; any other is rebuilt and logged here by an opaque ref, which it carries. Any other
+ * failure (a provider's or Mongo's, which can quote the chat) becomes a fixed 500.
  */
 export const publicChatFailure = <C extends object = Record<never, never>>({
   context,
@@ -377,30 +410,40 @@ export const publicChatFailure = <C extends object = Record<never, never>>({
   /** The fixed title a failure that is not an `APIError` answers with. */
   title?: string;
 }): APIError => {
-  if (isAPIError(error) && error.cause === undefined) {
+  if (!isAPIError(error)) {
+    const errorRef = logFailureRef({context, error, message});
+    return new APIError({detail, meta: {errorRef}, status: 500, title});
+  }
+  const code = fixedCodeOf(error.code);
+  const fixedDetail = publicDetailOf(error.detail);
+  const fields = error.meta?.fields;
+  const priorRef = typeof error.meta?.errorRef === "string" ? error.meta.errorRef : undefined;
+  const metaKeys = Object.keys(error.meta ?? {}).filter(
+    (key) => key !== "fields" && !(key === "errorRef" && priorRef !== undefined)
+  );
+  const isPublic =
+    error.cause === undefined &&
+    code === error.code &&
+    fixedDetail === error.detail &&
+    metaKeys.length === 0;
+  if (isPublic) {
     return error;
   }
-  const errorRef = logFailureRef({
-    context,
-    error,
-    level: isAPIError(error) && error.status < 500 ? "warn" : "error",
-    message,
-  });
-  if (isAPIError(error)) {
-    return new APIError({
-      ...(error.code ? {code: error.code} : {}),
-      ...(error.detail ? {detail: error.detail} : {}),
-      ...(error.disableExternalErrorTracking ? {disableExternalErrorTracking: true} : {}),
-      meta: {...error.meta, errorRef},
-      status: error.status,
-      title: error.title,
+  const errorRef =
+    priorRef ??
+    logFailureRef({
+      context,
+      error,
+      level: error.status < 500 ? "warn" : "error",
+      message,
     });
-  }
   return new APIError({
-    detail,
-    meta: {errorRef},
-    status: 500,
-    title,
+    ...(code ? {code} : {}),
+    ...(fixedDetail ? {detail: fixedDetail} : {}),
+    ...(error.disableExternalErrorTracking ? {disableExternalErrorTracking: true} : {}),
+    meta: {...(fields === undefined ? {} : {fields}), errorRef},
+    status: error.status,
+    title: error.title,
   });
 };
 
@@ -428,6 +471,34 @@ export const safeHandler = (
       throw publicChatFailure({detail, error, message, title});
     }
   });
+
+/**
+ * `callback` with whatever it throws or rejects with handed on as `publicChatFailure` makes it,
+ * whether it answers at once or with a promise. For a callback `@terreno/api` calls outside any
+ * route of this package, such as a modelRouter hook a sync push runs.
+ */
+export const withPublicFailures =
+  <A extends unknown[], R>(
+    callback: (...args: A) => R,
+    message = "A chat callback failed"
+  ): ((...args: A) => R) =>
+  (...args: A): R => {
+    const handOn = (error: unknown): never => {
+      throw publicChatFailure({
+        detail: REQUEST_FAILED_ERROR,
+        error,
+        message,
+        title: "The request failed",
+      });
+    };
+    let result: R;
+    try {
+      result = callback(...args);
+    } catch (error: unknown) {
+      return handOn(error);
+    }
+    return (result instanceof Promise ? result.catch(handOn) : result) as R;
+  };
 
 /** The fixed error a resumed stream sends for a failure it cannot describe safely. */
 export const RESUME_FAILED_ERROR = "resume-failed";

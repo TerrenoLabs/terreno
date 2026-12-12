@@ -2,7 +2,7 @@ import {randomUUID} from "node:crypto";
 import {hostname} from "node:os";
 import {type JobDocument, type JobsApp, tryGetJobsService} from "@terreno/jobs";
 import {DateTime, Duration, type DurationLike} from "luxon";
-import {logFailureRef} from "../../service/safeLog";
+import {logFailureRef, publicDetail} from "../../service/safeLog";
 
 import type {
   HarnessLeaseSettings,
@@ -78,7 +78,9 @@ export class JobsRunner implements HarnessRunner {
     const heartbeat = Duration.fromDurationLike(options.heartbeatInterval ?? {seconds: 10});
     if (heartbeat.toMillis() <= 0 || heartbeat.toMillis() >= duration.toMillis()) {
       throw harnessError({
-        detail: "JobsRunner heartbeatInterval must be positive and shorter than leaseDuration",
+        detail: publicDetail(
+          "JobsRunner heartbeatInterval must be positive and shorter than leaseDuration"
+        ),
         kind: "configInvalid",
       });
     }
@@ -93,7 +95,7 @@ export class JobsRunner implements HarnessRunner {
     const dispatchBatchSize = options.dispatchBatchSize ?? 100;
     if (!Number.isInteger(dispatchBatchSize) || dispatchBatchSize < 1) {
       throw harnessError({
-        detail: "JobsRunner dispatchBatchSize must be a positive integer",
+        detail: publicDetail("JobsRunner dispatchBatchSize must be a positive integer"),
         kind: "configInvalid",
       });
     }
@@ -110,12 +112,16 @@ export class JobsRunner implements HarnessRunner {
 
   async start(context: HarnessRunnerContext): Promise<void> {
     if (this.loop !== undefined) {
-      throw harnessError({detail: "JobsRunner is already started", kind: "alreadyStarted"});
+      throw harnessError({
+        detail: publicDetail("JobsRunner is already started"),
+        kind: "alreadyStarted",
+      });
     }
     if (!tryGetJobsService()) {
       throw harnessError({
-        detail:
-          "JobsRunner needs a registered JobsApp: register it and build the app before harness.start()",
+        detail: publicDetail(
+          "JobsRunner needs a registered JobsApp: register it and build the app before harness.start()"
+        ),
         kind: "configInvalid",
       });
     }
@@ -216,7 +222,10 @@ export class JobsRunner implements HarnessRunner {
   private async dispatch(task: HarnessRunnableTask): Promise<void> {
     const jobs = tryGetJobsService();
     if (!jobs) {
-      throw harnessError({detail: "JobsApp is no longer registered", kind: "configInvalid"});
+      throw harnessError({
+        detail: publicDetail("JobsApp is no longer registered"),
+        kind: "configInvalid",
+      });
     }
     let idempotencyKey = phaseJobKey(task);
     for (;;) {

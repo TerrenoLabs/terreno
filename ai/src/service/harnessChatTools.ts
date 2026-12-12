@@ -38,7 +38,7 @@ import {
   withStoredImage,
 } from "./generateImageTool";
 import {redactCredential} from "./keyedModel";
-import {aiLog, logFailureRef, logToken} from "./safeLog";
+import {aiLog, logFailureRef, logToken, publicDetail} from "./safeLog";
 import {resolveTurnSkills} from "./skills";
 import {storeToolFileData, withoutStoredFile} from "./toolFiles";
 
@@ -316,8 +316,9 @@ const assertHarnessToolOptions = (options: GptRouteOptions): void => {
   if (!options.createConversationTools) {
     throw new APIError({
       code: HARNESS_REQUEST_TOOLS_UNSUPPORTED,
-      detail:
-        "createRequestTools is built from the HTTP request, which a durable turn cannot rebuild after a crash. Use createConversationTools.",
+      detail: publicDetail(
+        "createRequestTools is built from the HTTP request, which a durable turn cannot rebuild after a crash. Use createConversationTools."
+      ),
       status: 500,
       title: "createRequestTools is not supported with a harness",
     });

@@ -1,7 +1,7 @@
 import type {AdminContribution, TerrenoPlugin} from "@terreno/api";
 import type express from "express";
 import type {DurationLike} from "luxon";
-
+import {publicDetail} from "../service/safeLog";
 import {harnessAdminScreens} from "./adminScreens";
 import {harnessError} from "./errors";
 import {HarnessEventHub} from "./eventHub";
@@ -50,7 +50,10 @@ export class HarnessApp implements TerrenoPlugin {
 
   constructor({basePath = "/harness", harness, heartbeatInterval}: HarnessAppOptions) {
     if (!harness) {
-      throw harnessError({detail: "HarnessApp requires an opened Harness", kind: "configInvalid"});
+      throw harnessError({
+        detail: publicDetail("HarnessApp requires an opened Harness"),
+        kind: "configInvalid",
+      });
     }
     this.basePath = assertValidBasePath(basePath);
     this.harness = harness;

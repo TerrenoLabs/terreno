@@ -1,7 +1,7 @@
 import {DateTime} from "luxon";
 import mongoose, {type ClientSession} from "mongoose";
 import {createSpans, createTrace} from "../observability/spanContent";
-
+import {publicDetail} from "../service/safeLog";
 import type {
   AnyHarnessDocDefinition,
   HarnessDocAccessor,
@@ -436,7 +436,10 @@ export const rewindDocument = async <T>({
   const registered = requireRewindable({definition, docs});
   const id = requireScopeId(registered.kind, scopeId);
   if (!Number.isFinite(options.toSeq)) {
-    throw harnessError({detail: "rewindDoc: toSeq must be a number", kind: "invalidRequest"});
+    throw harnessError({
+      detail: publicDetail("rewindDoc: toSeq must be a number"),
+      kind: "invalidRequest",
+    });
   }
   const [target] = await models.docVersion
     .find({kind: registered.kind, scopeId: id, seq: {$lte: options.toSeq}})

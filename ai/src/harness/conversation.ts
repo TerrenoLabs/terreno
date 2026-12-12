@@ -1,7 +1,7 @@
 import {APIError} from "@terreno/api";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
-
+import {publicDetail} from "../service/safeLog";
 import type {
   HarnessAgentDefinition,
   HarnessAnswerClientToolOptions,
@@ -124,10 +124,16 @@ export const conversationAgentSnapshot = ({
 
 const assertSubmission = ({content, requestId}: HarnessSubmitOptions): void => {
   if (typeof content !== "string" || !content.trim()) {
-    throw harnessError({detail: "submit requires non-empty content", kind: "invalidRequest"});
+    throw harnessError({
+      detail: publicDetail("submit requires non-empty content"),
+      kind: "invalidRequest",
+    });
   }
   if (typeof requestId !== "string" || !requestId.trim()) {
-    throw harnessError({detail: "submit requires a requestId", kind: "invalidRequest"});
+    throw harnessError({
+      detail: publicDetail("submit requires a requestId"),
+      kind: "invalidRequest",
+    });
   }
 };
 
@@ -361,7 +367,9 @@ const startAnswerRecords = async ({
   const isApproved = approval?.approved === true;
   if (isApproved && content) {
     throw harnessError({
-      detail: "An approved tool call cannot be answered together with a new user message",
+      detail: publicDetail(
+        "An approved tool call cannot be answered together with a new user message"
+      ),
       kind: "invalidRequest",
     });
   }
@@ -661,10 +669,16 @@ export class HarnessConversationHandle {
   } = {}): Promise<HarnessTaskDocument> {
     const {models, wake} = this.context;
     if (instructions !== undefined && typeof instructions !== "string") {
-      throw harnessError({detail: "compact instructions must be a string", kind: "invalidRequest"});
+      throw harnessError({
+        detail: publicDetail("compact instructions must be a string"),
+        kind: "invalidRequest",
+      });
     }
     if (requestId !== undefined && (typeof requestId !== "string" || !requestId.trim())) {
-      throw harnessError({detail: "compact requestId must be non-empty", kind: "invalidRequest"});
+      throw harnessError({
+        detail: publicDetail("compact requestId must be non-empty"),
+        kind: "invalidRequest",
+      });
     }
     const conversation = await this.load();
     const {isNew, task} = await startConversationCompaction({
@@ -697,10 +711,16 @@ export class HarnessConversationHandle {
     requestId: string;
   }): Promise<HarnessMessageDocument> {
     if (typeof note !== "string" || !note.trim()) {
-      throw harnessError({detail: "reset requires a non-empty note", kind: "invalidRequest"});
+      throw harnessError({
+        detail: publicDetail("reset requires a non-empty note"),
+        kind: "invalidRequest",
+      });
     }
     if (typeof requestId !== "string" || !requestId.trim()) {
-      throw harnessError({detail: "reset requires a requestId", kind: "invalidRequest"});
+      throw harnessError({
+        detail: publicDetail("reset requires a requestId"),
+        kind: "invalidRequest",
+      });
     }
     const {models} = this.context;
     const conversationId = this.document._id;
@@ -837,7 +857,7 @@ export class HarnessConversationHandle {
     } = options;
     if (typeof toolCallId !== "string" || !toolCallId || !requestId?.trim()) {
       throw harnessError({
-        detail: "answerClientTool requires a toolCallId and a requestId",
+        detail: publicDetail("answerClientTool requires a toolCallId and a requestId"),
         kind: "invalidRequest",
       });
     }

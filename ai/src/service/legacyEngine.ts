@@ -1,4 +1,5 @@
 import {APIError} from "@terreno/api";
+import {publicDetail} from "./safeLog";
 
 /**
  * The fence between the two chat engines (D47). Every legacy-engine write to a `GptHistory`
@@ -15,7 +16,9 @@ export const onLegacyEngine = <T extends object>(filter: T): T & {conversationId
 /** The 409 for a legacy-engine request on a chat the durable engine owns. */
 export const durableEngineError = (): APIError =>
   new APIError({
-    detail: "This chat runs on the durable engine; the legacy engine cannot answer it.",
+    detail: publicDetail(
+      "This chat runs on the durable engine; the legacy engine cannot answer it."
+    ),
     status: 409,
     title: "history-on-durable-engine",
   });

@@ -2,7 +2,7 @@ import {APIError, checkPermissions, Permissions, type RESTMethod, type User} fro
 import {DateTime, type Duration, type DurationLike} from "luxon";
 import mongoose, {type ClientSession} from "mongoose";
 import {contentFree, createSpans} from "../observability/spanContent";
-import {logFailureRef, logToken} from "../service/safeLog";
+import {logFailureRef, logToken, publicDetail} from "../service/safeLog";
 import type {
   AnyHarnessToolDefinition,
   HarnessApprovalDocument,
@@ -522,8 +522,11 @@ export const decideApprovalRecords = async ({
 }): Promise<{approval: HarnessApprovalDocument; isWoken: boolean}> => {
   const approval = await models.approval.findExactlyOne({_id: approvalId});
   const now = DateTime.now();
-  const notDecidable = (why: string): HarnessApprovalConflictError =>
-    new HarnessApprovalConflictError(`Approval ${approvalId} ${why}`);
+  // The detail reaches logs and error tracking, so it names the state, not the approval's id.
+  const notDecidable = <W extends string>(
+    why: string extends W ? never : W
+  ): HarnessApprovalConflictError =>
+    new HarnessApprovalConflictError(publicDetail(`This approval ${why}` as `This approval ${W}`));
   if (approval.status !== HARNESS_APPROVAL_STATUSES.pending) {
     throw notDecidable(`is already ${approval.status}`);
   }

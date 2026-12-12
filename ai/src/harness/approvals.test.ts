@@ -358,7 +358,7 @@ describe("Harness approvals", () => {
         .post(`/harness/approvals/${approval._id}/approve`)
         .send({})
         .expect(409);
-      expect(again.body.detail).toBe(`Approval ${approval._id} is already approved`);
+      expect(again.body.detail).toBe("This approval is already approved");
       await clinician
         .post(`/harness/approvals/${approval._id}/reject`)
         .send({reason: "changed my mind"})
@@ -494,7 +494,7 @@ describe("Harness approvals", () => {
         .post(`/harness/approvals/${approval._id}/approve`)
         .send({})
         .expect(409);
-      expect(late.body.detail).toBe(`Approval ${approval._id} has expired`);
+      expect(late.body.detail).toBe("This approval has expired");
 
       tickFrom(start.plus({hours: 1}));
       await openHarness([definition]);
@@ -524,9 +524,7 @@ describe("Harness approvals", () => {
         .post(`/harness/approvals/${approval._id}/approve`)
         .send({})
         .expect(409);
-      expect(res.body.detail).toBe(
-        `Approval ${approval._id} belongs to a task that is already aborted`
-      );
+      expect(res.body.detail).toBe("This approval belongs to a task that is already aborted");
     });
 
     /** One phase that asks for `signoff` with `bind` and `payload` built from `current`. */
@@ -896,7 +894,7 @@ describe("Harness approvals", () => {
       const conflict = harness.decideApproval(approval._id, {approved: true});
       await expect(conflict).rejects.toBeInstanceOf(HarnessApprovalConflictError);
       await expect(conflict).rejects.toThrow(
-        harnessErrorMatching("approvalNotPending", `Approval ${approval._id} is already approved`)
+        harnessErrorMatching("approvalNotPending", "This approval is already approved")
       );
       const done = await harness.waitForTask(created._id, {timeout: {seconds: 10}});
       const result = plain(done.outcome?.result) as HarnessApprovalResult;

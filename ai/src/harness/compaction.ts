@@ -3,7 +3,7 @@ import {DateTime} from "luxon";
 import mongoose from "mongoose";
 import {contentFree, createSpans} from "../observability/spanContent";
 import {redactCredential} from "../service/keyedModel";
-import {logToken} from "../service/safeLog";
+import {logToken, publicDetail} from "../service/safeLog";
 import type {
   AnyHarnessToolDefinition,
   HarnessAgentDefinition,
@@ -488,7 +488,7 @@ export const createCompactionTask = (
     const agent = requireAgent(context, conversation.agent.name);
     if (!context.resolveModel) {
       throw harnessError({
-        detail: "Harness.open needs a models resolver to run agents",
+        detail: publicDetail("Harness.open needs a models resolver to run agents"),
         kind: "configInvalid",
       });
     }

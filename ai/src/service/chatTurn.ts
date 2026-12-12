@@ -87,6 +87,7 @@ import {
   logFailureRef,
   logToken,
   modelLogToken,
+  publicDetail,
   signedUrlOrStored,
   uploadToStorage,
 } from "./safeLog";
@@ -626,7 +627,7 @@ export const isDuplicateKeyError = (error: unknown): boolean =>
  */
 export const staleAskError = (): APIError =>
   new APIError({
-    detail: "The answered tool call is not the ask this conversation is waiting on.",
+    detail: publicDetail("The answered tool call is not the ask this conversation is waiting on."),
     status: 409,
     title: "This ask is no longer pending",
   });

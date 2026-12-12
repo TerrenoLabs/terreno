@@ -1,6 +1,6 @@
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
-
+import {publicDetail} from "../service/safeLog";
 import type {HarnessLeaseSettings, HarnessMemo} from "../types/harness";
 import {HARNESS_TASK_STATUSES} from "../types/harness";
 import {HarnessCommitConflictError, type HarnessModels, isDuplicateKeyError} from "./commit";
@@ -95,7 +95,10 @@ export const createMemo = ({
 
   const memo = async (key: string, ...rest: unknown[]): Promise<unknown> => {
     if (typeof key !== "string" || !key.trim()) {
-      throw harnessError({detail: "memo requires a non-empty key", kind: "invalidRequest"});
+      throw harnessError({
+        detail: publicDetail("memo requires a non-empty key"),
+        kind: "invalidRequest",
+      });
     }
     if (rest.length === 0 || rest[0] === undefined) {
       return read(key);

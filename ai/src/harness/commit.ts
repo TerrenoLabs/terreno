@@ -9,6 +9,7 @@ import {
   updateSpan,
   updateTrace,
 } from "../observability/spanContent";
+import {publicDetail} from "../service/safeLog";
 import type {
   HarnessApprovalModel,
   HarnessChildTaskOptions,
@@ -199,13 +200,13 @@ const findByRequestId = async ({
   // Never hand one user's task (input, state) to another caller reusing the key.
   if (String(existing.userId ?? "") !== String(userId ?? "")) {
     throw harnessError({
-      detail: "This request id already belongs to a task for a different user",
+      detail: publicDetail("This request id already belongs to a task for a different user"),
       kind: "requestIdConflict",
     });
   }
   if (existing.name !== definition.name) {
     throw harnessError({
-      detail: "This request id already belongs to a task of another kind",
+      detail: publicDetail("This request id already belongs to a task of another kind"),
       kind: "requestIdConflict",
     });
   }
@@ -223,7 +224,7 @@ export const tracePromptRefs = (refs: HarnessPromptRef[] | undefined): HarnessPr
     return [];
   }
   if (!Array.isArray(refs)) {
-    throw harnessError({detail: "prompts must be an array", kind: "invalidRequest"});
+    throw harnessError({detail: publicDetail("prompts must be an array"), kind: "invalidRequest"});
   }
   const unique = new Map<string, HarnessPromptRef>();
   const expanded = refs.flatMap((ref) => {
@@ -240,7 +241,10 @@ export const tracePromptRefs = (refs: HarnessPromptRef[] | undefined): HarnessPr
   });
   for (const ref of expanded) {
     if (typeof ref?.name !== "string" || !ref.name.trim()) {
-      throw harnessError({detail: "Each prompt ref needs a name", kind: "invalidRequest"});
+      throw harnessError({
+        detail: publicDetail("Each prompt ref needs a name"),
+        kind: "invalidRequest",
+      });
     }
     if (!Number.isInteger(ref.version) || ref.version < 1) {
       throw harnessError({
@@ -280,12 +284,15 @@ const traceFields = (
   }
   const {scope, sensitive, sessionId, tags} = trace;
   if (scope !== undefined && (typeof scope !== "string" || !scope.trim())) {
-    throw harnessError({detail: "trace.scope must be a non-empty string", kind: "invalidRequest"});
+    throw harnessError({
+      detail: publicDetail("trace.scope must be a non-empty string"),
+      kind: "invalidRequest",
+    });
   }
   const isBlankTag = (tag: unknown): boolean => typeof tag !== "string" || !tag.trim();
   if (tags !== undefined && (!Array.isArray(tags) || tags.some(isBlankTag))) {
     throw harnessError({
-      detail: "trace.tags must be an array of non-empty strings",
+      detail: publicDetail("trace.tags must be an array of non-empty strings"),
       kind: "invalidRequest",
     });
   }
@@ -483,7 +490,7 @@ export const createChildTaskRecords = async ({
   if (existing) {
     if (existing.name !== definition.name) {
       throw harnessError({
-        detail: "This child key already belongs to a task of another kind",
+        detail: publicDetail("This child key already belongs to a task of another kind"),
         kind: "requestIdConflict",
       });
     }

@@ -5,7 +5,7 @@ import {DateTime} from "luxon";
 import mongoose from "mongoose";
 import {AIRequest} from "../models/aiRequest";
 import {GptHistory} from "../models/gptHistory";
-import {logFailureRef, safeHandler} from "../service/safeLog";
+import {logFailureRef, logToken, publicChatFailure, safeHandler} from "../service/safeLog";
 import type {GptRouteOptions, HostActionResult} from "../types";
 
 /**
@@ -37,6 +37,9 @@ const loggedValue = (payload: unknown): {value?: number} => {
   return typeof value === "number" ? {value} : {};
 };
 
+/** The errors `withTimeout` gave up with, told apart from a host handler's own errors. */
+const timeouts = new WeakSet<object>();
+
 const withTimeout = async <T>(work: Promise<T>, timeoutMs: number): Promise<T> => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -44,7 +47,9 @@ const withTimeout = async <T>(work: Promise<T>, timeoutMs: number): Promise<T> =
       work,
       new Promise<T>((_resolve, reject) => {
         timer = setTimeout(() => {
-          reject(new APIError({status: 504, title: "Action timed out"}));
+          const timedOut = new APIError({status: 504, title: "Action timed out"});
+          timeouts.add(timedOut);
+          reject(timedOut);
         }, timeoutMs);
       }),
     ]);
@@ -215,15 +220,29 @@ export const addGptActionRoutes = (router: express.Router, options: GptRouteOpti
           ),
           timeoutMs
         );
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+      } catch (error: unknown) {
+        // A host handler's error text can quote the payload or the chat: the framework and the
+        // request log get fixed text and the ref its failure is logged by, never the text (D84).
+        const isTimedOut = typeof error === "object" && error !== null && timeouts.has(error);
+        const handed = isTimedOut
+          ? (error as APIError)
+          : publicChatFailure({
+              context: {action: logToken(name)},
+              detail: "request-failed",
+              error,
+              message: "A host action failed",
+              title: "The request failed",
+            });
+        const errorRef = handed.meta?.errorRef;
         await logAction({
-          error: message,
+          error: isTimedOut
+            ? "Action timed out"
+            : `Action failed${typeof errorRef === "string" ? ` (ref ${errorRef})` : ""}`,
           prompt,
           responseTime: DateTime.now().toMillis() - started.toMillis(),
           userId,
         });
-        throw error;
+        throw handed;
       }
 
       if (

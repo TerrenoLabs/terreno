@@ -1,6 +1,6 @@
 import {APIError} from "@terreno/api";
 import mongoose from "mongoose";
-import {logFailureRef} from "../service/safeLog";
+import {logFailureRef, publicDetail} from "../service/safeLog";
 
 import type {HarnessEventDocument} from "../types/harness";
 import {harnessError} from "./errors";
@@ -120,7 +120,10 @@ export class HarnessEventHub {
           if (this.changes !== changes) {
             break;
           }
-          throw harnessError({detail: "The HarnessEvent change stream closed", kind: "internal"});
+          throw harnessError({
+            detail: publicDetail("The HarnessEvent change stream closed"),
+            kind: "internal",
+          });
         }
         const change = (await changes.tryNext()) as {fullDocument?: HubEvent} | null;
         initialized = true;

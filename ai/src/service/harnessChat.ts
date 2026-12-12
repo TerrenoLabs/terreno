@@ -101,7 +101,7 @@ import {
 } from "./harnessTurnFrames";
 import {reopenAfterAbandonedDeletes} from "./historyDeletes";
 import {createKeyedModel, redactCredential} from "./keyedModel";
-import {fileLogRef, type LogToken, logFailureRef, logToken} from "./safeLog";
+import {fileLogRef, type LogToken, logFailureRef, logToken, publicDetail} from "./safeLog";
 import {sanitizeBlocksText} from "./sanitizeHtml";
 import {resolveTurnSkills} from "./skills";
 
@@ -1589,12 +1589,12 @@ const assertModelAvailable = ({
     throw new APIError({detail, status: 400, title: MODEL_NOT_AVAILABLE});
   };
   if (typeof body.model !== "string") {
-    refuse("model must be a string");
+    refuse(publicDetail("model must be a string"));
   }
   const modelId = body.model as string;
   if (options.isModelAllowed && !options.isModelAllowed(modelId)) {
     // The id is the caller's text, and an error's detail is logged: it is never repeated there.
-    refuse("The selected model is not allowed.");
+    refuse(publicDetail("The selected model is not allowed."));
   }
   const harness = options.harness;
   const agent = harness?.agent(GPT_CHAT_AGENT_NAME);
@@ -1608,7 +1608,7 @@ const assertModelAvailable = ({
       {conversationId: "", ...(apiKey ? {apiKey, requiresApiKey: true} : {})}
     );
   } catch {
-    refuse("The selected model could not be resolved.");
+    refuse(publicDetail("The selected model could not be resolved."));
   }
 };
 
@@ -1911,7 +1911,9 @@ const runClaimedChatTurn = async ({
 const promptDroppedError = (): APIError =>
   new APIError({
     code: "prompt-dropped",
-    detail: "The chat was deleted while the prompt waited in its queue, so it never started.",
+    detail: publicDetail(
+      "The chat was deleted while the prompt waited in its queue, so it never started."
+    ),
     disableExternalErrorTracking: true,
     status: 409,
     title: "The prompt was dropped before it started",

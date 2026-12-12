@@ -1,5 +1,5 @@
 import {afterEach, beforeAll, beforeEach, describe, expect, it, spyOn} from "bun:test";
-import {logger, TerrenoApp} from "@terreno/api";
+import {APIError, logger, TerrenoApp} from "@terreno/api";
 import {askPromptSection, blocksPromptSection} from "@terreno/blocks";
 import {jsonSchema, type LanguageModel, type Tool, tool} from "ai";
 import express from "express";
@@ -3207,6 +3207,39 @@ describe("/gpt/prompt asks", () => {
       expect(update.requestBody.description).toBe("The fields to change");
       expect(requestBodyProperties(create).pendingAsk?.readOnly).toBe(true);
       expect(requestBodyProperties(update).pendingAsk?.readOnly).toBe(true);
+    });
+
+    it("keeps a history hook's error text out of the framework's log", async () => {
+      const phi = "jane-doe_dob-1990-01-02_mdd";
+      const app = new TerrenoApp({
+        configureApp: (router, options) => {
+          addGptHistoryRoutes(router, {
+            ...historyRouterOptions(options),
+            preUpdate: () => {
+              throw new APIError({detail: `Locked for ${phi}`, status: 409, title: "Locked"});
+            },
+          });
+        },
+        skipListen: true,
+        userModel: terrenoUserModel,
+      }).build();
+      const agent = await authAsUser(app, "notAdmin");
+      const created = await agent
+        .post("/gpt/histories")
+        .send({prompts: [{text: "Hello", type: "user"}]});
+      const logged = [spyOn(logger, "error"), spyOn(logger, "warn")];
+      try {
+        const res = await agent
+          .patch(`/gpt/histories/${created.body.data._id}`)
+          .send({title: "Plans"});
+
+        expect([res.status, res.body.title]).toEqual([409, "Locked"]);
+        expect(JSON.stringify([logged.map((spy) => spy.mock.calls), res.body])).not.toContain(phi);
+      } finally {
+        for (const spy of logged) {
+          spy.mockRestore();
+        }
+      }
     });
 
     it("still runs a preUpdate hook the host passes", async () => {

@@ -42,7 +42,15 @@ import {
   newDeleteToken,
   releaseDeleteTokens,
 } from "../service/historyDeletes";
-import {aiLog, clientIdToken, logFailureRef, logToken, publicChatFailure} from "../service/safeLog";
+import {
+  aiLog,
+  clientIdToken,
+  logFailureRef,
+  logToken,
+  publicChatFailure,
+  publicDetail,
+  withPublicFailures,
+} from "../service/safeLog";
 import type {
   GptHistoryDocument,
   GptHistoryPrompt,
@@ -464,7 +472,7 @@ const runHarnessHeadlessTurn = async ({
     if (!response) {
       throw new APIError({
         code: "UNKNOWN_BUTTON",
-        detail: "The button is not on the pending ask's simple card. See fields.",
+        detail: publicDetail("The button is not on the pending ask's simple card. See fields."),
         meta: {fields: errors},
         status: 400,
         title: "Unknown buttonId",
@@ -536,8 +544,9 @@ const runHarnessHeadlessTurn = async ({
   }
   if (!result || (!isDone && isPastDeadline())) {
     throw new APIError({
-      detail:
-        "The turn keeps running; read its reply from GET /gpt/histories/{id} or resume it with GET /gpt/histories/{id}/stream.",
+      detail: publicDetail(
+        "The turn keeps running; read its reply from GET /gpt/histories/{id} or resume it with GET /gpt/histories/{id}/stream."
+      ),
       status: 504,
       title: "The turn did not finish in time",
     });
@@ -582,7 +591,7 @@ const runHeadlessTurn = async ({
   if (!response) {
     throw new APIError({
       code: "UNKNOWN_BUTTON",
-      detail: "The button is not on the pending ask's simple card. See fields.",
+      detail: publicDetail("The button is not on the pending ask's simple card. See fields."),
       meta: {fields: errors},
       status: 400,
       title: "Unknown buttonId",
@@ -745,6 +754,78 @@ const closeLinkedConversation = async ({
  * error middleware and sync executor log an error's detail and cause and send it to error
  * tracking) only as `publicChatFailure`'s fixed or cause-free error, logged here by ref.
  */
+/** The modelRouter options that are callbacks. */
+type HistoryCallbackKey = {
+  [K in keyof HistoryRouterOptions]-?: NonNullable<HistoryRouterOptions[K]> extends (
+    ...args: never[]
+  ) => unknown
+    ? K
+    : never;
+}[keyof HistoryRouterOptions];
+
+/**
+ * Whether each modelRouter callback of the history router runs inside `withPublicFailures`: every
+ * one `@terreno/api` calls on a request or a sync push, whoever wrote it (this package or the
+ * host), so its failure reaches the framework's log and error tracking only as
+ * `publicChatFailure` makes it (D84). `endpoints` only registers the host's own routes. Listing
+ * is exhaustive: a callback `@terreno/api` adds does not compile until it is decided here.
+ */
+const HISTORY_CALLBACKS = {
+  endpoints: false,
+  // The OpenAPI middleware the host builds describes routes; it runs no chat step.
+  openApi: false,
+  postCreate: true,
+  postDelete: true,
+  postGet: true,
+  postList: true,
+  postUpdate: true,
+  preCreate: true,
+  preDelete: true,
+  preUpdate: true,
+  queryFilter: true,
+  responseHandler: true,
+} as const satisfies Record<HistoryCallbackKey, boolean>;
+
+/** An action config with its handler's failures handed on as `publicChatFailure` makes them. */
+const withPublicActionFailures = <C extends {handler: (...args: never[]) => unknown}>(
+  actions: Record<string, C> | undefined
+): Record<string, C> | undefined =>
+  actions
+    ? Object.fromEntries(
+        Object.entries(actions).map(([name, action]) => [
+          name,
+          {...action, handler: withPublicFailures(action.handler, "A history action failed")},
+        ])
+      )
+    : undefined;
+
+/**
+ * The history router's options with every callback (`HISTORY_CALLBACKS`) and every action's
+ * handler wrapped in `withPublicFailures`: the one place a history hook's or action's failure,
+ * this package's or the host's, is made safe for the framework.
+ */
+const withPublicCallbackFailures = <O extends HistoryRouterOptions>(options: O): O => {
+  const wrapped: Record<string, unknown> = {...options};
+  for (const [key, isWrapped] of Object.entries(HISTORY_CALLBACKS)) {
+    const callback = wrapped[key];
+    if (isWrapped && typeof callback === "function") {
+      wrapped[key] = withPublicFailures(
+        callback as (...args: unknown[]) => unknown,
+        "A history hook failed"
+      );
+    }
+  }
+  return {
+    ...(wrapped as O),
+    ...(options.collectionActions
+      ? {collectionActions: withPublicActionFailures(options.collectionActions)}
+      : {}),
+    ...(options.instanceActions
+      ? {instanceActions: withPublicActionFailures(options.instanceActions)}
+      : {}),
+  };
+};
+
 const chatOwned = async <T>({
   historyId,
   message,
@@ -776,215 +857,226 @@ export const addGptHistoryRoutes = (
   }
   // The three-argument form registers the collection, so SyncApp serves it to @terreno/syncdb
   // clients as the `gpt/histories` collection on the caller's owner stream.
-  const registration = modelRouter(GPT_HISTORIES_PATH, GptHistory, {
-    ...openApiOptions,
-    ...routerOptions,
-    ...(headlessChat ? headlessActions({chat: headlessChat, routerOptions}) : {}),
-    ...(chat?.harness
-      ? abortActions({
-          chat,
-          routerOptions: {
-            ...routerOptions,
-            ...(headlessChat ? headlessActions({chat: headlessChat, routerOptions}) : {}),
-          },
-        })
-      : {}),
-    openApiExtraModelProperties: {
-      ...routerOptions.openApiExtraModelProperties,
-      pendingAsk: clientPendingAskSchema(),
-    },
-    openApiOverwrite: {
-      ...routerOptions.openApiOverwrite,
-      create: mergeFragments(READ_ONLY_PENDING_ASK, routerOptions.openApiOverwrite?.create),
-      update: mergeFragments(READ_ONLY_PENDING_ASK, routerOptions.openApiOverwrite?.update),
-    },
-    permissions: {
-      create: [Permissions.IsAuthenticated],
-      delete: [Permissions.IsOwner],
-      list: [Permissions.IsAuthenticated],
-      read: [Permissions.IsOwner],
-      update: [Permissions.IsOwner],
-    },
-    postCreate: async (history, req): Promise<void> => {
-      await routerOptions.postCreate?.(history, req);
-      if (!chat?.harness || !history.prompts?.length) {
-        return;
-      }
-      const {harness} = chat;
-      // A history created with a transcript moves to the durable engine at once, in one
-      // transaction. The create has already committed (and a sync push is already acknowledged),
-      // so a failed move does not fail it: a retry would create a second chat. The history stays
-      // unlinked, which every harness send moves first (`migrateOnDemand`), so nothing runs on it
-      // before it moves.
-      try {
-        const conversationId = await migrateOnDemand({harness, historyId: history._id});
-        if (conversationId) {
-          await linkHistory({conversationId, historyId: history._id});
-          // The response (and the sync delta of the link's own write) shows the linked history.
-          history.set("conversationId", conversationId);
-        }
-      } catch (error: unknown) {
-        logFailureRef({
-          context: {historyId: logToken(String(history._id))},
-          error,
-          message: "Could not move a new history to the durable engine; its first send will",
-        });
-      }
-    },
-    postDelete: async (req, history): Promise<void> => {
-      // The stored link decides, not whether this instance runs a harness: during a rollback or a
-      // mixed deployment, an instance on the legacy engine still deletes the linked conversation.
-      // Read again after the soft delete: a first send may have linked the history between the
-      // delete's read and its write, and that conversation is closed too (D58). A link after the
-      // soft delete is refused by its own filter. A raw read: isDeletedPlugin hides the history
-      // this request just soft deleted from every model query.
-      await chatOwned({
-        historyId: history._id,
-        message: "Could not close a deleted history's chat",
-        run: async () => {
-          const stored = await GptHistory.collection.findOne(
-            {_id: history._id},
-            {projection: {conversationId: 1}}
-          );
-          const conversationId = (
-            await closeLinkedConversation({
-              conversationId:
-                (stored?.conversationId as mongoose.Types.ObjectId | undefined) ??
-                conversationIdOf(history),
-              history,
-            })
-          )?.conversationId;
-          if (!conversationId) {
-            return;
-          }
-          // The delete's token stays on the conversation until this finishes, so a process that
-          // exits part way leaves a record a later delete's sweep finishes from.
-          await finishChatDelete({
+  const registration = modelRouter(
+    GPT_HISTORIES_PATH,
+    GptHistory,
+    withPublicCallbackFailures({
+      ...openApiOptions,
+      ...routerOptions,
+      ...(headlessChat ? headlessActions({chat: headlessChat, routerOptions}) : {}),
+      ...(chat?.harness
+        ? abortActions({
             chat,
-            conversationId,
-            historyId: history._id,
-            userId: userIdOf(req),
-          });
-        },
-      });
-      // Any delete also finishes, in a bounded batch, the deletes other processes abandoned. It runs
-      // detached: stopping other users' chats can take seconds each, and the user's own delete
-      // never waits on them. It never throws; the catch only keeps a failure out of the process.
-      void finishAbandonedChatDeletes({chat}).catch((error: unknown) => {
-        logFailureRef({error, message: "Could not look for abandoned chat deletes"});
-      });
-      // The host's hook runs once the chat is closed, so its failure cannot leave it open.
-      await routerOptions.postDelete?.(req, history);
-    },
-    ...(routerOptions.postUpdate ? {postUpdate: routerOptions.postUpdate} : {}),
-    preCreate: async (body, req): Promise<GptHistoryDocument> => {
-      const kept = await chatOwned({
-        historyId: "",
-        message: "Could not check a new history's client-sent fields",
-        run: async () => withoutClientTraceIds(await withoutClientGcsKeys(withoutPendingAsk(body))),
-      });
-      return {...kept, userId: (req.user as {_id: unknown})?._id} as GptHistoryDocument;
-    },
-    preDelete: async (history, req) => {
-      const kept = routerOptions.preDelete ? await routerOptions.preDelete(history, req) : history;
-      if (!kept) {
-        return kept;
-      }
-      // The chat closes before the history is deleted, so no crash or host hook failure after
-      // the soft delete can leave a deleted chat whose conversation still takes or starts
-      // prompts. A database failure here is retryable, and its text stays out of the response.
-      let closed: Awaited<ReturnType<typeof closeLinkedConversation>>;
-      const deleteToken = newDeleteToken();
-      try {
-        closed = await closeLinkedConversation({
-          conversationId: conversationIdOf(history),
-          deleteToken,
-          history,
-        });
-      } catch (error: unknown) {
-        logFailureRef({
-          context: {historyId: logToken(String(history._id))},
-          error,
-          message: "Could not close a chat's conversation before deleting its history",
-        });
-        throw new APIError({
-          code: "delete-close-failed",
-          status: 503,
-          title: "The chat could not be deleted right now; try again",
-        });
-      }
-      // A soft delete that then fails (a 409, a write error) takes its token back, and reopens
-      // the chat when no other delete is in flight. Its queued prompts stay dropped; their
-      // streams already ended.
-      if (closed) {
-        const {conversationId} = closed;
-        setFailedSoftDeleteUndo(history, () =>
-          releaseDeleteTokens({conversationId, deleteTokens: [deleteToken], historyId: history._id})
-        );
-      }
-      return kept;
-    },
-    preUpdate: async (body, req): Promise<GptHistoryDocument> => {
-      const update = await chatOwned({
-        historyId: req.params.id,
-        message: "Could not check a history update's client-sent fields",
-        run: async () => {
-          let checked = await withoutClientTraceIds(
-            await withoutClientGcsKeys(withoutPendingAsk(body), req.params.id),
-            req.params.id
-          );
-          // A linked transcript is the server's on every instance, with or without a harness.
-          if (await isHarnessBacked(req.params.id)) {
-            const {dropped, kept} = withoutTranscriptWrites(checked);
-            if (dropped.length > 0) {
-              aiLog.debug("Dropped transcript writes to a harness-backed history", {
-                // A count, never the paths: a sync push names its own fields, any text.
-                fieldCount: dropped.length,
-                historyId: clientIdToken(String(req.params.id)),
-              });
-              checked = kept;
-              // The update's own save claims a sync seq even when nothing else changed, so the
-              // pushing client gets the server's transcript back in the delta its ack arms. It
-              // is part of the update's commit: an update a host hook refuses or a stale base
-              // rejects writes nothing, and a failed one fails the update, whose retry corrects.
-              forceSyncSeqOnUpdate(req);
-            }
+            routerOptions: {
+              ...routerOptions,
+              ...(headlessChat ? headlessActions({chat: headlessChat, routerOptions}) : {}),
+            },
+          })
+        : {}),
+      openApiExtraModelProperties: {
+        ...routerOptions.openApiExtraModelProperties,
+        pendingAsk: clientPendingAskSchema(),
+      },
+      openApiOverwrite: {
+        ...routerOptions.openApiOverwrite,
+        create: mergeFragments(READ_ONLY_PENDING_ASK, routerOptions.openApiOverwrite?.create),
+        update: mergeFragments(READ_ONLY_PENDING_ASK, routerOptions.openApiOverwrite?.update),
+      },
+      permissions: {
+        create: [Permissions.IsAuthenticated],
+        delete: [Permissions.IsOwner],
+        list: [Permissions.IsAuthenticated],
+        read: [Permissions.IsOwner],
+        update: [Permissions.IsOwner],
+      },
+      postCreate: async (history, req): Promise<void> => {
+        await routerOptions.postCreate?.(history, req);
+        if (!chat?.harness || !history.prompts?.length) {
+          return;
+        }
+        const {harness} = chat;
+        // A history created with a transcript moves to the durable engine at once, in one
+        // transaction. The create has already committed (and a sync push is already acknowledged),
+        // so a failed move does not fail it: a retry would create a second chat. The history stays
+        // unlinked, which every harness send moves first (`migrateOnDemand`), so nothing runs on it
+        // before it moves.
+        try {
+          const conversationId = await migrateOnDemand({harness, historyId: history._id});
+          if (conversationId) {
+            await linkHistory({conversationId, historyId: history._id});
+            // The response (and the sync delta of the link's own write) shows the linked history.
+            history.set("conversationId", conversationId);
           }
-          return checked;
-        },
-      });
-      // A host hook that returns null still refuses the update; modelRouter checks the value.
-      return (
-        routerOptions.preUpdate ? await routerOptions.preUpdate(update, req) : update
-      ) as GptHistoryDocument;
-    },
-    queryFields: ["userId", "projectId"],
-    queryFilter: (user) => ({userId: user?.id}),
-    responseHandler: async (value, method, req, handlerOptions) => {
-      const hostHandler = routerOptions.responseHandler ?? defaultResponseHandler;
-      const serialized = await hostHandler(
-        value,
-        method as Parameters<typeof defaultResponseHandler>[1],
-        req,
-        handlerOptions
-      );
-      if (Array.isArray(serialized)) {
-        return serialized.map(withClientPendingAsk) as JSONValue;
-      }
-      const resigned =
-        method === "read"
-          ? await chatOwned({
-              historyId: (value as GptHistoryDocument)._id,
-              message: "Could not sign a history's file URLs",
-              run: () =>
-                withResignedUrls({chat, history: value as GptHistoryDocument, req, serialized}),
+        } catch (error: unknown) {
+          logFailureRef({
+            context: {historyId: logToken(String(history._id))},
+            error,
+            message: "Could not move a new history to the durable engine; its first send will",
+          });
+        }
+      },
+      postDelete: async (req, history): Promise<void> => {
+        // The stored link decides, not whether this instance runs a harness: during a rollback or a
+        // mixed deployment, an instance on the legacy engine still deletes the linked conversation.
+        // Read again after the soft delete: a first send may have linked the history between the
+        // delete's read and its write, and that conversation is closed too (D58). A link after the
+        // soft delete is refused by its own filter. A raw read: isDeletedPlugin hides the history
+        // this request just soft deleted from every model query.
+        await chatOwned({
+          historyId: history._id,
+          message: "Could not close a deleted history's chat",
+          run: async () => {
+            const stored = await GptHistory.collection.findOne(
+              {_id: history._id},
+              {projection: {conversationId: 1}}
+            );
+            const conversationId = (
+              await closeLinkedConversation({
+                conversationId:
+                  (stored?.conversationId as mongoose.Types.ObjectId | undefined) ??
+                  conversationIdOf(history),
+                history,
+              })
+            )?.conversationId;
+            if (!conversationId) {
+              return;
+            }
+            // The delete's token stays on the conversation until this finishes, so a process that
+            // exits part way leaves a record a later delete's sweep finishes from.
+            await finishChatDelete({
+              chat,
+              conversationId,
+              historyId: history._id,
+              userId: userIdOf(req),
+            });
+          },
+        });
+        // Any delete also finishes, in a bounded batch, the deletes other processes abandoned. It runs
+        // detached: stopping other users' chats can take seconds each, and the user's own delete
+        // never waits on them. It never throws; the catch only keeps a failure out of the process.
+        void finishAbandonedChatDeletes({chat}).catch((error: unknown) => {
+          logFailureRef({error, message: "Could not look for abandoned chat deletes"});
+        });
+        // The host's hook runs once the chat is closed, so its failure cannot leave it open.
+        await routerOptions.postDelete?.(req, history);
+      },
+      ...(routerOptions.postUpdate ? {postUpdate: routerOptions.postUpdate} : {}),
+      preCreate: async (body, req): Promise<GptHistoryDocument> => {
+        const kept = await chatOwned({
+          historyId: "",
+          message: "Could not check a new history's client-sent fields",
+          run: async () =>
+            withoutClientTraceIds(await withoutClientGcsKeys(withoutPendingAsk(body))),
+        });
+        return {...kept, userId: (req.user as {_id: unknown})?._id} as GptHistoryDocument;
+      },
+      preDelete: async (history, req) => {
+        const kept = routerOptions.preDelete
+          ? await routerOptions.preDelete(history, req)
+          : history;
+        if (!kept) {
+          return kept;
+        }
+        // The chat closes before the history is deleted, so no crash or host hook failure after
+        // the soft delete can leave a deleted chat whose conversation still takes or starts
+        // prompts. A database failure here is retryable, and its text stays out of the response.
+        let closed: Awaited<ReturnType<typeof closeLinkedConversation>>;
+        const deleteToken = newDeleteToken();
+        try {
+          closed = await closeLinkedConversation({
+            conversationId: conversationIdOf(history),
+            deleteToken,
+            history,
+          });
+        } catch (error: unknown) {
+          logFailureRef({
+            context: {historyId: logToken(String(history._id))},
+            error,
+            message: "Could not close a chat's conversation before deleting its history",
+          });
+          throw new APIError({
+            code: "delete-close-failed",
+            status: 503,
+            title: "The chat could not be deleted right now; try again",
+          });
+        }
+        // A soft delete that then fails (a 409, a write error) takes its token back, and reopens
+        // the chat when no other delete is in flight. Its queued prompts stay dropped; their
+        // streams already ended.
+        if (closed) {
+          const {conversationId} = closed;
+          setFailedSoftDeleteUndo(history, () =>
+            releaseDeleteTokens({
+              conversationId,
+              deleteTokens: [deleteToken],
+              historyId: history._id,
             })
-          : serialized;
-      return withClientPendingAsk(resigned) as JSONValue;
-    },
-    sort: "-updated",
-    sync: {scope: {field: "userId", type: "owner"}},
-    validation: withCallerUserId(routerOptions.validation),
-  });
+          );
+        }
+        return kept;
+      },
+      preUpdate: async (body, req): Promise<GptHistoryDocument> => {
+        const update = await chatOwned({
+          historyId: req.params.id,
+          message: "Could not check a history update's client-sent fields",
+          run: async () => {
+            let checked = await withoutClientTraceIds(
+              await withoutClientGcsKeys(withoutPendingAsk(body), req.params.id),
+              req.params.id
+            );
+            // A linked transcript is the server's on every instance, with or without a harness.
+            if (await isHarnessBacked(req.params.id)) {
+              const {dropped, kept} = withoutTranscriptWrites(checked);
+              if (dropped.length > 0) {
+                aiLog.debug("Dropped transcript writes to a harness-backed history", {
+                  // A count, never the paths: a sync push names its own fields, any text.
+                  fieldCount: dropped.length,
+                  historyId: clientIdToken(String(req.params.id)),
+                });
+                checked = kept;
+                // The update's own save claims a sync seq even when nothing else changed, so the
+                // pushing client gets the server's transcript back in the delta its ack arms. It
+                // is part of the update's commit: an update a host hook refuses or a stale base
+                // rejects writes nothing, and a failed one fails the update, whose retry corrects.
+                forceSyncSeqOnUpdate(req);
+              }
+            }
+            return checked;
+          },
+        });
+        // A host hook that returns null still refuses the update; modelRouter checks the value.
+        return (
+          routerOptions.preUpdate ? await routerOptions.preUpdate(update, req) : update
+        ) as GptHistoryDocument;
+      },
+      queryFields: ["userId", "projectId"],
+      queryFilter: (user) => ({userId: user?.id}),
+      responseHandler: async (value, method, req, handlerOptions) => {
+        const hostHandler = routerOptions.responseHandler ?? defaultResponseHandler;
+        const serialized = await hostHandler(
+          value,
+          method as Parameters<typeof defaultResponseHandler>[1],
+          req,
+          handlerOptions
+        );
+        if (Array.isArray(serialized)) {
+          return serialized.map(withClientPendingAsk) as JSONValue;
+        }
+        const resigned =
+          method === "read"
+            ? await chatOwned({
+                historyId: (value as GptHistoryDocument)._id,
+                message: "Could not sign a history's file URLs",
+                run: () =>
+                  withResignedUrls({chat, history: value as GptHistoryDocument, req, serialized}),
+              })
+            : serialized;
+        return withClientPendingAsk(resigned) as JSONValue;
+      },
+      sort: "-updated",
+      sync: {scope: {field: "userId", type: "owner"}},
+      validation: withCallerUserId(routerOptions.validation),
+    })
+  );
   router.use(registration.path, registration.router);
 };

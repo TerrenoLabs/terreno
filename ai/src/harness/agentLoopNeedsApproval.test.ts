@@ -314,6 +314,64 @@ describe("The tool-call gate", () => {
     );
   });
 
+  it("asks the rule about the runtime type the tool receives, not a lossy copy of it", async () => {
+    const ran: unknown[] = [];
+    const upload = defineTool({
+      description: "Upload a blob",
+      execute: async (args: {blob: Buffer; data: string}) => {
+        ran.push(args);
+        return {size: args.blob.length};
+      },
+      name: "uploadBlob",
+      // A Buffer needs approval; the rule must see the Buffer the tool runs on.
+      needsApproval: (args: {blob: Buffer; data: string}) => Buffer.isBuffer(args.blob),
+      parameters: z
+        .object({data: z.string()})
+        .transform(({data}) => ({blob: Buffer.from(data), data})),
+    });
+    const {conversation, runTurn} = await openGateHarness({
+      steps: [
+        toolCallStep({input: {data: "hi"}, toolCallId: "call_1", toolName: "uploadBlob"}),
+        textStep("Done."),
+      ],
+      tools: [upload],
+    });
+
+    await runTurn("Upload it", "r1");
+
+    const stored = await ConversationModel.findById(conversation.id).lean();
+    expect(ran).toEqual([]);
+    expect(stored?.pendingToolCall?.kind).toBe("approval");
+  });
+
+  it("runs a user-approved call whose schema only fills a default the user's arguments omit", async () => {
+    const ran: unknown[] = [];
+    const defaulted = defineTool({
+      description: "Delete a record",
+      execute: async (args: {id: string; soft: boolean}) => {
+        ran.push(args);
+        return {deleted: args.id};
+      },
+      name: "deleteRecord",
+      needsApproval: true,
+      parameters: z.object({id: z.string(), soft: z.boolean().default(true)}),
+    });
+    const {conversation, harness, runTurn} = await openGateHarness({
+      steps: [toolCallStep(DELETE_CALL), textStep("Done.")],
+      tools: [defaulted],
+    });
+    await runTurn("Delete it", "r1");
+
+    const answered = await conversation.answerClientTool({
+      requestId: "r2",
+      result: {approved: true},
+      toolCallId: DELETE_CALL.toolCallId,
+    });
+    await harness.waitForTask(answered._id, {timeout: {seconds: 10}});
+
+    expect(ran).toEqual([{id: "a1", soft: true}]);
+  });
+
   it("runs no approved call when the caller's key is gone by the time the turn resumes", async () => {
     const ran: unknown[] = [];
     const {conversation, harness, runTurn} = await openGateHarness({

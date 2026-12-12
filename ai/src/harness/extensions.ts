@@ -270,12 +270,83 @@ const canonicalJson = (value: unknown): string =>
 export const hashToolInput = (input: unknown): string =>
   createHash("sha256").update(canonicalJson(input)).digest("hex");
 
+/** How deep `toolArgsCopy` compares a copy with its original. */
+const ARGS_COPY_DEPTH_LIMIT = 64;
+
+/** Thrown when a copy of a call's arguments would not be the same kind of value as the original. */
+class LossyToolArgsCopyError extends Error {
+  constructor() {
+    super("The tool's arguments cannot be copied without changing their types");
+    this.name = "LossyToolArgsCopyError";
+  }
+}
+
+/**
+ * Restores on `copy` the prototype of each value in `original` the structured clone dropped
+ * while keeping its data (a `Buffer` cloned to a plain `Uint8Array`), and throws
+ * `LossyToolArgsCopyError` for any other change of kind (a class instance cloned to a plain
+ * object), so the copy is the same value an approval rule or hook decides on as the tool runs on.
+ */
+const matchKinds = (original: unknown, copy: unknown, seen: Set<object>, depth: number): void => {
+  if (original === null || typeof original !== "object") {
+    return;
+  }
+  if (seen.has(original)) {
+    return;
+  }
+  if (depth > ARGS_COPY_DEPTH_LIMIT || copy === null || typeof copy !== "object") {
+    throw new LossyToolArgsCopyError();
+  }
+  seen.add(original);
+  const prototype = Object.getPrototypeOf(original);
+  if (prototype !== Object.getPrototypeOf(copy)) {
+    // A Buffer is a Uint8Array with Buffer's methods: its cloned bytes are the same bytes.
+    if (!(Buffer.isBuffer(original) && copy instanceof Uint8Array)) {
+      throw new LossyToolArgsCopyError();
+    }
+    Object.setPrototypeOf(copy, prototype);
+  }
+  if (ArrayBuffer.isView(original)) {
+    return;
+  }
+  if (original instanceof Map && copy instanceof Map) {
+    const copies = [...copy.entries()];
+    for (const [index, [key, value]] of [...original.entries()].entries()) {
+      matchKinds(key, copies[index]?.[0], seen, depth + 1);
+      matchKinds(value, copies[index]?.[1], seen, depth + 1);
+    }
+    return;
+  }
+  if (original instanceof Set && copy instanceof Set) {
+    const copies = [...copy];
+    for (const [index, value] of [...original].entries()) {
+      matchKinds(value, copies[index], seen, depth + 1);
+    }
+    return;
+  }
+  for (const key of Object.keys(original)) {
+    matchKinds(
+      (original as Record<string, unknown>)[key],
+      (copy as Record<string, unknown>)[key],
+      seen,
+      depth + 1
+    );
+  }
+};
+
 /**
  * A private copy of a call's arguments for code outside the harness (a hook, an approval rule).
  * Every such caller gets its own copy, and the tool runs on one no hook or rule ever held, so
- * nothing can change the arguments after their hash was checked, even later or in place.
+ * nothing can change the arguments after their hash was checked, even later or in place. The copy
+ * keeps each value's kind (a `Buffer` stays a `Buffer`), so a rule decides on the value the tool
+ * runs on; arguments that cannot be copied that way throw `LossyToolArgsCopyError`, which every
+ * caller treats as "cannot decide" (the call waits for approval or is refused), never as cleared.
  */
-export const toolArgsCopy = <T>(args: T): T => structuredClone(args);
+export const toolArgsCopy = <T>(args: T): T => {
+  const copy = structuredClone(args);
+  matchKinds(args, copy, new Set(), 0);
+  return copy;
+};
 
 /** Agent instructions, then each non-empty section in extension and section order. */
 export const buildSystemPrompt = async ({

@@ -316,6 +316,9 @@ const readAuthSnapshot = async (provider: AuthProvider): Promise<AuthSnapshot | 
   }
 };
 
+/** What a send's own account lookup answers when it did not answer within `sendTimeoutMs`. */
+const LOOKUP_TIMED_OUT = Symbol("lookup timed out");
+
 /** The send was dropped because another user signed in before it could go out again. */
 const sessionChangedError = (): SessionChangedError =>
   new SessionChangedError({message: "The signed-in account changed before the message was sent"});
@@ -2151,11 +2154,15 @@ export const useGptConversation = (
       const answer = ownLookup
         ? await Promise.race([
             ownLookup,
-            new Promise<undefined>((resolve) => {
-              timer = setTimeout(() => resolve(undefined), sendTimeoutMs);
+            new Promise<typeof LOOKUP_TIMED_OUT>((resolve) => {
+              timer = setTimeout(() => resolve(LOOKUP_TIMED_OUT), sendTimeoutMs);
             }),
           ]).finally(() => clearTimeout(timer))
         : undefined;
+      if (answer === LOOKUP_TIMED_OUT) {
+        // A slow session read says nothing about the account: another try may confirm it.
+        throw new GptConversationError({message: "Could not confirm the signed-in account"});
+      }
       if (answer === undefined || answer.id !== firstAdoptedUserIdRef.current) {
         throw sessionChangedError();
       }

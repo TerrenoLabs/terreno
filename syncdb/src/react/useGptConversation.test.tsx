@@ -2620,6 +2620,69 @@ describe("useGptConversation", () => {
     });
   });
 
+  describe("a send whose own account lookup is slow", () => {
+    afterEach(() => {
+      gptConversationTestHooks.backoffScale = 1;
+    });
+
+    it("retries instead of reporting a changed account when its own lookup times out", async () => {
+      gptConversationTestHooks.backoffScale = 0.01;
+      let releaseOwnLookup: (() => void) | undefined;
+      let lookups = 0;
+      const listeners = new Set<() => void>();
+      const provider: AuthProvider = {
+        getToken: async () => "tok-u1",
+        getUserId: () => {
+          lookups += 1;
+          if (lookups === 1) {
+            // The mount's lookup never answers.
+            return new Promise<string>(() => {});
+          }
+          if (lookups === 2) {
+            // The send's own lookup answers only after the send's first try timed out.
+            return new Promise<string>((resolve) => {
+              releaseOwnLookup = () => resolve("u1");
+            });
+          }
+          return Promise.resolve("u1");
+        },
+        onAuthChange: (callback) => {
+          listeners.add(callback);
+          return () => listeners.delete(callback);
+        },
+      };
+      responses.push(
+        fixedStream([
+          frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}),
+          frame({done: true}),
+        ])
+      );
+      const {result} = renderHook(() =>
+        useGptConversation({
+          authProvider: provider,
+          baseUrl: BASE_URL,
+          historyId: "h1",
+          sendTimeoutMs: 100,
+        })
+      );
+      let rejection: unknown;
+      await act(async () => {
+        const sending = result.current.send({prompt: "hi"}).catch((caught: unknown) => {
+          rejection = caught;
+        });
+        // An auth change between the send and the first adoption: the send's own lookup decides.
+        for (const listener of listeners) {
+          listener();
+        }
+        setTimeout(() => releaseOwnLookup?.(), 150);
+        await sending;
+      });
+      expect(rejection).toBeUndefined();
+      expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+      expect(calls[0]?.headers.authorization).toBe("Bearer tok-u1");
+    });
+  });
+
   describe("a send the server refuses before accepting it", () => {
     it("rejects the send when the server answers its own request with an unnumbered error", async () => {
       responses.push(fixedStream([frame({error: "The prompt could not be accepted"})]));

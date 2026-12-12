@@ -1,10 +1,13 @@
 import {
   AIService,
+  type ArtifactsOptions,
+  addArtifactRoutes,
   addFileRoutes,
   addGptHistoryRoutes,
   addGptRoutes,
   addMcpRoutes,
   addSkillRoutes,
+  BUILT_IN_ARTIFACT_SKILL_DIRS,
   configurationPromptGetter,
   createTraceId,
   createVertexProvider,
@@ -12,10 +15,12 @@ import {
   GptHistory,
   getMCPTools,
   getObservabilityApp,
+  type ImageGenerationOptions,
   listEnabledVertexModels,
   listGeminiApiModels,
   MCPService,
   normalizeVertexModelId,
+  seedBuiltInSkills,
   TemperaturePresets,
   type TerrenoVertexProvider,
   verifyVertexModelsEnabled,
@@ -39,6 +44,7 @@ import {z} from "zod";
 import {exampleUiBlocksOptions} from "../ai/hostActions";
 import {createFindPhotosTool, createTodoStatsTool} from "../ai/tools";
 import {AppConfiguration} from "../models/appConfiguration";
+import {e2eInMemoryFileStorage} from "../services/inMemoryFileStorage";
 import type {UserDocument} from "../types/models/userTypes";
 import {createDemoAgentService} from "./demoAgent";
 import {fileUploadsEnabledForRequest} from "./fileUploads";
@@ -75,8 +81,11 @@ const getGoogleModule = (): GoogleModule | undefined => {
 };
 
 const DEFAULT_MODEL = "gemini-3.8-flash";
-/** Nano Banana Pro, the chat app's `generate_image` model on Vertex and on Gemini keys. */
-const IMAGE_MODEL_ID = "gemini-3-pro-image";
+/**
+ * Nano Banana 3, the chat app's `generate_image` and artifact model on Vertex and on Gemini keys.
+ * Kept out of the chat model picker: an image-output chat model gets no tools.
+ */
+const IMAGE_MODEL_ID = "gemini-nano-banana-3";
 /** Nano Banana 2.1, offered in the chat model picker for image replies. */
 const NANO_BANANA_MODEL_ID = "gemini-nano-banana-2.1";
 
@@ -796,8 +805,18 @@ export const addAiRoutes = (
     );
   }
 
+  // organizations matches TerrenoApp's organizations option in server.ts.
+  const artifacts: ArtifactsOptions = {organizations: true, svgModel: createServerModel()};
+  const imageGeneration: ImageGenerationOptions = {
+    model: resolveImageModel,
+    modelId: IMAGE_MODEL_ID,
+    stylePrompt: configurationPromptGetter(AppConfiguration, "ai.imageStylePrompt"),
+  };
+
   const chat: GptRouteOptions = {
     aiService: aiService ?? createDemoAgentService(),
+    // The artifact chat tools need storage at startup; the routes below follow runtime storage.
+    ...(fileStorageService ? {artifacts} : {}),
     asks: {approvals: todoToolApprovals},
     createModelFn: createModelFromKey,
     createRequestTools: createPerRequestTools as unknown as GptRouteOptions["createRequestTools"],
@@ -806,11 +825,7 @@ export const addAiRoutes = (
     ...(fileStorageService ? {fileStorageService} : {}),
     demoMode: !aiService,
     fileUploadsEnabled: fileUploadsEnabledForRequest,
-    imageGeneration: {
-      model: resolveImageModel,
-      modelId: IMAGE_MODEL_ID,
-      stylePrompt: configurationPromptGetter(AppConfiguration, "ai.imageStylePrompt"),
-    },
+    imageGeneration,
     maxSteps: 5,
     mcpService,
     openApiOptions: options,
@@ -832,6 +847,27 @@ export const addAiRoutes = (
     gcsBucket: process.env.GCS_BUCKET ?? "",
     openApiOptions: options,
   });
+
+  // Always mounted, like the file routes, so the library is in OpenAPI; 503 until GCS is set.
+  // The Playwright e2e backend sets E2E_IN_MEMORY_FILE_STORAGE so the library works without GCS.
+  addArtifactRoutes(router, {
+    artifacts,
+    fileStorageService: () => initFileStorageService() ?? e2eInMemoryFileStorage(),
+    imageGeneration,
+    openApiOptions: options,
+  });
+
+  // svg-templates carries a reference file, so the artifact skills (artifact-studio,
+  // svg-templates, characters) are seeded in the background only when storage is set at startup.
+  if (fileStorageService) {
+    seedBuiltInSkills({dirs: BUILT_IN_ARTIFACT_SKILL_DIRS, fileStorageService})
+      .then((result) => {
+        logger.info("Built-in skills seeded", result);
+      })
+      .catch((error: unknown) => {
+        logger.error(`Failed to seed built-in skills: ${String(error)}`);
+      });
+  }
 
   if (mcpService) {
     addMcpRoutes(router, {mcpService, openApiOptions: options});

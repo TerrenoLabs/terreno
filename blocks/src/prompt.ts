@@ -112,6 +112,7 @@ const copyPromptLine = (offersStepper: boolean): string => {
  */
 export const blocksPromptSection = ({
   allowHtml = false,
+  artifacts = false,
   checklistActions = [],
   hostActions = [],
   imageHosts = [],
@@ -120,6 +121,11 @@ export const blocksPromptSection = ({
   svg = false,
 }: {
   allowHtml?: boolean;
+  /**
+   * Default `false`. `true` offers the `artifact` block, for hosts with artifacts on
+   * (`AiApp({artifacts})`). Independent of `richBlocks`, like `svg`.
+   */
+  artifacts?: boolean;
   /** Host actions a checklist callback may name. Empty or omitted means ticks stay local. */
   checklistActions?: readonly string[];
   hostActions?: readonly string[];
@@ -139,6 +145,7 @@ export const blocksPromptSection = ({
     ? `${offersStepper ? ", stepper" : ""}, checklist, gallery, list`
     : "";
   const svgType = svg ? ", svg" : "";
+  const artifactType = artifacts ? ", artifact" : "";
   const callbacks =
     hostActions.length === 0
       ? "No callback names are registered. Do not emit kind callback."
@@ -152,8 +159,8 @@ export const blocksPromptSection = ({
     "The document is YAML or JSON. Keys, when present, are in this order: v, datasets, blocks.",
     "v is 1.",
     allowHtml
-      ? `Block types: heading, text, metric, badge, divider, context, chart, table, actions, columns, card, html, callout, image, details${richTypes}${svgType}.`
-      : `Block types: heading, text, metric, badge, divider, context, chart, table, actions, columns, card, callout, image, details${richTypes}${svgType}. Do not emit type html.`,
+      ? `Block types: heading, text, metric, badge, divider, context, chart, table, actions, columns, card, html, callout, image, details${richTypes}${artifactType}${svgType}.`
+      : `Block types: heading, text, metric, badge, divider, context, chart, table, actions, columns, card, callout, image, details${richTypes}${artifactType}${svgType}. Do not emit type html.`,
     `An html field is at most ${BLOCK_LIMITS.htmlMaxBytes} bytes.`,
     ...(allowHtml
       ? [
@@ -168,6 +175,11 @@ export const blocksPromptSection = ({
     ...(richBlocks ? checklistPromptLines(checklistActions) : []),
     ...(richBlocks ? galleryPromptLines() : []),
     ...(richBlocks ? listPromptLines() : []),
+    ...(artifacts
+      ? [
+          "artifact requires ref and alt. To show a saved artifact, set ref to the artifact id an artifact tool returned, or id@version to pin a version. Never invent an id.",
+        ]
+      : []),
     ...(svg ? svgPromptLines() : []),
     ...(richBlocks ? cardEyebrowPromptLines() : []),
     "heading requires text. text requires markdown. metric requires label and value. badge requires text. context requires text.",

@@ -14,6 +14,33 @@ export const GENERATE_IMAGE_TOOL_NAME = "generate_image";
 
 const DEFAULT_MAX_CALLS_PER_TURN = 4;
 
+/** Returned by every image-producing tool once the turn's shared limit is used up. */
+export const IMAGE_LIMIT_REACHED_ERROR = "Image limit reached for this turn";
+
+/**
+ * The image-producing calls one turn may still make, shared by `generate_image` and the artifact
+ * tools. `take` claims one call synchronously, so parallel calls in one step cannot all pass.
+ */
+export interface TurnImageBudget {
+  take: () => boolean;
+}
+
+export const createTurnImageBudget = (
+  imageGeneration: ImageGenerationOptions | undefined
+): TurnImageBudget => {
+  const maxCalls = imageGeneration?.maxCallsPerTurn ?? DEFAULT_MAX_CALLS_PER_TURN;
+  let callCount = 0;
+  return {
+    take: () => {
+      if (callCount >= maxCalls) {
+        return false;
+      }
+      callCount += 1;
+      return true;
+    },
+  };
+};
+
 /** Gemini image models return only text unless the request asks for image output too. */
 export const IMAGE_OUTPUT_PROVIDER_OPTIONS = {
   google: {responseModalities: ["TEXT", "IMAGE"]},
@@ -38,7 +65,7 @@ const ATTACHMENT_REF_PATTERN = /^attachment:(.+)$/;
 
 const IMAGE_ERRORS = {
   generationFailed: "Image generation failed",
-  limitReached: "Image limit reached for this turn",
+  limitReached: IMAGE_LIMIT_REACHED_ERROR,
   noImage: "The image model returned no image",
   unknownReference: (ref: string): string => `Unknown reference: ${ref}`,
 };
@@ -70,7 +97,7 @@ type GenerateImageInput = z.infer<typeof generateImageInputSchema>;
 
 type GenerateImageResult = {images: {id: string; mimeType: string}[]} | {error: string};
 
-interface ReferenceImage {
+export interface ReferenceImage {
   bytes: Buffer;
   mimeType: string;
 }
@@ -142,6 +169,68 @@ const resolveStylePrompt = async ({
   }
 };
 
+/**
+ * One call to an image-output model: the style prompt (if any), the prompt, and reference
+ * images in; the first image file out, or undefined when the model returned none. Shared by the
+ * `generate_image` tool and artifact generation.
+ */
+const generateImageFile = async (
+  options: GenerateImageFilesOptions
+): Promise<{base64: string; mediaType: string} | undefined> => {
+  const {files} = await generateImageFiles(options);
+  const file = files.find((candidate) => isImageType(candidate.mediaType));
+  return file ? {base64: file.base64, mediaType: file.mediaType} : undefined;
+};
+
+export interface GenerateImageFilesOptions {
+  model: LanguageModel;
+  prompt: string;
+  /** Defaults to `IMAGE_OUTPUT_PROVIDER_OPTIONS`. */
+  providerOptions?: Parameters<typeof generateText>[0]["providerOptions"];
+  referenceImages?: ReferenceImage[];
+  req: express.Request;
+  stylePrompt: ImageGenerationOptions["stylePrompt"];
+}
+
+/**
+ * One call to an image-output model, returning every file and the text it produced. Callers that
+ * need a particular output (such as SVG) pick from `files` and `text` themselves.
+ */
+export const generateImageFiles = async ({
+  model,
+  prompt,
+  providerOptions = IMAGE_OUTPUT_PROVIDER_OPTIONS,
+  referenceImages = [],
+  req,
+  stylePrompt,
+}: GenerateImageFilesOptions): Promise<{
+  files: {base64: string; mediaType: string}[];
+  text: string;
+}> => {
+  const style = await resolveStylePrompt({req, stylePrompt});
+  const result = await generateText({
+    messages: [
+      {
+        content: [
+          {text: style ? `${style}\n\n${prompt}` : prompt, type: "text"},
+          ...referenceImages.map((image) => ({
+            image: image.bytes,
+            mediaType: image.mimeType,
+            type: "image" as const,
+          })),
+        ],
+        role: "user",
+      },
+    ],
+    model,
+    providerOptions,
+  });
+  return {
+    files: result.files.map((file) => ({base64: file.base64, mediaType: file.mediaType})),
+    text: result.text,
+  };
+};
+
 /** Stores the image when storage can upload, so the history keeps a key instead of the bytes. */
 const saveImage = async ({
   base64,
@@ -177,15 +266,19 @@ const saveImage = async ({
 
 /**
  * The built-in `generate_image` tool for one turn, or undefined when image generation is off or
- * the host has no image model for this request. Every call counts toward `maxCallsPerTurn`; `onImage` emits and records every image made.
+ * the host has no image model for this request. Every call counts toward `maxCallsPerTurn`
+ * (shared with the artifact tools through `budget`); `onImage` emits and records every image made.
  */
 export const createGenerateImageTool = ({
+  budget,
   fileStorageService,
   imageGeneration,
   onImage,
   req,
   userId,
 }: {
+  /** The turn's shared image budget; defaults to one of this tool's own. */
+  budget?: TurnImageBudget;
   fileStorageService: FileStorage;
   imageGeneration: ImageGenerationOptions | undefined;
   onImage: (image: ToolGeneratedImage) => void;
@@ -202,8 +295,7 @@ export const createGenerateImageTool = ({
   if (!model) {
     return undefined;
   }
-  const maxCalls = imageGeneration.maxCallsPerTurn ?? DEFAULT_MAX_CALLS_PER_TURN;
-  let callCount = 0;
+  const imageBudget = budget ?? createTurnImageBudget(imageGeneration);
 
   return tool({
     description: GENERATE_IMAGE_TOOL_DESCRIPTION,
@@ -211,11 +303,10 @@ export const createGenerateImageTool = ({
       prompt,
       references = [],
     }: GenerateImageInput): Promise<GenerateImageResult> => {
-      if (callCount >= maxCalls) {
+      // Counted before any await, so parallel calls in one step cannot all pass the limit.
+      if (!imageBudget.take()) {
         return {error: IMAGE_ERRORS.limitReached};
       }
-      // Counted before any await, so parallel calls in one step cannot all pass the limit.
-      callCount += 1;
       try {
         const referenceImages: ReferenceImage[] = [];
         for (const ref of references) {
@@ -226,25 +317,13 @@ export const createGenerateImageTool = ({
           referenceImages.push(image);
         }
 
-        const style = await resolveStylePrompt({req, stylePrompt: imageGeneration.stylePrompt});
-        const result = await generateText({
-          messages: [
-            {
-              content: [
-                {text: style ? `${style}\n\n${prompt}` : prompt, type: "text"},
-                ...referenceImages.map((image) => ({
-                  image: image.bytes,
-                  mediaType: image.mimeType,
-                  type: "image" as const,
-                })),
-              ],
-              role: "user",
-            },
-          ],
+        const file = await generateImageFile({
           model,
-          providerOptions: IMAGE_OUTPUT_PROVIDER_OPTIONS,
+          prompt,
+          referenceImages,
+          req,
+          stylePrompt: imageGeneration.stylePrompt,
         });
-        const file = result.files.find((candidate) => isImageType(candidate.mediaType));
         if (!file) {
           return {error: IMAGE_ERRORS.noImage};
         }

@@ -5,6 +5,7 @@ import {AddressFieldConfiguration} from "@story-config/AddressField.config";
 import {AIRequestExplorerConfiguration} from "@story-config/AIRequestExplorer.config";
 import {AiSuggestionBoxConfiguration} from "@story-config/AiSuggestionBox.config";
 import {AreaChartConfiguration} from "@story-config/AreaChart.config";
+import {ArtifactViewerConfiguration} from "@story-config/ArtifactViewer.config";
 import {AskCardConfiguration} from "@story-config/AskCard.config";
 import {AttachmentPreviewConfiguration} from "@story-config/AttachmentPreview.config";
 import {AvatarConfiguration} from "@story-config/Avatar.config";
@@ -84,6 +85,7 @@ import {SegmentedControlConfiguration} from "@story-config/SegmentedControl.conf
 import {SelectBadgeConfiguration} from "@story-config/SelectBadge.config";
 import {SelectFieldConfiguration} from "@story-config/SelectField.config";
 import {SessionsCardConfiguration} from "@story-config/SessionsCard.config";
+import {ShareArtifactModalConfiguration} from "@story-config/ShareArtifactModal.config";
 import {
   SidebarNavigationConfiguration,
   SidebarNavigationExpoRouterConfiguration,
@@ -313,6 +315,7 @@ const Config: DemoConfigurationBase[] = [
   AIRequestExplorerConfiguration,
   AiSuggestionBoxConfiguration,
   AreaChartConfiguration,
+  ArtifactViewerConfiguration,
   AskCardConfiguration,
   AvatarConfiguration,
   AddressFieldConfiguration,
@@ -397,6 +400,7 @@ const Config: DemoConfigurationBase[] = [
   SelectBadgeConfiguration,
   SelectFieldConfiguration,
   SessionsCardConfiguration,
+  ShareArtifactModalConfiguration,
   SidebarNavigationConfiguration,
   SidebarNavigationExpoRouterConfiguration,
   SideDrawerConfiguration,

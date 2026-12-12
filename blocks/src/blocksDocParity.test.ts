@@ -18,4 +18,8 @@ describe("blocks reference parity", () => {
       expect(reference).toContain(`\`${code}\``);
     }
   });
+
+  it("lists the artifact block type", () => {
+    expect(reference).toContain("`artifact`");
+  });
 });

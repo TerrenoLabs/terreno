@@ -25,6 +25,7 @@ paint. Unknown keys and unknown block types fail validation, so a reply cannot s
 | Values | `metric`, `badge`, `divider` | |
 | Data | `chart`, `table` | Read an inline or `ref` dataset |
 | Media | `image`, `gallery`, `list` | Sources are `data:image`, `file:`, or an allowed `https` host |
+| Saved work | `artifact` | Points at a saved artifact by id (`ref`, optionally `@version`) instead of carrying the picture, so the viewer card always shows the stored, access-checked version |
 | Interactive | `actions` (`button`, `segmented`), `stepper`, `checklist` | Button actions: `reply`, `open`, `select`, `callback`, `copy` |
 | Layout | `columns`, `card` (optional `title` and `eyebrow`) | Leaf blocks only inside |
 | Drawing | `svg` | Offered with `uiBlocks.svg`; checked against a drawing allowlist, sanitized before storage, and drawn natively with no browser frame |
@@ -35,6 +36,19 @@ Field rules for each block are in the [reference](../reference/blocks.md).
 The same pure functions run wherever a document is checked. `parseBlocks` and
 `validateBlocks` live in `@terreno/blocks`, which has no React and no Express. The renderer,
 the chat route, and the `terreno-blocks` CLI all call them; none grows a second grammar.
+
+## Why an svg block embeds pictures only as raster data
+
+An `svg` block may hold an `<image>`, so a template can frame a photo or a character portrait.
+Its `href` must be a base64 PNG, JPEG, or WebP data URL, inside the same 100,000-byte limit as
+the rest of the markup. Every other `href` is refused:
+
+- **No network fetch.** An `https` or relative `href` would make the drawing load something the
+  validator never saw, track the reader, and break offline. The picture travels inside the block.
+- **No nested SVG.** A `data:image/svg+xml` URL is a second document that the drawing allowlist
+  never checked, so it could carry the script or outside references the allowlist removes.
+- **Raster only.** PNG, JPEG, and WebP pixels cannot run code or point anywhere, so on web
+  (an `<img>` data URL) and on native (`SvgXml`) they draw and do nothing else.
 
 ## Why interactive blocks call the server
 

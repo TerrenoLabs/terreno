@@ -93,6 +93,7 @@ export const E2E_SHARDS: ShardDefinition[] = [
     name: "app-ai",
     routes: [
       `${APP}/(tabs)/ai.tsx`,
+      `${APP}/(tabs)/studio.tsx`,
       `${APP}/settings/mcp/**`,
       `${APP}/settings/skills.tsx`,
       `${APP}/oauth/**`,
@@ -104,6 +105,11 @@ export const E2E_SHARDS: ShardDefinition[] = [
       "mcpOAuthConsent",
       "ai-image-generation",
       "gpt-skills",
+      "ai-artifacts",
+      "ai-artifacts-share",
+      "ai-artifacts-template",
+      "ai-artifacts-characters",
+      "ai-artifacts-workspace",
     ],
   },
   {

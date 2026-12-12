@@ -7,10 +7,20 @@ import {
   parseBlocksPartial,
 } from "@terreno/blocks";
 import {DateTime} from "luxon";
-import React, {memo, useCallback, useEffect, useRef, useState} from "react";
+import React, {
+  createContext,
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   AccessibilityInfo,
   findNodeHandle,
+  Linking,
   Platform,
   Image as RNImage,
   ScrollView,
@@ -22,6 +32,13 @@ import {
   type ViewInstance,
 } from "react-native";
 
+import {ArtifactCard} from "./ArtifactCard";
+import {
+  ArtifactViewer,
+  type ArtifactViewerArtifact,
+  type ArtifactViewerRole,
+  type ArtifactViewerVersion,
+} from "./ArtifactViewer";
 import {AttachmentPreview} from "./AttachmentPreview";
 import {AskCard} from "./asks/AskCard";
 import type {AskFilesResolver} from "./asks/askFileRefs";
@@ -29,7 +46,8 @@ import type {AskSubmitHandler, ChatAsk} from "./asks/askTypes";
 import {Box} from "./Box";
 import {Button} from "./Button";
 import {BlocksView} from "./blocks/BlocksView";
-import type {BlocksViewProps} from "./Common";
+import type {BlocksArtifactRef, BlocksViewProps} from "./Common";
+import {DismissButton} from "./DismissButton";
 import {DropdownMenuItem} from "./DropdownMenuItem";
 import {DropdownPanel} from "./DropdownPanel";
 import {FeedbackCommentField} from "./FeedbackCommentField";
@@ -44,6 +62,7 @@ import {MarkdownView} from "./MarkdownView";
 import {Modal} from "./Modal";
 import {isSupportedDesktopWidth} from "./ResponsiveBreakpoint";
 import {SelectField} from "./SelectField";
+import type {ShareArtifactPayload} from "./ShareArtifactModal";
 import {Spinner} from "./Spinner";
 import {Text} from "./Text";
 import {TextArea} from "./TextArea";
@@ -71,7 +90,48 @@ export interface FileContentPart {
   mimeType: string;
 }
 
-export type MessageContentPart = TextContentPart | ImageContentPart | FileContentPart;
+/** A saved artifact made during the turn, shown as a card that opens the artifact viewer. */
+export interface ArtifactContentPart {
+  type: "artifact";
+  artifactId: string;
+  /** Short-lived URL for the version. Live turns have it; reloaded history usually does not. */
+  displayUrl?: string;
+  kind: string;
+  mimeType?: string;
+  name: string;
+  /** 1-based version number shown on the card as `v<n>`. */
+  version?: number;
+  versionId?: string;
+}
+
+export type MessageContentPart =
+  | TextContentPart
+  | ImageContentPart
+  | FileContentPart
+  | ArtifactContentPart;
+
+/** The artifact a card points at. Passed to `resolveArtifact` and `onOpenArtifact`. */
+export interface GPTChatArtifactRef {
+  artifactId: string;
+  displayUrl?: string;
+  kind?: string;
+  mimeType?: string;
+  name: string;
+  version?: number;
+  versionId?: string;
+}
+
+/** What `resolveArtifact` returns: the artifact, every version oldest first, and the caller's role. */
+export interface GPTChatResolvedArtifact {
+  artifact: ArtifactViewerArtifact;
+  role: ArtifactViewerRole;
+  versions: ArtifactViewerVersion[];
+}
+
+/** What `onArtifactShare` receives when the owner saves the share dialog. */
+export interface GPTChatArtifactShare extends ShareArtifactPayload {
+  artifactId: string;
+}
 
 // ============================================================
 // Tool Call Types
@@ -225,6 +285,27 @@ export interface GPTChatProps {
   resolveDataset?: BlocksViewProps["resolveDataset"];
   /** Turns a `file:` image id into a URL while `uiBlocks` is on. */
   resolveImage?: BlocksViewProps["resolveImage"];
+  /**
+   * Loads an artifact when its card is pressed, for the version strip, role line, Share and
+   * Revise. Reject to show "Couldn't load this artifact". Without it the viewer is built from
+   * the card alone (name, kind, and the part's `displayUrl`) with no version strip or actions.
+   */
+  resolveArtifact?: (ref: GPTChatArtifactRef) => Promise<GPTChatResolvedArtifact>;
+  /** Saves the share dialog. Shows **Share** to owners when set with `resolveArtifact`. */
+  onArtifactShare?: (share: GPTChatArtifactShare) => Promise<void>;
+  /**
+   * Called after **Revise** puts `Revise "<name>": ` in the composer. Revise shows for editors
+   * and owners whenever `resolveArtifact` is set.
+   */
+  onArtifactRevise?: (ref: GPTChatArtifactRef) => void;
+  /**
+   * Where a pressed artifact card opens. `"panel"` (default) opens `ArtifactViewer` in a right
+   * side panel at the desktop width and a full-screen sheet below it. `"none"` calls
+   * `onOpenArtifact` instead.
+   */
+  artifactViewer?: "panel" | "none";
+  /** Called with the pressed card's artifact when `artifactViewer` is `"none"`. */
+  onOpenArtifact?: (ref: GPTChatArtifactRef) => void;
   selectedModel?: string;
   /**
    * Renders the history sidebar (model selector, toolbar, new chat, and the history list).
@@ -479,6 +560,38 @@ const copyImageToClipboard = async (part: ImageContentPart): Promise<void> => {
   }
 };
 
+/** Opens an artifact card. Provided by GPTChat so message rows and block replies share it. */
+const ArtifactOpenContext = createContext<((ref: GPTChatArtifactRef) => void) | undefined>(
+  undefined
+);
+
+const ArtifactPartCard = ({part}: {part: ArtifactContentPart}): React.ReactElement => {
+  const openArtifact = useContext(ArtifactOpenContext);
+  const handlePress = useCallback((): void => {
+    openArtifact?.({
+      artifactId: part.artifactId,
+      displayUrl: part.displayUrl,
+      kind: part.kind,
+      mimeType: part.mimeType,
+      name: part.name,
+      version: part.version,
+      versionId: part.versionId,
+    });
+  }, [openArtifact, part]);
+  return (
+    <ArtifactCard
+      artifactId={part.artifactId}
+      displayUrl={part.displayUrl}
+      kind={part.kind}
+      name={part.name}
+      onPress={openArtifact ? handlePress : undefined}
+      version={part.version}
+    />
+  );
+};
+
+const RENDERED_PART_TYPES: ReadonlySet<string> = new Set(["artifact", "file", "image"]);
+
 const MessageContentParts = ({
   messageIndex,
   parts,
@@ -489,6 +602,9 @@ const MessageContentParts = ({
   return (
     <Box gap={2}>
       {parts.map(({index, part}) => {
+        if (part.type === "artifact") {
+          return <ArtifactPartCard key={`content-${index}`} part={part} />;
+        }
         if (part.type === "image") {
           return (
             <RNImage
@@ -824,7 +940,7 @@ const ContentPartsPreview = ({
   // Keeps each part's index in the message so testIDs match `contentParts` positions.
   const nonTextParts = parts
     ?.map((part, index) => ({index, part}))
-    .filter(({part}) => part.type !== "text");
+    .filter(({part}) => RENDERED_PART_TYPES.has(part.type));
   if (!nonTextParts || nonTextParts.length === 0) {
     return null;
   }
@@ -876,6 +992,12 @@ const AssistantBlocks = ({
   resolveDataset?: BlocksViewProps["resolveDataset"];
   resolveImage?: BlocksViewProps["resolveImage"];
 }): React.ReactElement => {
+  const openArtifact = useContext(ArtifactOpenContext);
+  const handleOpenArtifact = useMemo(
+    () =>
+      openArtifact ? (artifact: BlocksArtifactRef): void => openArtifact({...artifact}) : undefined,
+    [openArtifact]
+  );
   if (isPartial) {
     const partial = parseBlocksPartial(content);
     return (
@@ -894,6 +1016,7 @@ const AssistantBlocks = ({
                 messageId,
               })
             }
+            onOpenArtifact={handleOpenArtifact}
             overrides={overrides}
             pendingElementIds={pendingElementIds}
             resolveDataset={resolveDataset}
@@ -923,6 +1046,7 @@ const AssistantBlocks = ({
           messageId,
         })
       }
+      onOpenArtifact={handleOpenArtifact}
       overrides={overrides}
       pendingElementIds={pendingElementIds}
       resolveDataset={resolveDataset}
@@ -1926,6 +2050,155 @@ const MessageQueue = ({
 /** Height the composer grows to before its text scrolls. */
 const COMPOSER_MAX_HEIGHT = 200;
 
+const ARTIFACT_PANEL_WIDTH = 360;
+const DEFAULT_ARTIFACT_MIME_TYPE = "image/png";
+/** Without `resolveArtifact` the caller's access is unknown, so the viewer offers no edits. */
+const LOCAL_ARTIFACT_ROLE: ArtifactViewerRole = "viewer";
+
+interface OpenArtifactState {
+  ref: GPTChatArtifactRef;
+  resolved?: GPTChatResolvedArtifact;
+  selectedVersionId?: string;
+  status: "error" | "loading" | "local" | "ready";
+}
+
+/** The viewer's artifact when only the card is known (no `resolveArtifact`, or still loading). */
+const localArtifactOf = (ref: GPTChatArtifactRef): ArtifactViewerArtifact => ({
+  _id: ref.artifactId,
+  currentVersion: {
+    _id: ref.versionId ?? ref.artifactId,
+    displayUrl: ref.displayUrl,
+    mimeType: ref.mimeType ?? DEFAULT_ARTIFACT_MIME_TYPE,
+    version: ref.version ?? 1,
+  },
+  kind: ref.kind ?? "artifact",
+  name: ref.name,
+  visibility: "restricted",
+});
+
+/** The version on screen: the one picked in the strip, else the card's version, else the latest. */
+const shownVersionOf = (state: OpenArtifactState): ArtifactViewerVersion | undefined => {
+  const {ref, resolved, selectedVersionId} = state;
+  if (!resolved) {
+    return undefined;
+  }
+  const {artifact, versions} = resolved;
+  const byId = (id?: string): ArtifactViewerVersion | undefined =>
+    id === undefined ? undefined : versions.find((version) => version._id === id);
+  return (
+    byId(selectedVersionId) ??
+    byId(ref.versionId) ??
+    versions.find((version) => version.version === ref.version) ??
+    artifact.currentVersion ??
+    versions[versions.length - 1]
+  );
+};
+
+const downloadArtifactVersion = (version: ArtifactViewerVersion, name: string): void => {
+  if (!version.displayUrl) {
+    return;
+  }
+  if (Platform.OS === "web") {
+    handleDownloadFile(version.displayUrl, name);
+    return;
+  }
+  Linking.openURL(version.displayUrl).catch((error: unknown) => {
+    console.warn("Failed to open artifact", error);
+  });
+};
+
+const ArtifactLoadError = ({
+  name,
+  onClose,
+  onRetry,
+}: {
+  name: string;
+  onClose?: () => void;
+  onRetry: () => void;
+}): React.ReactElement => (
+  <Box gap={3} padding={4}>
+    <Box alignItems="center" direction="row" gap={2}>
+      <Box flex="grow">
+        <Heading size="sm">{name}</Heading>
+      </Box>
+      {onClose ? (
+        <DismissButton
+          accessibilityHint="Closes the artifact viewer"
+          accessibilityLabel="Close"
+          onClick={onClose}
+        />
+      ) : null}
+    </Box>
+    <Text color="error">Couldn&apos;t load this artifact</Text>
+    <Box direction="row">
+      <Button onClick={onRetry} text="Retry" variant="secondary" />
+    </Box>
+  </Box>
+);
+
+const ArtifactViewerHost = ({
+  onArtifactShare,
+  onClose,
+  onRetry,
+  onRevise,
+  onSelectVersion,
+  showClose,
+  state,
+}: {
+  onArtifactShare?: (share: GPTChatArtifactShare) => Promise<void>;
+  onClose: () => void;
+  onRetry: () => void;
+  onRevise: () => void;
+  onSelectVersion: (version: ArtifactViewerVersion) => void;
+  showClose: boolean;
+  state: OpenArtifactState;
+}): React.ReactElement => {
+  const {ref, resolved, status} = state;
+  const artifactId = ref.artifactId;
+  const handleShare = useCallback(
+    async (payload: ShareArtifactPayload): Promise<void> => {
+      await onArtifactShare?.({...payload, artifactId});
+    },
+    [artifactId, onArtifactShare]
+  );
+  const handleDownload = useCallback(
+    (version: ArtifactViewerVersion): void => {
+      downloadArtifactVersion(version, resolved?.artifact.name ?? ref.name);
+    },
+    [ref.name, resolved]
+  );
+  const closeHandler = showClose ? onClose : undefined;
+
+  if (status === "error") {
+    return <ArtifactLoadError name={ref.name} onClose={closeHandler} onRetry={onRetry} />;
+  }
+  if (status === "ready" && resolved) {
+    return (
+      <ArtifactViewer
+        artifact={{...resolved.artifact, currentVersion: shownVersionOf(state)}}
+        onClose={closeHandler}
+        onDownload={handleDownload}
+        onRevise={onRevise}
+        onSelectVersion={onSelectVersion}
+        onShare={onArtifactShare ? handleShare : undefined}
+        role={resolved.role}
+        versions={resolved.versions}
+      />
+    );
+  }
+  return (
+    <ArtifactViewer
+      artifact={localArtifactOf(ref)}
+      loading={status === "loading"}
+      onClose={closeHandler}
+      onDownload={handleDownload}
+      onSelectVersion={onSelectVersion}
+      role={LOCAL_ARTIFACT_ROLE}
+      versions={[]}
+    />
+  );
+};
+
 export const GPTChat = ({
   askErrors,
   attachments = [],
@@ -1969,6 +2242,11 @@ export const GPTChat = ({
   allowHtml = false,
   imageHosts,
   toolLabel,
+  resolveArtifact,
+  onArtifactShare,
+  onArtifactRevise,
+  artifactViewer = "panel",
+  onOpenArtifact,
 }: GPTChatProps): React.ReactElement => {
   const [inputValue, setInputValue] = useState("");
   const [editingHistoryId, setEditingHistoryId] = useState<string | null>(null);
@@ -2349,165 +2627,318 @@ export const GPTChat = ({
     setIsApiKeyModalVisible(false);
   }, [apiKeyDraft, onGeminiApiKeyChange]);
 
+  const [openArtifact, setOpenArtifact] = useState<OpenArtifactState | undefined>(undefined);
+  // Drops a slow resolveArtifact answer once another card was opened or the viewer closed.
+  const artifactRequestRef = useRef(0);
+
+  const loadArtifact = useCallback(
+    (ref: GPTChatArtifactRef): void => {
+      artifactRequestRef.current += 1;
+      const requestId = artifactRequestRef.current;
+      if (!resolveArtifact) {
+        setOpenArtifact({ref, status: "local"});
+        return;
+      }
+      setOpenArtifact({ref, status: "loading"});
+      resolveArtifact(ref).then(
+        (resolved) => {
+          if (artifactRequestRef.current === requestId) {
+            setOpenArtifact({ref, resolved, status: "ready"});
+          }
+        },
+        (error: unknown) => {
+          console.warn("Failed to load artifact", error);
+          if (artifactRequestRef.current === requestId) {
+            setOpenArtifact({ref, status: "error"});
+          }
+        }
+      );
+    },
+    [resolveArtifact]
+  );
+
+  const handleOpenArtifact = useCallback(
+    (ref: GPTChatArtifactRef): void => {
+      if (artifactViewer === "none") {
+        onOpenArtifact?.(ref);
+        return;
+      }
+      loadArtifact(ref);
+    },
+    [artifactViewer, loadArtifact, onOpenArtifact]
+  );
+
+  const handleCloseArtifact = useCallback((): void => {
+    artifactRequestRef.current += 1;
+    setOpenArtifact(undefined);
+  }, []);
+
+  const handleRetryArtifact = useCallback((): void => {
+    if (openArtifact) {
+      loadArtifact(openArtifact.ref);
+    }
+  }, [loadArtifact, openArtifact]);
+
+  const handleSelectArtifactVersion = useCallback((version: ArtifactViewerVersion): void => {
+    setOpenArtifact((previous) =>
+      previous ? {...previous, selectedVersionId: version._id} : previous
+    );
+  }, []);
+
+  const isDesktopWidth = isSupportedDesktopWidth({width: windowWidth});
+
+  // The sheet covers the composer, so Revise closes it to show the prefilled text.
+  const handleReviseArtifact = useCallback((): void => {
+    if (!openArtifact) {
+      return;
+    }
+    const name = openArtifact.resolved?.artifact.name ?? openArtifact.ref.name;
+    setInputValue(`Revise "${name}": `);
+    onArtifactRevise?.({...openArtifact.ref, name});
+    if (!isDesktopWidth) {
+      handleCloseArtifact();
+    }
+  }, [handleCloseArtifact, isDesktopWidth, onArtifactRevise, openArtifact]);
+
+  // After a save, re-reads the artifact before the dialog closes, so reopening it at once
+  // lists the saved access rather than the old list.
+  const handleArtifactShare = useCallback(
+    async (share: GPTChatArtifactShare): Promise<void> => {
+      await onArtifactShare?.(share);
+      if (!resolveArtifact || !openArtifact) {
+        return;
+      }
+      const requestId = artifactRequestRef.current;
+      try {
+        const resolved = await resolveArtifact(openArtifact.ref);
+        if (artifactRequestRef.current === requestId) {
+          setOpenArtifact((previous) =>
+            previous?.ref.artifactId === share.artifactId
+              ? {...previous, resolved, status: "ready"}
+              : previous
+          );
+        }
+      } catch (error: unknown) {
+        // The share itself succeeded; only the refreshed view failed.
+        console.warn("Failed to reload artifact after sharing", error);
+      }
+    },
+    [onArtifactShare, openArtifact, resolveArtifact]
+  );
+
   const isEmptyChat = currentMessages.length === 0;
 
+  const artifactViewerHost = openArtifact ? (
+    <ArtifactViewerHost
+      onArtifactShare={onArtifactShare ? handleArtifactShare : undefined}
+      onClose={handleCloseArtifact}
+      onRetry={handleRetryArtifact}
+      onRevise={handleReviseArtifact}
+      onSelectVersion={handleSelectArtifactVersion}
+      showClose={isDesktopWidth}
+      state={openArtifact}
+    />
+  ) : null;
+
   return (
-    <Box direction="row" flex="grow" testID={testID}>
-      {/* Sidebar */}
-      {showHistory && (
-        <HistorySidebar
-          availableModels={availableModels}
-          currentHistoryId={currentHistoryId}
-          editingHistoryId={editingHistoryId}
-          editingTitle={editingTitle}
-          handleFinishRename={handleFinishRename}
-          handleOpenApiKeyModal={handleOpenApiKeyModal}
-          handleStartRename={handleStartRename}
-          histories={histories}
-          mcpServers={mcpServers}
-          onCreateHistory={handleCreateHistory}
-          onDeleteHistory={onDeleteHistory}
-          onGeminiApiKeyChange={onGeminiApiKeyChange}
-          onMemoryEdit={onMemoryEdit}
-          onModelChange={onModelChange}
-          onSelectHistory={onSelectHistory}
-          onUpdateTitle={onUpdateTitle}
-          selectedModel={selectedModel}
-          setEditingTitle={setEditingTitle}
-          systemMemory={systemMemory}
-        />
-      )}
+    <ArtifactOpenContext.Provider value={handleOpenArtifact}>
+      <Box direction="row" flex="grow" testID={testID}>
+        {/* Sidebar */}
+        {showHistory && (
+          <HistorySidebar
+            availableModels={availableModels}
+            currentHistoryId={currentHistoryId}
+            editingHistoryId={editingHistoryId}
+            editingTitle={editingTitle}
+            handleFinishRename={handleFinishRename}
+            handleOpenApiKeyModal={handleOpenApiKeyModal}
+            handleStartRename={handleStartRename}
+            histories={histories}
+            mcpServers={mcpServers}
+            onCreateHistory={handleCreateHistory}
+            onDeleteHistory={onDeleteHistory}
+            onGeminiApiKeyChange={onGeminiApiKeyChange}
+            onMemoryEdit={onMemoryEdit}
+            onModelChange={onModelChange}
+            onSelectHistory={onSelectHistory}
+            onUpdateTitle={onUpdateTitle}
+            selectedModel={selectedModel}
+            setEditingTitle={setEditingTitle}
+            systemMemory={systemMemory}
+          />
+        )}
 
-      {/* Chat Panel */}
-      <Box alignItems="center" direction="column" flex="grow" padding={4}>
-        <Box direction="column" flex="grow" maxWidth={760} width="100%">
-          {/* Messages */}
-          <Box flex="grow" marginBottom={3} onLayout={handleViewportLayout} testID="gpt-viewport">
-            <Box
-              flex="grow"
-              gap={5}
-              onScroll={handleScroll}
-              scroll={true}
-              scrollRef={scrollViewRef}
-            >
-              <Box flex="grow" gap={5} onLayout={handleContentLayout} testID="gpt-messages">
-                {isEmptyChat ? (
-                  <EmptyChatHero
-                    handleSuggestedPrompt={handleSuggestedPrompt}
-                    isStreaming={isStreaming}
-                    mascot={mascot}
-                    suggestedPrompts={suggestedPrompts}
-                    viewportHeight={viewportHeight}
-                  />
-                ) : (
-                  <>
-                    <MessageList
-                      allowHtml={allowHtml}
-                      appendedByMessage={appendedByMessage}
-                      askErrors={askErrors}
-                      blockOverrides={blockOverrides}
-                      currentMessages={currentMessages}
-                      handleCopyMessage={handleCopyMessage}
-                      hostActions={hostActions}
-                      imageHosts={imageHosts}
+        {/* Chat Panel */}
+        <Box alignItems="center" direction="column" flex="grow" padding={4}>
+          <Box direction="column" flex="grow" maxWidth={760} width="100%">
+            {/* Messages */}
+            <Box flex="grow" marginBottom={3} onLayout={handleViewportLayout} testID="gpt-viewport">
+              <Box
+                flex="grow"
+                gap={5}
+                onScroll={handleScroll}
+                scroll={true}
+                scrollRef={scrollViewRef}
+              >
+                <Box flex="grow" gap={5} onLayout={handleContentLayout} testID="gpt-messages">
+                  {isEmptyChat ? (
+                    <EmptyChatHero
+                      handleSuggestedPrompt={handleSuggestedPrompt}
                       isStreaming={isStreaming}
-                      onAskSubmit={onAskSubmit}
-                      onBlockEvent={handleBlockEvent}
-                      onRateComment={onRateComment}
-                      onRateFeedback={onRateFeedback}
-                      pendingElements={pendingElements}
-                      resolveAskFiles={resolveAskFiles}
-                      resolveDataset={resolveDataset}
-                      resolveImage={resolveImage}
-                      toolLabel={toolLabel}
-                      uiBlocks={uiBlocks}
+                      mascot={mascot}
+                      suggestedPrompts={suggestedPrompts}
+                      viewportHeight={viewportHeight}
                     />
-                    <StreamingIndicator
-                      isStreaming={
-                        isStreaming &&
-                        !(
-                          uiBlocks &&
-                          currentMessages[currentMessages.length - 1]?.role === "assistant"
-                        )
-                      }
-                    />
-                  </>
-                )}
+                  ) : (
+                    <>
+                      <MessageList
+                        allowHtml={allowHtml}
+                        appendedByMessage={appendedByMessage}
+                        askErrors={askErrors}
+                        blockOverrides={blockOverrides}
+                        currentMessages={currentMessages}
+                        handleCopyMessage={handleCopyMessage}
+                        hostActions={hostActions}
+                        imageHosts={imageHosts}
+                        isStreaming={isStreaming}
+                        onAskSubmit={onAskSubmit}
+                        onBlockEvent={handleBlockEvent}
+                        onRateComment={onRateComment}
+                        onRateFeedback={onRateFeedback}
+                        pendingElements={pendingElements}
+                        resolveAskFiles={resolveAskFiles}
+                        resolveDataset={resolveDataset}
+                        resolveImage={resolveImage}
+                        toolLabel={toolLabel}
+                        uiBlocks={uiBlocks}
+                      />
+                      <StreamingIndicator
+                        isStreaming={
+                          isStreaming &&
+                          !(
+                            uiBlocks &&
+                            currentMessages[currentMessages.length - 1]?.role === "assistant"
+                          )
+                        }
+                      />
+                    </>
+                  )}
+                </Box>
               </Box>
             </Box>
-          </Box>
 
-          <ScrollToBottomButton
-            isScrolledUp={isScrolledUp && !isEmptyChat}
-            scrollToBottom={scrollToBottom}
-          />
-          <AttachmentSection attachments={attachments} onRemoveAttachment={onRemoveAttachment} />
-          <MessageQueue
-            canSendNow={Boolean(onSendNow)}
-            holdReason={queueHoldReason}
-            onRemove={handleRemoveQueued}
-            queue={queue}
-          />
+            <ScrollToBottomButton
+              isScrolledUp={isScrolledUp && !isEmptyChat}
+              scrollToBottom={scrollToBottom}
+            />
+            <AttachmentSection attachments={attachments} onRemoveAttachment={onRemoveAttachment} />
+            <MessageQueue
+              canSendNow={Boolean(onSendNow)}
+              holdReason={queueHoldReason}
+              onRemove={handleRemoveQueued}
+              queue={queue}
+            />
 
-          {/* Input */}
-          <Box direction="row" gap={2} testID="gpt-composer">
-            {onAttachFiles ? (
-              <Box justifyContent="center" testID="gpt-composer-attach">
-                <AttachButton
-                  handleFilesSelected={handleFilesSelected}
-                  isStreaming={isStreaming}
-                  onAttachFiles={onAttachFiles}
+            {/* Input */}
+            <Box direction="row" gap={2} testID="gpt-composer">
+              {onAttachFiles ? (
+                <Box justifyContent="center" testID="gpt-composer-attach">
+                  <AttachButton
+                    handleFilesSelected={handleFilesSelected}
+                    isStreaming={isStreaming}
+                    onAttachFiles={onAttachFiles}
+                  />
+                </Box>
+              ) : null}
+              {mcpTools && mcpTools.length > 0 ? (
+                <Box justifyContent="center" testID="gpt-composer-tools">
+                  <Button
+                    accessibilityLabel="Show available tools"
+                    iconName="wrench"
+                    onClick={() => setIsToolsModalVisible(true)}
+                    size="sm"
+                    testID="gpt-tools-button"
+                    text="Tools"
+                    variant="outline"
+                  />
+                </Box>
+              ) : null}
+              <Box flex="grow" justifyContent="center">
+                <TextArea
+                  blurOnSubmit={false}
+                  grow
+                  inputRef={handleInputRef}
+                  maxHeight={COMPOSER_MAX_HEIGHT}
+                  onChange={setInputValue}
+                  placeholder="Type a message..."
+                  testID="gpt-input"
+                  value={inputValue}
                 />
               </Box>
-            ) : null}
-            {mcpTools && mcpTools.length > 0 ? (
-              <Box justifyContent="center" testID="gpt-composer-tools">
-                <Button
-                  accessibilityLabel="Show available tools"
-                  iconName="wrench"
-                  onClick={() => setIsToolsModalVisible(true)}
-                  size="sm"
-                  testID="gpt-tools-button"
-                  text="Tools"
-                  variant="outline"
-                />
+              {hasActionRow ? null : composerActions}
+            </Box>
+            {hasActionRow ? (
+              <Box direction="row" gap={2} justifyContent="end" testID="gpt-composer-actions">
+                {composerActions}
               </Box>
             ) : null}
-            <Box flex="grow" justifyContent="center">
-              <TextArea
-                blurOnSubmit={false}
-                grow
-                inputRef={handleInputRef}
-                maxHeight={COMPOSER_MAX_HEIGHT}
-                onChange={setInputValue}
-                placeholder="Type a message..."
-                testID="gpt-input"
-                value={inputValue}
-              />
-            </Box>
-            {hasActionRow ? null : composerActions}
           </Box>
-          {hasActionRow ? (
-            <Box direction="row" gap={2} justifyContent="end" testID="gpt-composer-actions">
-              {composerActions}
-            </Box>
-          ) : null}
         </Box>
-      </Box>
 
-      <ApiKeyModal
-        apiKeyDraft={apiKeyDraft}
-        handleSaveApiKey={handleSaveApiKey}
-        isVisible={isApiKeyModalVisible}
-        onDismiss={() => setIsApiKeyModalVisible(false)}
-        onGeminiApiKeyChange={onGeminiApiKeyChange}
-        setApiKeyDraft={setApiKeyDraft}
-      />
-      <ToolsModal
-        isVisible={isToolsModalVisible}
-        mcpTools={mcpTools ?? []}
-        onDismiss={() => setIsToolsModalVisible(false)}
-      />
-    </Box>
+        <ApiKeyModal
+          apiKeyDraft={apiKeyDraft}
+          handleSaveApiKey={handleSaveApiKey}
+          isVisible={isApiKeyModalVisible}
+          onDismiss={() => setIsApiKeyModalVisible(false)}
+          onGeminiApiKeyChange={onGeminiApiKeyChange}
+          setApiKeyDraft={setApiKeyDraft}
+        />
+        {artifactViewerHost && isDesktopWidth ? (
+          <Box
+            borderLeft="default"
+            color="base"
+            scroll
+            testID="gpt-artifact-panel"
+            width={ARTIFACT_PANEL_WIDTH}
+          >
+            {artifactViewerHost}
+          </Box>
+        ) : null}
+
+        {artifactViewerHost && !isDesktopWidth ? (
+          <Box
+            bottom
+            color="base"
+            left
+            position="absolute"
+            right
+            scroll
+            testID="gpt-artifact-sheet"
+            top
+            zIndex={10}
+          >
+            <Box paddingX={4} paddingY={2}>
+              <Box direction="row">
+                <Button
+                  accessibilityLabel="Back to chat"
+                  iconName="chevron-left"
+                  onClick={handleCloseArtifact}
+                  testID="gpt-artifact-sheet-back"
+                  text="Back"
+                  variant="ghost"
+                />
+              </Box>
+            </Box>
+            {artifactViewerHost}
+          </Box>
+        ) : null}
+
+        <ToolsModal
+          isVisible={isToolsModalVisible}
+          mcpTools={mcpTools ?? []}
+          onDismiss={() => setIsToolsModalVisible(false)}
+        />
+      </Box>
+    </ArtifactOpenContext.Provider>
   );
 };

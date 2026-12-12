@@ -6,12 +6,13 @@ platforms: [web, ios, android]
 questions:
   - How do I ask the AI assistant to make an image?
   - What does "Generating image…" mean?
-  - What does "Used skill" mean in the chat?
   - Why did I get "Image limit reached for this turn"?
   - Will my generated images still be there later?
+  - How do I save a generated image so I can find it again?
 screens:
   - "example-frontend/app/(tabs)/ai.tsx"
 added: gpt-skills-and-default-prompt
+updated: ai-artifacts-studio
 ---
 
 # Generate images in the AI chat
@@ -35,6 +36,12 @@ also follow a skill, such as your team's poster style, while it makes the image.
 Tap a row to see the details the assistant sent. Generated images stay in the conversation:
 open it again from your chat history and the image is still there.
 
+To keep an image where you can find, share, and change it later, give it a name in your
+request, such as `Make a poster for a bake sale and save it as Bake sale poster`. The
+assistant saves it as an artifact: a card with the name appears in the reply, and the image
+is listed in the **Studio** tab. See
+[Find and reuse your saved images and designs](artifacts.md).
+
 If an image cannot be made, the row reads **Image not generated** and the reason shows in
 red under it, such as "Image limit reached for this turn". Send a new message to try again.
 
@@ -43,5 +50,11 @@ red under it, such as "Image limit reached for this turn". Send a new message to
 Each reply can make a limited number of images, 4 unless your organization changed it. Ask
 for more in a new message. Image generation is only available when your organization has
 turned it on and you pick a model that can use tools.
+Images are drawn by the Nano Banana 3 image model.
 Do not describe real people's health information in image requests: your description is
 sent to the image service.
+
+## Related
+
+- [Find and reuse your saved images and designs](artifacts.md)
+- [Keep a character looking the same in every image](characters.md)

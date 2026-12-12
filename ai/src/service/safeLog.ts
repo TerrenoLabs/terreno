@@ -256,7 +256,7 @@ const AI_SDK_WARNING_KINDS = {
  * text (a provider's message, which can quote the request) and the model id to `console.warn`,
  * outside `aiLog`; this logs neither.
  */
-export const logAiSdkWarnings = ({
+const logAiSdkWarnings = ({
   model,
   warnings,
 }: {

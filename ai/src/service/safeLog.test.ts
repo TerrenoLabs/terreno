@@ -8,7 +8,6 @@ import {
   aiLog,
   clientIdToken,
   fileLogRef,
-  logAiSdkWarnings,
   logFailureRef,
   logToken,
   modelLogToken,
@@ -151,8 +150,8 @@ describe("modelLogToken", () => {
   });
 
   it("logs a provider's warnings by kind, never their text or an unconfigured model id", async () => {
-    expect((globalThis as {AI_SDK_LOG_WARNINGS?: unknown}).AI_SDK_LOG_WARNINGS).toBe(
-      logAiSdkWarnings
+    expect(typeof (globalThis as {AI_SDK_LOG_WARNINGS?: unknown}).AI_SDK_LOG_WARNINGS).toBe(
+      "function"
     );
     const warningModel = {
       doGenerate: async () => ({

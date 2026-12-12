@@ -1,6 +1,7 @@
 import {afterEach, beforeAll, beforeEach, describe, expect, it, mock} from "bun:test";
 import {z} from "@terreno/api";
 import type {LanguageModel} from "ai";
+import {DateTime} from "luxon";
 import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
 import {registerObsSpan} from "../observability/local/models/obsSpan";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
@@ -13,7 +14,10 @@ import {registerHarnessMessage} from "./models/harnessMessage";
 import {registerHarnessOwner} from "./models/harnessOwner";
 import {registerHarnessTask} from "./models/harnessTask";
 
-const LEASE_MS = 300;
+// Long enough that no event-loop stall under suite load lapses a live process's lease: a
+// lapsed lease re-runs a phase and consumes a scripted step twice. A crash is simulated by
+// `takeOver` expiring the dead process's leases instead of waiting them out.
+const LEASE_MS = 5000;
 const HEARTBEAT_MS = 50;
 
 const TaskModel = registerHarnessTask();
@@ -136,6 +140,45 @@ const openProcess = async ({
   return handle;
 };
 
+/**
+ * Opens `ownerId` and lapses every lease `deadOwnerId` still holds, as if its lease had run
+ * out, until the new process owns them. Repeats because a renewal already in flight when the
+ * process died can extend a lease again after it was lapsed.
+ */
+const takeOver = async ({
+  agent,
+  deadOwnerId,
+  model,
+  ownerId,
+}: {
+  agent: HarnessAgentDefinition;
+  deadOwnerId: string;
+  model: ReturnType<typeof scriptedModel>;
+  ownerId: string;
+}): Promise<ProcessHandle> => {
+  const handle = await openProcess({agent, model, ownerId});
+  const deadline = DateTime.now().plus({seconds: 10});
+  for (;;) {
+    const lapsed = DateTime.now().minus({seconds: 1}).toJSDate();
+    await OwnerModel.updateMany({owner: deadOwnerId}, {$set: {expiresAt: lapsed}});
+    await TaskModel.updateMany(
+      {"lease.owner": deadOwnerId, status: "running"},
+      {$set: {"lease.expiresAt": lapsed}}
+    );
+    const [heldOwners, heldTasks] = await Promise.all([
+      OwnerModel.countDocuments({owner: deadOwnerId}),
+      TaskModel.countDocuments({"lease.owner": deadOwnerId, status: "running"}),
+    ]);
+    if (heldOwners === 0 && heldTasks === 0) {
+      return handle;
+    }
+    if (DateTime.now() > deadline) {
+      throw new Error(`${ownerId} never took over the leases of ${deadOwnerId}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+};
+
 /** A `chart` tool whose first execution hangs until the test lets it go. */
 const hangingTool = (replay: HarnessReplayPolicy) => {
   const hung = gate();
@@ -211,7 +254,7 @@ describe("Agent turns across a crash", () => {
     await chart.started.promise;
     first.die();
 
-    const second = await openProcess({agent, model, ownerId: "process-2"});
+    const second = await takeOver({agent, deadOwnerId: "process-1", model, ownerId: "process-2"});
     const done = await second.harness.waitForTask(turn._id, {timeout: {seconds: 10}});
 
     expect(done.status).toBe("completed");
@@ -269,7 +312,7 @@ describe("Agent turns across a crash", () => {
     await chart.started.promise;
     first.die();
 
-    const second = await openProcess({agent, model, ownerId: "process-2"});
+    const second = await takeOver({agent, deadOwnerId: "process-1", model, ownerId: "process-2"});
     const done = await second.harness.waitForTask(turn._id, {timeout: {seconds: 10}});
 
     expect(done.status).toBe("completed");
@@ -323,7 +366,7 @@ describe("Agent turns across a crash", () => {
     }
     expect(toolsCommits).toBe(2);
 
-    const second = await openProcess({agent, model, ownerId: "process-2"});
+    const second = await takeOver({agent, deadOwnerId: "process-1", model, ownerId: "process-2"});
     const done = await second.harness.waitForTask(turn._id, {timeout: {seconds: 10}});
     expect(done.status).toBe("completed");
     expect(runs).toBe(1);
@@ -354,7 +397,7 @@ describe("Agent turns across a crash", () => {
     await started.promise;
     first.die();
 
-    const second = await openProcess({agent, model, ownerId: "process-2"});
+    const second = await takeOver({agent, deadOwnerId: "process-1", model, ownerId: "process-2"});
     const done = await second.harness.waitForTask(turn._id, {timeout: {seconds: 10}});
     expect(done.status).toBe("completed");
     expect(done.outcome?.result).toMatchObject({text: "Fresh answer."});

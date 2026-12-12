@@ -1,6 +1,7 @@
 import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
 import {z} from "@terreno/api";
 import type {LanguageModel} from "ai";
+import {DateTime} from "luxon";
 import mongoose from "mongoose";
 import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
 import {registerObsSpan} from "../observability/local/models/obsSpan";
@@ -24,6 +25,11 @@ import {registerHarnessOwner} from "./models/harnessOwner";
 import {registerHarnessTask} from "./models/harnessTask";
 
 setDefaultTimeout(30_000);
+
+// Long enough that no event-loop stall under suite load lapses a live process's lease: a lapsed
+// lease interrupts a replay-never tool mid-phase, which drops its handoff note. The crash test
+// lapses the dead process's leases with `lapseLeasesOf` instead of waiting them out.
+const LEASE_MS = 5000;
 
 const TaskModel = registerHarnessTask();
 const OwnerModel = registerHarnessOwner();
@@ -145,7 +151,7 @@ const openHarness = async ({
     registry: [agent],
     runner: new InProcessRunner({
       heartbeatInterval: {milliseconds: 50},
-      leaseDuration: {milliseconds: 400},
+      leaseDuration: {milliseconds: LEASE_MS},
       ...(ownerId ? {ownerId} : {}),
       pollInterval: {milliseconds: 20},
     }),
@@ -179,16 +185,51 @@ const resetEvents = async (conversationId: string) =>
 const turnTasks = async () =>
   TaskModel.find({name: AGENT_TURN_TASK_NAME}).sort({_id: 1, created: 1});
 
-/** Waits until `count` turn tasks exist and every one has finished. */
+/** Waits until `count` turn tasks exist and every one has finished; fails at once on a turn that did not complete. */
 const waitForTurns = async ({count}: {count: number}) => {
-  for (let i = 0; i < 1000; i++) {
+  const deadline = DateTime.now().plus({seconds: 20});
+  for (;;) {
     const tasks = await turnTasks();
+    const ended = tasks.find((task) => ["aborted", "failed"].includes(task.status));
+    if (ended) {
+      throw new Error(`turn ${ended._id} ended ${ended.status}: ${ended.outcome?.error ?? ""}`);
+    }
     if (tasks.length >= count && tasks.every((task) => task.status === "completed")) {
       return tasks;
     }
+    if (DateTime.now() > deadline) {
+      throw new Error(`timed out waiting for ${count} completed turns`);
+    }
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  throw new Error(`timed out waiting for ${count} completed turns`);
+};
+
+/**
+ * Lapses every lease `deadOwnerId` still holds, as if its lease had run out, until another
+ * process owns them. Repeats because a renewal already in flight when the process died can
+ * extend a lease again after it was lapsed.
+ */
+const lapseLeasesOf = async (deadOwnerId: string): Promise<void> => {
+  const deadline = DateTime.now().plus({seconds: 10});
+  for (;;) {
+    const lapsed = DateTime.now().minus({seconds: 1}).toJSDate();
+    await OwnerModel.updateMany({owner: deadOwnerId}, {$set: {expiresAt: lapsed}});
+    await TaskModel.updateMany(
+      {"lease.owner": deadOwnerId, status: "running"},
+      {$set: {"lease.expiresAt": lapsed}}
+    );
+    const [heldOwners, heldTasks] = await Promise.all([
+      OwnerModel.countDocuments({owner: deadOwnerId}),
+      TaskModel.countDocuments({"lease.owner": deadOwnerId, status: "running"}),
+    ]);
+    if (heldOwners === 0 && heldTasks === 0) {
+      return;
+    }
+    if (DateTime.now() > deadline) {
+      throw new Error(`No process took over the leases of ${deadOwnerId}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
 };
 
 const userTexts = async (conversationId: string): Promise<string[]> => {
@@ -512,6 +553,7 @@ describe("reset / handoff", () => {
     expect(hasDied).toBe(true);
 
     await openHarness({agent, mock, ownerId: "process-2"});
+    await lapseLeasesOf("process-1");
     await waitForTurns({count: 2});
 
     expect(await boundaries(conversation.id)).toHaveLength(1);

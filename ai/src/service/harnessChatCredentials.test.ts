@@ -11,6 +11,7 @@ import {
 import {logger, SyncApp, TerrenoApp} from "@terreno/api";
 import {APICallError, jsonSchema, type LanguageModel, type Tool, tool} from "ai";
 import type express from "express";
+import {DateTime} from "luxon";
 import mongoose from "mongoose";
 import type supertest from "supertest";
 
@@ -18,6 +19,7 @@ import {defineAgent, Harness, InProcessRunner} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
+import {registerHarnessOwner} from "../harness/models/harnessOwner";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {GptHistory} from "../models/gptHistory";
 import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
@@ -48,6 +50,11 @@ import {projectGptHistory} from "./gptProjection";
 import {toHarnessTools} from "./harnessChatTools";
 
 setDefaultTimeout(60_000);
+
+// Long enough that no event-loop stall under suite load lapses a live process's lease: a lapsed
+// lease re-runs a phase and consumes a scripted step twice. The crash test lapses the dead
+// process's leases with `lapseLeasesOf` instead of waiting them out.
+const LEASE_MS = 5000;
 
 const MODEL_REF = {modelId: "scripted-model", provider: "mock-provider"};
 const KEY_ONE = "key-one-secret";
@@ -139,7 +146,7 @@ const openProcess = async ({
     registry: [CHAT_AGENT],
     runner: new InProcessRunner({
       heartbeatInterval: {milliseconds: 50},
-      leaseDuration: {milliseconds: 300},
+      leaseDuration: {milliseconds: LEASE_MS},
       ownerId,
       pollInterval: {milliseconds: 20},
     }),
@@ -203,6 +210,29 @@ const waitFor = async (predicate: () => Promise<boolean> | boolean, label: strin
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   throw new Error(`Timed out waiting for ${label}`);
+};
+
+/**
+ * Lapses every lease `deadOwnerId` still holds, as if its lease had run out, until another
+ * process owns them. Repeats because a renewal already in flight when the process died can
+ * extend a lease again after it was lapsed.
+ */
+const lapseLeasesOf = async (deadOwnerId: string): Promise<void> => {
+  const OwnerModel = registerHarnessOwner();
+  const TaskModel = registerHarnessTask();
+  await waitFor(async () => {
+    const lapsed = DateTime.now().minus({seconds: 1}).toJSDate();
+    await OwnerModel.updateMany({owner: deadOwnerId}, {$set: {expiresAt: lapsed}});
+    await TaskModel.updateMany(
+      {"lease.owner": deadOwnerId, status: "running"},
+      {$set: {"lease.expiresAt": lapsed}}
+    );
+    const [heldOwners, heldTasks] = await Promise.all([
+      OwnerModel.countDocuments({owner: deadOwnerId}),
+      TaskModel.countDocuments({"lease.owner": deadOwnerId, status: "running"}),
+    ]);
+    return heldOwners === 0 && heldTasks === 0;
+  }, `another process to take over the leases of ${deadOwnerId}`);
 };
 
 describe("per-request API keys on the durable engine", () => {
@@ -270,6 +300,7 @@ describe("per-request API keys on the durable engine", () => {
       buildApp({harness: processB.harness, model: modelB}),
       "notAdmin"
     );
+    await lapseLeasesOf("keys-a");
 
     const resumed = await read(agentB.get(`/gpt/histories/${historyId}/stream`));
 
@@ -476,6 +507,21 @@ describe("per-request API keys on the durable engine", () => {
         .set("x-ai-api-key", KEY_TWO)
         .send({historyId, interrupt: true, prompt: "now"})
     );
+    // Hold the tool until the Send now has stopped the running turn: released earlier, the turn
+    // would go on to answer with the Send now's step before the Send now is even accepted.
+    await waitFor(async () => {
+      const conversation = await registerHarnessConversation().collection.findOne({});
+      const stopped = (conversation?.queued ?? []).find(
+        (entry: {stopTurnTaskId?: string}) => entry.stopTurnTaskId
+      )?.stopTurnTaskId;
+      return Boolean(
+        stopped &&
+          (await registerHarnessTask().exists({
+            _id: stopped,
+            "abortRequested.at": {$exists: true},
+          }))
+      );
+    }, "the Send now to stop the running turn");
     release();
     const [, queuedFrames] = await Promise.all([first, queued, sendNow]);
 

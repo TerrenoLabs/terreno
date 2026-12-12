@@ -9,6 +9,7 @@ import {defineAgent, defineTool, Harness, InProcessRunner} from "../harness/harn
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
+import {registerHarnessOwner} from "../harness/models/harnessOwner";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {GptHistory} from "../models/gptHistory";
 import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
@@ -42,6 +43,11 @@ import {interruptConversation} from "./harnessChatControl";
 import type {TurnEventPayload} from "./harnessTurnFrames";
 
 setDefaultTimeout(30_000);
+
+// Long enough that no event-loop stall under suite load lapses a live process's lease: a lapsed
+// lease re-runs a phase and consumes a scripted step twice. The recovery test lapses the dead
+// process's leases with `lapseLeasesOf` instead of waiting them out.
+const LEASE_MS = 5000;
 
 const MODEL_REF = {modelId: "scripted-model", provider: "mock-provider"};
 const INVALID_BLOCKS = "Hello durable world";
@@ -86,7 +92,7 @@ const openHarness = async ({
     registry: [CHAT_AGENT, ONE_STEP_AGENT],
     runner: new InProcessRunner({
       heartbeatInterval: {milliseconds: 50},
-      leaseDuration: {milliseconds: 300},
+      leaseDuration: {milliseconds: LEASE_MS},
       pollInterval: {milliseconds: 20},
       ...(ownerId ? {ownerId} : {}),
     }),
@@ -158,6 +164,29 @@ const waitFor = async <T>(
     }
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
+};
+
+/**
+ * Lapses every lease `deadOwnerId` still holds, as if its lease had run out, until another
+ * process owns them. Repeats because a renewal already in flight when the process died can
+ * extend a lease again after it was lapsed.
+ */
+const lapseLeasesOf = async (deadOwnerId: string): Promise<void> => {
+  const OwnerModel = registerHarnessOwner();
+  const TaskModel = registerHarnessTask();
+  await waitFor(async () => {
+    const lapsed = DateTime.now().minus({seconds: 1}).toJSDate();
+    await OwnerModel.updateMany({owner: deadOwnerId}, {$set: {expiresAt: lapsed}});
+    await TaskModel.updateMany(
+      {"lease.owner": deadOwnerId, status: "running"},
+      {$set: {"lease.expiresAt": lapsed}}
+    );
+    const [heldOwners, heldTasks] = await Promise.all([
+      OwnerModel.countDocuments({owner: deadOwnerId}),
+      TaskModel.countDocuments({"lease.owner": deadOwnerId, status: "running"}),
+    ]);
+    return heldOwners === 0 && heldTasks === 0 ? true : undefined;
+  }, `another process to take over the leases of ${deadOwnerId}`);
 };
 
 describe("a chat turn finalizes itself inside the durable turn", () => {
@@ -528,7 +557,7 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
     registerRoutes({harness, model, uiBlocks: true});
     const {conversationId, historyId} = await createChat(harness);
     const first = await submitUnread({conversationId, harness, prompt: "one"});
-    await harness.waitForTask(first);
+    expect((await harness.waitForTask(first)).status).toBe("completed");
     // A stray raw copy of the reply on the first turn's row must stay untouched by the second.
     const before = await GptHistory.findById(historyId).lean();
     const firstIndex = (before?.prompts ?? []).findIndex((row) => row.streamId === first);
@@ -538,7 +567,7 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
     );
 
     const second = await submitUnread({conversationId, harness, prompt: "two"});
-    await harness.waitForTask(second);
+    expect((await harness.waitForTask(second)).status).toBe("completed");
 
     const rows = (await GptHistory.findById(historyId).lean())?.prompts ?? [];
     expect(rows.find((row) => row.streamId === first)?.text).toBe(INVALID_BLOCKS);
@@ -571,6 +600,7 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
     const modelB = createScriptedModel({steps: [textStep(INVALID_BLOCKS)]});
     const harnessB = await openHarness({model: modelB, ownerId: "finalize-owner-b"});
     registerRoutes({harness: harnessB, model: modelB, uiBlocks: true});
+    await lapseLeasesOf("finalize-owner-a");
 
     const task = await harnessB.waitForTask(turnTaskId);
     expect(task.status).toBe("completed");

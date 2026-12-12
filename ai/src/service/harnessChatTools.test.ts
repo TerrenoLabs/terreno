@@ -12,12 +12,14 @@ import {
 import {logger, SyncApp, TerrenoApp, z} from "@terreno/api";
 import {jsonSchema, type LanguageModel, type Tool, tool} from "ai";
 import type express from "express";
+import {DateTime} from "luxon";
 import mongoose from "mongoose";
 import {AGENT_TOOL_TASK_NAME, AGENT_TURN_TASK_NAME} from "../harness/agentTaskNames";
 import {keepAttachmentInPieces} from "../harness/attachmentPieces";
 import {defineAgent, defineTool, Harness, InProcessRunner} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
+import {registerHarnessOwner} from "../harness/models/harnessOwner";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {turnRequestId} from "../harness/turnRequests";
 import {FileAttachment} from "../models/fileAttachment";
@@ -60,9 +62,10 @@ import {registerHarnessChatTools, toHarnessTools} from "./harnessChatTools";
 setDefaultTimeout(30_000);
 
 const MODEL_REF = {modelId: "scripted-model", provider: "mock-provider"};
-const LEASE_MS = 300;
-// Single-process tests use a long lease so a loaded machine cannot expire it mid-turn.
-const LONG_LEASE_MS = 5000;
+// Long enough that no event-loop stall under suite load lapses a live process's lease: a lapsed
+// lease re-runs a phase and consumes a scripted step twice. Crash tests lapse the dead process's
+// leases with `lapseLeasesOf` instead of waiting them out.
+const LEASE_MS = 5000;
 const HEARTBEAT_MS = 50;
 const NO_ARGS = jsonSchema<Record<string, never>>({properties: {}, type: "object"});
 
@@ -152,11 +155,9 @@ const gates: Gate[] = [];
 const openProcess = async ({
   model,
   ownerId = "process-1",
-  leaseMs = LONG_LEASE_MS,
 }: {
   model: ScriptedModel;
   ownerId?: string;
-  leaseMs?: number;
 }): Promise<ProcessHandle> => {
   let isDead = false;
   const harness = await Harness.open({
@@ -165,7 +166,7 @@ const openProcess = async ({
     registry: [CHAT_AGENT],
     runner: new InProcessRunner({
       heartbeatInterval: {milliseconds: HEARTBEAT_MS},
-      leaseDuration: {milliseconds: leaseMs},
+      leaseDuration: {milliseconds: LEASE_MS},
       ownerId,
       pollInterval: {milliseconds: 20},
     }),
@@ -180,6 +181,36 @@ const openProcess = async ({
   processes.push(handle);
   await harness.start();
   return handle;
+};
+
+/**
+ * Lapses every lease `deadOwnerId` still holds, as if its lease had run out, until another
+ * process owns them. Repeats because a renewal already in flight when the process died can
+ * extend a lease again after it was lapsed.
+ */
+const lapseLeasesOf = async (deadOwnerId: string): Promise<void> => {
+  const OwnerModel = registerHarnessOwner();
+  const TaskModel = registerHarnessTask();
+  const deadline = DateTime.now().plus({seconds: 10});
+  for (;;) {
+    const lapsed = DateTime.now().minus({seconds: 1}).toJSDate();
+    await OwnerModel.updateMany({owner: deadOwnerId}, {$set: {expiresAt: lapsed}});
+    await TaskModel.updateMany(
+      {"lease.owner": deadOwnerId, status: "running"},
+      {$set: {"lease.expiresAt": lapsed}}
+    );
+    const [heldOwners, heldTasks] = await Promise.all([
+      OwnerModel.countDocuments({owner: deadOwnerId}),
+      TaskModel.countDocuments({"lease.owner": deadOwnerId, status: "running"}),
+    ]);
+    if (heldOwners === 0 && heldTasks === 0) {
+      return;
+    }
+    if (DateTime.now() > deadline) {
+      throw new Error(`No process took over the leases of ${deadOwnerId}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
 };
 
 const buildApp = ({
@@ -525,7 +556,7 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
         textStep("Please verify the chart"),
       ],
     });
-    const first = await openProcess({leaseMs: LEASE_MS, model, ownerId: "process-1"});
+    const first = await openProcess({model, ownerId: "process-1"});
     const hung = gate();
     gates.push(hung);
     const started = gate();
@@ -548,8 +579,9 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
     // Settles early when the turn ends without running the tool, so a missing tool fails the asserts.
     await Promise.race([started.promise, pending]);
     first.die();
-    const second = await openProcess({leaseMs: LEASE_MS, model, ownerId: "process-2"});
+    const second = await openProcess({model, ownerId: "process-2"});
     buildApp({harness: second.harness, model, tools: {writeChart}});
+    await lapseLeasesOf("process-1");
 
     const streamed = await pending;
 
@@ -686,7 +718,7 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
         textStep("You are the owner"),
       ],
     });
-    const first = await openProcess({leaseMs: LEASE_MS, model, ownerId: "process-1"});
+    const first = await openProcess({model, ownerId: "process-1"});
     const hung = gate();
     gates.push(hung);
     const started = gate();
@@ -715,8 +747,9 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
     // Settles early when the turn ends without running the tool, so a missing tool fails the asserts.
     await Promise.race([started.promise, pending]);
     first.die();
-    const second = await openProcess({leaseMs: LEASE_MS, model, ownerId: "process-2"});
+    const second = await openProcess({model, ownerId: "process-2"});
     buildApp({createConversationTools, harness: second.harness, model} as never);
+    await lapseLeasesOf("process-1");
 
     const streamed = await pending;
 

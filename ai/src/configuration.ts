@@ -1,4 +1,4 @@
-import type express from "express";
+import type {HookContext} from "@terreno/api";
 import mongoose from "mongoose";
 
 /**
@@ -34,7 +34,7 @@ interface ConfigurationReader {
 export const configurationPromptGetter = (
   model: ConfigurationReader,
   path: string
-): ((args: {req: express.Request}) => Promise<string | undefined>) => {
+): ((args: {req: HookContext}) => Promise<string | undefined>) => {
   return async (): Promise<string | undefined> => {
     const value = await model.getConfig(path);
     if (typeof value !== "string" || !value.trim()) {

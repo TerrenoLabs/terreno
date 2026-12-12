@@ -33,7 +33,8 @@ import {
 import {DateTime} from "luxon";
 import {z} from "zod";
 
-import {type HasSetPassword, setPasswordForUser, type TerrenoUserModel} from "./auth";
+import type {TerrenoUserModel} from "./auth";
+import {type HasSetPassword, setPasswordForUser} from "./authGuards";
 import {logger} from "./logger";
 import {findOneOrNoneFor} from "./plugins";
 

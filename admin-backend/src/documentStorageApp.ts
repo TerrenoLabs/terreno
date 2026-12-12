@@ -1,18 +1,24 @@
-import {pipeline} from "node:stream/promises";
 import {Storage} from "@google-cloud/storage";
 import {
   type AdminContribution,
   APIError,
-  asyncHandler,
-  authenticateMiddleware,
   createRouteRateLimitMiddleware,
+  defineRoutes,
+  file,
   logger,
+  multipart,
+  Permissions,
+  type RouteDef,
+  type RouteHandlerContext,
   type RouteRateLimitOptions,
+  type RouteSpec,
+  type RouteTable,
+  reply,
   type TerrenoPlugin,
+  toExpress,
 } from "@terreno/api";
 import type express from "express";
 import {DateTime} from "luxon";
-import multer from "multer";
 
 import {assertFileUploadsEnabled, type FileUploadsEnabled} from "./fileUploadsGate";
 
@@ -58,20 +64,6 @@ export interface DocumentListResponse {
   prefix: string;
 }
 
-// Express 5 wildcard route params (e.g. `*filepath`) come through as string[]
-// when the URL has one or more path segments. Older signatures (and manual
-// calls) may still provide a string. Normalize both shapes to a single
-// forward-slash separated path.
-const normalizePathParam = (value: unknown): string => {
-  if (Array.isArray(value)) {
-    return value.filter((segment): segment is string => typeof segment === "string").join("/");
-  }
-  if (typeof value === "string") {
-    return value;
-  }
-  return "";
-};
-
 const DEFAULT_ALLOWED_MIME_TYPES = new Set([
   "image/jpeg",
   "image/png",
@@ -90,14 +82,31 @@ const DEFAULT_ALLOWED_MIME_TYPES = new Set([
 
 const DEFAULT_MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
-const isAdmin = (req: express.Request): boolean => {
-  const user = req.user as {admin?: boolean} | undefined;
-  return user?.admin === true;
+type CallerUser = RouteHandlerContext<unknown, unknown>["user"];
+
+const isAdmin = (user: CallerUser): boolean => {
+  return (user as {admin?: boolean} | undefined)?.admin === true;
 };
 
-const userIdOf = (req: express.Request): string | undefined => {
-  const user = req.user as {_id?: unknown; id?: string} | undefined;
-  return user?.id ?? (user?._id != null ? String(user._id) : undefined);
+const userIdOf = (user: CallerUser): string | undefined => {
+  const caller = user as {_id?: unknown; id?: string} | undefined;
+  return caller?.id ?? (caller?._id != null ? String(caller._id) : undefined);
+};
+
+/** Form fields and part boundaries add a little to the file's own size. */
+const UPLOAD_OVERHEAD_BYTES = 64 * 1024;
+
+const reply200 = (body: unknown) => reply(200, body);
+
+/** The Express request under `toExpress`; a minimal stand-in under `toFetch`. */
+const requestOf = (ctx: RouteHandlerContext<unknown, unknown>): express.Request => {
+  return (ctx.raw?.req ?? {
+    body: ctx.body,
+    headers: ctx.headers,
+    params: ctx.params,
+    query: ctx.query,
+    user: ctx.user,
+  }) as unknown as express.Request;
 };
 
 // GCS prefixes are directories. A value without a trailing slash would glue the next
@@ -151,12 +160,12 @@ export class DocumentStorageApp implements TerrenoPlugin {
   }
 
   // Admins see the whole configured prefix; other users only their own folder.
-  private prefixFor(req: express.Request): string {
+  private prefixFor(user: CallerUser): string {
     const base = withTrailingSlash(this.options.folderPrefix);
-    if (isAdmin(req)) {
+    if (isAdmin(user)) {
       return base;
     }
-    const userId = userIdOf(req);
+    const userId = userIdOf(user);
     if (!userId) {
       throw new APIError({status: 401, title: "Authentication required"});
     }
@@ -170,259 +179,240 @@ export class DocumentStorageApp implements TerrenoPlugin {
     return DEFAULT_ALLOWED_MIME_TYPES;
   }
 
-  register(app: express.Application): void {
-    const basePath = this.options.basePath ?? "/documents";
+  private isOpenToUsers(): boolean {
+    return this.options.access === "authenticated";
+  }
+
+  private uploadSpec(): RouteSpec {
     const maxFileSize = this.options.maxFileSize ?? DEFAULT_MAX_FILE_SIZE;
-
     const allowedMimeTypes = this.allowedMimeTypes;
-
-    const upload = multer({
-      fileFilter: (_req, file, cb) => {
-        if (allowedMimeTypes.has(file.mimetype)) {
-          cb(null, true);
-        } else {
-          cb(
-            new APIError({
-              detail: `File type ${file.mimetype} is not allowed`,
-              disableExternalErrorTracking: true,
-              status: 400,
-              title: "File type not allowed",
-            })
-          );
-        }
-      },
-      limits: {fileSize: maxFileSize},
-      storage: multer.memoryStorage(),
-    });
-
-    const isOpenToUsers = this.options.access === "authenticated";
-    const accessGuard = [
-      authenticateMiddleware(),
-      (req: express.Request, _res: express.Response, next: express.NextFunction) => {
-        if (!isOpenToUsers && !isAdmin(req)) {
-          throw new APIError({status: 403, title: "Admin access required"});
-        }
-        next();
-      },
-    ];
-    const uploadRateLimit: express.RequestHandler[] = this.options.uploadRateLimit
-      ? [
-          createRouteRateLimitMiddleware({
-            ...this.options.uploadRateLimit,
-            name: `documents-upload:${basePath}`,
-          }) as express.RequestHandler,
-        ]
-      : [];
-
-    // GET basePath/ — List files and folders
-    app.get(
-      `${basePath}/`,
-      ...accessGuard,
-      asyncHandler(async (req: express.Request, res: express.Response) => {
-        const queryPrefix = (req.query.prefix as string) ?? "";
-        const rootPrefix = this.prefixFor(req);
-        const fullPrefix = `${rootPrefix}${queryPrefix}`;
-
-        let files: ListedStorageFile[];
-        let prefixes: string[] = [];
-        try {
-          const listed = await this.bucket.getFiles({
-            delimiter: "/",
-            prefix: fullPrefix,
-          });
-          files = listed[0];
-          prefixes = (listed[2] as {prefixes?: string[]} | undefined)?.prefixes ?? [];
-        } catch (error) {
-          if (!isMissingBucket(error)) {
-            throw error;
-          }
-          logger.warn("Document storage bucket does not exist; returning an empty list");
-          const empty: DocumentListResponse = {files: [], folders: [], prefix: queryPrefix};
-          return res.json(empty);
-        }
-
-        const documentFiles: DocumentFile[] = files
-          .filter((file) => file.name !== fullPrefix)
-          .map((file) => ({
-            contentType: file.metadata.contentType as string | undefined,
-            fullPath: file.name.slice(rootPrefix.length),
-            isFolder: false,
-            name: file.name.split("/").filter(Boolean).pop() ?? file.name,
-            size: Number(file.metadata.size ?? 0),
-            updated: file.metadata.updated as string,
-          }));
-
-        const folders = prefixes.map((p) => {
-          const relative = p.slice(rootPrefix.length);
-          return relative;
-        });
-
-        const response: DocumentListResponse = {
-          files: documentFiles,
-          folders,
-          prefix: queryPrefix,
-        };
-
-        return res.json(response);
-      })
-    );
-
-    // POST basePath/ — Upload a file
-    app.post(
-      `${basePath}/`,
-      ...accessGuard,
-      ...uploadRateLimit,
-      upload.single("file") as unknown as express.RequestHandler,
-      asyncHandler(async (req: express.Request, res: express.Response) => {
-        await assertFileUploadsEnabled(req, this.options.fileUploadsEnabled);
-        const file = (req as unknown as {file?: Express.Multer.File}).file;
-        if (!file) {
+    return {
+      // Form fields and boundaries add a little to the file's own size. A request that is not
+      // multipart reaches the handler, which answers "No file provided".
+      body: multipart({maxBytes: maxFileSize + UPLOAD_OVERHEAD_BYTES, optional: true}),
+      handler: async (ctx: RouteHandlerContext<unknown, unknown>) => {
+        await assertFileUploadsEnabled(requestOf(ctx), this.options.fileUploadsEnabled);
+        const found = ctx.files.find((entry) => entry.field === "file");
+        if (!found) {
           throw new APIError({status: 400, title: "No file provided"});
         }
-
-        const targetPrefix = (req.body.prefix as string) ?? "";
-        const sanitizedFilename = file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");
-        const gcsPath = `${this.prefixFor(req)}${targetPrefix}${sanitizedFilename}`;
-
-        const gcsFile = this.bucket.file(gcsPath);
-        await gcsFile.save(file.buffer, {
-          contentType: file.mimetype,
-        });
-
+        // A web `File` may carry parameters such as `;charset=utf-8`; the allowlist is by type.
+        const upload = {
+          file: found.file,
+          name: found.name,
+          size: found.size,
+          type: found.type.split(";")[0].trim().toLowerCase(),
+        };
+        if (!allowedMimeTypes.has(upload.type)) {
+          throw new APIError({
+            detail: `File type ${upload.type} is not allowed`,
+            disableExternalErrorTracking: true,
+            status: 400,
+            title: "File type not allowed",
+          });
+        }
+        if (upload.size > maxFileSize) {
+          throw new APIError({status: 413, title: "Upload too large"});
+        }
+        const targetPrefix = (ctx.body as {prefix?: string}).prefix ?? "";
+        const sanitizedFilename = upload.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+        const gcsPath = `${this.prefixFor(ctx.user)}${targetPrefix}${sanitizedFilename}`;
+        const data = Buffer.from(await upload.file.arrayBuffer());
+        await this.bucket.file(gcsPath).save(data, {contentType: upload.type});
         const documentFile: DocumentFile = {
-          contentType: file.mimetype,
+          contentType: upload.type,
           fullPath: `${targetPrefix}${sanitizedFilename}`,
           isFolder: false,
           name: sanitizedFilename,
-          size: file.buffer.length,
+          size: data.length,
           updated: DateTime.now().toISO(),
         };
+        return reply200(documentFile);
+      },
+      permissions: this.permissions(),
+    };
+  }
 
-        return res.json(documentFile);
-      })
-    );
+  private permissions() {
+    return this.isOpenToUsers() ? [Permissions.IsAuthenticated] : [Permissions.IsAdmin];
+  }
 
-    // GET basePath/download/* — Stream file download
-    app.get(
-      `${basePath}/download/*filepath`,
-      ...accessGuard,
-      asyncHandler(async (req: express.Request, res: express.Response) => {
-        const filePath = normalizePathParam(req.params.filepath);
-        if (!filePath) {
-          throw new APIError({status: 400, title: "File path is required"});
-        }
-
-        const gcsPath = `${this.prefixFor(req)}${filePath}`;
-        const gcsFile = this.bucket.file(gcsPath);
-
-        let metadata: Record<string, unknown>;
-        try {
-          const [meta] = await gcsFile.getMetadata();
-          metadata = meta as Record<string, unknown>;
-        } catch (err: unknown) {
-          const storageErr = err as {
-            code?: number;
-            status?: number;
-          };
-          if (storageErr?.code === 404) {
-            throw new APIError({
-              disableExternalErrorTracking: true,
-              status: 404,
-              title: "File not found",
-            });
+  /** The documents routes as a fetch-core route table, served by `toFetch` and `toExpress`. */
+  fetchRoutes(): RouteTable {
+    const basePath = this.options.basePath ?? "/documents";
+    const permissions = this.permissions();
+    const main = defineRoutes(basePath, {
+      "GET /": {
+        handler: async (ctx: RouteHandlerContext<unknown, unknown>) => {
+          const queryPrefix = (ctx.query as {prefix?: string} | undefined)?.prefix ?? "";
+          return reply200(await this.list(ctx.user, queryPrefix));
+        },
+        permissions,
+      },
+      "GET /download/*": {
+        handler: async (ctx: RouteHandlerContext<unknown, unknown>) => {
+          const filePath = ctx.params.wildcard;
+          if (!filePath) {
+            throw new APIError({status: 400, title: "File path is required"});
           }
-          logger.error("Document download metadata failed", {
-            status: storageErr?.code ?? storageErr?.status,
-          });
-          throw new APIError({
-            status: 500,
-            title: "Failed to access file",
-          });
-        }
-
-        const contentType =
-          (metadata.contentType as string | undefined) ?? "application/octet-stream";
-        const filename = filePath.split("/").filter(Boolean).pop() ?? "download";
-
-        res.setHeader("Content-Type", contentType);
-        res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-        if (metadata.size) {
-          res.setHeader("Content-Length", String(metadata.size));
-        }
-
-        try {
-          await pipeline(gcsFile.createReadStream(), res);
-        } catch (err: unknown) {
-          const pipelineErr = err as {code?: number};
-          logger.error("Document download stream failed", {
-            status: pipelineErr?.code,
-          });
-          if (!res.headersSent) {
-            throw new APIError({
-              status: 500,
-              title: "Failed to stream file",
-            });
+          return this.download({filePath, user: ctx.user});
+        },
+        permissions,
+      },
+      "POST /": this.uploadSpec(),
+      "POST /folder": {
+        handler: async (ctx: RouteHandlerContext<unknown, unknown>) => {
+          const {folderName, prefix} = (ctx.body ?? {}) as {folderName?: string; prefix?: string};
+          if (!folderName) {
+            throw new APIError({status: 400, title: "Folder name is required"});
           }
+          const sanitizedName = folderName.replace(/[^a-zA-Z0-9._-]/g, "_");
+          const targetPrefix = prefix ?? "";
+          const gcsPath = `${this.prefixFor(ctx.user)}${targetPrefix}${sanitizedName}/`;
+          await this.bucket.file(gcsPath).save(Buffer.alloc(0), {
+            contentType: "application/x-directory",
+          });
+          return reply200({folder: `${targetPrefix}${sanitizedName}/`});
+        },
+        permissions,
+      },
+    });
+    // Keyed objects get re-sorted by the formatter, so the order that matters is built here: the
+    // folder route must come before the `/*` file route or it would never match.
+    const deletes = defineRoutes(basePath, {
+      "DELETE /folder/*": {
+        handler: async (ctx: RouteHandlerContext<unknown, unknown>) => {
+          const folderPath = ctx.params.wildcard;
+          if (!folderPath) {
+            throw new APIError({status: 400, title: "Folder path is required"});
+          }
+          const [files] = await this.bucket.getFiles({
+            prefix: `${this.prefixFor(ctx.user)}${folderPath}`,
+          });
+          await Promise.all(files.map((f) => f.delete({ignoreNotFound: true})));
+          return reply200({success: true});
+        },
+        permissions,
+      },
+    });
+    const fileDeletes = defineRoutes(basePath, {
+      "DELETE /*": {
+        handler: async (ctx: RouteHandlerContext<unknown, unknown>) => {
+          const filePath = ctx.params.wildcard;
+          if (!filePath) {
+            throw new APIError({status: 400, title: "File path is required"});
+          }
+          await this.bucket
+            .file(`${this.prefixFor(ctx.user)}${filePath}`)
+            .delete({ignoreNotFound: true});
+          return reply200({success: true});
+        },
+        permissions,
+      },
+    });
+    return {routes: [...main.routes, ...deletes.routes, ...fileDeletes.routes]};
+  }
+
+  register(app: express.Application): void {
+    const basePath = this.options.basePath ?? "/documents";
+    const {routes} = this.fetchRoutes();
+    const {uploadRateLimit} = this.options;
+    if (!uploadRateLimit) {
+      app.use(toExpress({routes}, {forwardErrors: true}));
+      return;
+    }
+    // The per-route limit is Express-only (the fetch stack applies the app-level limit), so the
+    // upload route gets its own mount with the limiter in front of it.
+    const isUpload = (route: RouteDef): boolean =>
+      route.method === "POST" && route.path === `${basePath.replace(/\/$/, "")}/`;
+    const limiter = createRouteRateLimitMiddleware({
+      ...uploadRateLimit,
+      name: `documents-upload:${basePath}`,
+    }) as express.RequestHandler;
+    app.use(toExpress({routes: routes.filter(isUpload)}, {before: [limiter], forwardErrors: true}));
+    app.use(toExpress({routes: routes.filter((route) => !isUpload(route))}, {forwardErrors: true}));
+  }
+
+  private async list(user: RouteHandlerContext<unknown, unknown>["user"], queryPrefix: string) {
+    const rootPrefix = this.prefixFor(user);
+    const fullPrefix = `${rootPrefix}${queryPrefix}`;
+    let files: ListedStorageFile[];
+    let prefixes: string[] = [];
+    try {
+      const listed = await this.bucket.getFiles({delimiter: "/", prefix: fullPrefix});
+      files = listed[0];
+      prefixes = (listed[2] as {prefixes?: string[]} | undefined)?.prefixes ?? [];
+    } catch (error) {
+      if (!isMissingBucket(error)) {
+        throw error;
+      }
+      logger.warn("Document storage bucket does not exist; returning an empty list");
+      const empty: DocumentListResponse = {files: [], folders: [], prefix: queryPrefix};
+      return empty;
+    }
+    const documentFiles: DocumentFile[] = files
+      .filter((entry) => entry.name !== fullPrefix)
+      .map((entry) => ({
+        contentType: entry.metadata.contentType as string | undefined,
+        fullPath: entry.name.slice(rootPrefix.length),
+        isFolder: false,
+        name: entry.name.split("/").filter(Boolean).pop() ?? entry.name,
+        size: Number(entry.metadata.size ?? 0),
+        updated: entry.metadata.updated as string,
+      }));
+    const response: DocumentListResponse = {
+      files: documentFiles,
+      folders: prefixes.map((p) => p.slice(rootPrefix.length)),
+      prefix: queryPrefix,
+    };
+    return response;
+  }
+
+  private async download({
+    filePath,
+    user,
+  }: {
+    filePath: string;
+    user: RouteHandlerContext<unknown, unknown>["user"];
+  }) {
+    const gcsFile = this.bucket.file(`${this.prefixFor(user)}${filePath}`);
+    let metadata: Record<string, unknown>;
+    try {
+      const [meta] = await gcsFile.getMetadata();
+      metadata = meta as Record<string, unknown>;
+    } catch (err: unknown) {
+      const storageErr = err as {code?: number; status?: number};
+      if (storageErr?.code === 404) {
+        throw new APIError({
+          disableExternalErrorTracking: true,
+          status: 404,
+          title: "File not found",
+        });
+      }
+      logger.error("Document download metadata failed", {
+        status: storageErr?.code ?? storageErr?.status,
+      });
+      throw new APIError({status: 500, title: "Failed to access file"});
+    }
+    const contentType = (metadata.contentType as string | undefined) ?? "application/octet-stream";
+    const filename = filePath.split("/").filter(Boolean).pop() ?? "download";
+    const headers: Record<string, string> = {
+      "content-disposition": `attachment; filename="${filename}"`,
+    };
+    if (metadata.size) {
+      headers["content-length"] = String(metadata.size);
+    }
+    // Stream the object to the client instead of holding the whole file in memory.
+    const stream = async function* (): AsyncGenerator<Uint8Array> {
+      try {
+        for await (const chunk of gcsFile.createReadStream()) {
+          yield Buffer.from(chunk);
         }
-      })
-    );
-
-    // POST basePath/folder — Create a folder
-    app.post(
-      `${basePath}/folder`,
-      ...accessGuard,
-      asyncHandler(async (req: express.Request, res: express.Response) => {
-        const {folderName, prefix} = req.body as {folderName?: string; prefix?: string};
-        if (!folderName) {
-          throw new APIError({status: 400, title: "Folder name is required"});
-        }
-
-        const sanitizedName = folderName.replace(/[^a-zA-Z0-9._-]/g, "_");
-        const targetPrefix = prefix ?? "";
-        const gcsPath = `${this.prefixFor(req)}${targetPrefix}${sanitizedName}/`;
-
-        const gcsFile = this.bucket.file(gcsPath);
-        await gcsFile.save(Buffer.alloc(0), {contentType: "application/x-directory"});
-
-        return res.json({folder: `${targetPrefix}${sanitizedName}/`});
-      })
-    );
-
-    // DELETE basePath/folder/* — Delete a folder and all its contents
-    app.delete(
-      `${basePath}/folder/*folderpath`,
-      ...accessGuard,
-      asyncHandler(async (req: express.Request, res: express.Response) => {
-        const folderPath = normalizePathParam(req.params.folderpath);
-        if (!folderPath) {
-          throw new APIError({status: 400, title: "Folder path is required"});
-        }
-
-        const gcsPrefix = `${this.prefixFor(req)}${folderPath}`;
-        const [files] = await this.bucket.getFiles({prefix: gcsPrefix});
-        await Promise.all(files.map((f) => f.delete({ignoreNotFound: true})));
-
-        return res.json({success: true});
-      })
-    );
-
-    // DELETE basePath/* — Delete a file
-    app.delete(
-      `${basePath}/*filepath`,
-      ...accessGuard,
-      asyncHandler(async (req: express.Request, res: express.Response) => {
-        const filePath = normalizePathParam(req.params.filepath);
-        if (!filePath) {
-          throw new APIError({status: 400, title: "File path is required"});
-        }
-
-        const gcsPath = `${this.prefixFor(req)}${filePath}`;
-        const gcsFile = this.bucket.file(gcsPath);
-
-        await gcsFile.delete({ignoreNotFound: true});
-
-        return res.json({success: true});
-      })
-    );
+      } catch (err: unknown) {
+        logger.error("Document download stream failed", {status: (err as {code?: number})?.code});
+        throw new APIError({status: 500, title: "Failed to stream file"});
+      }
+    };
+    return file({body: stream(), contentType, filename, headers});
   }
 }

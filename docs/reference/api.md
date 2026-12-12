@@ -37,7 +37,7 @@ REST API framework built on Express and Mongoose. Provides modelRouter (CRUD end
 - Logging: `logger`, `createScopedLogger`, `createFeatureFlaggedLogger`, `setupLogging`, `formatLogContextSuffix`
 - Error tracking: `initErrorTracking`, `redactSensitiveEvent`, also on `@terreno/api/sentry` (see [Track errors with Sentry or GlitchTip](../how-to/error-tracking.md))
 - Correlation: `runWithRequestContext`, `getCurrentLogContext`, `requestContextMiddleware`, `REQUEST_CONTEXT_ATTRIBUTE_NAMES`
-- `createOpenApiBuilder`
+- `createOpenApiBuilder`, `defaultOpenApiErrorResponses` (the 400, 401, 403, 404, and 405 responses every generated route documents; spread into a hand-written operation's `responses`)
 - Seeds: `runSeeds`, `runSeedCli`, `seedBetterAuthUser`
 - Migrations: `assertMigrationsAllowed`, `runMigrations`, `runDownMigrations`, `checkMigrationFiles`, `resolveMigrationDir`, `exerciseReversibleMigrations`, `MIGRATIONS_COLLECTION` (`terreno-migrate` bin)
 - `githubUserPlugin`, `setupGitHubAuth`, `addGitHubAuthRoutes`
@@ -214,6 +214,8 @@ new TerrenoApp({
 | `limits.apiMax` | 600 / 15 min | modelRouter and other HTTP |
 | `trustProxy` | `false` | Express `trust proxy`. Use `1` on Cloud Run. Unauthenticated key is `req.ip` |
 
+Under `app.fetch` / `toFetch` the key is the socket address Bun passes as `fetch`'s second argument, or the `X-Forwarded-For` entry the `trustProxy` setting allows (a subnet string or list trusts a hop only when it is in those subnets, walking in from the socket). With no address at all, anonymous callers are not limited and one warning is logged, rather than sharing one bucket.
+
 Skip: `GET /health`, `/healthz`, `/openapi.json`, `/swagger` (trailing slashes and letter case ignored). 429 is `APIError` `code: "rate-limit-exceeded"` with `Retry-After` and `RateLimit` / `RateLimit-Policy`. JWT login/signup/refresh ignore a stale access token. Operator guide: [Rate limiting](../how-to/rate-limiting.md).
 
 #### Per-route limits
@@ -307,6 +309,28 @@ When `GCP_TASKS_AUDIT_QUEUE`, `AUDIT_TASKS_URL`, `GCP_PROJECT`, `GCP_LOCATION`, 
 
 `modelRouter("/path", Model, options)` writes one catalog record per route path. MCP and sync surfaces read that record; TerrenoApp calls `replaceCollectionOptions` once when access control is injected. Test helpers `clearMCPRegistry` and `clearSyncRegistry` clear the entire catalog.
 
+## Handler replies
+
+Action handlers may return a reply helper instead of a value. Import from `@terreno/api`.
+
+| Helper | Result |
+| --- | --- |
+| `reply(status, body?, headers?)` | JSON body with explicit status and headers |
+| `redirect(url, status = 302, headers?)` | `Location` redirect. `headers` are sent with it, for example `cache-control` |
+| `file({body, contentType, filename, headers?, status?})` | Download with `Content-Disposition: attachment`. `body` is bytes, a string, or an `AsyncIterable<Uint8Array>` sent chunk by chunk with no `Content-Length`. `headers` replace the defaults (`content-disposition: inline` shows a page or asset in place). `status` defaults to 200 |
+| `stream(iterable, {format})` | `"sse"`: `data: <json>\n\n` frames, `text/event-stream`. `"ndjson"`: one JSON line per value, `application/x-ndjson`. `"sse-raw"`: each yielded string is written as is, for a stream that owns its frame layout (`id:`, `event:`, comments). A failure while an Express stream runs is sent as a last `{error}` frame (not for `sse-raw`) |
+
+```typescript
+body: multipart({maxBytes: 5_000_000}),
+handler: async ({files, body}) => reply(201, {count: files.length}),
+```
+
+`multipart({maxBytes})` as an action `body` parses `multipart/form-data`: text fields land in
+`body`, uploaded files in `ctx.files` as `{field, file, name, size, type}`. A larger upload
+returns 413 with code `payload-too-large`. A request that is not multipart returns 400 with code
+`multipart-required`; pass `optional: true` to run the handler with no files instead. See
+[function handlers](../explanation/function-handlers.md).
+
 ## modelRouter actions
 
 Named GET/POST operations on a collection or document. Use these instead of `app.get` /
@@ -358,6 +382,11 @@ Action config supports `allowAnonymous: true` as a per-action override; it does 
 | `summary` / `description` / `tag` | OpenAPI metadata |
 | `mcp` | `{name, description?}` — also expose the action as an MCP tool named `name` |
 | `unwrapResponse` | REST only. Send the return value as the body instead of `{data: …}`; `undefined` sends an empty body |
+
+The handler context also carries `ctx.app`, the application the action runs on (`app.locals`,
+`app.get(...)`), the same handle `req.app` gave a hand-written route. Express passes the real
+Express app; `toFetch`, MCP, and direct calls (`registration.actions.<name>(...)`) pass a plain
+stub (`{get, locals: {}}`) with no Express behind it.
 
 An action with `mcp` runs the same permission chain (including RBAC `access`) over `/mcp`. Its input is `{id, ...body}` for an instance POST, `{id, ...query}` for an instance GET, and the body or query alone for a collection action, so `body` / `query` must be a `z.object()`, and an instance action's schema cannot define `id`. A collection action's `id` field passes through to its body or query. The handler receives `req.isMCPRequest === true` and a `res` that throws if touched. See [modelRouter actions → MCP tools](../explanation/model-router-actions.md#mcp-tools).
 
@@ -515,6 +544,78 @@ The `field` path must resolve to an array on the document. Requests for scalar, 
 or unknown fields run the normal update transform and `preUpdate` hook first so consumer
 authorization remains authoritative, then return `400` with code
 `array-operation-field-not-array` if the hook allows the request.
+
+## modelRouter over `toFetch`
+
+`toFetch(registration)` serves every modelRouter route: create, list, read, patch, delete, the
+array routes, `POST /bulk`, and the actions. Responses match Express under `TerrenoApp`, including
+`requestId` on JSON object bodies. `PUT /:id` answers 405 `put-not-supported`. `endpoints(router)`
+is Express-only.
+
+## `toFetch(app)`: a whole TerrenoApp
+
+`toFetch(app)` serves a registered `TerrenoApp` as `(Request) => Response`, with the app's
+`corsOrigin`, `rateLimit`, and user model. It serves:
+
+- Better Auth's handler under its `basePath` (session cookie or bearer resolves to the app user).
+- `GET` and `PATCH /auth/me`, with the same bodies as Express (`{message}` on refusals).
+- `GET /openapi.json` with `ETag` and `If-None-Match` (304). The document comes from the Express
+  build, which `toFetch(app)` runs once when the app has not been built.
+- The sync routes (`SyncApp`): `/sync/streams`, `/sync/snapshot`, `/sync/snapshot/batch`,
+  `/sync/entities`, `/sync/mutate`, `/sync/mutate/batch`, `/sync/key`.
+- `/mcp` over the SDK's web-standard streamable HTTP transport, with the same credential
+  checks and 401 challenges as the Express mount.
+- Every model router and every plugin that has `fetchRoutes` (a table, or a function that returns
+  one).
+
+The pipeline verifies legacy bearer JWTs with `TOKEN_SECRET` unless `legacyAuth: false`; the
+Passport login routes stay Express-only. Plugins without `fetchRoutes`, the MCP OAuth
+endpoints, service-token routes, and the consent page are Express-only and the first is logged
+as a warning.
+
+## Built-in plugins over `toFetch`
+
+`WebhooksApp` and `VersionCheckPlugin` expose `fetchRoutes`, so `toFetch(webhooks.fetchRoutes)`
+serves them without Express. A webhook route reads the unparsed body (`rawBody: true` on a
+`defineRoutes` spec gives the handler `ctx.rawBody`), so `hmacSignature` and the other verifiers
+see the exact bytes that were sent. A spec's `unwrapResponse: true` sends the handler's return
+value as the whole body instead of `{data}`.
+
+Every built-in plugin declares its routes with `defineRoutes`, mounts them with `mountRoutes`,
+and exposes them with full paths as `fetchRoutes`; paths and bodies are unchanged.
+`defineRoutes` orders a table's routes so a literal segment comes before a `:param` (and both
+before `*`) in the same place: `GET /help/search` answers before `GET /help/:id` under both
+`toFetch` and Express, whatever order the keys are written in.
+
+| Plugin | `fetchRoutes` |
+| --- | --- |
+| `WebhooksApp`, `VersionCheckPlugin` | Ready before `register` |
+| `AccountSecurityApp`, `ConfigurationApp`, `rbacRouter(...)` | Set by `register` |
+| `ConsentApp` | The `/consents` routes plus the `/consent-forms` and `/consent-responses` modelRouters' routes; set by `register` |
+| `OrgsApp` | The org routes, plus `/orgs/:orgId/members/:userId/security/*` when `accountSecurity` is passed; set by `register` |
+| `NotificationsApp` | Both modelRouters' routes, set by `register` |
+| `AuditApp` | The `/audit-events` routes, plus the process-queue route when a path and secret are set; set by `register` |
+| `addAuthRecoveryRoutes`, `addTerrenoDevBrowserLogsRoute` | Returned by the function (`undefined` when browser logs are off) |
+
+`TerrenoPlugin.fetchRoutes` is optional, so your own plugin can expose a table the same way.
+`toFetch(app)` builds the app first when it has not been built, so plugins that set their table
+in `register` are served too. It also serves the routes `build()` mounts itself: auth recovery
+(with legacy auth on) and the dev-only browser-logs route.
+
+A `defineRoutes` spec's `omitRequestId: true` leaves the `requestId` out of the JSON body under
+`toFetch`, for success and error bodies alike (the `X-Request-ID` header still carries it). The
+auth recovery routes set it, because Express mounts them ahead of the app's `requestId` wrapper
+and their bodies never carried one.
+
+A plugin's guards stay in force under `toFetch`. RBAC, configuration, org, and account security
+routes run the same access checks before the handler that their Express middleware runs, and
+routes that need a signed-in caller answer 401 without one on both adapters. A route declared at
+`/` under a prefix answers with or without the trailing slash, as on Express.
+
+Under `toFetch` the pipeline records which credential proved the caller (`jwt` or
+`better-auth-session`), as the Express auth middleware does, so account security's own-session
+check answers the same on both adapters. A custom `SecurityAuthorizer` or security action gets a
+request with `user`, `params`, `body`, `query`, and `headers` there, not a full Express request.
 
 ## modelRouter bulk writes
 
@@ -900,7 +1001,10 @@ For any other server-side password change, such as an admin "set password" actio
 passport password, increments `tokenEpoch`, saves, and, when `BetterAuthApp` is registered (or
 `authOptions.syncPasswordResetToBetterAuth` is set), sets the Better Auth password and deletes
 that user's Better Auth sessions. `adminId` adds the audit log line. Pass `authOptions` instead
-of `app` outside a request. `setPasswordForUser` alone only sets the hash and revokes nothing.
+of `app` outside a request. `setPasswordForUser` alone only sets the hash and revokes nothing. In a
+modelRouter hook, pass `app: ctx.app`. Under REST that is the Express app. MCP and sync
+mutations are not handed the app, so `ctx.app.locals` is empty there and the Better Auth sync is
+skipped: pass `authOptions` in a hook that must change passwords over those transports.
 
 Add `tokenEpoch` (number, default 0) on the User schema so epoch bumps persist under
 `strict: "throw"`. See `example-backend` User. Opt in to `emailVerified` with
@@ -1968,6 +2072,12 @@ Each field includes `required`, optional `description`, `isArray`, nested `item`
 See [Schema metadata explanation](../explanation/schema-metadata.md).
 
 ## Middleware
+
+### Error codes
+
+A `code` that is a key of the error catalog (`api/src/errorCatalog.ts`) fills the default `status` and `title`, adds `links.about` (the entry in [errors.md](errors.md)), and sets `meta.hint`. An explicit `status`, `title`, or `hint` wins. Any other `code` serializes unchanged. `catalogCode()` autocompletes the keys.
+
+`meta.hint` is sent when `NODE_ENV !== "production"` or `TerrenoApp({exposeErrorHints: true})`. `code` and `links.about` are always sent, and the server log line always carries the hint. Regenerate the reference with `bun run docs:errors`; `bun run check:error-catalog` fails when it is stale.
 
 ### Error middleware
 

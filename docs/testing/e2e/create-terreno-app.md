@@ -14,10 +14,12 @@ bun run compile && bun run --cwd create-terreno-app smoke   # or, from the root:
 | Doc snippets | Every how-to, tutorial, and reference page and package README with a `backend/`-titled code block: those blocks are written over a freshly generated app and `tsc --noEmit -p backend` must exit 0 (`src/__tests__/docSnippets.compile.test.ts`; skips with a printed reason until the workspace is compiled). `frontend/`-titled blocks are not compiled: they need the generated `store/syncDbSdk.ts`, which only exists after codegen against a running backend, so `bun run check:docs-code` (imports name real exports) is their only check | `bun run compile && bun test create-terreno-app/src/__tests__/docSnippets.compile.test.ts` |
 | Smoke | The compiled binary generates an app, and the generated backend bundles against the workspace packages | `bun run --cwd create-terreno-app smoke` |
 | E2E | The template's Todos spec (`template/frontend/e2e/todos.spec.ts`): a logged-in user adds a todo and still sees it after a reload. It runs against the template packages inside the monorepo, not a generated app | `bun run --cwd create-terreno-app e2e:template` |
-| Bootstrap check | A generated app boots with `bun run dev` and no MongoDB: health, web, login, a todo round trip, the generated backend tests and the todos Playwright spec, a clean SIGINT shutdown, then the same generate, typecheck and test for `--minimal` | `bash scripts/ci/check-bootstrap-app.sh` |
+| Bootstrap check | A generated app boots with `bun run dev` and no MongoDB: health, web, login, a todo round trip, `terreno generate resource Note` with type-checks of both packages and the generated route test, the generated backend tests and the todos and notes Playwright specs (`create-terreno-app/e2e/generated/notes.spec.ts`, copied into `frontend/e2e/`), a clean SIGINT shutdown, then the same generate, typecheck and test for `--minimal` | `bash scripts/ci/check-bootstrap-app.sh` |
 | Manual regression | Cases in `docs/regression/` | none |
 
 ## The smoke
+
+The smoke also runs the compiled `terreno generate resource Note --dry-run --json` in the full and the `--minimal` scaffold; every entry must be `create` or `edit` and `warnings` must be empty.
 
 [`create-terreno-app/e2e/smoke.ts`](https://github.com/TerrenoLabs/terreno/blob/master/create-terreno-app/e2e/smoke.ts)
 runs at the `process` layer. It never imports the package's source. It finds the compiled CLI

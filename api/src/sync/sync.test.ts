@@ -545,6 +545,18 @@ describe("syncPlugin unsupported write guards", () => {
     ).rejects.toThrow(/updateMany is not supported/);
   });
 
+  it("updateMany carries the update-many-on-synced-model code and a hint", async () => {
+    const error = await SyncStuffModel.updateMany({ownerId: "u1"}, {$set: {name: "x"}})
+      .exec()
+      .catch((caught: unknown) => caught);
+    expect(error).toMatchObject({
+      code: "update-many-on-synced-model",
+      hint: expect.stringContaining("`_id`"),
+      status: 500,
+    });
+    expect((error as {detail: string}).detail).toContain("SyncStuff");
+  });
+
   it("throws on deleteMany", async () => {
     await expect(SyncStuffModel.deleteMany({ownerId: "u1"}).exec()).rejects.toThrow(
       /deleteMany is not supported/

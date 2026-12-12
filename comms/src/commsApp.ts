@@ -2,6 +2,7 @@ import {
   type AdminContribution,
   APIError,
   logger,
+  type RouteTable,
   type TerrenoApp,
   type TerrenoPlugin,
   type WebhooksApp,
@@ -10,8 +11,8 @@ import type express from "express";
 
 import {CommsService} from "./commsService";
 import {PushToken} from "./models/pushToken";
-import {addCommsDashboardRoutes} from "./routes/commsDashboard";
-import {addPushTokenRoutes} from "./routes/pushTokens";
+import {addCommsDashboardRoutes, commsDashboardRoutes} from "./routes/commsDashboard";
+import {addPushTokenRoutes, pushTokenRoutes} from "./routes/pushTokens";
 import type {CommsOptions} from "./types";
 import {maybeRegisterSendGridCommsWebhooks} from "./webhooks/sendgridWebhooks";
 import {maybeRegisterTwilioCommsWebhooks} from "./webhooks/twilioWebhooks";
@@ -38,6 +39,17 @@ export class CommsApp implements TerrenoPlugin {
   constructor(options?: CommsAppOptions) {
     this.options = options ?? {};
     this.service = new CommsService(this.options);
+  }
+
+  /** The push-token and dashboard routes as fetch routes, for `toFetch(app)`. */
+  fetchRoutes(): RouteTable {
+    const basePath = this.options.basePath ?? "/comms";
+    return {
+      routes: [
+        ...pushTokenRoutes({basePath: `${basePath}/pushTokens`}).routes,
+        ...commsDashboardRoutes({basePath, service: this.service}).routes,
+      ],
+    };
   }
 
   register(app: express.Application, openApi?: unknown, terrenoApp?: TerrenoApp): void {

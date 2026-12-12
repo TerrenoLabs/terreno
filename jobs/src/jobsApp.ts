@@ -2,6 +2,7 @@ import {
   type AdminContribution,
   type AnyTerrenoAccess,
   logger,
+  type RouteTable,
   type TerrenoPlugin,
 } from "@terreno/api";
 import type express from "express";
@@ -10,8 +11,12 @@ import {type ExecuteJobOutcome, executeJobById} from "./jobExecutor";
 import {JobsService, registerJobsService} from "./jobsService";
 import {Job} from "./models/job";
 import {JobSchedule} from "./models/jobSchedule";
-import {registerJobsAdminRoutes} from "./routes/jobsAdmin";
-import {type ExecuteAuthVerifier, registerJobsExecuteRoute} from "./routes/jobsExecute";
+import {jobsAdminRoutes, registerJobsAdminRoutes} from "./routes/jobsAdmin";
+import {
+  type ExecuteAuthVerifier,
+  jobsExecuteRoutes,
+  registerJobsExecuteRoute,
+} from "./routes/jobsExecute";
 import {MongoJobRunner} from "./runners/mongoRunner";
 import type {JobDefinition, JobRunner, JobsAdminRedactPayload, JobsRunnerHost} from "./types";
 
@@ -106,6 +111,26 @@ export class JobsApp implements JobsRunnerHost, TerrenoPlugin {
 
   async tickSchedules(now?: Date): Promise<void> {
     await this.service.tickSchedules(now);
+  }
+
+  /** The admin and execute routes as fetch routes, for `toFetch(app)`. */
+  fetchRoutes(): RouteTable {
+    const basePath = this.getBasePath();
+    const admin = jobsAdminRoutes({
+      accessControl: this.options.accessControl,
+      basePath,
+      jobsService: this.service,
+      redactPayload: this.options.redactPayload,
+    });
+    if (!this.shouldMountExecuteRoute() || !this.options.executeAuth) {
+      return admin;
+    }
+    const execute = jobsExecuteRoutes({
+      basePath,
+      executeAuth: this.options.executeAuth,
+      host: this.service,
+    });
+    return {routes: [...admin.routes, ...execute.routes]};
   }
 
   register(app: express.Application, openApi?: unknown): void {

@@ -20,14 +20,14 @@ import {
   type TerrenoVertexProvider,
   verifyVertexModelsEnabled,
 } from "@terreno/ai";
-import type {ModelRouterOptions, User} from "@terreno/api";
+import type {HookContext, ModelRouterOptions} from "@terreno/api";
 import {
   APIError,
-  asyncHandler,
-  authenticateMiddleware,
   createOpenApiBuilder,
+  defineRoutes,
   logger,
   modelRouter,
+  mountRouteTable,
   Permissions,
 } from "@terreno/api";
 import type {LanguageModel, Tool} from "ai";
@@ -568,7 +568,7 @@ export const resolveImageModel = ({
   req,
 }: {
   modelId: string;
-  req: express.Request;
+  req: HookContext;
 }): LanguageModel | undefined => {
   const requestApiKey = req.header("x-ai-api-key");
   if (requestApiKey) {
@@ -582,13 +582,15 @@ export const resolveImageModel = ({
   return serverApiKey ? createModelFromKey(serverApiKey, modelId) : undefined;
 };
 
+const summarizeBodySchema = z.object({text: z.string().optional()});
+
 const GENERATE_PDF_DESCRIPTION =
   "Generate a PDF document. ONLY use this tool when the user explicitly asks to create or generate a PDF file. Do NOT use for regular text questions. Use markdown-style formatting in content: # for main headings, ## for subheadings, - for bullet points, and blank lines between paragraphs.";
 
-const createPerRequestTools = (req: express.Request): Record<string, Tool> => {
-  const user = req.user as UserDocument | undefined;
+const createPerRequestTools = (req: HookContext): Record<string, Tool> => {
+  const user = req.user;
   const tools: Record<string, Tool> = {
-    ...getMCPTools(req.user as User | undefined),
+    ...getMCPTools(user),
     ...createTodoTools({userId: user?._id}),
     ...createTodoStatsTool({
       historyId: typeof req.body?.historyId === "string" ? req.body.historyId : undefined,
@@ -741,53 +743,61 @@ export const addAiRoutes = (
     void verifyAllowedVertexModels(vertexProvider);
   }
 
-  router.post("/ai/example-summarize", [
-    authenticateMiddleware(),
-    createOpenApiBuilder(options ?? {})
-      .withTags(["ai", "observability"])
-      .withSummary("Run the seeded observability summarization prompt")
-      .withRequestBody({
-        text: {type: "string"},
-      })
-      .withResponse(200, {
-        data: {
-          properties: {
-            output: {type: "string"},
-            traceId: {
-              description: "Trace id of this run, for POST /ai/observability/traces/{id}/feedback",
-              type: "string",
+  const summarizeTable = defineRoutes("", {
+    "POST /ai/example-summarize": {
+      body: summarizeBodySchema,
+      handler: async ({body, headers, user}) => {
+        const requestApiKey = headers["x-ai-api-key"];
+        // Without a server model or the user's key, the scripted demo model keeps the
+        // summarize → trace → feedback loop runnable (as chat does).
+        const effectiveAiService =
+          aiService ??
+          (requestApiKey
+            ? new AIService({model: createModelFromKey(requestApiKey)})
+            : createDemoAgentService());
+        const text = body.text?.trim();
+        if (!text) {
+          throw new APIError({status: 400, title: "text is required"});
+        }
+        const traceId = createTraceId();
+        const output = await effectiveAiService.generateText({
+          prompt: text,
+          promptLabel: "production",
+          promptName: EXAMPLE_SUMMARIZE_PROMPT_NAME,
+          sessionId: headers["x-ai-session-id"],
+          temperature: TemperaturePresets.LOW,
+          traceId,
+          userId: user?._id,
+        });
+        return {output, traceId};
+      },
+      permissions: [Permissions.IsAuthenticated],
+    },
+  });
+  mountRouteTable(router, summarizeTable, {
+    docs: {
+      "POST /ai/example-summarize": createOpenApiBuilder(options ?? {})
+        .withTags(["ai", "observability"])
+        .withSummary("Run the seeded observability summarization prompt")
+        .withRequestBody({
+          text: {type: "string"},
+        })
+        .withResponse(200, {
+          data: {
+            properties: {
+              output: {type: "string"},
+              traceId: {
+                description:
+                  "Trace id of this run, for POST /ai/observability/traces/{id}/feedback",
+                type: "string",
+              },
             },
+            type: "object",
           },
-          type: "object",
-        },
-      })
-      .build(),
-    asyncHandler(async (req, res) => {
-      const requestApiKey = req.header("x-ai-api-key");
-      // Without a server model or the user's key, the scripted demo model keeps the
-      // summarize → trace → feedback loop runnable (as chat does).
-      const effectiveAiService =
-        aiService ??
-        (requestApiKey
-          ? new AIService({model: createModelFromKey(requestApiKey)})
-          : createDemoAgentService());
-      const text = (req.body as {text?: string}).text?.trim();
-      if (!text) {
-        throw new APIError({status: 400, title: "text is required"});
-      }
-      const traceId = createTraceId();
-      const output = await effectiveAiService.generateText({
-        prompt: text,
-        promptLabel: "production",
-        promptName: EXAMPLE_SUMMARIZE_PROMPT_NAME,
-        sessionId: req.header("x-ai-session-id"),
-        temperature: TemperaturePresets.LOW,
-        traceId,
-        userId: req.user?._id,
-      });
-      return res.json({data: {output, traceId}});
-    }),
-  ]);
+        })
+        .build(),
+    },
+  });
 
   if (!aiService) {
     logger.info(
@@ -800,7 +810,7 @@ export const addAiRoutes = (
     aiService: aiService ?? createDemoAgentService(),
     asks: {approvals: todoToolApprovals},
     createModelFn: createModelFromKey,
-    createRequestTools: createPerRequestTools as unknown as GptRouteOptions["createRequestTools"],
+    createRequestTools: createPerRequestTools,
     createServerModelFn: createServerModel,
     defaultSystemPrompt: configurationPromptGetter(AppConfiguration, "ai.systemPrompt"),
     ...(fileStorageService ? {fileStorageService} : {}),

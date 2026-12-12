@@ -475,6 +475,14 @@ GITHUB_CALLBACK_URL=http://localhost:4000/auth/github/callback
 SIGNUP_DISABLED=false
 ``````
 
+## Authentication over the fetch core
+
+`toFetch(app)` resolves the caller itself, without Express middleware: a legacy bearer JWT
+verified with `TOKEN_SECRET` (skipped when `legacyAuth: false`), else a Better Auth session from
+the cookie or bearer. Better Auth's own handler and `/auth/me` are fetch routes, so a bearer or
+cookie session works the same under Bun.serve as under Express. See
+[`toFetch(app)`](../reference/api.md#tofetchapp-a-whole-terrenoapp).
+
 ## Authentication Middleware
 
 ### Protecting Routes

@@ -15,7 +15,7 @@ default and use the MCP tool names when your editor already has `terreno-local` 
 | --- | --- |
 | `application_info` | `terreno info` |
 | `last_error` | `terreno logs last-error` |
-| `read_logs` | `terreno logs` |
+| `read_logs` | `terreno logs` (`--request <id>` for one request) |
 | `database_schema` / `database_query` | `terreno db schema` / `terreno db query` |
 | `get_syncdb_state` | `terreno state` |
 | `syncdb_snapshot` | `terreno syncdb snapshot <capture\|list\|get\|compare\|delete>` |
@@ -573,6 +573,12 @@ TERRENO_MCP_EVAL=1 terreno navigate /profile
 Confirm the target screen renders, then call `read_logs` with `level: "error"` and `since` set to
 the navigation time. A successful fix returns no entries.
 
+### Scaffold a resource
+
+`scaffold_resource` (`terreno generate resource`) writes source files, not running-app state,
+so `TERRENO_MCP_EVAL` does not gate it. Its default `dryRun: true` only returns the plan; the
+explicit `dryRun: false` is the gate. See [MCP server reference](../reference/mcp-server.md).
+
 ## Connection problems
 
 - Upgrade to Bun 1.4 or newer when `Bun.WebView requires Bun 1.4 or newer` appears.
@@ -583,3 +589,20 @@ the navigation time. A successful fix returns no entries.
 - Use only `backend,browser` sources when Metro is intentionally stopped.
 - Expect `No debuggable Hermes/React Native target` from `get_syncdb_state`, `navigate`, and
   `evaluate` on web. Those tools need an iOS or Android build attached to Metro.
+
+## Follow one request across browser and backend
+
+Every syncdb request sends an `x-request-id` header (a uuid). `ApiError` exposes it as
+`requestId`, next to `code`, `hint`, and `aboutUrl`. In dev, the browser log bridge tags the
+line for a failed request with that id, and backend log lines carry the same `requestId`.
+
+```bash
+terreno logs --request <id> [--json]
+```
+
+This is `read_logs({requestId})`: the browser and backend lines for that id, oldest first.
+An unknown id exits 0 and prints `no lines for request <id>`.
+
+## App will not boot
+
+Run `terreno doctor` first. It lists every missing env var, an unreachable Mongo, and non-strict models in one report instead of the first failure. See [CLI reference](../reference/cli.md#boot-problems-terreno-doctor).

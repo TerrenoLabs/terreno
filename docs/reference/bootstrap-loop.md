@@ -120,3 +120,28 @@ Committed runs live in `docs/bootstrapLoop/runs/<version>/`; the matrix report i
 | --- | --- | --- |
 | `bun run test:bootstrap-loop` | Unit tests with fakes, no network (`e2e/` excluded) | CircleCI `bootstrap-loop-ci` and `bootstrap-loop-ci.yml` when `scripts/bootstrapLoop/**` changes |
 | `bun run test:bootstrap-loop:e2e` | Real `create-terreno-app` scaffold and stage run | `bootstrap-app-check.yml`: weekly, on tags, and on PRs touching `scripts/bootstrapLoop/e2e/**` or `stages/scaffold.ts` |
+
+## One-shot eval
+
+`bun run eval:oneshot [--prompt P3] [--dry-run]` gives an agent five small prompts, each in a
+fresh agent session on a fresh `git worktree` of the current Terreno commit, and writes
+`SCORE.md` (per-prompt status, minutes, failure cause, the model id and Terreno commit) to
+`--run-dir`.
+
+| Prompt | Task |
+| --- | --- |
+| P1 | Comments on todos |
+| P2 | A "duplicate todo" action |
+| P3 | Projects with members, owner-only access |
+| P4 | A `dueBefore` filter on the todo list |
+| P5 | A planted bad permission, fixed from `terreno logs` alone |
+
+P1–P4 pass when the feature **works** (compile and typecheck clean, the agent's tests pass, the
+HTTP probe passes) or is **diagnosable** (the probe fails, and `terreno logs last-error` shows a
+catalog code and a hint naming the failing fault). P5 passes when the transcript shows a
+`terreno logs` call and `last-error` names the misconfigured permission. One run per prompt
+counts; only an infrastructure failure (agent crash, timeout, API error) is rerun once, and it is
+recorded as `INFRA`.
+
+The probe needs a MongoDB replica set in `ONESHOT_MONGO_URI`. CircleCI runs the eval from the
+`run-oneshot-eval` pipeline parameter only, after validating `ANTHROPIC_API_KEY`.

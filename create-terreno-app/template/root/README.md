@@ -37,6 +37,16 @@ cd frontend && bun run web
 
 See the [deployment baseline](https://github.com/TerrenoLabs/terreno/blob/master/docs/explanation/deployment-baseline.md) for the replica-set requirement.
 
+## Generate a Resource
+
+`terreno generate resource` scaffolds the model, types, route, test, and screens for one resource, registers it, and regenerates the SDK:
+
+```bash
+bunx terreno generate resource Note --field title:String:required
+```
+
+Add `--field name:Type[:required]` once per field. Run it from the app root, then review the diff.
+
 ## AI-assisted development
 
 `.cursor/mcp.json` and `.mcp.json` connect your editor to the hosted Terreno MCP and `terreno-mcp-local` (logs, last error, client state, database); see [Set up Terreno MCP](https://github.com/TerrenoLabs/terreno/blob/master/docs/how-to/set-up-terreno-mcp.md).

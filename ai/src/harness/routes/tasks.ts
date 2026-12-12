@@ -1,5 +1,5 @@
 import {
-  type ActionContext,
+  defineRoutes,
   type ModelRouterOptions,
   modelRouter,
   type PermissionMethod,
@@ -11,6 +11,10 @@ import type express from "express";
 /** OpenAPI tag shared with the task read query, so mutations refresh that cache. */
 const TASK_OPENAPI_TAG = "harnesstasks";
 
+import {
+  mountModelRegistration,
+  mountObservabilityRoutes,
+} from "../../observability/routes/observabilityRouteAccess";
 import type {HarnessTaskDocument} from "../../types/harness";
 import {
   HARNESS_RESOLVE_ACTIONS,
@@ -21,7 +25,8 @@ import {HarnessCommitConflictError} from "../commit";
 import {harnessError} from "../errors";
 import type {Harness} from "../harness";
 import {registerHarnessTask} from "../models/harnessTask";
-import {isOwnerOrAdmin} from "./events";
+import {actionAccessDenied, isOwnerOrAdmin, loadOr404} from "./events";
+import {instanceActionDocs} from "./routeDocs";
 
 const abortBody = z
   .object({reason: z.string().trim().min(1)})
@@ -132,7 +137,7 @@ const openApiWithoutTaskLease = (openApi: unknown): unknown => {
  * instance actions. Tasks are not created or edited over HTTP.
  */
 export const addHarnessTaskRoutes = (
-  router: express.Application,
+  router: express.IRouter,
   {basePath, harness, openApi}: {basePath: string; harness: Harness; openApi?: unknown}
 ): void => {
   const model = registerHarnessTask();
@@ -141,8 +146,12 @@ export const addHarnessTaskRoutes = (
     body,
     doc,
     user,
-  }: ActionContext<HarnessTaskDocument, unknown, unknown>): Promise<HarnessTaskDocument> => {
-    const {reason} = body as z.infer<typeof abortBody>;
+  }: {
+    body: z.infer<typeof abortBody>;
+    doc: HarnessTaskDocument;
+    user: {id?: string} | undefined;
+  }): Promise<HarnessTaskDocument> => {
+    const {reason} = body;
     try {
       return await harness.abort(doc._id, {reason, userId: user?.id});
     } catch (error: unknown) {
@@ -164,8 +173,12 @@ export const addHarnessTaskRoutes = (
     body,
     doc,
     user,
-  }: ActionContext<HarnessTaskDocument, unknown, unknown>): Promise<HarnessTaskDocument> => {
-    const {action, reason, result} = body as z.infer<typeof resolveBody>;
+  }: {
+    body: z.infer<typeof resolveBody>;
+    doc: HarnessTaskDocument;
+    user: {id?: string} | undefined;
+  }): Promise<HarnessTaskDocument> => {
+    const {action, reason, result} = body;
     try {
       return await harness.resolveInterrupted(doc._id, {action, reason, result, userId: user?.id});
     } catch (error: unknown) {
@@ -187,9 +200,72 @@ export const addHarnessTaskRoutes = (
     }
   };
 
-  router.use(
-    `${basePath}/tasks`,
-    modelRouter(model, {
+  const loadTask = (id: string): Promise<HarnessTaskDocument> =>
+    loadOr404((found) => model.findOneOrNone({_id: found}) as never, id, "Task");
+
+  // Before the CRUD router, whose read path would otherwise see `/:id/abort` first.
+  const table = defineRoutes(`${basePath}/tasks`, {
+    "POST /:id/abort": {
+      body: abortBody,
+      handler: async ({body, params, user}) => {
+        const doc = await loadTask(params.id);
+        if (!ownerOrAdmin("update", user, doc)) {
+          throw actionAccessDenied({
+            detail: "Only the owner or an admin may abort this task",
+            method: "update",
+            model: "HarnessTask",
+          });
+        }
+        return abort({body, doc, user});
+      },
+      permissions: [Permissions.IsAuthenticated],
+    },
+    "POST /:id/resolveInterrupted": {
+      body: resolveBody,
+      handler: async ({body, params, user}) => {
+        const doc = await loadTask(params.id);
+        if (!adminOnly("update", user, doc)) {
+          throw actionAccessDenied({
+            detail: "Only an admin may resolve an interrupted task",
+            method: "update",
+            model: "HarnessTask",
+          });
+        }
+        return resolveInterrupted({body, doc, user});
+      },
+      permissions: [Permissions.IsAuthenticated],
+    },
+  });
+  mountObservabilityRoutes(
+    router,
+    table,
+    [],
+    instanceActionDocs({
+      actions: [
+        {
+          body: abortBody,
+          description:
+            "Abort the task and every task it owns, deepest first; each runs its abort handler.",
+          name: "abort",
+          summary: "Abort a harness task",
+        },
+        {
+          body: resolveBody,
+          description:
+            "Decide an interrupted task: retry its phase, abort it, or complete it with a result.",
+          name: "resolveInterrupted",
+          summary: "Resolve an interrupted harness task",
+        },
+      ],
+      basePath: `${basePath}/tasks`,
+      openApi: openApi ? openApiWithoutTaskLease(openApi) : undefined,
+      tag: TASK_OPENAPI_TAG,
+    })
+  );
+
+  mountModelRegistration(
+    router,
+    modelRouter(`${basePath}/tasks`, model, {
       ...(openApi
         ? {
             openApi: openApiWithoutTaskLease(
@@ -197,28 +273,6 @@ export const addHarnessTaskRoutes = (
             ) as ModelRouterOptions<HarnessTaskDocument>["openApi"],
           }
         : {}),
-      instanceActions: {
-        abort: {
-          body: abortBody,
-          description:
-            "Abort the task and every task it owns, deepest first; each runs its abort handler.",
-          handler: abort,
-          method: "POST",
-          permissions: [Permissions.IsAuthenticated, ownerOrAdmin as PermissionMethod<unknown>],
-          summary: "Abort a harness task",
-          tag: TASK_OPENAPI_TAG,
-        },
-        resolveInterrupted: {
-          body: resolveBody,
-          description:
-            "Decide an interrupted task: retry its phase, abort it, or complete it with a result.",
-          handler: resolveInterrupted,
-          method: "POST",
-          permissions: [Permissions.IsAuthenticated, adminOnly as PermissionMethod<unknown>],
-          summary: "Resolve an interrupted harness task",
-          tag: TASK_OPENAPI_TAG,
-        },
-      },
       permissions: {
         create: [],
         delete: [],

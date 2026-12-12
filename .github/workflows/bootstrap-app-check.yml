@@ -13,7 +13,10 @@ on:
     paths:
       - ".github/workflows/bootstrap-app-check.yml"
       - "create-terreno-app/**"
+      - "create-terreno-app/e2e/generated/**"
+      - "cli/src/**"
       - "cli/src/dev/**"
+      - "mcp-server/src/scaffold/**"
       - "cli/src/commands/dev.ts"
       - "scripts/ci/check-bootstrap-app.sh"
       - "scripts/bootstrapLoop/e2e/**"
@@ -48,6 +51,16 @@ jobs:
 
       - name: Generate, boot and test the app
         run: scripts/ci/check-bootstrap-app.sh
+        env:
+          BOOTSTRAP_ARTIFACTS_DIR: ${{ runner.temp }}/bootstrap-artifacts
+
+      - name: Upload Playwright results on failure
+        if: failure()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: bootstrap-app-test-results
+          path: ${{ runner.temp }}/bootstrap-artifacts
+          if-no-files-found: ignore
 
       - name: Run the bootstrap loop e2e tests
         run: bun run test:bootstrap-loop:e2e

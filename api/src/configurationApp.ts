@@ -2,11 +2,13 @@ import type express from "express";
 import type {Model, Schema} from "mongoose";
 
 import {asyncHandler, type RESTMethod} from "./api";
-import {authenticateMiddleware} from "./auth";
 import type {SecretFieldMeta} from "./configurationPlugin";
 import {APIError} from "./errors";
+import {defineRoutes, type RouteDef, type RouteSpec, type RouteTable} from "./http/defineRoutes";
+import {guardRoutes} from "./http/guardRoutes";
+import {mountRoutes} from "./http/mountRoutes";
 import {logger} from "./logger";
-import {checkPermissions, type PermissionMethod} from "./permissions";
+import {checkPermissions, type PermissionMethod, Permissions} from "./permissions";
 import {getOpenApiSpecForModel} from "./populate";
 import type {TerrenoPlugin} from "./terrenoPlugin";
 
@@ -340,6 +342,8 @@ const toDisplayName = (name: string): string => {
  */
 export class ConfigurationApp implements TerrenoPlugin {
   private options: ConfigurationAppOptions;
+  /** The configuration routes, set by `register` and served by `toFetch`. */
+  fetchRoutes: RouteTable = {routes: []};
 
   constructor(options: ConfigurationAppOptions) {
     this.options = options;
@@ -360,6 +364,24 @@ export class ConfigurationApp implements TerrenoPlugin {
     return requireAdmin;
   }
 
+  // A request-shaped view of the call for hooks that take an Express request, used when the route
+  // is served without Express.
+  private requestFromContext = (ctx: {
+    body: unknown;
+    headers: Record<string, string>;
+    params: Record<string, string>;
+    query: unknown;
+    user: unknown;
+  }): express.Request => {
+    return {
+      body: ctx.body,
+      headers: ctx.headers,
+      params: ctx.params,
+      query: ctx.query,
+      user: ctx.user,
+    } as unknown as express.Request;
+  };
+
   register(app: express.Application): void {
     const basePath = this.options.basePath ?? "/configuration";
     const ConfigModel = this.options.model;
@@ -367,16 +389,6 @@ export class ConfigurationApp implements TerrenoPlugin {
 
     // Build metadata by inspecting the schema
     const meta = this.buildMetadata(schema);
-
-    // GET /configuration/meta — schema metadata for the frontend
-    app.get(
-      `${basePath}/meta`,
-      authenticateMiddleware(),
-      this.guardFor("meta", "read"),
-      (_req: express.Request, res: express.Response) => {
-        return res.json(meta);
-      }
-    );
 
     interface ConfigModelStatics {
       getSecretFields?: () => SecretFieldMeta[];
@@ -391,94 +403,120 @@ export class ConfigurationApp implements TerrenoPlugin {
     // Discover secret fields once at registration time
     const secretFields: SecretFieldMeta[] = ConfigStatics.getSecretFields?.() ?? [];
 
-    // GET /configuration — current values (secrets redacted)
-    app.get(
-      `${basePath}`,
-      authenticateMiddleware(),
-      this.guardFor("read", "read"),
-      asyncHandler(async (_req: express.Request, res: express.Response) => {
-        const config = await ConfigStatics.getConfig();
-        const data = redactSecrets(config.toJSON(), secretFields);
-        return res.json({data});
-      })
-    );
-
-    // PATCH /configuration — update values (secret fields stripped; secrets redacted in response)
-    app.patch(
-      `${basePath}`,
-      authenticateMiddleware(),
-      this.guardFor("update", "update"),
-      asyncHandler(async (req: express.Request, res: express.Response) => {
-        // Strip internal system fields that should never be updated via the API.
-        const {_singleton: _s, _id: _i, __v: _v, ...rest} = req.body;
-        // Strip secret fields so a secret value can never be persisted via update.
-        let safeBody = stripSecretFields(rest, secretFields);
-
-        // Allow consumers to validate/normalize before applying.
-        if (this.options.preUpdate) {
-          safeBody = await this.options.preUpdate(safeBody, req);
-          // Re-strip after the hook: preUpdate receives the raw request and could
-          // otherwise (re)introduce secret paths. Secrets must never persist here.
-          safeBody = stripSecretFields(safeBody, secretFields);
-        }
-
-        // Capture the previous (redacted) value for audit hooks.
-        let prevValue: Record<string, unknown> = {};
-        if (this.options.postUpdate) {
-          const before = await ConfigStatics.getConfig();
-          prevValue = redactSecrets(before.toJSON(), secretFields);
-        }
-
-        const config = await ConfigStatics.updateConfig(safeBody);
-        logger.info(`Configuration updated by ${req.user?.email ?? "unknown"}`);
-        const data = redactSecrets(config.toJSON(), secretFields);
-
-        if (this.options.postUpdate) {
-          await this.options.postUpdate(data, prevValue, req);
-        }
-
-        return res.json({data});
-      })
-    );
-
     // POST /configuration/list-secrets — read-only status of each secret field.
     // Never resolves values into the document and never returns secret values.
-    const validateSecretsHandler = asyncHandler(
-      async (_req: express.Request, res: express.Response) => {
-        // In-memory resolution only — used to report whether each secret is
-        // configured/resolvable. Values are never persisted or returned.
-        const resolved: Map<string, string> = await ConfigStatics.resolveSecrets();
-        const fields = secretFields.map((s) => ({
-          isConfigured: resolved.has(s.path),
-          path: s.path,
-          resolvable: resolved.has(s.path),
-          secretName: s.secretName,
-          version: s.version,
-        }));
-        logger.info(`Validated ${resolved.size}/${secretFields.length} secrets (read-only)`);
+    const validateSecretsHandler = async (): Promise<Record<string, unknown>> => {
+      // In-memory resolution only — used to report whether each secret is
+      // configured/resolvable. Values are never persisted or returned.
+      const resolved: Map<string, string> = await ConfigStatics.resolveSecrets();
+      const fields = secretFields.map((s) => ({
+        isConfigured: resolved.has(s.path),
+        path: s.path,
+        resolvable: resolved.has(s.path),
+        secretName: s.secretName,
+        version: s.version,
+      }));
+      logger.info(`Validated ${resolved.size}/${secretFields.length} secrets (read-only)`);
 
-        return res.json({
-          message: `${resolved.size}/${secretFields.length} secrets resolvable.`,
-          resolved: resolved.size,
-          secretFields: fields,
-          total: secretFields.length,
-        });
-      }
-    );
+      return {
+        message: `${resolved.size}/${secretFields.length} secrets resolvable.`,
+        resolved: resolved.size,
+        secretFields: fields,
+        total: secretFields.length,
+      };
+    };
 
-    app.post(
-      `${basePath}/list-secrets`,
-      authenticateMiddleware(),
-      this.guardFor("listSecrets", "read"),
-      validateSecretsHandler
-    );
-    // Accurate alias for the read-only validation semantics.
-    app.post(
-      `${basePath}/validate-secrets`,
-      authenticateMiddleware(),
-      this.guardFor("listSecrets", "read"),
-      validateSecretsHandler
-    );
+    // The route guards are Express middleware, so each route's guard is looked up by its key.
+    const guards = new Map<string, express.RequestHandler>();
+    const guarded = ({
+      guard,
+      key,
+      spec,
+    }: {
+      guard: express.RequestHandler;
+      key: string;
+      spec: Omit<RouteSpec, "permissions">;
+    }): RouteSpec => {
+      guards.set(key, guard);
+      // The guard is the permission check; the route itself only needs a signed-in caller.
+      return {...spec, permissions: [Permissions.IsAny], unwrapResponse: true};
+    };
+
+    const table = defineRoutes(basePath, {
+      // GET /configuration — current values (secrets redacted)
+      "GET /": guarded({
+        guard: this.guardFor("read", "read"),
+        key: `GET ${basePath}/`,
+        spec: {
+          handler: async () => {
+            const config = await ConfigStatics.getConfig();
+            return {data: redactSecrets(config.toJSON(), secretFields)};
+          },
+        },
+      }),
+      // GET /configuration/meta — schema metadata for the frontend
+      "GET /meta": guarded({
+        guard: this.guardFor("meta", "read"),
+        key: `GET ${basePath}/meta`,
+        spec: {handler: () => meta},
+      }),
+      // PATCH /configuration — update values (secret fields stripped; secrets redacted in response)
+      "PATCH /": guarded({
+        guard: this.guardFor("update", "update"),
+        key: `PATCH ${basePath}/`,
+        spec: {
+          handler: async (ctx) => {
+            // Strip internal system fields that should never be updated via the API.
+            const {_singleton: _s, _id: _i, __v: _v, ...rest} = ctx.body as Record<string, unknown>;
+            // Strip secret fields so a secret value can never be persisted via update.
+            let safeBody = stripSecretFields(rest, secretFields);
+            const req = ctx.raw?.req ?? this.requestFromContext(ctx);
+
+            // Allow consumers to validate/normalize before applying.
+            if (this.options.preUpdate) {
+              safeBody = await this.options.preUpdate(safeBody, req);
+              // Re-strip after the hook: preUpdate receives the raw request and could
+              // otherwise (re)introduce secret paths. Secrets must never persist here.
+              safeBody = stripSecretFields(safeBody, secretFields);
+            }
+
+            // Capture the previous (redacted) value for audit hooks.
+            let prevValue: Record<string, unknown> = {};
+            if (this.options.postUpdate) {
+              const before = await ConfigStatics.getConfig();
+              prevValue = redactSecrets(before.toJSON(), secretFields);
+            }
+
+            const config = await ConfigStatics.updateConfig(safeBody);
+            logger.info(`Configuration updated by ${ctx.user?.email ?? "unknown"}`);
+            const data = redactSecrets(config.toJSON(), secretFields);
+
+            if (this.options.postUpdate) {
+              await this.options.postUpdate(data, prevValue, req);
+            }
+
+            return {data};
+          },
+        },
+      }),
+      "POST /list-secrets": guarded({
+        guard: this.guardFor("listSecrets", "read"),
+        key: `POST ${basePath}/list-secrets`,
+        spec: {handler: validateSecretsHandler},
+      }),
+      // Accurate alias for the read-only validation semantics.
+      "POST /validate-secrets": guarded({
+        guard: this.guardFor("listSecrets", "read"),
+        key: `POST ${basePath}/validate-secrets`,
+        spec: {handler: validateSecretsHandler},
+      }),
+    });
+    const guardsFor = (route: RouteDef): express.RequestHandler[] => {
+      const guard = guards.get(`${route.method} ${route.path}`);
+      return guard ? [guard] : [];
+    };
+    this.fetchRoutes = guardRoutes(table, guardsFor);
+    mountRoutes(app, table, {middleware: guardsFor});
 
     logger.info(`Configuration routes mounted at ${basePath}`);
   }

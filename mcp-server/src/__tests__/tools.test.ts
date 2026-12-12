@@ -59,8 +59,10 @@ describe("tools", () => {
       expect(content).toContain("productSchema");
       expect(content).toContain('strict: "throw"');
       expect(content).toContain("addDefaultPlugins");
-      expect(content).toContain("title: { type: String");
-      expect(content).toContain("price: { type: Number");
+      expect(content).toContain("title: {");
+      expect(content).toContain("type: String,");
+      expect(content).toContain("price: {");
+      expect(content).toContain("type: Number,");
     });
 
     test("should generate model with owner", async () => {
@@ -86,7 +88,7 @@ describe("tools", () => {
 
       const content = result.content[0].text;
 
-      expect(content).toContain("isDeletedPlugin");
+      expect(content).toContain("addDefaultPlugins");
     });
 
     test("should handle field with reference", async () => {
@@ -160,7 +162,7 @@ describe("tools", () => {
       expect(content).toContain("OwnerQueryFilter");
       expect(content).toContain("preCreate");
       expect(content).toContain("ownerId");
-      expect(content).toContain("UserDocument");
+      expect(content).toContain("ctx.user?._id");
     });
 
     test("should generate route with query fields", async () => {
@@ -172,7 +174,7 @@ describe("tools", () => {
 
       const content = result.content[0].text;
 
-      expect(content).toContain('queryFields: ["status","category"]');
+      expect(content).toContain('queryFields: ["status", "category"]');
     });
 
     test("should generate route with sort", async () => {
@@ -214,8 +216,8 @@ describe("tools", () => {
       const content = result.content[0].text;
 
       expect(content).toContain("ProductListScreen");
-      expect(content).toContain('import { useQuery, useSyncStatus } from "@terreno/syncdb/react";');
-      expect(content).toContain('useQuery<ProductRow>("products")');
+      expect(content).toContain('from "@/store/syncDbSdk"');
+      expect(content).toContain("useProducts()");
       expect(content).toContain("item.title");
       expect(content).toContain("isSyncing");
       expect(content).not.toContain("openApiSdk");
@@ -234,13 +236,15 @@ describe("tools", () => {
       const content = result.content[0].text;
 
       expect(content).toContain("CreateProductScreen");
-      expect(content).toContain('const {create} = useMutate("products");');
-      expect(content).toContain("create({data: { title, description }});");
+      expect(content).toContain("useCreateProduct");
+      expect(content).toContain("createProduct({data: {...toPayload(values), _id: id}, id});");
+      // An ObjectId id also satisfies collections synced with idFormats "objectId".
+      expect(content).toContain("const id = generateObjectId();");
       expect(content).not.toContain("openApiSdk");
       expect(content).toContain("useState");
       expect(content).toContain("TextField");
-      expect(content).toContain("handleSubmit");
-      expect(content).toContain("FormErrors");
+      expect(content).toContain("handleSave");
+      expect(content).toContain("INITIAL_VALUES");
     });
 
     test("should generate detail screen", async () => {
@@ -254,11 +258,11 @@ describe("tools", () => {
       const content = result.content[0].text;
 
       expect(content).toContain("ProductDetailScreen");
-      expect(content).toContain('useEntity<ProductRow>("products", id ?? "")');
+      expect(content).toContain("useProduct(id)");
       expect(content).not.toContain("openApiSdk");
       expect(content).toContain("useLocalSearchParams");
-      expect(content).toContain("item.title");
-      expect(content).toContain("item.price");
+      expect(content).toContain("values.title");
+      expect(content).toContain("values.price");
     });
   });
 
@@ -611,9 +615,9 @@ describe("tools", () => {
       const content = result.content[0].text;
 
       expect(content).toContain("ownerId: mongoose.Types.ObjectId");
-      expect(content).toContain('ownerId: { type: mongoose.Schema.Types.ObjectId, ref: "User"');
-      expect(content).toContain("isDeletedPlugin");
-      expect(content).toContain("articleSchema.plugin(isDeletedPlugin)");
+      expect(content).toContain('ref: "User"');
+      expect(content).toContain("addDefaultPlugins");
+      expect(content).not.toContain("syncPlugin");
     });
 
     test("should support unique and default field props", async () => {
@@ -649,12 +653,12 @@ describe("tools", () => {
       const content = result.content[0].text;
 
       expect(content).toContain("OwnerQueryFilter");
-      expect(content).toContain("UserDocument");
+      expect(content).toContain("ctx.user?._id");
       expect(content).toContain("Permissions.IsOwner");
       expect(content).toContain("Permissions.IsAdmin");
       expect(content).toContain("Permissions.IsAny");
       expect(content).toContain("Permissions.IsAuthenticatedOrReadOnly");
-      expect(content).toContain('queryFields: ["title","status"]');
+      expect(content).toContain('queryFields: ["title", "status"]');
       expect(content).toContain("preCreate");
     });
   });
@@ -732,7 +736,7 @@ describe("tools", () => {
         name: "Catalog",
         type: "list",
       });
-      expect(result.content[0].text).toContain('useQuery<ProductRow>("catalog-products")');
+      expect(result.content[0].text).toContain('Needs a synced collection "catalog-products"');
     });
   });
 

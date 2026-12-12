@@ -100,6 +100,12 @@ name in `pier.toml`, and the bundle id in `frontend/app.json`. Display names are
 in Markdown and escaped as a string literal everywhere else. `.cursor/mcp.json` is a copy of
 `.mcp.json`.
 
+Three template files carry what `terreno generate resource` edits: `frontend/app/(tabs)/_layout.tsx`
+holds the `{/* terreno:tabs */}` marker on the line before the `profile` tab, `backend/bunfig.toml`
+names the test preload the generated route test needs, and `README.md` and `CLAUDE.md` document the
+"Add a resource" step. A fresh scaffold, full or `--minimal`, plans only `create` and `edit` entries
+and no warnings (`e2e/smoke.ts` checks both).
+
 To change the generated backend or frontend, edit the file under `template/backend/` or
 `template/frontend/`, run `bun run compile`
 in `create-terreno-app`, and update the output hashes in `src/__tests__/fixtures/` that the

@@ -87,8 +87,9 @@ Rendered pages and loader data can hold PHI, so:
 
 ## Access is decided before rendering
 
-`createAdminSpaGate` runs in Express before any page or loader renders. It gates `GET`
-requests under `basePath` (except `_expo/static`, `assets` and `app-config.json`) and loader
+The gate runs inside the plugin's page and loader routes, before any page or loader renders.
+The routes are fetch-core routes, so the same gate decides on Express and over `toFetch`. It
+gates `GET` requests under `basePath` (except `_expo/static`, `assets` and `app-config.json`) and loader
 requests at the root `/_expo/loaders/*`. It decides on the normalized path (dot segments,
 including encoded ones, resolved) and hands Expo that same path, so a path such as
 `/console/assets/../Todo` cannot pass as an asset and then render as `/Todo`. A request under

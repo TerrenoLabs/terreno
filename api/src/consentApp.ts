@@ -11,11 +11,10 @@ import {DateTime} from "luxon";
 import type mongoose from "mongoose";
 import type {CollectionActionConfig} from "./actions";
 import type {AdminContribution} from "./adminTypes";
-import {asyncHandler, modelRouter, type OpenApiMiddleware} from "./api";
+import {modelRouter, type OpenApiMiddleware} from "./api";
 import type {AuditEventOperation, AuditEventVerb} from "./audit/auditEventModel";
 import {isAuditRecorderInstalled, recordAuditEvent} from "./audit/record";
 import type {User} from "./auth";
-import {authenticateMiddleware} from "./auth";
 import {
   getConsentStatuses,
   loadConsentTargetUser,
@@ -24,6 +23,8 @@ import {
   resolveFormsForUser,
 } from "./consentStatus";
 import {APIError} from "./errors";
+import {defineRoutes, prefixRoutes, type RouteSpec, type RouteTable} from "./http/defineRoutes";
+import {mountRoutes} from "./http/mountRoutes";
 import {logger} from "./logger";
 import {ConsentForm} from "./models/consentForm";
 import {ConsentResponse} from "./models/consentResponse";
@@ -319,8 +320,18 @@ const recordConsentAudit = ({
   });
 };
 
+interface ConsentRespondBody {
+  agreed?: boolean | null;
+  checkboxValues?: Record<string, boolean>;
+  consentFormId?: string;
+  locale?: string;
+  signature?: string;
+}
+
 export class ConsentApp implements TerrenoPlugin {
   private options: ConsentAppOptions;
+  /** The `/consents` routes with full paths, set by `register` and served by `toFetch`. */
+  fetchRoutes: RouteTable = {routes: []};
 
   constructor(options: ConsentAppOptions = {}) {
     this.options = options;
@@ -501,265 +512,276 @@ export class ConsentApp implements TerrenoPlugin {
       };
     }
 
-    app.use(
-      "/consent-forms",
-      modelRouter(ConsentForm, {
-        collectionActions,
-        instanceActions: {
-          publish: {
-            handler: async ({doc, user}) => {
-              requireAdmin(user);
-              const form = doc as ConsentFormDocument;
+    const formsRegistration = modelRouter("/consent-forms", ConsentForm, {
+      collectionActions,
+      instanceActions: {
+        publish: {
+          handler: async ({doc, user}) => {
+            requireAdmin(user);
+            const form = doc as ConsentFormDocument;
 
-              const newFormData = {
-                active: true,
-                agreeButtonText: form.agreeButtonText,
-                allowDecline: form.allowDecline,
-                captureSignature: form.captureSignature,
-                checkboxes: form.checkboxes,
-                content: form.content,
-                declineButtonText: form.declineButtonText,
-                defaultLocale: form.defaultLocale,
-                order: form.order,
-                required: form.required,
-                requireScrollToBottom: form.requireScrollToBottom,
-                slug: form.slug,
-                title: form.title,
-                type: form.type,
-                version: form.version + 1,
-              };
+            const newFormData = {
+              active: true,
+              agreeButtonText: form.agreeButtonText,
+              allowDecline: form.allowDecline,
+              captureSignature: form.captureSignature,
+              checkboxes: form.checkboxes,
+              content: form.content,
+              declineButtonText: form.declineButtonText,
+              defaultLocale: form.defaultLocale,
+              order: form.order,
+              required: form.required,
+              requireScrollToBottom: form.requireScrollToBottom,
+              slug: form.slug,
+              title: form.title,
+              type: form.type,
+              version: form.version + 1,
+            };
 
-              const newForm = await ConsentForm.create(newFormData);
+            const newForm = await ConsentForm.create(newFormData);
 
-              await ConsentForm.updateMany(
-                {_id: {$ne: newForm._id}, slug: form.slug},
-                {active: false}
-              );
+            await ConsentForm.updateMany(
+              {_id: {$ne: newForm._id}, slug: form.slug},
+              {active: false}
+            );
 
-              logger.info("ConsentForm published", {
-                newVersion: newForm.version,
-                slug: newForm.slug,
-              });
+            logger.info("ConsentForm published", {
+              newVersion: newForm.version,
+              slug: newForm.slug,
+            });
 
-              return newForm;
-            },
-            method: "POST",
-            permissions: [Permissions.IsAuthenticated],
-            summary: "Publish a new version of a consent form",
+            return newForm;
           },
+          method: "POST",
+          permissions: [Permissions.IsAuthenticated],
+          summary: "Publish a new version of a consent form",
         },
-        permissions: {
-          create: [Permissions.IsAdmin],
-          delete: [Permissions.IsAdmin],
-          list: [Permissions.IsAdmin],
-          read: [Permissions.IsAdmin],
-          update: [Permissions.IsAdmin],
-        },
-        queryFields: ["slug", "type", "active", "version"],
-        sort: "order",
-        sortFields: CONSENT_FORM_SORT_FIELDS,
-      })
-    );
+      },
+      permissions: {
+        create: [Permissions.IsAdmin],
+        delete: [Permissions.IsAdmin],
+        list: [Permissions.IsAdmin],
+        read: [Permissions.IsAdmin],
+        update: [Permissions.IsAdmin],
+      },
+      queryFields: ["slug", "type", "active", "version"],
+      sort: "order",
+      sortFields: CONSENT_FORM_SORT_FIELDS,
+    });
+    app.use(formsRegistration.path, formsRegistration.router);
 
     // Admin read-only access to consent responses, plus provisional signing actions
-    app.use(
-      "/consent-responses",
-      modelRouter(ConsentResponse, {
-        // Documented in OpenAPI so client SDKs get the provisional signing actions. The admin
-        // list and read routes are documented too; they are the same admin-only CRUD reads.
-        ...(openApi ? {openApi: openApi as OpenApiMiddleware} : {}),
-        collectionActions: {
-          provisional: {
-            body: provisionalSignBody,
-            description:
-              "Record that another user agreed to a consent form on the target user's behalf. " +
-              "The form stays in the target user's pending list until they respond themselves.",
-            handler: async ({body, req, user}) => {
-              const signer = user as User;
-              const {consentFormId, locale, note, userId} = body as ProvisionalSignBody;
+    const responsesRegistration = modelRouter("/consent-responses", ConsentResponse, {
+      // Documented in OpenAPI so client SDKs get the provisional signing actions. The admin
+      // list and read routes are documented too; they are the same admin-only CRUD reads.
+      ...(openApi ? {openApi: openApi as OpenApiMiddleware} : {}),
+      collectionActions: {
+        provisional: {
+          body: provisionalSignBody,
+          description:
+            "Record that another user agreed to a consent form on the target user's behalf. " +
+            "The form stays in the target user's pending list until they respond themselves.",
+          handler: async ({body, req, user}) => {
+            const signer = user as User;
+            const {consentFormId, locale, note, userId} = body as ProvisionalSignBody;
 
-              if (!isValidObjectId(consentFormId)) {
-                throw new APIError({status: 400, title: "consentFormId is invalid"});
-              }
-              if (String(signer.id) === userId) {
-                throw new APIError({status: 400, title: "Cannot sign provisionally for yourself"});
-              }
+            if (!isValidObjectId(consentFormId)) {
+              throw new APIError({status: 400, title: "consentFormId is invalid"});
+            }
+            if (String(signer.id) === userId) {
+              throw new APIError({status: 400, title: "Cannot sign provisionally for yourself"});
+            }
 
-              const targetUser = await loadConsentTargetUser(userId);
-              const form = await ConsentForm.findOneOrNone({_id: consentFormId});
-              if (!form) {
-                throw new APIError({status: 404, title: "Consent form not found"});
-              }
-              if (!form.active) {
-                throw new APIError({status: 400, title: "Consent form is not active"});
-              }
+            const targetUser = await loadConsentTargetUser(userId);
+            const form = await ConsentForm.findOneOrNone({_id: consentFormId});
+            if (!form) {
+              throw new APIError({status: 404, title: "Consent form not found"});
+            }
+            if (!form.active) {
+              throw new APIError({status: 400, title: "Consent form is not active"});
+            }
 
-              const {resolvedForms} = await resolveFormsForUser(targetUser, resolveConsentForms);
-              if (!resolvedForms.some((resolved) => resolved._id.equals(form._id))) {
-                throw new APIError({
-                  status: 400,
-                  title: "Consent form does not apply to this user",
-                });
-              }
-
-              const responseLocale = locale ?? form.defaultLocale;
-              const responseData: Record<string, unknown> = {
-                agreed: true,
-                agreedAt: DateTime.now().toJSDate(),
-                consentFormId: form._id,
-                formVersionSnapshot: form.version,
-                locale: responseLocale,
-                provisional: true,
-                provisionalNote: note,
-                provisionalSignedBy: signer.id,
-                userId,
-              };
-              if (auditTrail) {
-                responseData.contentSnapshot =
-                  form.content.get(responseLocale) ?? form.content.get(form.defaultLocale);
-                responseData.provisionalSignerIp = req.ip;
-                responseData.provisionalSignerUserAgent = req.headers["user-agent"];
-              }
-
-              const response = await ConsentResponse.create(responseData);
-
-              recordConsentAudit({
-                action: "signOnBehalf",
-                actorId: String(signer.id),
-                consentFormId: form._id.toString(),
-                operation: "create",
-                recordId: response._id.toString(),
-                recordLabel: form.title,
-                userId,
-                verb: "created",
+            const {resolvedForms} = await resolveFormsForUser(targetUser, resolveConsentForms);
+            if (!resolvedForms.some((resolved) => resolved._id.equals(form._id))) {
+              throw new APIError({
+                status: 400,
+                title: "Consent form does not apply to this user",
               });
+            }
 
-              logger.info("Provisional consent recorded", {
-                consentFormId: form._id.toString(),
-                signerId: String(signer.id),
-                userId,
-              });
+            const responseLocale = locale ?? form.defaultLocale;
+            const responseData: Record<string, unknown> = {
+              agreed: true,
+              agreedAt: DateTime.now().toJSDate(),
+              consentFormId: form._id,
+              formVersionSnapshot: form.version,
+              locale: responseLocale,
+              provisional: true,
+              provisionalNote: note,
+              provisionalSignedBy: signer.id,
+              userId,
+            };
+            if (auditTrail) {
+              responseData.contentSnapshot =
+                form.content.get(responseLocale) ?? form.content.get(form.defaultLocale);
+              responseData.provisionalSignerIp = req.ip;
+              responseData.provisionalSignerUserAgent = req.headers["user-agent"];
+            }
 
-              return response.populate(provisionalSignerPopulate);
-            },
-            method: "POST",
-            permissions: signOnBehalfPermissions,
-            response: provisionalConsentResponse,
-            summary: "Sign a consent form provisionally on behalf of another user",
+            const response = await ConsentResponse.create(responseData);
+
+            recordConsentAudit({
+              action: "signOnBehalf",
+              actorId: String(signer.id),
+              consentFormId: form._id.toString(),
+              operation: "create",
+              recordId: response._id.toString(),
+              recordLabel: form.title,
+              userId,
+              verb: "created",
+            });
+
+            logger.info("Provisional consent recorded", {
+              consentFormId: form._id.toString(),
+              signerId: String(signer.id),
+              userId,
+            });
+
+            return response.populate(provisionalSignerPopulate);
           },
-          status: {
-            description:
-              "Consent status of every form that applies to a user: pending, provisional, " +
-              "signed, or declined. Provisional counts as consented.",
-            handler: async ({query, user}) => {
-              const {userId} = query as ConsentStatusQuery;
-              const rows = await getConsentStatuses({resolveConsentForms, userId});
-              recordConsentAudit({
-                action: "viewStatus",
-                actorId: String((user as User).id),
-                operation: "read",
-                recordLabel: "Consent status",
-                userId,
-                verb: "viewed",
-              });
-              return rows;
-            },
-            method: "GET",
-            permissions: signOnBehalfPermissions,
-            query: consentStatusQuery,
-            response: consentStatusRows,
-            summary: "List a user's consent status for each form",
-          },
+          method: "POST",
+          permissions: signOnBehalfPermissions,
+          response: provisionalConsentResponse,
+          summary: "Sign a consent form provisionally on behalf of another user",
         },
-        instanceActions: {
-          void: {
-            body: voidProvisionalBody,
-            description:
-              "Mark a provisional signature made in error as void. The record is kept for audit " +
-              "and no longer counts as consent.",
-            handler: async ({body, doc, user}) => {
-              const response = doc as ConsentResponseDocument;
-              const {reason} = body as VoidProvisionalBody;
-              if (!response.provisional) {
-                throw new APIError({
-                  status: 400,
-                  title: "Only provisional signatures can be voided",
-                });
-              }
-              if (response.voidedAt) {
-                throw new APIError({
-                  status: 400,
-                  title: "Provisional signature is already voided",
-                });
-              }
+        status: {
+          description:
+            "Consent status of every form that applies to a user: pending, provisional, " +
+            "signed, or declined. Provisional counts as consented.",
+          handler: async ({query, user}) => {
+            const {userId} = query as ConsentStatusQuery;
+            const rows = await getConsentStatuses({resolveConsentForms, userId});
+            recordConsentAudit({
+              action: "viewStatus",
+              actorId: String((user as User).id),
+              operation: "read",
+              recordLabel: "Consent status",
+              userId,
+              verb: "viewed",
+            });
+            return rows;
+          },
+          method: "GET",
+          permissions: signOnBehalfPermissions,
+          query: consentStatusQuery,
+          response: consentStatusRows,
+          summary: "List a user's consent status for each form",
+        },
+      },
+      instanceActions: {
+        void: {
+          body: voidProvisionalBody,
+          description:
+            "Mark a provisional signature made in error as void. The record is kept for audit " +
+            "and no longer counts as consent.",
+          handler: async ({body, doc, user}) => {
+            const response = doc as ConsentResponseDocument;
+            const {reason} = body as VoidProvisionalBody;
+            if (!response.provisional) {
+              throw new APIError({
+                status: 400,
+                title: "Only provisional signatures can be voided",
+              });
+            }
+            if (response.voidedAt) {
+              throw new APIError({
+                status: 400,
+                title: "Provisional signature is already voided",
+              });
+            }
 
-              const actorId = String((user as User).id);
-              const voided = await ConsentResponse.findOneAndUpdate(
-                {_id: response._id, voidedAt: null},
-                {
-                  $set: {
-                    voidedAt: DateTime.now().toJSDate(),
-                    voidedBy: actorId,
-                    voidReason: reason,
-                  },
+            const actorId = String((user as User).id);
+            const voided = await ConsentResponse.findOneAndUpdate(
+              {_id: response._id, voidedAt: null},
+              {
+                $set: {
+                  voidedAt: DateTime.now().toJSDate(),
+                  voidedBy: actorId,
+                  voidReason: reason,
                 },
-                {returnDocument: "after"}
-              );
-              if (!voided) {
-                throw new APIError({
-                  status: 400,
-                  title: "Provisional signature is already voided",
-                });
-              }
-
-              const targetUserId = idOf(response.userId);
-              const consentFormId = idOf(response.consentFormId);
-              recordConsentAudit({
-                action: "voidProvisional",
-                actorId,
-                consentFormId,
-                operation: "update",
-                recordId: response._id.toString(),
-                userId: targetUserId,
-                verb: "updated",
+              },
+              {returnDocument: "after"}
+            );
+            if (!voided) {
+              throw new APIError({
+                status: 400,
+                title: "Provisional signature is already voided",
               });
-              logger.info("Provisional consent voided", {
-                consentFormId,
-                responseId: response._id.toString(),
-                userId: targetUserId,
-                voidedBy: actorId,
-              });
+            }
 
-              return voided.populate([provisionalSignerPopulate, voidedByPopulate]);
-            },
-            method: "POST",
-            permissions: signOnBehalfPermissions,
-            response: provisionalConsentResponse,
-            summary: "Void a provisional consent signature",
+            const targetUserId = idOf(response.userId);
+            const consentFormId = idOf(response.consentFormId);
+            recordConsentAudit({
+              action: "voidProvisional",
+              actorId,
+              consentFormId,
+              operation: "update",
+              recordId: response._id.toString(),
+              userId: targetUserId,
+              verb: "updated",
+            });
+            logger.info("Provisional consent voided", {
+              consentFormId,
+              responseId: response._id.toString(),
+              userId: targetUserId,
+              voidedBy: actorId,
+            });
+
+            return voided.populate([provisionalSignerPopulate, voidedByPopulate]);
           },
+          method: "POST",
+          permissions: signOnBehalfPermissions,
+          response: provisionalConsentResponse,
+          summary: "Void a provisional consent signature",
         },
-        permissions: {
-          create: [],
-          delete: [],
-          list: [Permissions.IsAdmin],
-          read: [Permissions.IsAdmin],
-          update: [],
-        },
-        populatePaths: consentResponsePopulatePaths,
-        sortFields: CONSENT_RESPONSE_SORT_FIELDS,
-      })
-    );
+      },
+      permissions: {
+        create: [],
+        delete: [],
+        list: [Permissions.IsAdmin],
+        read: [Permissions.IsAdmin],
+        update: [],
+      },
+      populatePaths: consentResponsePopulatePaths,
+      sortFields: CONSENT_RESPONSE_SORT_FIELDS,
+    });
+    app.use(responsesRegistration.path, responsesRegistration.router);
 
     // User-facing consent endpoints
     const router = Router();
+    const docsFor = new Map<string, RequestHandler>();
+    const specs: Record<string, RouteSpec> = {};
+    const addRoute = ({
+      docs,
+      handler,
+      key,
+    }: {
+      docs?: RequestHandler;
+      handler: RouteSpec["handler"];
+      key: string;
+    }): void => {
+      if (docs) {
+        docsFor.set(key, docs);
+      }
+      // Each handler checks the signed-in caller itself.
+      specs[key] = {handler, permissions: [Permissions.IsAny], unwrapResponse: true};
+    };
 
     // GET /consents/pending - fetch pending consent forms for the current user
-    router.get(
-      "/pending",
-      authenticateMiddleware(),
-      consentOpenApi.pending,
-      asyncHandler(async (req, res) => {
-        const user = req.user as User | undefined;
+    addRoute({
+      docs: consentOpenApi.pending,
+      handler: async (ctx) => {
+        const user = ctx.user as User | undefined;
         if (!user) {
           throw new APIError({status: 401, title: "Authentication required"});
         }
@@ -836,22 +858,22 @@ export class ConsentApp implements TerrenoPlugin {
           userId: user.id,
         });
 
-        return res.json({data: pendingData});
-      })
-    );
+        return {data: pendingData};
+      },
+      key: "GET /pending",
+    });
 
     // POST /consents/respond - submit a consent response
-    router.post(
-      "/respond",
-      authenticateMiddleware(),
-      consentOpenApi.respond,
-      asyncHandler(async (req, res) => {
-        const user = req.user as User | undefined;
+    addRoute({
+      docs: consentOpenApi.respond,
+      handler: async (ctx) => {
+        const user = ctx.user as User | undefined;
         if (!user) {
           throw new APIError({status: 401, title: "Authentication required"});
         }
 
-        const {agreed, checkboxValues, consentFormId, locale, signature} = req.body;
+        const {agreed, checkboxValues, consentFormId, locale, signature} =
+          ctx.body as ConsentRespondBody;
 
         if (!consentFormId) {
           throw new APIError({status: 400, title: "consentFormId is required"});
@@ -910,8 +932,8 @@ export class ConsentApp implements TerrenoPlugin {
         }
 
         if (auditTrail) {
-          responseData.ipAddress = req.ip;
-          responseData.userAgent = req.headers["user-agent"];
+          responseData.ipAddress = ctx.raw?.req.ip;
+          responseData.userAgent = ctx.headers["user-agent"];
           responseData.contentSnapshot =
             form.content.get(locale) ?? form.content.get(form.defaultLocale);
           responseData.formVersionSnapshot = form.version;
@@ -928,16 +950,15 @@ export class ConsentApp implements TerrenoPlugin {
           userId: user.id,
         });
 
-        return res.json({data: response});
-      })
-    );
+        return {data: response};
+      },
+      key: "POST /respond",
+    });
 
     // GET /consents/my - fetch the current user's consent responses with form data
-    router.get(
-      "/my",
-      authenticateMiddleware(),
-      asyncHandler(async (req, res) => {
-        const user = req.user as User | undefined;
+    addRoute({
+      handler: async (ctx) => {
+        const user = ctx.user as User | undefined;
         if (!user) {
           throw new APIError({status: 401, title: "Authentication required"});
         }
@@ -983,21 +1004,20 @@ export class ConsentApp implements TerrenoPlugin {
           };
         });
 
-        return res.json({data});
-      })
-    );
+        return {data};
+      },
+      key: "GET /my",
+    });
 
     if (auditTrail) {
-      router.get(
-        "/audit/:userId",
-        authenticateMiddleware(),
-        asyncHandler(async (req, res) => {
-          const user = req.user as User | undefined;
+      addRoute({
+        handler: async (ctx) => {
+          const user = ctx.user as User | undefined;
           if (!user?.admin) {
             throw new APIError({status: 403, title: "Admin access required"});
           }
 
-          const responses = await ConsentResponse.find({userId: req.params.userId})
+          const responses = await ConsentResponse.find({userId: ctx.params.userId})
             .sort({agreedAt: -1})
             .populate(provisionalSignerPopulate)
             .populate(voidedByPopulate);
@@ -1037,10 +1057,26 @@ export class ConsentApp implements TerrenoPlugin {
             };
           });
 
-          return res.json({data: auditEntries});
-        })
-      );
+          return {data: auditEntries};
+        },
+        key: "GET /audit/:userId",
+      });
     }
+
+    const table = defineRoutes("", specs);
+    this.fetchRoutes = {
+      routes: [
+        ...formsRegistration.fetchRoutes.routes,
+        ...responsesRegistration.fetchRoutes.routes,
+        ...prefixRoutes("/consents", table).routes,
+      ],
+    };
+    mountRoutes(router, table, {
+      middleware: (route) => {
+        const docs = docsFor.get(`${route.method} ${route.path}`);
+        return docs ? [docs] : [];
+      },
+    });
 
     app.use("/consents", router);
 

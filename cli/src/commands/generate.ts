@@ -1,5 +1,10 @@
+import {spawn} from "node:child_process";
+import {readFileSync} from "node:fs";
 import {readFile} from "node:fs/promises";
 import {isAbsolute, join} from "node:path";
+import {planResource} from "@terreno/mcp/scaffold";
+import {applyResourcePlan} from "@terreno/mcp/scaffold-apply";
+import type {ResourcePart, ResourcePlan} from "@terreno/mcp/scaffold-types";
 import {
   checkUiBlocks,
   generateFormFields,
@@ -91,6 +96,151 @@ const loadSpecLiteral = async (source: string, io: CliIo): Promise<string> => {
   return readFile(source, "utf8");
 };
 
+const runScript = (cwd: string, script: string): Promise<string | undefined> =>
+  new Promise((resolve) => {
+    const child = spawn("bun", ["run", script], {cwd, stdio: "pipe"});
+    let output = "";
+    child.stdout?.on("data", (chunk) => {
+      output += String(chunk);
+    });
+    child.stderr?.on("data", (chunk) => {
+      output += String(chunk);
+    });
+    child.on("error", (error) => resolve(error.message));
+    child.on("close", (code) => {
+      resolve(code === 0 ? undefined : `bun run ${script} exited ${code}: ${output.trim()}`);
+    });
+  });
+
+const readProjectFile = (root: string, path: string): string | undefined => {
+  try {
+    return readFileSync(join(root, path), "utf8");
+  } catch {
+    return undefined;
+  }
+};
+
+const printPlan = (io: CliIo, plan: ResourcePlan): void => {
+  for (const entry of plan.entries) {
+    if (entry.action === "manual") {
+      continue;
+    }
+    io.stdout(`${entry.action} ${entry.path}${entry.reason ? ` (${entry.reason})` : ""}`);
+  }
+  const manual = plan.entries.filter((entry) => entry.action === "manual");
+  if (manual.length > 0) {
+    io.stdout("Manual steps:");
+    for (const entry of manual) {
+      io.stdout(`  ${entry.path}${entry.reason ? ` (${entry.reason})` : ""}`);
+      for (const line of (entry.content ?? "").split("\n")) {
+        io.stdout(`    ${line}`);
+      }
+    }
+  }
+  if (plan.warnings.length > 0) {
+    io.stdout("Warnings:");
+    for (const warning of plan.warnings) {
+      io.stdout(`  ${warning}`);
+    }
+  }
+};
+
+const runGenerateResource = async (
+  parsed: ParsedArgs,
+  io: CliIo,
+  json: boolean
+): Promise<number> => {
+  const name = parsed.positionals[2];
+  if (!name) {
+    io.stderr("Usage: terreno generate resource <Name> --field title:String:required [--skip sdk]");
+    return 1;
+  }
+  const skips = flagList(parsed.flags, "skip").flatMap((item) => item.split(","));
+  const skipSdk = skips.includes("sdk");
+  const dryRun = flagBoolean(parsed.flags, "dry-run");
+  const backendDir = flagString(parsed.flags, "backend") ?? "backend";
+  const frontendDir = flagString(parsed.flags, "frontend") ?? "frontend";
+  let plan: ResourcePlan;
+  try {
+    plan = planResource({
+      project: {backendDir, frontendDir, read: (path) => readProjectFile(io.cwd, path)},
+      spec: {
+        fields: flagList(parsed.flags, "field").map((field) => {
+          const {type, ...rest} = parseModelField(field);
+          return {...rest, type: type as "String"};
+        }),
+        name,
+        skip: skips.filter((item) => item !== "sdk") as ResourcePart[],
+      },
+    });
+  } catch (error) {
+    io.stderr(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+  if (dryRun) {
+    if (json) {
+      printJson(io, {applied: false, ok: true, plan, sdk: null});
+    } else {
+      printPlan(io, plan);
+      io.stdout("Dry run: nothing written.");
+    }
+    return 0;
+  }
+  try {
+    await applyResourcePlan({force: flagBoolean(parsed.flags, "force"), plan, root: io.cwd});
+  } catch (error) {
+    io.stderr(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+  const sdkCommands = ["sdk", "sync-sdk"];
+  let sdkError: string | undefined;
+  let sdkRan = false;
+  if (!skipSdk) {
+    const port = io.env.PORT || "4000";
+    let online = false;
+    try {
+      online = (await io.fetch(`http://localhost:${port}/openapi.json`)).ok;
+    } catch {
+      online = false;
+    }
+    if (online) {
+      sdkRan = true;
+      for (const script of sdkCommands) {
+        sdkError = await runScript(join(io.cwd, frontendDir), script);
+        if (sdkError) {
+          break;
+        }
+      }
+    }
+  }
+  if (json) {
+    const sdkFiles = ["store/apiSdk.ts", "store/syncDbSdk.ts"].map(
+      (file) => `${frontendDir}/${file}`
+    );
+    printJson(io, {
+      applied: true,
+      ok: !sdkError,
+      plan,
+      sdk: sdkRan ? {error: sdkError, files: sdkError ? [] : sdkFiles, ok: !sdkError} : null,
+    });
+  } else {
+    printPlan(io, plan);
+  }
+  if (sdkError) {
+    io.stderr(`Files written. SDK generation failed: ${sdkError}`);
+    return 1;
+  }
+  if (!json) {
+    if (!skipSdk && !sdkRan) {
+      io.stdout(
+        `No backend answered. Start it, then run in ${frontendDir}: bun run sdk && bun run sync-sdk`
+      );
+    }
+    io.stdout("Next: bun run dev");
+  }
+  return 0;
+};
+
 export const runGenerateCommand = async (
   parsed: ParsedArgs,
   io: CliIo,
@@ -98,6 +248,10 @@ export const runGenerateCommand = async (
 ): Promise<number> => {
   const target = parsed.positionals[1];
   const outPath = flagString(parsed.flags, "out", "o");
+
+  if (target === "resource") {
+    return runGenerateResource(parsed, io, json);
+  }
 
   if (target === "model") {
     const name = flagString(parsed.flags, "name");
@@ -252,7 +406,7 @@ export const runGenerateCommand = async (
     return 0;
   }
 
-  io.stderr("Usage: terreno generate <model|route|screen|form|admin|syncdb|sdk|rest-cli>");
+  io.stderr("Usage: terreno generate <resource|model|route|screen|form|admin|syncdb|sdk|rest-cli>");
   return 1;
 };
 

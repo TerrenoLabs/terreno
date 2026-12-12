@@ -3,6 +3,7 @@ import {DateTime} from "luxon";
 import mongoose from "mongoose";
 import type {User} from "../auth";
 import {APIError, isAPIError} from "../errors";
+import {createContext} from "../http/context";
 import {createFeatureFlaggedLogger, logger} from "../logger";
 import {resolveOrgContext, runWithOrgContext} from "../orgs/orgContext";
 import {checkPermissions} from "../permissions";
@@ -1002,7 +1003,12 @@ export const applySyncMutation = async ({
     });
   }
 
-  const request = req ?? ({user} as unknown as express.Request);
+  const request = createContext({
+    req,
+    source: `${mutation.collection}.sync`,
+    transport: "sync",
+    user,
+  }) as unknown as express.Request;
 
   // Atomic claim: inserting the pending row first means exactly one delivery applies.
   let claimed: SyncMutationDocument;

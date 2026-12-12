@@ -23,9 +23,34 @@
     "**/generated/**": ["exports", "types"],
     // Generated syncdb API SDK covers every non-synced route; screens adopt hooks over time.
     "**/apiSdk.ts": ["exports", "types"],
+    // Scaffold fixture app is type-checked by the scaffold tests, imported by nothing.
+    "mcp-server/src/__tests__/fixtures/**": ["files", "exports", "types"],
+    // Exercised by their own tests; the production wiring lands in a later task.
+    "api/src/http/stack.ts": ["exports"],
+    "announcements/src/helpRoutes.ts": ["exports"],
     "api/src/migrations/fixtures/**": ["files", "exports", "types"],
     // Consumer type fixtures are compiled by api/src/types/register.test.ts, imported by nothing.
     "api/typeFixtures/**": ["files", "exports", "types"],
+    // Hook compatibility fixture compiled by api/src/http/context.test.ts, imported by nothing.
+    "api/src/http/hookCompat.fixture.ts": ["files", "exports", "types"],
+    // Copied into a scaffolded app's frontend/e2e/ by scripts/ci/check-bootstrap-app.sh; its
+    // ./helpers/login import resolves there, not in this repository.
+    "create-terreno-app/e2e/generated/notes.spec.ts": ["unresolved"],
+    // Fetch-core modules loaded on demand through lazyRequire (a non-literal require, so no static
+    // import edge) to keep Node-only packages out of a Workers bundle (api/src/lazyRequire.ts).
+    "api/src/winstonSetup.ts": ["exports"],
+    "api/src/sentryBunAdapter.ts": ["files"],
+    "api/src/rateLimit/mongoStore.ts": ["exports"],
+    "api/src/rateLimit/redisStore.ts": ["exports"],
+    // Bundled by api/src/http/portableImports.test.ts to prove the fetch core stays portable.
+    "api/src/http/fixtures/portableRoutes.fixture.ts": ["files"],
+    // Bundled by workers.test.ts onto workerd; imported by nothing.
+    "api/src/http/fixtures/workerApp.fixture.ts": ["files"],
+    // Real-process smoke for TerrenoApp.fetch, run by hand with bun; imported by nothing.
+    "api/e2e/fetchSmoke.ts": ["files"],
+    // validateAccessWriteBody is covered by its own tests; modelRouter's array routes now write
+    // through executeUpdate, which validates with validateAccessWritePayload.
+    "api/src/rbac/modelRouterAccess.ts": ["exports"],
     // In-memory flag server shared by the syncdb flags hook tests.
     "syncdb/src/flags/flagTestServer.ts": ["files"],
     // Render-audit harness copied from the react-performance skill: run by
@@ -66,6 +91,10 @@
     "api/src/rbac/middleware.ts": ["duplicates"],
     "ui/src/DropdownPanel.tsx": ["duplicates"],
     "mcp-server/src/docs/templates/**": ["files", "exports", "types"],
+    // Resource scaffold planner: applyResourcePlan and the plan types are consumed by the
+    // generate-resource tool and CLI in later tasks (T27+); until then only tests reach them.
+    "mcp-server/src/scaffold/applyResourcePlan.ts": ["files"],
+    "mcp-server/src/scaffold/types.ts": ["types"],
     // Tests load this CLI through createRequire(); Knip does not see those CJS exports.
     ".github/scripts/prune-cloud-run-not-ready-traffic.js": ["exports"]
   },
@@ -104,6 +133,7 @@
         // harness tests spawn `fixtures/` as subprocesses, so neither has a static importer.
         "scripts/bootstrapLoop/cli.ts",
         "scripts/bootstrapLoop/commands/*.ts",
+        "scripts/bootstrapLoop/oneshot/probe.ts",
         "scripts/bootstrapLoop/fixtures/**/*.{ts,tsx}"
       ],
       // Policy/release scripts are development entries, not production modules.
@@ -509,6 +539,9 @@
       "bun": false,
       // Android platform logs spawn the host `adb` binary when present.
       "ignoreBinaries": ["adb"],
+      // The scaffold typecheck test compiles generated resource files against these packages;
+      // drop the entry once the later scaffold tasks import them directly.
+      "ignoreDependencies": ["@terreno/syncdb", "@types/supertest", "supertest"],
       "entry": [
         "e2e/smoke.{ts,spec.ts}",
         "src/index.ts",

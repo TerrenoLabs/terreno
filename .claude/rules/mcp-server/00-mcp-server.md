@@ -45,6 +45,7 @@ src/
 | `terreno_validate_model_schema` | Validates schemas against Terreno conventions |
 | `terreno_validate_ui_blocks` | Validates a whole-reply block document; same report as `terreno-blocks validate` |
 | `terreno_install_admin` | Generates admin panel integration files and instructions |
+| `terreno_scaffold_resource` | Returns the typed file plan (model, route, screens, tests) for one resource; writes nothing |
 | `terreno_list_demo_stories` | Lists demo catalog components, filtered by `category` and/or `query` |
 | `terreno_get_demo_story` | Returns one demo component's usage snippet, route, story ids, and `versions.json` URL |
 

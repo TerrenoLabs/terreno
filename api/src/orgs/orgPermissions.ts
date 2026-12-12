@@ -1,6 +1,6 @@
 import {BadRequestError} from "../errors";
+import {lazyRequire} from "../lazyRequire";
 import type {PermissionMethod} from "../permissions";
-import {Membership} from "./organizationModel";
 import {getOrgContext, isPlatformOrgActor} from "./orgContext";
 
 /**
@@ -39,5 +39,13 @@ export const isOrgMemberPermission: PermissionMethod<unknown> = async (_method, 
   if (isPlatformOrgActor(user)) {
     return true;
   }
-  return Membership.isMember(user.id, String(organizationId));
+  // The model needs mongoose, so it loads on the first org check, not with the permissions module.
+  const orgModels = lazyRequire<typeof import("./organizationModel")>(
+    "./organizationModel",
+    () => __dirname
+  );
+  if (!orgModels) {
+    return false;
+  }
+  return orgModels.Membership.isMember(user.id, String(organizationId));
 };

@@ -45,9 +45,11 @@ export interface RESTPermissions<T> {
  * Filters list queries to documents the user owns. Reads only `id`, so the app's registered
  * user type (`TerrenoRegister`) passes through without having to match `User` exactly.
  */
-export const OwnerQueryFilter = (user?: Partial<Pick<User, "id">>) => {
+export const OwnerQueryFilter = (user?: object): {ownerId: string | undefined} | null => {
   if (user) {
-    return {ownerId: user?.id};
+    // Mongoose 9 documents type no `id` (it is a runtime virtual), so read it structurally.
+    const {id} = user as {id?: unknown};
+    return {ownerId: id === undefined || id === null ? undefined : String(id)};
   }
   return null;
 };
@@ -155,6 +157,77 @@ export const checkPermissions = async <T>(
 // Check the permissions for a given model and method. If the method is a read, update, or delete,
 // finds the relevant object, checks the permissions, and attaches the object to the request as
 // req.obj.
+export interface AuthorizeModelRequestArgs<T> {
+  /** The HTTP verb; with `id` it picks the REST method. */
+  httpMethod: string;
+  id?: string;
+  model: Model<T>;
+  options: Pick<ModelRouterOptions<T>, "permissions" | "populatePaths">;
+  user?: RegisteredUser;
+}
+
+const restMethodFor = ({httpMethod, id}: {httpMethod: string; id?: string}): RESTMethod => {
+  const reqMethod = httpMethod.toLowerCase();
+  if (reqMethod === "post") {
+    return "create";
+  }
+  if (reqMethod === "get") {
+    return id ? "read" : "list";
+  }
+  if (reqMethod === "patch") {
+    return "update";
+  }
+  if (reqMethod === "delete") {
+    return "delete";
+  }
+  throw new APIError({
+    status: 405,
+    title: `Method ${httpMethod} not allowed`,
+  });
+};
+
+/**
+ * Runs the method's permission checks without Express. For read, update, and delete it loads the
+ * document, checks the object-level permissions, and returns it; create and list return undefined.
+ */
+export const authorizeModelRequest = async <T>({
+  httpMethod,
+  id,
+  model,
+  options,
+  user,
+}: AuthorizeModelRequestArgs<T>): Promise<T | undefined> => {
+  const method = restMethodFor({httpMethod, id});
+  const methodPermissions = options.permissions?.[method] ?? [];
+  if (!(await checkPermissions(method, methodPermissions, user))) {
+    throw methodPermissionDeniedError({
+      method,
+      modelName: model.modelName,
+      permissions: methodPermissions,
+      userId: user?.id,
+    });
+  }
+  if (method === "create" || method === "list") {
+    return undefined;
+  }
+  const data = await loadDocOr404<T>(model, id as string, options.populatePaths);
+  if (!(await checkPermissions(method, methodPermissions, user, data))) {
+    const ownerChecked = methodPermissions.some(
+      (perm) => perm === Permissions.IsOwner || perm === Permissions.IsOwnerOrReadOnly
+    );
+    throw new APIError({
+      code: ownerChecked ? "permission-denied-owner" : "permission-denied",
+      hint: ownerChecked
+        ? `\`Permissions.IsOwner\` needs ${model.modelName}.ownerId to equal the user's id; this user is not the owner.`
+        : undefined,
+      meta: {method, model: model.modelName},
+      status: 403,
+      title: `Access to GET on ${model.modelName}:${id} denied for ${user?.id}`,
+    });
+  }
+  return data;
+};
+
 export const permissionMiddleware = <T>(
   model: Model<T>,
   options: Pick<ModelRouterOptions<T>, "permissions" | "populatePaths">
@@ -164,53 +237,16 @@ export const permissionMiddleware = <T>(
       return next();
     }
     try {
-      let method: "list" | "create" | "read" | "update" | "delete";
-
-      const reqMethod = req.method.toLowerCase();
-      if (reqMethod === "post") {
-        method = "create";
-      } else if (reqMethod === "get") {
-        if (req.params.id) {
-          method = "read";
-        } else {
-          method = "list";
-        }
-      } else if (reqMethod === "patch") {
-        method = "update";
-      } else if (reqMethod === "delete") {
-        method = "delete";
-      } else {
-        throw new APIError({
-          status: 405,
-          title: `Method ${req.method} not allowed`,
-        });
+      const data = await authorizeModelRequest<T>({
+        httpMethod: req.method,
+        id: req.params.id as string | undefined,
+        model,
+        options,
+        user: req.user,
+      });
+      if (data !== undefined) {
+        (req as express.Request & {obj?: T | null}).obj = data;
       }
-
-      // All methods check for permissions.
-      const methodPermissions = options.permissions?.[method] ?? [];
-      if (!(await checkPermissions(method, methodPermissions, req.user))) {
-        throw methodPermissionDeniedError({
-          method,
-          modelName: model.modelName,
-          userId: req.user?.id,
-        });
-      }
-
-      if (method === "create" || method === "list") {
-        return next();
-      }
-
-      const data = await loadDocOr404<T>(model, req.params.id as string, options.populatePaths);
-
-      if (!(await checkPermissions(method, methodPermissions, req.user, data))) {
-        throw new APIError({
-          status: 403,
-          title: `Access to GET on ${model.modelName}:${req.params.id} denied for ${req.user?.id}`,
-        });
-      }
-
-      (req as express.Request & {obj?: T | null}).obj = data;
-
       return next();
     } catch (error) {
       return next(error);

@@ -1,7 +1,8 @@
-import type {AdminContribution, TerrenoPlugin} from "@terreno/api";
+import type {AdminContribution, RouteTable, TerrenoPlugin} from "@terreno/api";
 import type express from "express";
 import type {DurationLike} from "luxon";
 
+import {captureRoutes} from "../observability/routes/observabilityRouteAccess";
 import {harnessAdminScreens} from "./adminScreens";
 import {harnessError} from "./errors";
 import {HarnessEventHub} from "./eventHub";
@@ -56,6 +57,16 @@ export class HarnessApp implements TerrenoPlugin {
     this.harness = harness;
     this.heartbeatInterval = heartbeatInterval;
   }
+
+  /** The route tables `register` mounts, served by `toFetch` and `TerrenoApp.fetch`. */
+  get fetchRoutes(): RouteTable {
+    this.fetchTable ??= captureRoutes((router) => {
+      this.register(router as unknown as express.Application);
+    });
+    return this.fetchTable;
+  }
+
+  private fetchTable?: RouteTable;
 
   register(app: express.Application, openApi?: unknown): void {
     const {basePath, harness} = this;

@@ -20,4 +20,5 @@ export const LOCAL_TOOL_NAMES = [
   "list_dev_commands",
   "invoke_dev_command",
   "browser",
+  "scaffold_resource",
 ] as const;

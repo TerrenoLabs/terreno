@@ -9,13 +9,10 @@
  *
  * Docs: docs/reference/api.md ("modelRouter bulk writes").
  */
-import type express from "express";
-import type {Request, Response} from "express";
+import type {Request} from "express";
 import type {Document, Model} from "mongoose";
-
 import type {JSONValue, ModelRouterOptions} from "./api";
 import {maybeRecordModelRouterAudit, snapshotAuditBefore} from "./audit/record";
-import type {authenticateMiddleware} from "./auth";
 import {bulkOpenApiMiddleware} from "./bulkOpenApi";
 import {
   enableTransactionAsyncLocalStorage,
@@ -35,6 +32,9 @@ import {
   passthroughOrWrap,
   serializeAPIError,
 } from "./errors";
+import {createContext, plainRouteRequest} from "./http/context";
+import type {RouteDef, RouteInput} from "./http/defineRoutes";
+import {type JsonReply, reply} from "./http/reply";
 import {
   conflictResponseBody,
   methodPermissionDeniedError,
@@ -108,7 +108,6 @@ export type BulkBodyValidator = (args: {
  * passes them in so this module never imports them at runtime (no import cycle).
  */
 export interface BulkRouteDeps {
-  authenticateMiddleware: typeof authenticateMiddleware;
   checkPermissions: typeof checkPermissions;
   executeCreate: typeof executeCreate;
   executeDelete: typeof executeDelete;
@@ -255,7 +254,7 @@ const serializeItem = async <T>(
   itemReq: Request
 ): Promise<JSONValue> => {
   try {
-    return await ctx.responseHandler(doc, method, itemReq, ctx.options);
+    return await ctx.responseHandler(doc, method, createContext({req: itemReq}), ctx.options);
   } catch (error: unknown) {
     throw passthroughOrWrap(error, {
       code: "response-handler-error",
@@ -276,6 +275,7 @@ const assertMethodPermission = async <T>(
   throw methodPermissionDeniedError({
     method,
     modelName: ctx.model.modelName,
+    permissions: ctx.options.permissions[method],
     userId: ctx.req.user?.id,
   });
 };
@@ -557,9 +557,8 @@ const transactionConflictError = (cause: unknown): APIError =>
  */
 const runAtomic = async <T>(
   ctx: ItemContext<T>,
-  operations: BulkOperation[],
-  res: Response
-): Promise<void> => {
+  operations: BulkOperation[]
+): Promise<BulkItemResult[] | JsonReply> => {
   if (!(await supportsTransactions(ctx.model.db))) {
     throw new APIError({
       code: "bulk-atomic-unsupported",
@@ -599,8 +598,7 @@ const runAtomic = async <T>(
       const {error: body, index, status} = error.result;
       const errorBody = (body ?? {}) as Record<string, unknown>;
       const meta = (errorBody.meta ?? {}) as Record<string, unknown>;
-      res.status(status).json({...errorBody, meta: {...meta, index}});
-      return;
+      return reply(status, {...errorBody, meta: {...meta, index}});
     }
     if (isTransientTransactionError(error)) {
       throw transactionConflictError(error);
@@ -629,52 +627,62 @@ const runAtomic = async <T>(
       results.push(failedItemResult(error, operations[position], position));
     }
   }
-  res.json({data: results});
+  return results;
 };
 
 /**
- * Mounts `POST /bulk` on a modelRouter's router when `options.bulk` is set. Call with the
- * collection actions, before user `endpoints` and the `/:id` routes.
+ * The `POST /bulk` route when `options.bulk` is set, else undefined. Mount it with the collection
+ * actions, before user `endpoints` and the `/:id` routes.
  */
-export const registerBulkRoute = <T>({
+export const buildBulkRouteDef = <T>({
   deps,
-  router,
   model,
   options,
+  path,
   responseHandler,
   validateBody,
 }: {
   deps: BulkRouteDeps;
-  router: express.Router;
   model: Model<T>;
   options: ModelRouterOptions<T>;
+  /** The router's path, such as `/todos`. */
+  path: string;
   responseHandler: ResponseHandler<T>;
   validateBody: BulkBodyValidator;
-}): void => {
+}): RouteDef | undefined => {
   const config = resolveBulkOptions(options.bulk);
   if (!config) {
-    return;
+    return undefined;
   }
   // Atomic requests join every Mongoose operation (hook writes included) to their transaction.
   enableTransactionAsyncLocalStorage(model.base);
   const ctxBase = {deps, model, options, responseHandler, validateBody};
-
-  router.post(
-    "/bulk",
-    deps.authenticateMiddleware(options.allowAnonymous),
-    bulkOpenApiMiddleware({model, options, ...config}),
-    async (req: Request, res: Response, next: express.NextFunction): Promise<void> => {
-      try {
-        const request = parseBulkRequest(req.body, config);
-        const ctx: ItemContext<T> = {...ctxBase, req};
-        if (request.atomic) {
-          await runAtomic(ctx, request.operations, res);
-          return;
-        }
-        res.json({data: await runPartial(ctx, request.operations)});
-      } catch (error: unknown) {
-        next(error);
+  return {
+    allowAnonymous: Boolean(options.allowAnonymous),
+    handle: async (input: RouteInput): Promise<unknown> => {
+      const request = parseBulkRequest(input.body, config);
+      const req = input.raw?.req ?? plainRouteRequest({input, method: "POST"});
+      const ctx: ItemContext<T> = {...ctxBase, req};
+      if (request.atomic) {
+        return runAtomic(ctx, request.operations);
       }
-    }
-  );
+      return runPartial(ctx, request.operations);
+    },
+    method: "POST",
+    path: `${path.replace(/\/$/, "")}/bulk`,
+    status: 200,
+    unwrapResponse: false,
+  };
+};
+
+/** OpenAPI middleware for `POST /bulk`, or undefined when `options.bulk` is off. */
+export const bulkOpenApiFor = <T>({
+  model,
+  options,
+}: {
+  model: Model<T>;
+  options: ModelRouterOptions<T>;
+}): ReturnType<typeof bulkOpenApiMiddleware> | undefined => {
+  const config = resolveBulkOptions(options.bulk);
+  return config ? bulkOpenApiMiddleware({model, options, ...config}) : undefined;
 };

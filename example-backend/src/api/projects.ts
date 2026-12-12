@@ -46,7 +46,7 @@ export const projectRouter = modelRouter("/projects", Project, {
     }
     const memberships = await Membership.findActiveForUser(userId);
     const membershipIds = memberships.map((membership) => String(membership.organizationId));
-    const requested = (body as Partial<ProjectDocument>)?.organizationId;
+    const requested = Array.isArray(body) ? undefined : body?.organizationId;
     const organizationId = requested ?? membershipIds[0];
     if (!organizationId || !membershipIds.includes(organizationId)) {
       throw new APIError({status: 403, title: "Organization membership required"});

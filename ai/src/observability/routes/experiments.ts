@@ -1,10 +1,11 @@
-import {APIError, asyncHandler, createOpenApiBuilder} from "@terreno/api";
+import {APIError, createOpenApiBuilder, defineRoutes, reply, z} from "@terreno/api";
 import type express from "express";
 
 import {EXPERIMENT_LIST_DEFAULT_LIMIT, type LocalExperimentRunner} from "../local/experimentRunner";
 import {
+  mountObservabilityRoutes,
   type ObservabilityRouteAccessOptions,
-  observabilityRouteMiddleware,
+  observabilityPermission,
 } from "./observabilityRouteAccess";
 
 const BASE_PATH = "/ai/observability";
@@ -48,117 +49,102 @@ const parsePositiveInt = (value: unknown, fallback: number): number => {
   return parsed;
 };
 
+const queryRecord = z.record(z.string(), z.unknown()).default({});
+const bodyRecord = z.record(z.string(), z.unknown()).default({});
+
 export const addObservabilityExperimentRoutes = (
   router: express.Application,
   options: ObservabilityExperimentRouteOptions
 ): void => {
+  const allow = (action: string) => [
+    observabilityPermission(options.accessControl, {action, resource: "aiExperiment"}),
+  ];
+
   const openApiOptions = options.openApi ? {openApi: options.openApi} : {};
   const builder = (): ReturnType<typeof createOpenApiBuilder> => {
     return createOpenApiBuilder(openApiOptions as Parameters<typeof createOpenApiBuilder>[0]);
   };
+  const docs: Record<string, express.RequestHandler> = {
+    [`GET ${BASE_PATH}/experiments`]: builder()
+      .withTags(["observability"])
+      .withSummary("List experiments")
+      .withQueryParameter("promptName", {type: "string"}, {required: false})
+      .withQueryParameter("kind", {enum: ["judge", "prompt"], type: "string"}, {required: false})
+      .withQueryParameter("page", {type: "number"}, {required: false})
+      .withQueryParameter("limit", {type: "number"}, {required: false})
+      .withResponse(200, {})
+      .build(),
+    [`GET ${BASE_PATH}/experiments/:id`]: builder()
+      .withTags(["observability"])
+      .withSummary("Get experiment detail")
+      .withPathParameter("id", {type: "string"})
+      .withResponse(200, {})
+      .build(),
+    [`POST ${BASE_PATH}/experiments`]: builder()
+      .withTags(["observability"])
+      .withSummary("Create a prompt comparison or judge calibration experiment")
+      .withResponse(201, {})
+      .build(),
+    [`POST ${BASE_PATH}/experiments/:id/promote`]: builder()
+      .withTags(["observability"])
+      .withSummary("Promote a passing experiment version to production")
+      .withPathParameter("id", {type: "string"})
+      .withResponse(200, {})
+      .build(),
+    [`POST ${BASE_PATH}/experiments/estimate`]: builder()
+      .withTags(["observability"])
+      .withSummary("Estimate experiment cost and runtime")
+      .withResponse(200, {})
+      .build(),
+  };
 
-  router.post(
-    `${BASE_PATH}/experiments/estimate`,
-    observabilityRouteMiddleware(
-      options.accessControl,
-      {action: "create", resource: "aiExperiment"},
-      builder()
-        .withTags(["observability"])
-        .withSummary("Estimate experiment cost and runtime")
-        .withResponse(200, {})
-        .build()
-    ),
-    asyncHandler(async (req, res) => {
-      const data = await options.runner.estimate(req.body);
-      return res.json({data});
-    })
-  );
-
-  router.get(
-    `${BASE_PATH}/experiments`,
-    observabilityRouteMiddleware(
-      options.accessControl,
-      {action: "list", resource: "aiExperiment"},
-      builder()
-        .withTags(["observability"])
-        .withSummary("List experiments")
-        .withQueryParameter("promptName", {type: "string"}, {required: false})
-        .withQueryParameter("kind", {enum: ["judge", "prompt"], type: "string"}, {required: false})
-        .withQueryParameter("page", {type: "number"}, {required: false})
-        .withQueryParameter("limit", {type: "number"}, {required: false})
-        .withResponse(200, {})
-        .build()
-    ),
-    asyncHandler(async (req, res) => {
-      const listed = await options.runner.list({
-        kind: parseKind(req.query.kind),
-        limit: parsePositiveInt(req.query.limit, EXPERIMENT_LIST_DEFAULT_LIMIT),
-        page: parsePositiveInt(req.query.page, 1),
-        promptName: parseOptionalPromptName(req.query.promptName),
-      });
-      const {limit, page, total} = listed.meta;
-      return res.json({
-        data: listed.data,
-        limit,
-        more: page * limit < total,
-        page,
-        total,
-      });
-    })
-  );
-
-  router.post(
-    `${BASE_PATH}/experiments`,
-    observabilityRouteMiddleware(
-      options.accessControl,
-      {action: "create", resource: "aiExperiment"},
-      builder()
-        .withTags(["observability"])
-        .withSummary("Create a prompt comparison or judge calibration experiment")
-        .withResponse(201, {})
-        .build()
-    ),
-    asyncHandler(async (req, res) => {
-      const data = await options.runner.create(req.body);
-      return res.status(201).json({data});
-    })
-  );
-
-  router.get(
-    `${BASE_PATH}/experiments/:id`,
-    observabilityRouteMiddleware(
-      options.accessControl,
-      {action: "read", resource: "aiExperiment"},
-      builder()
-        .withTags(["observability"])
-        .withSummary("Get experiment detail")
-        .withPathParameter("id", {type: "string"})
-        .withResponse(200, {})
-        .build()
-    ),
-    asyncHandler(async (req, res) => {
-      return res.json({data: await options.runner.get(req.params.id)});
-    })
-  );
-
-  router.post(
-    `${BASE_PATH}/experiments/:id/promote`,
-    observabilityRouteMiddleware(
-      options.accessControl,
-      {action: "promote", resource: "aiExperiment"},
-      builder()
-        .withTags(["observability"])
-        .withSummary("Promote a passing experiment version to production")
-        .withPathParameter("id", {type: "string"})
-        .withResponse(200, {})
-        .build()
-    ),
-    asyncHandler(async (req, res) => {
-      const body = req.body as {version?: number};
-      const experiment = await options.runner.get(req.params.id);
-      const version = body.version ?? experiment.versions[experiment.versions.length - 1];
-      const data = await options.runner.promote(req.params.id, version);
-      return res.json({data});
-    })
-  );
+  const table = defineRoutes(BASE_PATH, {
+    "GET /experiments": {
+      handler: async ({query}) => {
+        const listed = await options.runner.list({
+          kind: parseKind(query.kind),
+          limit: parsePositiveInt(query.limit, EXPERIMENT_LIST_DEFAULT_LIMIT),
+          page: parsePositiveInt(query.page, 1),
+          promptName: parseOptionalPromptName(query.promptName),
+        });
+        const {limit, page, total} = listed.meta;
+        return reply(200, {
+          data: listed.data,
+          limit,
+          more: page * limit < total,
+          page,
+          total,
+        });
+      },
+      permissions: allow("list"),
+      query: queryRecord,
+    },
+    "GET /experiments/:id": {
+      handler: async ({params}) => options.runner.get(params.id),
+      permissions: allow("read"),
+    },
+    "POST /experiments": {
+      body: bodyRecord,
+      handler: async ({body}) => options.runner.create(body as never),
+      permissions: allow("create"),
+      status: 201,
+    },
+    "POST /experiments/:id/promote": {
+      body: bodyRecord,
+      handler: async ({body, params}) => {
+        const experiment = await options.runner.get(params.id);
+        const version =
+          (body.version as number | undefined) ??
+          experiment.versions[experiment.versions.length - 1];
+        return options.runner.promote(params.id, version);
+      },
+      permissions: allow("promote"),
+    },
+    "POST /experiments/estimate": {
+      body: bodyRecord,
+      handler: async ({body}) => options.runner.estimate(body as never),
+      permissions: allow("create"),
+    },
+  });
+  mountObservabilityRoutes(router, table, [], docs);
 };

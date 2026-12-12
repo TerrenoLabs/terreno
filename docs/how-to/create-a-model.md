@@ -4,6 +4,8 @@ Add a `Todo` model to an app made with `create-terreno-app`, sync it to the fron
 `@terreno/syncdb`, and show it on a screen. Every path below is relative to the app root, which
 holds `backend/` and `frontend/`.
 
+> Shortcut: `terreno generate resource <Name> --field ...` does steps 1-6 in one command. See [Add a resource](./add-a-resource.md).
+
 ## Prerequisites
 
 - An app generated with `bunx create-terreno-app <appName> --minimal`. Apps made without

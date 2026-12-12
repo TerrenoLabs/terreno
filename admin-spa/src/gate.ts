@@ -30,10 +30,14 @@ export interface AdminSpaGateOptions {
   appConfig: AdminSpaAppConfig;
   /** Where the SPA is mounted (`/console`). */
   basePath: string;
-  /** Renders the page or loader; called inside the request scope. */
-  handler: express.RequestHandler;
   /** Origin of this backend for loopback reads. Never derived from the request. */
   internalOrigin: string;
+}
+
+/** Options for the Express middleware form of the gate. */
+export interface AdminSpaGateMiddlewareOptions extends AdminSpaGateOptions {
+  /** Renders the page or loader; called inside the request scope. */
+  handler: express.RequestHandler;
 }
 
 type Classified =
@@ -154,11 +158,13 @@ const sessionSnapshotOf = (body: unknown): AdminSpaSessionSnapshot | null => {
 };
 
 /** Read the session, profile and admin config in parallel and decide the visitor's access. */
-const loadShellPayload = async (
-  req: express.Request,
-  {adminApiBasePath, appConfig, internalOrigin}: AdminSpaGateOptions
-): Promise<ShellPayload> => {
-  const cookie = req.headers.cookie;
+const loadShellPayload = async ({
+  cookie,
+  options: {adminApiBasePath, appConfig, internalOrigin},
+}: {
+  cookie: string | undefined;
+  options: AdminSpaGateOptions;
+}): Promise<ShellPayload> => {
   const authBasePath = appConfig.authBasePath ?? "/api/auth";
   const [session, profile, config] = await Promise.all([
     readUpstream(`${internalOrigin}${authBasePath}/get-session`, cookie),
@@ -188,6 +194,108 @@ const loadShellPayload = async (
   };
 };
 
+/** What the gate decided for one request. */
+export type GateDecision =
+  | {kind: "pass"}
+  | {kind: "render"; payload: ShellPayload; url: string}
+  | {kind: "redirect"; location: string}
+  | {kind: "deny"; status: 401 | 403}
+  | {kind: "unavailable"; reason: string};
+
+/** `returnTo` as Express's query parser reads it: a string, an array when repeated, or none. */
+const returnToOf = (search: URLSearchParams): string | string[] | undefined => {
+  const values = search.getAll("returnTo");
+  if (values.length === 0) {
+    return undefined;
+  }
+  return values.length === 1 ? values[0] : values;
+};
+
+/**
+ * Decides access for one request, independent of the transport. `url` is the path and query
+ * as received; `hasUser` says whether the request carried a signed-in app user. A decision of
+ * `render` carries the exact `url` the renderer must be handed.
+ */
+export const decideGate = async ({
+  cookie,
+  hasUser,
+  method,
+  options,
+  url,
+}: {
+  cookie: string | undefined;
+  hasUser: boolean;
+  method: string;
+  options: AdminSpaGateOptions;
+  url: string;
+}): Promise<GateDecision> => {
+  const basePath = options.basePath === "/" ? "" : options.basePath;
+  const normalized = new URL(canonicalizeEscapes(url), URL_BASE);
+  const classified = classify(method, normalized.pathname, basePath);
+  // Static paths are served by the static middleware mounted before the gate. A miss must
+  // never reach the page renderer, which would render it as a route (`/assets/Todo` matches
+  // `[model]/[id]`) without an access decision.
+  // The admin SPA serves only reads: a write never reaches the renderer or a loader.
+  if (
+    classified.kind === "outside" ||
+    classified.kind === "static" ||
+    classified.kind === "write"
+  ) {
+    return {kind: "pass"};
+  }
+  // Hand the renderer exactly the path the gate decided on.
+  const renderUrl = `${normalized.pathname}${normalized.search}`;
+  const returnTo = returnToOf(normalized.searchParams);
+  try {
+    const payload = hasUser ? await loadShellPayload({cookie, options}) : ANONYMOUS;
+    const {route} = classified;
+    const isPublic = PUBLIC_ROUTES.has(route);
+    // Signed-in-only routes (MCP OAuth consent) render for any signed-in user.
+    const isOpenToVisitor =
+      isPublic || (payload.access !== "anonymous" && isSignedInOnlyRoute(route));
+    const render: GateDecision = {kind: "render", payload, url: renderUrl};
+
+    if (classified.kind === "loader") {
+      if (payload.access === "admin" || isOpenToVisitor) {
+        return render;
+      }
+      return {kind: "deny", status: payload.access === "anonymous" ? 401 : 403};
+    }
+
+    if (payload.access === "anonymous") {
+      if (route === "/login") {
+        return render;
+      }
+      const returnPath = encodeURIComponent(`${route}${normalized.search}`);
+      return {kind: "redirect", location: `${basePath}/login?returnTo=${returnPath}`};
+    }
+    if (payload.access === "forbidden") {
+      // Like the client gate: a signed-in user on /login goes to a safe returnTo, which
+      // renders when signed-in-only (the MCP consent flow) and otherwise redirects again.
+      const forbiddenTarget = route === "/login" ? sanitizeReturnTo(returnTo) : null;
+      if (forbiddenTarget) {
+        return {kind: "redirect", location: `${basePath}${forbiddenTarget}`};
+      }
+      if (isOpenToVisitor) {
+        return render;
+      }
+      return {kind: "redirect", location: `${basePath}/forbidden`};
+    }
+    if (route === "/login") {
+      return {kind: "redirect", location: `${basePath}${sanitizeReturnTo(returnTo) ?? "/"}`};
+    }
+    if (route === "/forbidden") {
+      return {kind: "redirect", location: `${basePath}/`};
+    }
+    return render;
+  } catch (error) {
+    if (!(error instanceof GateUnavailableError)) {
+      throw error;
+    }
+    return {kind: "unavailable", reason: error.message};
+  }
+};
+
 /**
  * Express middleware that decides access before the admin SPA renders anything. Mounted at
  * the site root, it gates `GET` page and loader requests under `basePath` and loader requests
@@ -205,9 +313,10 @@ const loadShellPayload = async (
  * - An upstream answer other than 200 / 401 / 403, a network error or a 5 s timeout answers
  *   503 without rendering. A 401 counts as anonymous.
  */
-export const createAdminSpaGate = (options: AdminSpaGateOptions): express.RequestHandler => {
+export const createAdminSpaGate = (
+  options: AdminSpaGateMiddlewareOptions
+): express.RequestHandler => {
   const {appConfig, handler} = options;
-  const basePath = options.basePath === "/" ? "" : options.basePath;
 
   const render = (
     req: express.Request,
@@ -226,103 +335,43 @@ export const createAdminSpaGate = (options: AdminSpaGateOptions): express.Reques
     runInAdminSpaRequest(scope, () => handler(req, res, next));
   };
 
-  // Every decision depends on the visitor's session, so no redirect may be cached or shared.
-  const redirect = (res: express.Response, location: string): void => {
-    res.set("Cache-Control", "no-store, private").redirect(302, location);
-  };
-
-  const deny = (res: express.Response, status: 401 | 403): void => {
-    res
-      .status(status)
-      .set("Cache-Control", "no-store, private")
-      .json({title: status === 401 ? "Unauthorized" : "Forbidden"});
-  };
-
   return (req, res, next): void => {
-    const normalized = new URL(canonicalizeEscapes(req.url), URL_BASE);
-    const classified = classify(req.method, normalized.pathname, basePath);
-    // Static paths are served by the static middleware mounted before the gate. A miss must
-    // never reach the page renderer, which would render it as a route (`/assets/Todo` matches
-    // `[model]/[id]`) without an access decision.
-    if (classified.kind === "outside" || classified.kind === "static") {
-      next();
-      return;
-    }
-    // Hand the renderer exactly the path the gate decided on.
-    req.url = `${normalized.pathname}${normalized.search}`;
-    // The admin SPA serves only reads: a write never reaches the renderer or a loader.
-    if (classified.kind === "write") {
-      next();
-      return;
-    }
-    const decide = async (): Promise<void> => {
-      const payload = req.user ? await loadShellPayload(req, options) : ANONYMOUS;
-      const {route} = classified;
-      const isPublic = PUBLIC_ROUTES.has(route);
-      // Signed-in-only routes (MCP OAuth consent) render for any signed-in user.
-      const isOpenToVisitor =
-        isPublic || (payload.access !== "anonymous" && isSignedInOnlyRoute(route));
-
-      if (classified.kind === "loader") {
-        if (payload.access === "admin" || isOpenToVisitor) {
-          render(req, res, next, payload);
-          return;
+    decideGate({
+      cookie: req.headers.cookie,
+      hasUser: Boolean(req.user),
+      method: req.method,
+      options,
+      url: req.url,
+    })
+      .then((decision) => {
+        switch (decision.kind) {
+          case "pass":
+            next();
+            return;
+          case "render":
+            req.url = decision.url;
+            render(req, res, next, decision.payload);
+            return;
+          case "redirect":
+            // Every decision depends on the visitor's session, so no redirect may be cached.
+            res.set("Cache-Control", "no-store, private").redirect(302, decision.location);
+            return;
+          case "deny":
+            res
+              .status(decision.status)
+              .set("Cache-Control", "no-store, private")
+              .json({title: decision.status === 401 ? "Unauthorized" : "Forbidden"});
+            return;
+          case "unavailable":
+            logger.warn(`Admin SPA gate failed closed for ${req.path}`, {reason: decision.reason});
+            res
+              .status(503)
+              .set("Cache-Control", "no-store, private")
+              .type("text")
+              .send("Admin SPA unavailable");
+            return;
         }
-        deny(res, payload.access === "anonymous" ? 401 : 403);
-        return;
-      }
-
-      if (payload.access === "anonymous") {
-        if (route === "/login") {
-          render(req, res, next, payload);
-          return;
-        }
-        const search = req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : "";
-        const returnTo = encodeURIComponent(`${route}${search}`);
-        redirect(res, `${basePath}/login?returnTo=${returnTo}`);
-        return;
-      }
-      if (payload.access === "forbidden") {
-        // Like the client gate: a signed-in user on /login goes to a safe returnTo, which
-        // renders when signed-in-only (the MCP consent flow) and otherwise redirects again.
-        const forbiddenTarget =
-          route === "/login"
-            ? sanitizeReturnTo(req.query.returnTo as string | string[] | undefined)
-            : null;
-        if (forbiddenTarget) {
-          redirect(res, `${basePath}${forbiddenTarget}`);
-          return;
-        }
-        if (isOpenToVisitor) {
-          render(req, res, next, payload);
-          return;
-        }
-        redirect(res, `${basePath}/forbidden`);
-        return;
-      }
-      if (route === "/login") {
-        const target = sanitizeReturnTo(req.query.returnTo as string | string[] | undefined);
-        redirect(res, `${basePath}${target ?? "/"}`);
-        return;
-      }
-      if (route === "/forbidden") {
-        redirect(res, `${basePath}/`);
-        return;
-      }
-      render(req, res, next, payload);
-    };
-
-    decide().catch((error: unknown) => {
-      if (!(error instanceof GateUnavailableError)) {
-        next(error);
-        return;
-      }
-      logger.warn(`Admin SPA gate failed closed for ${req.path}`, {reason: error.message});
-      res
-        .status(503)
-        .set("Cache-Control", "no-store, private")
-        .type("text")
-        .send("Admin SPA unavailable");
-    });
+      })
+      .catch(next);
   };
 };

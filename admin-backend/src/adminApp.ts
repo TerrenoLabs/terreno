@@ -7,17 +7,19 @@ import {
   APIError,
   assertCanWriteTargetUser,
   assertCanWriteUserIdentity,
-  asyncHandler,
   auditActorIdFromRequest,
   authenticateMiddleware,
   BackgroundTask,
   type BackgroundTaskDocument,
   checkPermissions,
   createOpenApiBuilder,
+  createPlainRequest,
   createScriptArgs,
+  defineRoutes,
   describeModel,
   findSyncEntryByModelName,
   getOrgContext,
+  type HookContext,
   isRbacUserModelName,
   isWriteKeyForField,
   type JSONValue,
@@ -33,19 +35,23 @@ import {
   Permissions,
   type PopulatePath,
   publicFrameworkModelName,
+  type RouteHandlerContext,
+  type RouteSpec,
   registerAdminBroadcastScope,
   registerAdminWindowMutationScope,
+  reply,
   type ScriptArgDef,
   type ScriptArgValue,
   type ScriptRunner,
   scrubAdminFields,
   type TerrenoApp,
+  toExpress,
   type User,
   updateSyncRegistryOptions,
   VersionConfig,
 } from "@terreno/api";
 import {tryGetJobsService} from "@terreno/jobs";
-import express from "express";
+import type express from "express";
 import {DateTime} from "luxon";
 import type {Model} from "mongoose";
 import mongoose from "mongoose";
@@ -239,7 +245,7 @@ export interface AdminOptions {
    * Extra audit sink after successful admin CRUD. When `AuditApp` is registered,
    * AdminApp also writes `AuditEvent` rows (`source: "admin"`) without this hook.
    */
-  onAdminAudit?: (event: AdminAuditEvent, req: express.Request) => void | Promise<void>;
+  onAdminAudit?(event: AdminAuditEvent, req: HookContext): void | Promise<void>;
   /** When set, admin shell entry requires `admin:access`; model CRUD also requires
    * resource/action permissions (for example `user:update`) from the same Access instance. */
   accessControl?: AnyTerrenoAccess;
@@ -591,6 +597,8 @@ const extractFieldMetaFromDescription = (
   );
 };
 
+type AdminCtx = RouteHandlerContext<Record<string, unknown>, Record<string, unknown>>;
+
 const asMiddlewareList = (
   middleware: express.RequestHandler | express.RequestHandler[] | undefined
 ): express.RequestHandler[] => {
@@ -859,7 +867,7 @@ export class AdminApp {
 
     /** Audit is best-effort: failures must not change HTTP outcomes after mutations succeed. */
     const safeOnAdminAudit = async (
-      request: express.Request,
+      request: HookContext,
       event: AdminAuditEvent
     ): Promise<void> => {
       if (!onAdminAudit) {
@@ -887,7 +895,7 @@ export class AdminApp {
       extraRedact?: string[];
       modelName: string;
       recordLabel?: string;
-      request: express.Request;
+      request: HookContext;
       verb: AdminAuditEvent["verb"];
     }): Promise<void> => {
       if (AUDIT_EVENT_MODEL_NAMES.has(modelName)) {
@@ -1164,24 +1172,43 @@ export class AdminApp {
           .build()
       : undefined;
 
+    // Routes are mounted in the order they are declared here. The documented ones get their
+    // own mount, so their OpenAPI middleware sits on the route it describes.
+    type AdminRouteSpec = RouteSpec<Record<string, unknown>, Record<string, unknown>>;
+    const mountAdminRoutes = (
+      specs: Record<string, AdminRouteSpec>,
+      openApiDoc?: express.RequestHandler | express.RequestHandler[]
+    ): void => {
+      app.use(
+        toExpress(defineRoutes(basePath, specs), {
+          before: asMiddlewareList(openApiDoc),
+          forwardErrors: true,
+        })
+      );
+    };
+
     // GET /admin/config
-    app.get(
-      `${basePath}/config`,
-      authenticateMiddleware(),
-      ...asMiddlewareList(adminConfigOpenApi),
-      asyncHandler(async (req, res) => {
-        if (
-          !(await checkPermissions(
-            "read",
-            this.adminAccessPermissions(),
-            req.user as User | undefined
-          ))
-        ) {
-          throw new APIError({status: 403, title: "Admin access required"});
-        }
-        return res.json(await buildAuthorizedConfig(req.user as User | undefined));
-      })
+    mountAdminRoutes(
+      {
+        "GET /config": {
+          handler: async (ctx: AdminCtx) => {
+            if (
+              !(await checkPermissions(
+                "read",
+                this.adminAccessPermissions(),
+                ctx.user as User | undefined
+              ))
+            ) {
+              throw new APIError({status: 403, title: "Admin access required"});
+            }
+            return reply(200, await buildAuthorizedConfig(ctx.user as User | undefined));
+          },
+          permissions: [Permissions.IsAuthenticated],
+        },
+      },
+      adminConfigOpenApi
     );
+    const adminRoutes: Record<string, AdminRouteSpec> = {};
 
     const backgroundTasksOpenApi = openApiMw
       ? createOpenApiBuilder({openApi: openApiMw})
@@ -1213,17 +1240,14 @@ export class AdminApp {
           .build()
       : undefined;
 
-    app.post(
-      `${basePath}/background-tasks`,
-      authenticateMiddleware(),
-      ...asMiddlewareList(backgroundTasksOpenApi),
-      asyncHandler(async (req, res) => {
-        const actor = req.user as User | undefined;
+    const backgroundTasksRoute: AdminRouteSpec = {
+      handler: async (ctx: AdminCtx) => {
+        const actor = ctx.user as User | undefined;
         if (!actor || !(await this.hasScriptPermission(actor, "runScripts"))) {
           throw new APIError({status: 403, title: "Admin access required"});
         }
         const user = actor as {_id: unknown};
-        const raw = req.body as {
+        const raw = ctx.body as {
           ids?: unknown;
           kind?: unknown;
           metadata?: unknown;
@@ -1267,17 +1291,16 @@ export class AdminApp {
             title: "Failed to enqueue background task",
           });
         }
-        return res.status(201).json({taskId: task._id.toString()});
-      })
-    );
+        return reply(201, {taskId: task._id.toString()});
+      },
+      permissions: [Permissions.IsAuthenticated],
+    };
+    mountAdminRoutes({"POST /background-tasks": backgroundTasksRoute}, backgroundTasksOpenApi);
 
     // Version config singleton routes (GET/PUT /admin/version-config)
-    const versionConfigPath = `${basePath}/version-config`;
-    app.get(
-      versionConfigPath,
-      authenticateMiddleware(),
-      asyncHandler(async (req, res) => {
-        if (!(await this.hasConfigurationPermission(req.user as User | undefined, "read"))) {
+    adminRoutes["GET /version-config"] = {
+      handler: async (ctx: AdminCtx) => {
+        if (!(await this.hasConfigurationPermission(ctx.user as User | undefined, "read"))) {
           throw new APIError({status: 403, title: "Admin access required"});
         }
         const config = await VersionConfig.findOneOrNone({_singleton: "config"});
@@ -1290,17 +1313,17 @@ export class AdminApp {
           webRequiredVersion: 0,
           webWarningVersion: 0,
         };
-        return res.json(config ?? defaults);
-      })
-    );
-    app.put(
-      versionConfigPath,
-      authenticateMiddleware(),
-      asyncHandler(async (req, res) => {
-        if (!(await this.hasConfigurationPermission(req.user as User | undefined, "update"))) {
+        return reply(200, config ?? defaults);
+      },
+      permissions: [Permissions.IsAuthenticated],
+    };
+
+    adminRoutes["PUT /version-config"] = {
+      handler: async (ctx: AdminCtx) => {
+        if (!(await this.hasConfigurationPermission(ctx.user as User | undefined, "update"))) {
           throw new APIError({status: 403, title: "Admin access required"});
         }
-        const raw = req.body as Record<string, unknown>;
+        const raw = ctx.body as Record<string, unknown>;
         const allowedFields = [
           "mobileRequiredVersion",
           "mobileWarningVersion",
@@ -1332,9 +1355,12 @@ export class AdminApp {
           setDefaultsOnInsert: true,
           upsert: true,
         }).lean();
-        return res.json(doc);
-      })
-    );
+        return reply(200, doc);
+      },
+      permissions: [Permissions.IsAuthenticated],
+    };
+
+    mountAdminRoutes(adminRoutes);
 
     // Mount search endpoint for each model
     for (const config of modelConfigs) {
@@ -1358,78 +1384,91 @@ export class AdminApp {
         }
       }
 
-      app.get(
-        `${basePath}${config.routePath}/search`,
-        authenticateMiddleware(),
-        ...(isOrganizationScoped ? [orgContextMiddleware({required: true})] : []),
-        asyncHandler(async (req, res) => {
-          if (
-            !(await checkPermissions(
-              "list",
-              this.resourceActionPermissions(config, "list"),
-              req.user as User | undefined
-            ))
-          ) {
-            throw new APIError({
-              disableExternalErrorTracking: true,
-              status: 403,
-              title: "Forbidden",
-            });
-          }
-          const q = String(req.query.q ?? "");
-          if (!q) {
-            return res.json({data: []});
-          }
+      const searchPath = `${basePath}${config.routePath}/search`;
+      app.use(
+        toExpress(
+          defineRoutes("", {
+            [`GET ${searchPath}`]: {
+              handler: async (ctx: AdminCtx) => {
+                if (
+                  !(await checkPermissions(
+                    "list",
+                    this.resourceActionPermissions(config, "list"),
+                    ctx.user as User | undefined
+                  ))
+                ) {
+                  throw new APIError({
+                    disableExternalErrorTracking: true,
+                    status: 403,
+                    title: "Forbidden",
+                  });
+                }
+                const q = String(ctx.query.q ?? "");
+                if (!q) {
+                  return reply(200, {data: []});
+                }
 
-          const fields =
-            typeof req.query.fields === "string"
-              ? req.query.fields.split(",").filter((f: string) => searchableFields.includes(f))
-              : searchableFields;
+                const fields =
+                  typeof ctx.query.fields === "string"
+                    ? ctx.query.fields
+                        .split(",")
+                        .filter((f: string) => searchableFields.includes(f))
+                    : searchableFields;
 
-          const searchClause = buildAdminPartialSearchFilter({
-            extraObjectIdFields: objectIdFields,
-            model: config.model,
-            q,
-            searchFields: fields,
-          });
+                const searchClause = buildAdminPartialSearchFilter({
+                  extraObjectIdFields: objectIdFields,
+                  model: config.model,
+                  q,
+                  searchFields: fields,
+                });
 
-          if (!searchClause) {
-            return res.json({data: []});
+                if (!searchClause) {
+                  return reply(200, {data: []});
+                }
+                logger.debug("Admin search query", {
+                  fields,
+                  model: config.model.modelName,
+                  q,
+                });
+                try {
+                  const scoped = await buildAdminListQueryFilter(
+                    config,
+                    modelMeta?.searchFields,
+                    isOrganizationScoped
+                  )(ctx.user as User | undefined, {});
+                  if (scoped === null) {
+                    return reply(200, {data: []});
+                  }
+                  const results = await config.model
+                    .find({$and: [scoped, searchClause]})
+                    .limit(20)
+                    .lean();
+                  logger.debug("Admin search results", {
+                    count: results.length,
+                    model: config.model.modelName,
+                  });
+                  return reply(200, {
+                    data: results.map((doc) => scrubAdminResponse(doc, config, allModelAdmins)),
+                  });
+                } catch (err) {
+                  logger.error("Admin search failed", {
+                    error: err,
+                    fields,
+                    model: config.model.modelName,
+                  });
+                  throw err;
+                }
+              },
+              permissions: [Permissions.IsAuthenticated],
+            },
+          }),
+          {
+            before: isOrganizationScoped
+              ? [authenticateMiddleware(), orgContextMiddleware({required: true})]
+              : [],
+            forwardErrors: true,
           }
-          logger.debug("Admin search query", {
-            fields,
-            model: config.model.modelName,
-            q,
-          });
-          try {
-            const scoped = await buildAdminListQueryFilter(
-              config,
-              modelMeta?.searchFields,
-              isOrganizationScoped
-            )(req.user as User | undefined, {});
-            if (scoped === null) {
-              return res.json({data: []});
-            }
-            const results = await config.model
-              .find({$and: [scoped, searchClause]})
-              .limit(20)
-              .lean();
-            logger.debug("Admin search results", {
-              count: results.length,
-              model: config.model.modelName,
-            });
-            return res.json({
-              data: results.map((doc) => scrubAdminResponse(doc, config, allModelAdmins)),
-            });
-          } catch (err) {
-            logger.error("Admin search failed", {
-              error: err,
-              fields,
-              model: config.model.modelName,
-            });
-            throw err;
-          }
-        })
+        )
       );
     }
 
@@ -1514,27 +1553,23 @@ export class AdminApp {
         return value as string[];
       };
 
-      const takePendingUserRoles = (
-        body: Record<string, unknown>,
-        request: express.Request
-      ): void => {
+      const takePendingUserRoles = (body: Record<string, unknown>, request: HookContext): void => {
         if (!isRbacUserModel) {
           return;
         }
         if (!("roles" in body)) {
           return;
         }
-        (
-          request as express.Request & {terrenoPendingUserRoles?: string[]}
-        ).terrenoPendingUserRoles = parseRoleNames(body.roles);
+        (request as HookContext & {terrenoPendingUserRoles?: string[]}).terrenoPendingUserRoles =
+          parseRoleNames(body.roles);
       };
 
       const applyPendingUserRoles = async (
         value: unknown,
-        request: express.Request,
+        request: HookContext,
         rollbackOnFailure = false
       ): Promise<void> => {
-        const pending = (request as express.Request & {terrenoPendingUserRoles?: string[]})
+        const pending = (request as HookContext & {terrenoPendingUserRoles?: string[]})
           .terrenoPendingUserRoles;
         if (!pending) {
           return;
@@ -1642,7 +1677,7 @@ export class AdminApp {
 
       const skipOnAdminAuditHook = config.model.modelName === "AdminAuditLog";
       const auditHooks = {
-        postCreate: async (value: unknown, request: express.Request): Promise<void> => {
+        postCreate: async (value: unknown, request: HookContext): Promise<void> => {
           const doc = auditDocumentToPlain(value);
           const rid = doc._id;
           const recordLabel = auditLabelFromListFields(doc, config.listFields);
@@ -1665,7 +1700,7 @@ export class AdminApp {
             verb: "created",
           });
         },
-        postDelete: async (request: express.Request, value: unknown): Promise<void> => {
+        postDelete: async (request: HookContext, value: unknown): Promise<void> => {
           const doc = auditDocumentToPlain(value);
           const rid = doc._id;
           const recordLabel = auditLabelFromListFields(doc, config.listFields);
@@ -1691,7 +1726,7 @@ export class AdminApp {
         postUpdate: async (
           value: unknown,
           _cleanedBody: unknown,
-          request: express.Request,
+          request: HookContext,
           prev: unknown
         ): Promise<void> => {
           const doc = auditDocumentToPlain(value);
@@ -1721,7 +1756,7 @@ export class AdminApp {
 
       const assertCanWriteUserAdminFlag = async (
         body: Record<string, unknown>,
-        request: express.Request,
+        request: HookContext,
         currentAdmin = false,
         targetUserId?: string
       ): Promise<void> => {
@@ -1768,7 +1803,7 @@ export class AdminApp {
         }
       };
 
-      const currentUserAdminFlag = async (request: express.Request): Promise<boolean> => {
+      const currentUserAdminFlag = async (request: HookContext): Promise<boolean> => {
         const id = request.params?.id;
         if (!id) {
           return false;
@@ -1779,8 +1814,8 @@ export class AdminApp {
 
       // The document an update applies to: the one the REST permission check loaded, or (for
       // admin-window sync updates, which set req.params.id) the stored row.
-      const currentDocumentForUpdate = async (request: express.Request): Promise<unknown> => {
-        const loaded = (request as express.Request & {obj?: unknown}).obj;
+      const currentDocumentForUpdate = async (request: HookContext): Promise<unknown> => {
+        const loaded = (request as HookContext & {obj?: unknown}).obj;
         if (loaded) {
           return loaded;
         }
@@ -1797,19 +1832,19 @@ export class AdminApp {
 
       const markAuthorizedUserAdminWrite = (
         body: Record<string, unknown>,
-        request: express.Request
+        request: HookContext
       ): void => {
         if (!isRbacUserModel || !("admin" in body)) {
           return;
         }
         (
-          request as express.Request & {terrenoAllowUserAdminWrite?: boolean}
+          request as HookContext & {terrenoAllowUserAdminWrite?: boolean}
         ).terrenoAllowUserAdminWrite = true;
       };
 
       const addRecordCapabilities = async (
         value: unknown,
-        request: express.Request
+        request: HookContext
       ): Promise<JSONValue> => {
         const scrubbed = scrubAdminResponse(value, config, allModelAdmins);
         const sourceItems = Array.isArray(value) ? value : [value];
@@ -1963,146 +1998,172 @@ export class AdminApp {
         });
       }
 
-      const modelBase = express.Router();
-      if (isOrganizationScoped) {
-        modelBase.use(authenticateMiddleware(), orgContextMiddleware({required: true}));
-      }
-      modelBase.use(validateAdminSortParam(modelMeta?.sortableFields ?? []));
-      modelBase.post(
-        "/bulk-patch",
-        authenticateMiddleware(),
-        ...asMiddlewareList(bulkPatchOpenApi),
-        asyncHandler(async (req, res) => {
-          if (
-            !(await checkPermissions("update", updatePermissions, req.user as User | undefined))
-          ) {
-            throw new APIError({status: 403, title: "Admin access required"});
-          }
-          if (config.permissions?.update === false) {
-            throw new APIError({status: 403, title: "Updates are disabled for this model"});
-          }
-          const body = req.body as {ids?: unknown; patch?: unknown};
-          if (!Array.isArray(body.ids)) {
-            throw new APIError({status: 400, title: "Request body must include an ids array"});
-          }
-          if (typeof body.patch !== "object" || body.patch === null || Array.isArray(body.patch)) {
-            throw new APIError({status: 400, title: "Request body must include a patch object"});
-          }
-          const ids = [...new Set(body.ids.map((id) => String(id)))];
-          if (ids.length === 0) {
-            throw new APIError({status: 400, title: "ids must include at least one id"});
-          }
-          if (ids.length > MAX_BULK_PATCH_IDS) {
-            throw new APIError({
-              status: 400,
-              title: `At most ${MAX_BULK_PATCH_IDS} ids may be patched at once`,
-            });
-          }
-          const rawPatch = body.patch as Record<string, unknown>;
-          const unknownKeys = Object.keys(rawPatch).filter((key) => !allowlist.has(key));
-          if (unknownKeys.length > 0) {
-            throw new APIError({
-              detail: unknownKeys.join(", "),
-              status: 400,
-              title: "Patch contains keys that are not allowlisted for bulk patch",
-            });
-          }
-          const patch = stripProtectedFromBody(rawPatch);
-          let pendingRoles: string[] | undefined;
-          if (isRbacUserModel && "roles" in rawPatch) {
-            pendingRoles = parseRoleNames(rawPatch.roles);
-          }
-          if (Object.keys(patch).length === 0 && pendingRoles === undefined) {
-            throw new APIError({
-              status: 400,
-              title: "Patch must include at least one writable field",
-            });
-          }
-          let updated = 0;
-          const failures: {id: string; title: string}[] = [];
-          const actor = req.user as User | undefined;
-          for (const id of ids) {
-            if (!mongoose.isValidObjectId(id)) {
-              failures.push({id, title: "Invalid id"});
-              continue;
-            }
-            try {
-              const doc = await config.model.findById(id);
-              if (!doc) {
-                failures.push({id, title: "Not found"});
-                continue;
-              }
-              if (!(await checkPermissions("update", updatePermissions, actor, doc))) {
-                failures.push({id, title: "Forbidden"});
-                continue;
-              }
-              await assertAdminRowScopeAfterUpdate({config, current: doc, patch, user: actor});
-              await assertCanWriteTargetUser({
-                accessControl: this.options.accessControl,
-                actor,
-                modelName: config.model.modelName,
-                target: doc,
-              });
-              await assertCanWriteUserIdentity({
-                accessControl: this.options.accessControl,
-                actor,
-                body: patch,
-                modelName: config.model.modelName,
-                target: doc,
-              });
-              await assertCanWriteUserAdminFlag(
-                rawPatch,
-                req,
-                Boolean((doc as {admin?: boolean}).admin),
-                id
-              );
-              const previousPatch: Record<string, unknown> = {};
-              for (const key of Object.keys(patch)) {
-                previousPatch[key] = (doc as unknown as Record<string, unknown>)[key];
-              }
-              if (Object.keys(patch).length > 0) {
-                await doc.updateOne({$set: patch});
-              }
-              try {
-                if (pendingRoles) {
-                  if (!actor) {
-                    failures.push({id, title: "Forbidden"});
-                    continue;
-                  }
-                  await this.options.accessControl?.roles.assign({
-                    actor,
-                    roleNames: pendingRoles,
-                    userId: id,
+      // Org context and sort validation cover every route under the model's path: the mount
+      // middleware runs for the bulk patch below and for the CRUD routes mounted after it.
+      const modelMountPath = `${basePath}${config.routePath}`;
+      app.use(
+        modelMountPath,
+        toExpress(
+          defineRoutes("", {
+            "POST /bulk-patch": {
+              handler: async (ctx: AdminCtx) => {
+                if (
+                  !(await checkPermissions(
+                    "update",
+                    updatePermissions,
+                    ctx.user as User | undefined
+                  ))
+                ) {
+                  throw new APIError({status: 403, title: "Admin access required"});
+                }
+                if (config.permissions?.update === false) {
+                  throw new APIError({status: 403, title: "Updates are disabled for this model"});
+                }
+                const body = ctx.body as {ids?: unknown; patch?: unknown};
+                if (!Array.isArray(body.ids)) {
+                  throw new APIError({
+                    status: 400,
+                    title: "Request body must include an ids array",
                   });
                 }
-              } catch (roleError) {
-                if (Object.keys(previousPatch).length > 0) {
-                  await config.model.updateOne({_id: id}, {$set: previousPatch});
+                if (
+                  typeof body.patch !== "object" ||
+                  body.patch === null ||
+                  Array.isArray(body.patch)
+                ) {
+                  throw new APIError({
+                    status: 400,
+                    title: "Request body must include a patch object",
+                  });
                 }
-                throw roleError;
-              }
-              updated += 1;
-            } catch (err: unknown) {
-              const message = err instanceof Error ? err.message : String(err);
-              failures.push({id, title: message});
-            }
+                const ids = [...new Set(body.ids.map((id) => String(id)))];
+                if (ids.length === 0) {
+                  throw new APIError({status: 400, title: "ids must include at least one id"});
+                }
+                if (ids.length > MAX_BULK_PATCH_IDS) {
+                  throw new APIError({
+                    status: 400,
+                    title: `At most ${MAX_BULK_PATCH_IDS} ids may be patched at once`,
+                  });
+                }
+                const rawPatch = body.patch as Record<string, unknown>;
+                const unknownKeys = Object.keys(rawPatch).filter((key) => !allowlist.has(key));
+                if (unknownKeys.length > 0) {
+                  throw new APIError({
+                    detail: unknownKeys.join(", "),
+                    status: 400,
+                    title: "Patch contains keys that are not allowlisted for bulk patch",
+                  });
+                }
+                const patch = stripProtectedFromBody(rawPatch);
+                let pendingRoles: string[] | undefined;
+                if (isRbacUserModel && "roles" in rawPatch) {
+                  pendingRoles = parseRoleNames(rawPatch.roles);
+                }
+                if (Object.keys(patch).length === 0 && pendingRoles === undefined) {
+                  throw new APIError({
+                    status: 400,
+                    title: "Patch must include at least one writable field",
+                  });
+                }
+                let updated = 0;
+                const failures: {id: string; title: string}[] = [];
+                const actor = ctx.user as User | undefined;
+                for (const id of ids) {
+                  if (!mongoose.isValidObjectId(id)) {
+                    failures.push({id, title: "Invalid id"});
+                    continue;
+                  }
+                  try {
+                    const doc = await config.model.findById(id);
+                    if (!doc) {
+                      failures.push({id, title: "Not found"});
+                      continue;
+                    }
+                    if (!(await checkPermissions("update", updatePermissions, actor, doc))) {
+                      failures.push({id, title: "Forbidden"});
+                      continue;
+                    }
+                    await assertAdminRowScopeAfterUpdate({
+                      config,
+                      current: doc,
+                      patch,
+                      user: actor,
+                    });
+                    await assertCanWriteTargetUser({
+                      accessControl: this.options.accessControl,
+                      actor,
+                      modelName: config.model.modelName,
+                      target: doc,
+                    });
+                    await assertCanWriteUserIdentity({
+                      accessControl: this.options.accessControl,
+                      actor,
+                      body: patch,
+                      modelName: config.model.modelName,
+                      target: doc,
+                    });
+                    await assertCanWriteUserAdminFlag(
+                      rawPatch,
+                      createPlainRequest({user: ctx.user}) as HookContext,
+                      Boolean((doc as {admin?: boolean}).admin),
+                      id
+                    );
+                    const previousPatch: Record<string, unknown> = {};
+                    for (const key of Object.keys(patch)) {
+                      previousPatch[key] = (doc as unknown as Record<string, unknown>)[key];
+                    }
+                    if (Object.keys(patch).length > 0) {
+                      await doc.updateOne({$set: patch});
+                    }
+                    try {
+                      if (pendingRoles) {
+                        if (!actor) {
+                          failures.push({id, title: "Forbidden"});
+                          continue;
+                        }
+                        await this.options.accessControl?.roles.assign({
+                          actor,
+                          roleNames: pendingRoles,
+                          userId: id,
+                        });
+                      }
+                    } catch (roleError) {
+                      if (Object.keys(previousPatch).length > 0) {
+                        await config.model.updateOne({_id: id}, {$set: previousPatch});
+                      }
+                      throw roleError;
+                    }
+                    updated += 1;
+                  } catch (err: unknown) {
+                    const message = err instanceof Error ? err.message : String(err);
+                    failures.push({id, title: message});
+                  }
+                }
+                return reply(200, {failures: failures.length > 0 ? failures : undefined, updated});
+              },
+              permissions: [Permissions.IsAuthenticated],
+            },
+          }),
+          {
+            before: asMiddlewareList(bulkPatchOpenApi),
+            forwardErrors: true,
+            mountMiddleware: [
+              ...(isOrganizationScoped
+                ? [authenticateMiddleware(), orgContextMiddleware({required: true})]
+                : []),
+              validateAdminSortParam(modelMeta?.sortableFields ?? []),
+            ],
           }
-          return res.json({failures: failures.length > 0 ? failures : undefined, updated});
-        })
+        )
       );
-      modelBase.use(modelRouter(config.model, routerOptions));
 
-      app.use(`${basePath}${config.routePath}`, modelBase);
+      app.use(modelMountPath, modelRouter(config.model, routerOptions));
     }
 
     // Mount script routes
     if (scriptConfigs.length > 0 || this.options.migrations?.dir) {
-      const scriptsRouter = express.Router();
-      scriptsRouter.use(authenticateMiddleware());
-
-      this.mountScriptRoutes(scriptsRouter, scriptConfigs);
-
-      app.use(`${basePath}/scripts`, scriptsRouter);
+      this.mountScriptRoutes({app, mountPath: `${basePath}/scripts`, scripts: scriptConfigs});
     }
 
     mountAdminMigrationRoutes({
@@ -2115,7 +2176,15 @@ export class AdminApp {
     });
   }
 
-  private mountScriptRoutes(router: express.Router, scripts: AdminScriptConfig[]): void {
+  private mountScriptRoutes({
+    app,
+    mountPath,
+    scripts,
+  }: {
+    app: express.Application;
+    mountPath: string;
+    scripts: AdminScriptConfig[];
+  }): void {
     const scriptsByName = new Map(scripts.map((s) => [s.name, s]));
     const scriptNames = scripts.map((s) => s.name);
     const jobs = tryGetJobsService();
@@ -2124,278 +2193,293 @@ export class AdminApp {
     }
 
     // GET /admin/scripts/runs — Paginated history of script runs (BackgroundTasks)
-    router.get(
-      "/runs",
-      asyncHandler(async (req: express.Request, res: express.Response) => {
-        const user = req.user as User | undefined;
-        if (!user || !(await this.hasScriptPermission(user, "viewBackgroundTasks"))) {
-          throw new APIError({status: 403, title: "Only admins can view run history"});
-        }
-
-        const limit = Math.min(Math.max(Number(req.query.limit) || 25, 1), 100);
-        const page = Math.max(Number(req.query.page) || 1, 1);
-        const skip = (page - 1) * limit;
-
-        // Scope history to currently-registered scripts. An optional `name` query
-        // narrows to a single script (used by the per-script "History" link). A
-        // provided-but-unregistered name resolves to an empty filter so callers can
-        // distinguish "unknown script" (no runs) from "show all".
-        const requestedName = typeof req.query.name === "string" ? req.query.name : undefined;
-        let taskTypeFilter: string[];
-        if (requestedName !== undefined) {
-          taskTypeFilter = scriptNames.includes(requestedName) ? [requestedName] : [];
-        } else {
-          taskTypeFilter = scriptNames;
-        }
-
-        const query =
-          taskTypeFilter.length > 0
-            ? {taskType: {$in: taskTypeFilter}}
-            : {taskType: {$in: [] as string[]}};
-
-        const [tasks, total] = await Promise.all([
-          BackgroundTask.find(query)
-            .sort({created: -1})
-            .skip(skip)
-            .limit(limit)
-            .populate({path: "createdBy", select: "name email"})
-            .lean(),
-          BackgroundTask.countDocuments(query),
-        ]);
-
-        const data = tasks.map((task) => {
-          const createdBy = task.createdBy as unknown as
-            | {name?: string; email?: string}
-            | mongoose.Types.ObjectId
-            | undefined;
-          const createdByName =
-            createdBy &&
-            typeof createdBy === "object" &&
-            !(createdBy instanceof mongoose.Types.ObjectId)
-              ? (createdBy.name ?? createdBy.email)
-              : undefined;
-          return {...task, createdByName};
-        });
-
-        return res.json({data, limit, more: skip + tasks.length < total, page, total});
-      })
-    );
 
     // POST /admin/scripts/:name/run — Execute a script
-    router.post(
-      "/:name/run",
-      asyncHandler(async (req: express.Request<{name: string}>, res: express.Response) => {
-        const user = req.user as (User & {_id: unknown; name?: string}) | undefined;
-        if (!user || !(await this.hasScriptPermission(user, "runScripts"))) {
-          throw new APIError({status: 403, title: "Only admins can run scripts"});
-        }
-
-        const script = scriptsByName.get(req.params.name);
-        if (!script) {
-          throw new APIError({status: 404, title: `Script not found: ${req.params.name}`});
-        }
-
-        const isWetRun = req.query.wetRun === "true";
-
-        // Collect flexible arguments from the request. Query params and a JSON body
-        // are both accepted; an explicit `args` object in the body takes precedence.
-        // Reserved runner flags (wetRun, wet, dry, json, ...) are stripped so scripts
-        // read args identically over HTTP and via the CLI.
-        const argValues: Record<string, ScriptArgValue> = {};
-        for (const [key, value] of Object.entries(req.query)) {
-          if (RESERVED_SCRIPT_FLAGS.includes(key) || value === undefined) {
-            continue;
-          }
-          argValues[key] = value as ScriptArgValue;
-        }
-        const rawBody =
-          req.body && typeof req.body === "object" && !Array.isArray(req.body)
-            ? (req.body as Record<string, unknown>)
-            : {};
-        const bodyValues =
-          rawBody.args && typeof rawBody.args === "object" && !Array.isArray(rawBody.args)
-            ? (rawBody.args as Record<string, ScriptArgValue>)
-            : (rawBody as Record<string, ScriptArgValue>);
-        for (const [key, value] of Object.entries(bodyValues)) {
-          if (RESERVED_SCRIPT_FLAGS.includes(key)) {
-            continue;
-          }
-          argValues[key] = value;
-        }
-
-        const {args, errors: argErrors} = createScriptArgs({
-          defs: script.args ?? [],
-          values: argValues,
-        });
-        if (argErrors.length > 0) {
-          throw new APIError({
-            detail: argErrors.join("; "),
-            status: 400,
-            title: `Invalid arguments for script: ${script.name}`,
-          });
-        }
-
-        const now = DateTime.now().toJSDate();
-        const queuedViaJobs = Boolean(tryGetJobsService()?.getDefinition(ADMIN_SCRIPT_JOB_NAME));
-
-        let task: BackgroundTaskDocument;
-        try {
-          task = (await BackgroundTask.create({
-            createdBy: user._id as unknown as mongoose.Types.ObjectId,
-            isDryRun: !isWetRun,
-            logs: [
-              {level: "info", message: `Script started by ${user.name ?? "admin"}`, timestamp: now},
-            ],
-            progress: {
-              message: queuedViaJobs ? "Queued" : "Starting...",
-              percentage: 0,
-              stage: queuedViaJobs ? "Queued" : "Queued",
-            },
-            startedAt: queuedViaJobs ? undefined : now,
-            status: queuedViaJobs ? "pending" : "running",
-            taskType: script.name,
-          })) as BackgroundTaskDocument;
-        } catch (err: unknown) {
-          const detail = err instanceof Error ? err.message : String(err);
-          logger.error(`Failed to create background task for ${script.name}: ${detail}`);
-          throw new APIError({
-            detail,
-            status: 500,
-            title: `Failed to create background task for script: ${script.name}`,
-          });
-        }
-
-        const taskId = task._id.toString();
-        let enqueued: {id: string} | undefined;
-        try {
-          enqueued = await tryEnqueueAdminScriptJob({
-            args: args.raw,
-            createdByName: user.name,
-            scriptName: script.name,
-            taskId,
-            wetRun: isWetRun,
-          });
-        } catch (err: unknown) {
-          const detail = err instanceof Error ? err.message : String(err);
-          logger.error(`Failed to enqueue durable job for ${script.name}: ${detail}`);
-          const failedAt = DateTime.now().toJSDate();
-          await BackgroundTask.updateOne(
-            {_id: task._id},
-            {
-              $set: {
-                completedAt: failedAt,
-                error: detail,
-                progress: {
-                  message: "Failed to enqueue",
-                  percentage: 100,
-                  stage: "Failed",
-                },
-                status: "failed",
-              },
-            }
-          );
-          throw new APIError({
-            detail,
-            status: 500,
-            title: `Failed to enqueue script: ${script.name}`,
-          });
-        }
-        if (enqueued) {
-          return res.status(201).json({taskId});
-        }
-
-        void runRegisteredScriptTask({
-          args,
-          script,
-          taskId,
-          wetRun: isWetRun,
-        });
-
-        return res.status(201).json({taskId});
-      })
-    );
 
     // GET /admin/scripts/tasks/:id — Poll task status
-    router.get(
-      "/tasks/:id",
-      asyncHandler(async (req: express.Request<{id: string}>, res: express.Response) => {
-        const user = req.user as User | undefined;
-        if (!user || !(await this.hasScriptPermission(user, "viewBackgroundTasks"))) {
-          throw new APIError({status: 403, title: "Only admins can view tasks"});
-        }
-
-        let task: BackgroundTaskDocument | null;
-        try {
-          task = await BackgroundTask.findById(req.params.id);
-        } catch (err: unknown) {
-          const detail = err instanceof Error ? err.message : String(err);
-          throw new APIError({detail, status: 400, title: "Invalid task ID"});
-        }
-        if (!task) {
-          throw new APIError({status: 404, title: "Task not found"});
-        }
-
-        return res.json({task: task.toObject()});
-      })
-    );
 
     // DELETE /admin/scripts/tasks/:id — Cancel a running task
-    router.delete(
-      "/tasks/:id",
-      asyncHandler(async (req: express.Request<{id: string}>, res: express.Response) => {
-        const user = req.user as (User & {name?: string}) | undefined;
-        if (!user || !(await this.hasScriptPermission(user, "runScripts"))) {
-          throw new APIError({status: 403, title: "Only admins can cancel tasks"});
-        }
 
-        let task: BackgroundTaskDocument | null;
-        try {
-          task = await BackgroundTask.findById(req.params.id);
-        } catch (err: unknown) {
-          const detail = err instanceof Error ? err.message : String(err);
-          throw new APIError({detail, status: 400, title: "Invalid task ID"});
-        }
-        if (!task) {
-          throw new APIError({status: 404, title: "Task not found"});
-        }
+    app.use(
+      mountPath,
+      toExpress(
+        defineRoutes("", {
+          "DELETE /tasks/:id": {
+            handler: async (ctx: AdminCtx) => {
+              const user = ctx.user as (User & {name?: string}) | undefined;
+              if (!user || !(await this.hasScriptPermission(user, "runScripts"))) {
+                throw new APIError({status: 403, title: "Only admins can cancel tasks"});
+              }
 
-        if (task.status !== "pending" && task.status !== "running") {
-          throw new APIError({
-            status: 400,
-            title: `Cannot cancel task with status: ${task.status}`,
-          });
-        }
+              let task: BackgroundTaskDocument | null;
+              try {
+                task = await BackgroundTask.findById(ctx.params.id);
+              } catch (err: unknown) {
+                const detail = err instanceof Error ? err.message : String(err);
+                throw new APIError({detail, status: 400, title: "Invalid task ID"});
+              }
+              if (!task) {
+                throw new APIError({status: 404, title: "Task not found"});
+              }
 
-        // Atomically cancel only if still running/pending (avoids race with completion)
-        const cancelled = await BackgroundTask.findOneAndUpdate(
-          {_id: task._id, status: {$in: ["pending", "running"]}},
-          {
-            $push: {
-              logs: {
-                level: "info",
-                message: `Task cancelled by ${user.name ?? "admin"}`,
-                timestamp: DateTime.now().toJSDate(),
-              },
+              if (task.status !== "pending" && task.status !== "running") {
+                throw new APIError({
+                  status: 400,
+                  title: `Cannot cancel task with status: ${task.status}`,
+                });
+              }
+
+              // Atomically cancel only if still running/pending (avoids race with completion)
+              const cancelled = await BackgroundTask.findOneAndUpdate(
+                {_id: task._id, status: {$in: ["pending", "running"]}},
+                {
+                  $push: {
+                    logs: {
+                      level: "info",
+                      message: `Task cancelled by ${user.name ?? "admin"}`,
+                      timestamp: DateTime.now().toJSDate(),
+                    },
+                  },
+                  $set: {
+                    completedAt: DateTime.now().toJSDate(),
+                    status: "cancelled",
+                  },
+                },
+                {returnDocument: "after"}
+              );
+
+              if (!cancelled) {
+                throw new APIError({
+                  status: 409,
+                  title: "Task already completed or cancelled",
+                });
+              }
+
+              await tryCancelAdminScriptJob(task._id.toString());
+
+              return reply(200, {message: "Task cancelled", task: cancelled.toObject()});
             },
-            $set: {
-              completedAt: DateTime.now().toJSDate(),
-              status: "cancelled",
-            },
+            permissions: [Permissions.IsAuthenticated],
           },
-          {returnDocument: "after"}
-        );
+          "GET /runs": {
+            handler: async (ctx: AdminCtx) => {
+              const user = ctx.user as User | undefined;
+              if (!user || !(await this.hasScriptPermission(user, "viewBackgroundTasks"))) {
+                throw new APIError({status: 403, title: "Only admins can view run history"});
+              }
 
-        if (!cancelled) {
-          throw new APIError({
-            status: 409,
-            title: "Task already completed or cancelled",
-          });
-        }
+              const limit = Math.min(Math.max(Number(ctx.query.limit) || 25, 1), 100);
+              const page = Math.max(Number(ctx.query.page) || 1, 1);
+              const skip = (page - 1) * limit;
 
-        await tryCancelAdminScriptJob(task._id.toString());
+              // Scope history to currently-registered scripts. An optional `name` query
+              // narrows to a single script (used by the per-script "History" link). A
+              // provided-but-unregistered name resolves to an empty filter so callers can
+              // distinguish "unknown script" (no runs) from "show all".
+              const requestedName = typeof ctx.query.name === "string" ? ctx.query.name : undefined;
+              let taskTypeFilter: string[];
+              if (requestedName !== undefined) {
+                taskTypeFilter = scriptNames.includes(requestedName) ? [requestedName] : [];
+              } else {
+                taskTypeFilter = scriptNames;
+              }
 
-        return res.json({message: "Task cancelled", task: cancelled.toObject()});
-      })
+              const query =
+                taskTypeFilter.length > 0
+                  ? {taskType: {$in: taskTypeFilter}}
+                  : {taskType: {$in: [] as string[]}};
+
+              const [tasks, total] = await Promise.all([
+                BackgroundTask.find(query)
+                  .sort({created: -1})
+                  .skip(skip)
+                  .limit(limit)
+                  .populate({path: "createdBy", select: "name email"})
+                  .lean(),
+                BackgroundTask.countDocuments(query),
+              ]);
+
+              const data = tasks.map((task) => {
+                const createdBy = task.createdBy as unknown as
+                  | {name?: string; email?: string}
+                  | mongoose.Types.ObjectId
+                  | undefined;
+                const createdByName =
+                  createdBy &&
+                  typeof createdBy === "object" &&
+                  !(createdBy instanceof mongoose.Types.ObjectId)
+                    ? (createdBy.name ?? createdBy.email)
+                    : undefined;
+                return {...task, createdByName};
+              });
+
+              return reply(200, {data, limit, more: skip + tasks.length < total, page, total});
+            },
+            permissions: [Permissions.IsAuthenticated],
+          },
+          "GET /tasks/:id": {
+            handler: async (ctx: AdminCtx) => {
+              const user = ctx.user as User | undefined;
+              if (!user || !(await this.hasScriptPermission(user, "viewBackgroundTasks"))) {
+                throw new APIError({status: 403, title: "Only admins can view tasks"});
+              }
+
+              let task: BackgroundTaskDocument | null;
+              try {
+                task = await BackgroundTask.findById(ctx.params.id);
+              } catch (err: unknown) {
+                const detail = err instanceof Error ? err.message : String(err);
+                throw new APIError({detail, status: 400, title: "Invalid task ID"});
+              }
+              if (!task) {
+                throw new APIError({status: 404, title: "Task not found"});
+              }
+
+              return reply(200, {task: task.toObject()});
+            },
+            permissions: [Permissions.IsAuthenticated],
+          },
+          "POST /:name/run": {
+            handler: async (ctx: AdminCtx) => {
+              const user = ctx.user as (User & {_id: unknown; name?: string}) | undefined;
+              if (!user || !(await this.hasScriptPermission(user, "runScripts"))) {
+                throw new APIError({status: 403, title: "Only admins can run scripts"});
+              }
+
+              const script = scriptsByName.get(ctx.params.name);
+              if (!script) {
+                throw new APIError({status: 404, title: `Script not found: ${ctx.params.name}`});
+              }
+
+              const isWetRun = ctx.query.wetRun === "true";
+
+              // Collect flexible arguments from the request. Query params and a JSON body
+              // are both accepted; an explicit `args` object in the body takes precedence.
+              // Reserved runner flags (wetRun, wet, dry, json, ...) are stripped so scripts
+              // read args identically over HTTP and via the CLI.
+              const argValues: Record<string, ScriptArgValue> = {};
+              for (const [key, value] of Object.entries(ctx.query)) {
+                if (RESERVED_SCRIPT_FLAGS.includes(key) || value === undefined) {
+                  continue;
+                }
+                argValues[key] = value as ScriptArgValue;
+              }
+              const rawBody =
+                ctx.body && typeof ctx.body === "object" && !Array.isArray(ctx.body)
+                  ? (ctx.body as Record<string, unknown>)
+                  : {};
+              const bodyValues =
+                rawBody.args && typeof rawBody.args === "object" && !Array.isArray(rawBody.args)
+                  ? (rawBody.args as Record<string, ScriptArgValue>)
+                  : (rawBody as Record<string, ScriptArgValue>);
+              for (const [key, value] of Object.entries(bodyValues)) {
+                if (RESERVED_SCRIPT_FLAGS.includes(key)) {
+                  continue;
+                }
+                argValues[key] = value;
+              }
+
+              const {args, errors: argErrors} = createScriptArgs({
+                defs: script.args ?? [],
+                values: argValues,
+              });
+              if (argErrors.length > 0) {
+                throw new APIError({
+                  detail: argErrors.join("; "),
+                  status: 400,
+                  title: `Invalid arguments for script: ${script.name}`,
+                });
+              }
+
+              const now = DateTime.now().toJSDate();
+              const queuedViaJobs = Boolean(
+                tryGetJobsService()?.getDefinition(ADMIN_SCRIPT_JOB_NAME)
+              );
+
+              let task: BackgroundTaskDocument;
+              try {
+                task = (await BackgroundTask.create({
+                  createdBy: user._id as unknown as mongoose.Types.ObjectId,
+                  isDryRun: !isWetRun,
+                  logs: [
+                    {
+                      level: "info",
+                      message: `Script started by ${user.name ?? "admin"}`,
+                      timestamp: now,
+                    },
+                  ],
+                  progress: {
+                    message: queuedViaJobs ? "Queued" : "Starting...",
+                    percentage: 0,
+                    stage: queuedViaJobs ? "Queued" : "Queued",
+                  },
+                  startedAt: queuedViaJobs ? undefined : now,
+                  status: queuedViaJobs ? "pending" : "running",
+                  taskType: script.name,
+                })) as BackgroundTaskDocument;
+              } catch (err: unknown) {
+                const detail = err instanceof Error ? err.message : String(err);
+                logger.error(`Failed to create background task for ${script.name}: ${detail}`);
+                throw new APIError({
+                  detail,
+                  status: 500,
+                  title: `Failed to create background task for script: ${script.name}`,
+                });
+              }
+
+              const taskId = task._id.toString();
+              let enqueued: {id: string} | undefined;
+              try {
+                enqueued = await tryEnqueueAdminScriptJob({
+                  args: args.raw,
+                  createdByName: user.name,
+                  scriptName: script.name,
+                  taskId,
+                  wetRun: isWetRun,
+                });
+              } catch (err: unknown) {
+                const detail = err instanceof Error ? err.message : String(err);
+                logger.error(`Failed to enqueue durable job for ${script.name}: ${detail}`);
+                const failedAt = DateTime.now().toJSDate();
+                await BackgroundTask.updateOne(
+                  {_id: task._id},
+                  {
+                    $set: {
+                      completedAt: failedAt,
+                      error: detail,
+                      progress: {
+                        message: "Failed to enqueue",
+                        percentage: 100,
+                        stage: "Failed",
+                      },
+                      status: "failed",
+                    },
+                  }
+                );
+                throw new APIError({
+                  detail,
+                  status: 500,
+                  title: `Failed to enqueue script: ${script.name}`,
+                });
+              }
+              if (enqueued) {
+                return reply(201, {taskId});
+              }
+
+              void runRegisteredScriptTask({
+                args,
+                script,
+                taskId,
+                wetRun: isWetRun,
+              });
+
+              return reply(201, {taskId});
+            },
+            permissions: [Permissions.IsAuthenticated],
+          },
+        }),
+        {forwardErrors: true, mountMiddleware: [authenticateMiddleware()]}
+      )
     );
   }
 }

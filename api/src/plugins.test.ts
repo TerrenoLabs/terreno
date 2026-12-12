@@ -663,7 +663,7 @@ describe("DateOnly", () => {
       const res = await agent.get(`/stuff/${doc._id}`).expect(404);
       expect(res.body.title).toBe("Document not found");
       expect(res.body.detail).toContain(String(doc._id));
-      expect(res.body.meta).toEqual({deleted: "true"});
+      expect(res.body.meta).toMatchObject({deleted: "true"});
     });
 
     it("returns 404 without meta for missing document", async () => {
@@ -671,7 +671,7 @@ describe("DateOnly", () => {
       const res = await agent.get(`/stuff/${nonExistentId}`).expect(404);
       expect(res.body.title).toBe("Document not found");
       expect(res.body.detail).toContain(nonExistentId);
-      expect(res.body.meta).toBeUndefined();
+      expect(res.body.meta?.deleted).toBeUndefined();
     });
   });
 });

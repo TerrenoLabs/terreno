@@ -10,6 +10,8 @@
  */
 import {DateTime} from "luxon";
 
+import {setRequestFailureReporter} from "./api/requestFailureReporter";
+
 // Metro/React Native global; undefined under Node and Bun.
 declare const __DEV__: boolean | undefined;
 
@@ -21,6 +23,7 @@ export interface InstallTerrenoDevConsoleLoggerArgs {
 interface Queued {
   level: string;
   message: string;
+  requestId?: string;
   stack?: string;
   timestamp: string;
 }
@@ -86,13 +89,14 @@ const scheduleFlush = (): void => {
   }, 400);
 };
 
-const push = (level: string, message: string, stack?: string): void => {
+const push = (level: string, message: string, stack?: string, requestId?: string): void => {
   if (queue.length >= MAX_QUEUE_ENTRIES) {
     queue.splice(0, queue.length - MAX_QUEUE_ENTRIES + 1);
   }
   queue.push({
     level,
     message: message.slice(0, 8000),
+    requestId,
     stack,
     timestamp: DateTime.now().toISO(),
   });
@@ -109,6 +113,7 @@ export const resetTerrenoDevConsoleLoggerForTests = (): void => {
   }
   flushTimer = undefined;
   queue = [];
+  setRequestFailureReporter(undefined);
   restoreConsole?.();
   restoreConsole = undefined;
   restoreErrorUtils?.();
@@ -135,6 +140,17 @@ export const installTerrenoDevConsoleLogger = ({
   }
   g.__TERRENO_CONSOLE_LOGGER__ = true;
   logsUrl = `${baseUrl.replace(/\/$/, "")}/__terreno/browser-logs`;
+
+  // Failed requests are logged with the id they carried, so `read_logs({requestId})` joins them
+  // to the backend lines for the same request.
+  setRequestFailureReporter((failure) => {
+    push(
+      "error",
+      `${failure.method} ${failure.url} failed (${failure.status}${failure.code ? ` ${failure.code}` : ""}): ${failure.message}${failure.hint ? ` Hint: ${failure.hint}` : ""}`,
+      undefined,
+      failure.requestId
+    );
+  });
 
   const origError = console.error.bind(console);
   const origWarn = console.warn.bind(console);

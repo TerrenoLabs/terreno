@@ -270,7 +270,7 @@ describe("@terreno/api", () => {
       addAuthRoutes(app, UserModel as unknown as AuthUserModel);
     });
 
-    it("PUT returns 500 not supported", async () => {
+    it("PUT returns 405 not supported", async () => {
       app.use(
         "/food",
         modelRouter(FoodModel, {
@@ -286,7 +286,7 @@ describe("@terreno/api", () => {
       );
       server = supertest(app);
 
-      const res = await server.put(`/food/${spinach._id}`).send({name: "Kale"}).expect(500);
+      const res = await server.put(`/food/${spinach._id}`).send({name: "Kale"}).expect(405);
       expect(res.body.title).toBe("PUT is not supported.");
     });
 

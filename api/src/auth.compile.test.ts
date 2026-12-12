@@ -93,7 +93,7 @@ describe("authenticateMiddleware inside a bun-compiled binary", () => {
   it("returns 401 (not 500) for a request with no token", async () => {
     const res = await fetch(`${baseUrl}/secure`);
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({status: 401, title: "Unauthorized"});
+    expect(await res.json()).toMatchObject({status: 401, title: "Unauthorized"});
   });
 
   it("returns 401 (not 500) for a request with an invalid token", async () => {
@@ -101,6 +101,6 @@ describe("authenticateMiddleware inside a bun-compiled binary", () => {
       headers: {Authorization: "Bearer not-a-real-jwt"},
     });
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({status: 401, title: "Unauthorized"});
+    expect(await res.json()).toMatchObject({status: 401, title: "Unauthorized"});
   });
 });

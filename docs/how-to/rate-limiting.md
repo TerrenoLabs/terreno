@@ -115,3 +115,15 @@ JWT login/signup/refresh and password-reset paths skip access-token verification
 Auth-bucket keys are always the client IP, even if a Better Auth session already set `req.user`. API traffic still keys by user when authenticated.
 
 When `BetterAuthApp` is registered, TerrenoApp copies its `config.basePath` into the limiter unless you set `rateLimit.betterAuthBasePath`.
+
+## Fetch runtimes
+
+Function handlers served through `toFetch` (Vercel, Workers, Bun) get the same limiter from
+the fetch middleware stack: pass `rateLimit` to `toFetch`, or `rateLimit: false` to turn it
+off. The client address comes from `x-forwarded-for` only when `rateLimit.trustProxy` is
+set; otherwise every caller shares the `unknown` address and one bucket.
+
+The memory store counts per instance. On a runtime that scales out, each instance has its own
+buckets, so the real limit is the configured limit times the instance count. `fetchStackWarnings`
+reports this as `rate-limit-store-per-instance`; use `store: "redis"` or `store: "mongo"` to
+share counts across instances.

@@ -109,6 +109,42 @@ Documentation resources accessible via `terreno://` protocol:
 
 Set `TERRENO_MCP_DOCS_DIR` environment variable to override default path.
 
+## Resource scaffold (`@terreno/mcp/scaffold`)
+
+`planResource({spec, project})` turns a `ResourceSpec` (`name`, `fields`, optional `skip`) into a
+typed `ResourcePlan` of `PlanEntry` items (`create`, `edit`, `skip`, `conflict`, `manual`) plus
+`postSteps` and `warnings`. It writes nothing. `applyResourcePlan({plan, root, force})` writes
+`create` and `edit` entries, writes `conflict` entries only with `force`, and writes nothing and
+throws `Refusing to overwrite <n> file(s): <paths>` when a conflict exists without `force`.
+
+The model part plans `<backend>/src/types/models/<name>Types.ts` and
+`<backend>/src/models/<name>.ts` (String `_id`, `ownerId`, `strict: "throw"`, a `description` on
+every field, `syncPlugin` unless `skip` includes `sync`), plus one export line in each
+`index.ts` that exists. Planning again over its own output yields only `skip` entries. Invalid
+specs throw: non-PascalCase name, `User`, no fields, reserved or duplicate field names, unknown
+field types, non-camelCase field names, and `ref` on a non-ObjectId field.
+
+### Local tool `scaffold_resource`
+
+Plans, and optionally writes, a synced, admin-visible resource in the project the local server
+runs in (root from `TERRENO_PROJECT_ROOT` or the nearest Terreno layout; `backend/` or
+`example-backend/`, `frontend/` or `example-frontend/`).
+
+| Input | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | `string` | yes | PascalCase resource name |
+| `fields` | `ResourceField[]` | yes | `{name, type, required?, unique?, ref?, default?}` |
+| `skip` | `string[]` | no | Any of `sync`, `admin`, `test`, `screens` |
+| `dryRun` | `boolean` | no | Default `true`: return the plan and write nothing |
+| `force` | `boolean` | no | Default `false`: refuse to overwrite files that differ |
+
+The result is `{applied, written, plan}`, returned as `structuredContent` (declared by the
+tool's `outputSchema`) and as JSON text. Errors come back as tool results with `isError: true`:
+validation messages, `Refusing to overwrite <n> file(s): <paths>`, and
+`Could not find a backend/ and frontend/ directory from <root>`. Call it with the default
+first, show the plan, then call with `dryRun: false`, then run the plan's `postSteps`. It writes
+source files and is not gated by `TERRENO_MCP_EVAL`.
+
 ## Tools
 
 ### CLI equivalents
@@ -131,12 +167,14 @@ handler. The CLI needs no MCP configuration, so prefer it for agents that have a
 | local | `dispatch_client_action` | `terreno dispatch <type>` |
 | local | `navigate` / `evaluate` | `terreno navigate <path>` / `terreno eval --code <js>` |
 | local | `browser` | `terreno browser <action>` or `terreno web` |
+| local | `scaffold_resource` | `terreno generate resource` |
 | hosted | `terreno_search_docs` / `terreno_get_component_docs` | `terreno docs search` / `terreno docs component` |
 | hosted | `terreno_list_demo_stories` / `terreno_get_demo_story` | `terreno tool call terreno_list_demo_stories --args '{"category":"Form"}'` / `terreno tool call terreno_get_demo_story --args '{"name":"Button"}'` |
 | hosted | `terreno_get_upgrade_guide` | `terreno docs upgrade --from --to` |
 | hosted | `terreno_search_update_notes` / `terreno_get_update_note` / `terreno_ask_update_help` | `terreno docs notes search` / `get` / `ask` |
 | hosted | `terreno_generate_model` / `_route` / `_screen` / `_form_fields` | `terreno generate model` / `route` / `screen` / `form` |
 | hosted | `terreno_install_admin` | `terreno generate admin` |
+| hosted | `terreno_scaffold_resource` | `terreno generate resource` |
 | hosted | `terreno_validate_model_schema` / `terreno_validate_ui_blocks` | `terreno validate schema` / `terreno validate blocks` |
 | hosted | `terreno_bootstrap_ai_rules` | `terreno bootstrap rules` |
 
@@ -337,7 +375,7 @@ CLI: `terreno docs notes ask How do I migrate from RTK to syncdb --limit 3`
 
 ### terreno_generate_model
 
-Generate a Mongoose model with Terreno conventions (timestamps, soft delete, owner tracking, type definitions).
+Generate a Mongoose model with Terreno conventions, built from the same templates as `terreno generate resource`: plugins imported from `./modelPlugins`, `strict: "throw"`, a `description` on every field, and the types file appended under a `// --- src/types/models/<name>Types.ts ---` divider. `ownerId` is emitted only when `hasOwner` is true. The model is never synced (no String `_id`, no `syncPlugin`). `softDelete` is accepted and ignored because `addDefaultPlugins` already applies `isDeletedPlugin`.
 
 **Parameters:**
 
@@ -382,7 +420,7 @@ Generate a Mongoose model with Terreno conventions (timestamps, soft delete, own
 
 ### terreno_generate_route
 
-Generate modelRouter configuration with permissions and query options.
+Generate a `modelRouter("<routePath>", Model, {...})` registration (three-argument form) with permissions and query options. The owner filter and `preCreate` appear only when `ownerFiltered` is true. Sync and admin config are left out; use `terreno generate resource` for those.
 
 **Parameters:**
 
@@ -432,7 +470,7 @@ Generate modelRouter configuration with permissions and query options.
 
 ### terreno_generate_screen
 
-Generate React Native screen component with Terreno UI components.
+Generate React Native screen component with Terreno UI components. `list`, `detail` and `form` screens come from the same templates as `terreno generate resource` (generated `@/store/syncDbSdk` hooks) and start with a comment that the screen needs a synced collection, created with `terreno generate resource <Name>`. `empty` is unchanged.
 
 **Parameters:**
 
@@ -566,6 +604,20 @@ Generate admin panel integration for `@terreno/admin-backend` and `@terreno/admi
 `admin/_layout.tsx` wraps the routes in `AdminProvider` with `apiOrigin={baseUrl}` (from
 `@terreno/syncdb/config`) and `getAuthHeaders` reading `authProvider.getToken()` from the
 scaffold's `frontend/store/syncdb.ts`.
+
+### terreno_scaffold_resource
+
+Plan every file a new resource needs (model, types, route, backend test, synced screens) as typed
+entries. It writes nothing: the hosted server cannot see your files, so the plan carries the
+warning "Plan only" and files listed as `create` may already exist.
+
+**Parameters:** `name` (PascalCase), `fields` (`name`, `type`, `required`, `unique`, `ref`),
+optional `skip`, `backendDir`, `frontendDir`, and `existingFiles` (a map of project-relative path
+to current contents). Pass `backend/src/buildApp.ts` and `frontend/app/(tabs)/_layout.tsx` in
+`existingFiles` to turn their `manual` entries into exact `edit` entries.
+
+**Returns:** `{plan}` as text and `structuredContent`. To apply it, use the local tool
+`scaffold_resource` or run `terreno generate resource`.
 
 ## Local tools
 

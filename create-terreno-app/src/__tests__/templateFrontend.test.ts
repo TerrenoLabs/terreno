@@ -56,6 +56,7 @@ const PINNED_PATHS = [
   "backend/.env",
   "backend/.env.example",
   "backend/biome.jsonc",
+  "backend/bunfig.toml",
   "backend/package.json",
   "backend/src/access.ts",
   "backend/src/api/todos.test.ts",

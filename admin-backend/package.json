@@ -8,8 +8,7 @@
     "@terreno/api": "workspace:*",
     "@terreno/jobs": "workspace:*",
     "express": "catalog:",
-    "luxon": "catalog:",
-    "multer": "catalog:"
+    "luxon": "catalog:"
   },
   "description": "Admin panel backend plugin for @terreno/api — part of Terreno, the batteries-included TypeScript framework for universal apps.",
   "devDependencies": {
@@ -18,7 +17,6 @@
     "@types/bun": "catalog:",
     "@types/express": "catalog:",
     "@types/luxon": "catalog:",
-    "@types/multer": "catalog:",
     "@types/supertest": "catalog:",
     "passport-local-mongoose": "catalog:",
     "supertest": "catalog:",

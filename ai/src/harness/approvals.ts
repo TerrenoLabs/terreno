@@ -223,6 +223,10 @@ const approvalEventPayload = (approval: HarnessApprovalDocument): Record<string,
 const APPROVAL_REQUEST_CHANGED_REASON =
   "The request changed after it was approved, so the approval does not cover it";
 
+/** Why a replayed request does not take a decision made under another approver policy. */
+const APPROVAL_POLICY_CHANGED_REASON =
+  "The approval was decided under another approver policy, so it does not cover this request";
+
 /**
  * What a decision covers (D49): the key and the caller's `bind`, in canonical JSON after a JSON
  * round trip (so `undefined` fields and key order never matter). `payload` is display data,
@@ -250,6 +254,7 @@ export const approvalWaitPlan = ({
 }): ApprovalWaitPlan => {
   const filter = {callKey, taskId: task._id};
   const payloadHash = approvalBindingHash({bind: options.bind, key});
+  const definitionKey = `${taskDefinitionKey(task)}:${key}`;
   let isInserted = false;
   return {
     afterPark: async () => {
@@ -277,7 +282,7 @@ export const approvalWaitPlan = ({
           $setOnInsert: {
             callKey,
             created: now,
-            definitionKey: `${taskDefinitionKey(task)}:${key}`,
+            definitionKey,
             event: `${APPROVAL_EVENT_PREFIX}:${key}:${callKey}`,
             expiresAt: parked.waits?.[callKey]?.timeoutAt,
             ...(extension === undefined ? {} : {extension}),
@@ -350,6 +355,20 @@ export const approvalWaitPlan = ({
     },
     result: async () => {
       let approval = await models.approval.findExactlyOne(filter);
+      // Approvers are resolved from the requesting extension (else the task definition), so a
+      // decision binds the policy it was made under: a replay from another extension (one that
+      // replaced the requester at this call position) or another definition never inherits it.
+      // Checked before a hashless row is bound, so such a row binds nothing either.
+      if (
+        (approval.extension ?? undefined) !== extension ||
+        approval.definitionKey !== definitionKey
+      ) {
+        return {
+          approvalId: String(approval._id),
+          approved: false,
+          reason: APPROVAL_POLICY_CHANGED_REASON,
+        };
+      }
       if (approval.payloadHash === undefined || approval.payloadHash === null) {
         // Stored before approvals kept a hash: the first read binds it to this request, and a
         // later replay with other data is compared with what that read stored.

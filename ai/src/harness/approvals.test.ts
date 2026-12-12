@@ -621,6 +621,40 @@ describe("Harness approvals", () => {
       expect((await approvalOf(created._id)).payloadHash).toEqual(expect.any(String));
     });
 
+    for (const isHashless of [false, true]) {
+      it(`does not apply a decision made under another extension's approver policy${isHashless ? " to a row stored before hashes" : ""}`, async () => {
+        const current = {payload: (): unknown => ({patientId: "p1"})};
+        const definition = boundApproval(
+          `test.policyBound${isHashless ? "Hashless" : ""}`,
+          current
+        );
+        const harness = await openHarness([definition]);
+        const created = await harness.createTask(definition, {patientId: "p1"});
+        await waitUntil(statusIs(created._id, "waiting"), "waiting on approval");
+        const approval = await approvalOf(created._id);
+        // The decision at this call position was requested by an extension whose policy the
+        // replaying requester (the task definition) does not share.
+        await ApprovalModel.collection.updateOne(
+          {_id: approval._id},
+          {
+            $set: {extension: "approvalGate:other"},
+            ...(isHashless ? {$unset: {payloadHash: ""}} : {}),
+          }
+        );
+        await harness.decideApproval(approval._id, {approved: true, userId: adminId});
+
+        const done = await harness.waitForTask(created._id, {timeout: {seconds: 10}});
+        expect(plain(done.outcome?.result)).toMatchObject({
+          approved: false,
+          reason:
+            "The approval was decided under another approver policy, so it does not cover this request",
+        });
+        if (isHashless) {
+          expect((await approvalOf(created._id)).payloadHash ?? undefined).toBeUndefined();
+        }
+      });
+    }
+
     it("delivers a decision made while the owner is down once a new owner starts", async () => {
       const runs = {count: 0};
       const definition = asksApproval({

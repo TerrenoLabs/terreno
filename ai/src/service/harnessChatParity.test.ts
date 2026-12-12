@@ -1891,6 +1891,9 @@ describe("/gpt/prompt per-request API key on the harness engine", () => {
     expect(resumed.status).toBe(200);
     const kinds = kindsOf(resumed);
     expect(frameWith(resumed, "error").error).toBe("per-request-api-key-missing");
+    // Nothing of the answer was accepted or recorded, so its error says it was refused, even
+    // though `{done}` follows it.
+    expect(frameWith(resumed, "error").refused).toBe(true);
     expect(kinds.at(-1)).toBe("done");
     expect(kinds.indexOf("error")).toBeLessThan(kinds.indexOf("done"));
     expect(second.doStream).not.toHaveBeenCalled();

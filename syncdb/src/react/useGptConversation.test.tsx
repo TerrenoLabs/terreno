@@ -2776,6 +2776,26 @@ describe("useGptConversation", () => {
       expect(result.current.isStreaming).toBe(false);
     });
 
+    it("resolves a new chat's first send whose error before its turn started says refused: false, and resumes the chat under its minted id", async () => {
+      const {result} = renderConversation(undefined);
+      // The route's catch-all error frame carries no history id and no event id.
+      responses.push(fixedStream([frame({error: "prompt-failed", refused: false})]));
+      responses.push(fixedStream([frame({done: true}, 4)]));
+      let rejection: unknown;
+      await act(async () => {
+        await result.current.send({prompt: "first"}).catch((caught: unknown) => {
+          rejection = caught;
+        });
+      });
+      expect(rejection).toBeUndefined();
+      const mintedId = calls[0]?.body?.historyId;
+      expect(typeof mintedId).toBe("string");
+      expect(calls.map((call) => call.method)).toEqual(["POST", "GET"]);
+      expect(calls[1]?.url).toContain(`/gpt/histories/${mintedId}/stream`);
+      expect(result.current.error?.message).toBe("prompt-failed");
+      expect(result.current.isStreaming).toBe(false);
+    });
+
     it("shows an error marked refused: false in its chat as the turn's failure", async () => {
       const {result} = renderConversation();
       const stream = openStream();

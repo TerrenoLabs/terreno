@@ -1,4 +1,5 @@
 import {afterEach, describe, expect, it} from "bun:test";
+import mongoose from "mongoose";
 import {
   E2E_IN_MEMORY_FILE_STORAGE_ENV,
   e2eInMemoryFileStorage,
@@ -45,7 +46,7 @@ describe("InMemoryFileStorageService", () => {
       filename: "poster.png",
       keyPrefix: "artifacts",
       mimeType: "image/png",
-      userId: "64b7f0c2a1d3e4f5a6b7c8d9",
+      userId: new mongoose.Types.ObjectId("64b7f0c2a1d3e4f5a6b7c8d9"),
     });
     expect(result.gcsKey).toMatch(/^artifacts\/64b7f0c2a1d3e4f5a6b7c8d9\/\d+-poster\.png$/);
     expect(result.filename).toBe("poster.png");

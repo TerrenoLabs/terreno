@@ -348,6 +348,23 @@ export const toolArgsCopy = <T>(args: T): T => {
   return copy;
 };
 
+/**
+ * A hook's copy of a call's arguments: `toolArgsCopy`, or a plain structured clone when the
+ * arguments hold class instances (a Mongo `ObjectId`, a Luxon `DateTime`) no clone keeps. A hook
+ * decides nothing on its copy's kinds: `runBeforeTool` compares what a hook leaves with the copy it
+ * was handed, so an untouched call keeps its original arguments, and `afterTool` hashes nothing.
+ */
+const hookArgsCopy = <T>(args: T): T => {
+  try {
+    return toolArgsCopy(args);
+  } catch (error: unknown) {
+    if (error instanceof LossyToolArgsCopyError) {
+      return structuredClone(args);
+    }
+    throw error;
+  }
+};
+
 /** Agent instructions, then each non-empty section in extension and section order. */
 export const buildSystemPrompt = async ({
   api,
@@ -482,9 +499,13 @@ export const runBeforeTool = async ({
     const approval = approvalFor(extension);
     let decision: HarnessBeforeToolResult;
     let handed: unknown;
+    // The copy's own hash, taken before the hook may edit it in place: a plain clone of class
+    // instances hashes apart from the original, so only a change to the copy is a rewrite.
+    let handedHash: string;
     try {
       // The hook's own copy: an edit it makes in place is seen below and never reaches the tool.
-      handed = toolArgsCopy(args);
+      handed = hookArgsCopy(args);
+      handedHash = hashToolInput(handed);
       decision = await run(
         {...call, args: handed},
         {
@@ -505,15 +526,18 @@ export const runBeforeTool = async ({
     // The arguments the hook leaves behind, whether it returns them or edits the object it was
     // handed in place.
     const effective = decision !== undefined && "args" in decision ? decision.args : handed;
-    const effectiveHash = hashToolInput(effective);
+    const leftHash = hashToolInput(effective);
+    const isChanged = leftHash !== handedHash;
+    // Unchanged arguments stay the original value, whose hash is the one bound below.
+    const effectiveHash = isChanged ? leftHash : seenHash;
     if (boundHash !== undefined && effectiveHash !== boundHash) {
       return refused();
     }
-    if ((didAsk || gatesTool(extension)) && effectiveHash !== seenHash) {
+    if ((didAsk || gatesTool(extension)) && isChanged) {
       // The hook's own approval was for the arguments it was handed.
       return refused();
     }
-    if (effectiveHash !== seenHash) {
+    if (isChanged) {
       // An edit in place is a rewrite like a returned `{args}`. Copied, so a hook that keeps the
       // object cannot change it after this check.
       args = toolArgsCopy(effective);
@@ -547,7 +571,8 @@ export const runAfterTool = async ({
   for (const {extension, run} of hooksOf(extensions, HARNESS_HOOK_KINDS.afterTool)) {
     let next: unknown;
     try {
-      next = await run({...call, args: toolArgsCopy(call.args)}, current, api);
+      // The hook's own copy; nothing here is hashed or decided on its kinds.
+      next = await run({...call, args: hookArgsCopy(call.args)}, current, api);
     } catch (error: unknown) {
       throw new HarnessExtensionError(extension, "afterTool hook", error);
     }

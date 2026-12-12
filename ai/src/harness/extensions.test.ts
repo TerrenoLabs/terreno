@@ -12,6 +12,7 @@ import {z} from "@terreno/api";
 import type {LanguageModel} from "ai";
 import {DateTime, Duration} from "luxon";
 import type mongoose from "mongoose";
+import {Types} from "mongoose";
 import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
 import {registerObsSpan} from "../observability/local/models/obsSpan";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
@@ -194,6 +195,42 @@ const lookupCall: ScriptStep = {
   toolCalls: [{id: "call-1", input: {patientId: "p7"}, name: "lookup"}],
 };
 
+const RECORD_ID = "65a1b2c3d4e5f60718293a4b";
+
+/** A Mongo-backed tool whose schema turns its arguments into class instances. */
+const recordTool = (seen: unknown[] = []) =>
+  defineTool({
+    description: "Look up a record by id since a time",
+    execute: async (args: {id: Types.ObjectId; since: DateTime}) => {
+      seen.push({
+        id: args.id instanceof Types.ObjectId,
+        since: DateTime.isDateTime(args.since),
+      });
+      return {record: args.id.toHexString(), since: args.since.toISODate()};
+    },
+    name: "record",
+    // The model call stores the transformed arguments, which the harness parses again, so each
+    // field also accepts its own output as it comes back from storage (`z.any`, since a custom
+    // type has no JSON Schema to send the model).
+    parameters: z.object({
+      id: z.any().transform((id) => new Types.ObjectId(String(id))),
+      since: z
+        .any()
+        .transform(
+          (since): DateTime =>
+            DateTime.isDateTime(since)
+              ? since
+              : since instanceof Date
+                ? DateTime.fromJSDate(since, {zone: "utc"})
+                : DateTime.fromISO(String(since), {zone: "utc"})
+        ),
+    }),
+  });
+
+const recordCall: ScriptStep = {
+  toolCalls: [{id: "call-1", input: {id: RECORD_ID, since: "2026-01-02"}, name: "record"}],
+};
+
 const llmSpans = (task: HarnessTaskDocument) =>
   SpanModel.find({kind: "LLM", traceId: task.traceId}).sort({_id: 1});
 
@@ -327,6 +364,25 @@ describe("Extensions, hooks, wraps, and memos", () => {
   });
 
   describe("beforeTool", () => {
+    it("runs an untouched call whose arguments are class instances on the checked arguments", async () => {
+      const seen: unknown[] = [];
+      const passive = defineExtension({
+        approvals: {record: {approvers: []}},
+        hooks: [hook("beforeTool", () => undefined)],
+        name: "passive",
+      });
+      const {messages} = await runTurn({
+        agent: agentWith({extensions: [passive], tools: [recordTool(seen) as never]}),
+        extensions: [passive],
+        steps: [recordCall, {text: "done"}],
+      });
+      expect(toolResultOf(messages)).toEqual({
+        output: {record: RECORD_ID, since: "2026-01-02"},
+        status: "ok",
+      });
+      expect(seen).toEqual([{id: true, since: true}]);
+    });
+
     it("blocks a call: the tool never runs and the model gets the reason as an error result (AC6)", async () => {
       const execute = mock(async () => ({chart: "should not run"}));
       const guarded = defineTool({...lookupTool, execute});
@@ -700,6 +756,29 @@ describe("Extensions, hooks, wraps, and memos", () => {
   });
 
   describe("afterTool", () => {
+    it("keeps a successful result when the tool's arguments are class instances", async () => {
+      const handed: unknown[] = [];
+      const stamp = defineExtension({
+        hooks: [
+          hook("afterTool", (call, result) => {
+            handed.push(call.args);
+            return {...(result as Record<string, unknown>), stamped: true};
+          }),
+        ],
+        name: "stamp",
+      });
+      const {messages} = await runTurn({
+        agent: agentWith({extensions: [stamp], tools: [recordTool() as never]}),
+        extensions: [stamp],
+        steps: [recordCall, {text: "done"}],
+      });
+      expect(toolResultOf(messages)).toEqual({
+        output: {record: RECORD_ID, since: "2026-01-02", stamped: true},
+        status: "ok",
+      });
+      expect(handed).toHaveLength(1);
+    });
+
     it("rewrites the result the model sees, in extension order", async () => {
       const redact = defineExtension({
         hooks: [
@@ -1582,6 +1661,40 @@ describe("runBeforeTool approval binding", () => {
       args: {patientId: "other"},
       boundHash: hashToolInput({patientId: "other"}),
     });
+  });
+
+  it("keeps class-instance arguments no hook changed, and refuses an edit of their copy", async () => {
+    const args = {id: new Types.ObjectId(RECORD_ID), since: DateTime.fromISO("2026-01-02")};
+    const instanceCall = {args, toolCallId: "call-1", toolName: "lookup"};
+    const passive = defineExtension({
+      hooks: [hook("beforeTool", () => undefined)],
+      name: "passive",
+    });
+    const untouched = await runBeforeTool({
+      api: {} as never,
+      approvalFor: approvalFor as never,
+      call: instanceCall,
+      extensions: [gate, passive],
+    });
+    expect(untouched.blocked).toBeUndefined();
+    expect(untouched.blocked === undefined && untouched.args).toBe(args);
+    expect(untouched.blocked === undefined && untouched.boundHash).toBe(hashToolInput(args));
+    const editing = defineExtension({
+      hooks: [
+        hook("beforeTool", (hooked) => {
+          (hooked.args as {since: unknown}).since = "2020-01-01";
+          return undefined;
+        }),
+      ],
+      name: "editing",
+    });
+    const edited = await runBeforeTool({
+      api: {} as never,
+      approvalFor: approvalFor as never,
+      call: instanceCall,
+      extensions: [gate, editing],
+    });
+    expect(edited.blocked).toContain("after its approval");
   });
 
   it("lets a later hook keep the approved arguments", async () => {

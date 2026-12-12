@@ -2186,10 +2186,13 @@ interface TokenSplitScript {
   session: "ok" | "slow" | "fail";
   /** Whether the session atom reports the new account, and after how long. */
   emitMs: number | undefined;
+  /** Whether session reads fail while the screen mounts (the app opened offline). */
+  isOfflineAtMount: boolean;
 }
 
 const makeTokenSplitScript = (rng: Rng): TokenSplitScript => ({
   emitMs: rng.chance(0.5) ? rng.pick([0, 30]) : undefined,
+  isOfflineAtMount: rng.chance(0.4),
   session: rng.pick(["ok", "slow", "fail"] as const),
   switchAt: rng.pick(["beforeSend", "afterSend", "duringRead", "never"] as const),
 });
@@ -2212,7 +2215,7 @@ const runTokenSplitScenario = async (seed: number): Promise<void> => {
   // The bearer cache and the session server: a session read answers for the bearer it was sent
   // with. A new sign-in writes the bearer first; the atom reports it later, or not at all.
   let bearer = "tok-u1";
-  let sessionMode: TokenSplitScript["session"] = "ok";
+  let sessionMode: TokenSplitScript["session"] = script.isOfflineAtMount ? "fail" : "ok";
   let onRead: (() => void) | undefined;
   const userOf = (token: string): string => token.slice("tok-".length);
   const atomListeners = new Set<(value: unknown) => void>();
@@ -2233,7 +2236,12 @@ const runTokenSplitScenario = async (seed: number): Promise<void> => {
     useSession: {
       subscribe: (listener: (value: unknown) => void): (() => void) => {
         atomListeners.add(listener);
-        listener({data: {session: {token: bearer}, user: {id: userOf(bearer)}}});
+        // Offline, the atom holds the failed read, which confirms no one.
+        listener(
+          sessionMode === "fail"
+            ? {data: null, error: {message: "offline", status: 0}}
+            : {data: {session: {token: bearer}, user: {id: userOf(bearer)}}}
+        );
         return () => atomListeners.delete(listener);
       },
     },

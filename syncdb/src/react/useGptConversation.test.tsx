@@ -1899,6 +1899,55 @@ describe("useGptConversation", () => {
     }, 8000);
   });
 
+  it("resumes an answer whose legacy response fails after an unnumbered error, and shows the restored ask", async () => {
+    const ASK = {
+      input: {options: [{label: "Team", value: "team"}], prompt: "Which plan?"},
+      kind: "choice",
+      toolCallId: "call_plan",
+    };
+    let failRead: ((reason: unknown) => void) | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        controller.enqueue(encoder.encode(frame({error: "The model is unavailable"})));
+        failRead = (reason) => controller.error(reason);
+      },
+    });
+    responses.push(
+      {
+        response: new Response(body, {
+          headers: {"content-type": "text/event-stream"},
+          status: 200,
+        }),
+      },
+      fixedStream([
+        frame({ask: ASK, historyId: "h1"}),
+        frame({done: true, historyId: "h1", pendingAsk: {toolCallId: "call_plan"}}),
+      ])
+    );
+    const {result} = renderConversation();
+    await openPendingAsk(result, "call_plan");
+    let outcome: unknown = "pending";
+    await act(async () => {
+      void result.current.answerAsk({action: "accept", toolCallId: "call_plan"} as never).then(
+        () => {
+          outcome = "resolved";
+        },
+        (caught: unknown) => {
+          outcome = caught;
+        }
+      );
+    });
+    await waitFor(() => expect(result.current.error?.message).toBe("The model is unavailable"));
+    await act(async () => {
+      failRead?.(new TypeError("network error"));
+    });
+
+    await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
+    expect(calls.map((call) => call.method)).toEqual(["POST", "GET"]);
+    await waitFor(() => expect(outcome).toBe("resolved"));
+    expect(result.current.view?.pendingAsk?.toolCallId).toBe("call_plan");
+  }, 8000);
+
   describe("a first send whose response opens but closes before any frame", () => {
     const answered = (): FakeResponse =>
       fixedStream([

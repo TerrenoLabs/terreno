@@ -1976,12 +1976,19 @@ export const useGptConversation = (
       const changes = authChangesRef.current;
       observationRef.current += 1;
       const observation = observationRef.current;
-      const lookup: Promise<{id: string | null} | undefined> = authProvider
-        ? authProvider.getUserId().then(
-            (id) => ({id}),
-            () => undefined
-          )
-        : Promise.resolve({id: null});
+      // A provider's snapshot rejects when it cannot tell who is signed in (a failed session
+      // read), where `getUserId` may answer a cached or null user: that is no answer.
+      const lookup: Promise<{id: string | null} | undefined> = !authProvider
+        ? Promise.resolve({id: null})
+        : authProvider.getAuthSnapshot
+          ? authProvider.getAuthSnapshot().then(
+              (snapshot) => ({id: snapshot.userId}),
+              () => undefined
+            )
+          : authProvider.getUserId().then(
+              (id) => ({id}),
+              () => undefined
+            );
       if (firstAdoptedRef.current === 0) {
         lookupAnswersRef.current.set(observation, lookup);
       }
@@ -2067,40 +2074,40 @@ export const useGptConversation = (
   );
 
   /** Fixes the settings a send goes out with, for it and every retry of it. */
-  const freezeSubmission = useCallback(
-    (): Submission => ({
+  const freezeSubmission = useCallback((): Submission => {
+    // With no account known (none adopted yet, or the provider's first lookup failed), the send's
+    // account is what a lookup started now names: a later lookup may already read another
+    // account's session. The observer's first lookup starts after the first render, so a send
+    // made before it waits for that one.
+    const observation =
+      knownUserIdRef.current === undefined
+        ? (requestLookupRef.current?.() ?? Math.max(observationRef.current, 1))
+        : Math.max(observationRef.current, 1);
+    return {
       accountEpoch: accountEpochRef.current,
       authChanges: authChangesRef.current,
       body: extraRef.current.body ? {...extraRef.current.body} : undefined,
       headers: extraRef.current.headers ? {...extraRef.current.headers} : undefined,
-      // The observer's first lookup starts after the first render: a send made before it waits
-      // for that one.
-      observation: Math.max(observationRef.current, 1),
+      observation,
       requestId: generateObjectId(),
-    }),
-    []
-  );
+    };
+  }, []);
 
   /**
    * Refuses a send whose account is not the one the hook holds, or not known to be the one it was
-   * made under. Waits, each bounded by `sendTimeoutMs`, for the lookup current when the send was
-   * made, and with no account known, for a lookup of its own.
+   * made under. Waits, bounded by `sendTimeoutMs`, for the lookup current when the send was made
+   * (with no account known then, the lookup the send started).
    */
   const checkSendAccount = useCallback(
     async (submission: Submission): Promise<void> => {
       await awaitObservation(submission.observation);
-      if (knownUserIdRef.current === undefined) {
-        // No lookup has named an account yet (the provider's first one failed): ask again.
-        const observation = requestLookupRef.current?.();
-        if (observation !== undefined) {
-          await awaitObservation(observation);
-        }
-      }
       if (submission.accountEpoch !== accountEpochRef.current) {
         throw sessionChangedError();
       }
-      if (firstAdoptedRef.current === 0) {
-        throw new GptConversationError({message: "Could not confirm the signed-in account"});
+      if (knownUserIdRef.current === undefined || firstAdoptedRef.current === 0) {
+        // The lookup made for the send named no account: a later one could name another account's
+        // session, so it cannot vouch for this send.
+        throw new NoRetryError({message: "Could not confirm the signed-in account"});
       }
       if (firstAdoptedRef.current <= submission.observation) {
         return;
@@ -2718,6 +2725,8 @@ export const useGptConversation = (
             state.isOwnResponse = startedWithPost && !isResumeResponse;
             advance(state, "reopen");
             let isDoneFrame = false;
+            // False when the connection failed mid-read rather than the server ending the body.
+            let isCleanEnd = true;
             try {
               isDoneFrame = await consume(
                 response,
@@ -2729,6 +2738,7 @@ export const useGptConversation = (
             } catch (readError) {
               // A connection that errors mid-stream (offline, reset) is a drop like a clean close
               // before `done`; after `done` it changes nothing.
+              isCleanEnd = false;
               if (!isCurrent()) {
                 return;
               }
@@ -2743,8 +2753,10 @@ export const useGptConversation = (
             if (!isCurrent()) {
               return;
             }
-            if (state.refusedWith !== undefined && state.phase !== "done") {
-              // The server refused the send before accepting it: there is no turn to resume.
+            if (state.refusedWith !== undefined && state.phase !== "done" && isCleanEnd) {
+              // The server ended the body after refusing the send before accepting it: there is
+              // no turn to resume. A connection that failed after the `{error}` may have cut a
+              // failed turn's `{done}`, so it resumes as before.
               return;
             }
             if (state.isForeignResponse) {

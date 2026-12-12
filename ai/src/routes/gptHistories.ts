@@ -537,6 +537,16 @@ const runHarnessHeadlessTurn = async ({
       title: "The turn did not finish in time",
     });
   }
+  if (!isDone) {
+    // Every turn that ends, with a reply, an error or an ask, ends its stream with `{done}`: a
+    // stream that stopped without one (its prompt was dropped, its client left) has no result.
+    throw new APIError({
+      code: "turn-incomplete",
+      detail: "Read the chat with GET /gpt/histories/{id}.",
+      status: 409,
+      title: "The turn ended without a reply",
+    });
+  }
   return result;
 };
 
@@ -603,7 +613,12 @@ const headlessActions = ({
     pendingAsks: {
       description:
         "The asks the caller's conversations are waiting on, newest first, each with its simple card. Answer one with POST /gpt/histories/{id}/turn.",
-      handler: ({req}) => listPendingAsks(req),
+      handler: ({req}) =>
+        chatOwned({
+          historyId: "",
+          message: "Listing pending asks failed",
+          run: () => listPendingAsks(req),
+        }),
       method: "GET",
       permissions: [Permissions.IsAuthenticated],
       response: pendingAskListSchema,
@@ -655,40 +670,45 @@ const abortActions = ({
       body: abortRequestSchema,
       description:
         "Stops the turn this conversation is running, keeping its partial reply as interrupted. With scope all it also stops every background task the conversation owns. The turn's stream ends with interrupted, then done. Answers 409 when nothing runs.",
-      handler: async ({body, doc, req}) => {
-        const harness = chat.harness;
-        const conversationId = doc.get("conversationId") as mongoose.Types.ObjectId | undefined;
-        if (!harness || !conversationId) {
-          throw idleConversationError();
-        }
-        const {reason, scope} = body as z.infer<typeof abortRequestSchema>;
-        // An inconsistent link must never stop, or project onto this history, another chat's turn.
-        // The conversation is compared with the history's owner, so an admin may stop it too.
-        if (
-          !(await conversationBelongsTo({
-            conversationId,
-            historyId: doc._id,
-            userId: doc.get("userId") as mongoose.Types.ObjectId | undefined,
-          }))
-        ) {
-          throw new APIError({status: 404, title: "Conversation not found"});
-        }
-        const result = await interruptConversation({
-          conversationId,
-          harness,
+      handler: ({body, doc, req}) =>
+        chatOwned({
           historyId: doc._id,
-          reason: reason?.trim() || undefined,
-          scope,
-          userId: userIdOf(req),
-          waitMs: chat.interruptWaitMs,
-        });
-        if (!result.isForegroundAborted && result.background === 0) {
-          throw idleConversationError();
-        }
-        return {
-          aborted: {background: result.background, foreground: result.isForegroundAborted},
-        };
-      },
+          message: "Abort failed",
+          run: async () => {
+            const harness = chat.harness;
+            const conversationId = doc.get("conversationId") as mongoose.Types.ObjectId | undefined;
+            if (!harness || !conversationId) {
+              throw idleConversationError();
+            }
+            const {reason, scope} = body as z.infer<typeof abortRequestSchema>;
+            // An inconsistent link must never stop, or project onto this history, another chat's turn.
+            // The conversation is compared with the history's owner, so an admin may stop it too.
+            if (
+              !(await conversationBelongsTo({
+                conversationId,
+                historyId: doc._id,
+                userId: doc.get("userId") as mongoose.Types.ObjectId | undefined,
+              }))
+            ) {
+              throw new APIError({status: 404, title: "Conversation not found"});
+            }
+            const result = await interruptConversation({
+              conversationId,
+              harness,
+              historyId: doc._id,
+              reason: reason?.trim() || undefined,
+              scope,
+              userId: userIdOf(req),
+              waitMs: chat.interruptWaitMs,
+            });
+            if (!result.isForegroundAborted && result.background === 0) {
+              throw idleConversationError();
+            }
+            return {
+              aborted: {background: result.background, foreground: result.isForegroundAborted},
+            };
+          },
+        }),
       method: "POST",
       permissions: [Permissions.IsOwner],
       response: abortResultSchema,
@@ -888,10 +908,12 @@ export const addGptHistoryRoutes = (
       await routerOptions.postUpdate?.(value, cleanedBody, req, prevValue);
     },
     preCreate: async (body, req): Promise<GptHistoryDocument> => {
-      return {
-        ...(await withoutClientTraceIds(await withoutClientGcsKeys(withoutPendingAsk(body)))),
-        userId: (req.user as {_id: unknown})?._id,
-      } as GptHistoryDocument;
+      const kept = await chatOwned({
+        historyId: "",
+        message: "Could not check a new history's client-sent fields",
+        run: async () => withoutClientTraceIds(await withoutClientGcsKeys(withoutPendingAsk(body))),
+      });
+      return {...kept, userId: (req.user as {_id: unknown})?._id} as GptHistoryDocument;
     },
     preDelete: async (history, req) => {
       const kept = routerOptions.preDelete ? await routerOptions.preDelete(history, req) : history;
@@ -933,25 +955,32 @@ export const addGptHistoryRoutes = (
       return kept;
     },
     preUpdate: async (body, req): Promise<GptHistoryDocument> => {
-      let update = await withoutClientTraceIds(
-        await withoutClientGcsKeys(withoutPendingAsk(body), req.params.id),
-        req.params.id
-      );
-      // A linked transcript is the server's on every instance, with or without a harness.
-      if (await isHarnessBacked(req.params.id)) {
-        const {dropped, kept} = withoutTranscriptWrites(update);
-        if (dropped.length > 0) {
-          aiLog.debug("Dropped transcript writes to a harness-backed history", {
-            // A count, never the paths: a sync push names its own fields, which can be any text.
-            fieldCount: dropped.length,
-            historyId: clientIdToken(String(req.params.id)),
-          });
-          update = kept;
-          // The correction waits for postUpdate: an update a host hook refuses or a stale base
-          // rejects must not move the history's order or sync seq.
-          transcriptCorrections.add(req);
-        }
-      }
+      const update = await chatOwned({
+        historyId: req.params.id,
+        message: "Could not check a history update's client-sent fields",
+        run: async () => {
+          let checked = await withoutClientTraceIds(
+            await withoutClientGcsKeys(withoutPendingAsk(body), req.params.id),
+            req.params.id
+          );
+          // A linked transcript is the server's on every instance, with or without a harness.
+          if (await isHarnessBacked(req.params.id)) {
+            const {dropped, kept} = withoutTranscriptWrites(checked);
+            if (dropped.length > 0) {
+              aiLog.debug("Dropped transcript writes to a harness-backed history", {
+                // A count, never the paths: a sync push names its own fields, any text.
+                fieldCount: dropped.length,
+                historyId: clientIdToken(String(req.params.id)),
+              });
+              checked = kept;
+              // The correction waits for postUpdate: an update a host hook refuses or a stale base
+              // rejects must not move the history's order or sync seq.
+              transcriptCorrections.add(req);
+            }
+          }
+          return checked;
+        },
+      });
       // A host hook that returns null still refuses the update; modelRouter checks the value.
       return (
         routerOptions.preUpdate ? await routerOptions.preUpdate(update, req) : update
@@ -972,7 +1001,12 @@ export const addGptHistoryRoutes = (
       }
       const resigned =
         method === "read"
-          ? await withResignedUrls({chat, history: value as GptHistoryDocument, req, serialized})
+          ? await chatOwned({
+              historyId: (value as GptHistoryDocument)._id,
+              message: "Could not sign a history's file URLs",
+              run: () =>
+                withResignedUrls({chat, history: value as GptHistoryDocument, req, serialized}),
+            })
           : serialized;
       return withClientPendingAsk(resigned) as JSONValue;
     },

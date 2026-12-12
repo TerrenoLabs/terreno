@@ -336,6 +336,81 @@ describe("terreno.conversation.compact", () => {
     expect(done.outcome?.result).toMatchObject({coversToSeq: 3});
   });
 
+  it("never covers a step whose ask the running turn is answering", async () => {
+    const primaryStarted = newGate();
+    const primaryRelease = newGate();
+    const primary = (() => {
+      const calls: Call[] = [];
+      const doGenerate = async (options: Call) => {
+        calls.push(options);
+        primaryStarted.release();
+        await primaryRelease.promise;
+        return {
+          content: [{text: "Plan a it is.", type: "text" as const}],
+          finishReason: "stop" as const,
+          usage: {inputTokens: 1, outputTokens: 1, totalTokens: 2},
+          warnings: [],
+        };
+      };
+      const model = withGenerateStreaming({
+        doGenerate,
+        modelId: PRIMARY.modelId,
+        provider: "mock",
+        specificationVersion: "v2" as const,
+        supportedUrls: {},
+      });
+      return {calls, model} as Mock;
+    })();
+    const {conversation, harness} = await setup({primary});
+    const id = new mongoose.Types.ObjectId(conversation.id);
+    const toolResult = (toolCallId: string, toolName: string, output: unknown) => ({
+      isError: false,
+      output,
+      toolCallId,
+      toolName,
+      type: "tool-result" as const,
+    });
+    await MessageModel.insertMany([
+      {conversationId: id, parts: [{text: "Hello", type: "text"}], role: "user", seq: 1},
+      {conversationId: id, parts: [{text: "Hi.", type: "text"}], role: "assistant", seq: 2},
+      {conversationId: id, parts: [{text: "Plan?", type: "text"}], role: "user", seq: 3},
+      {
+        conversationId: id,
+        parts: [
+          {input: {}, toolCallId: "ask-1", toolName: "ask_choice", type: "tool-call"},
+          {input: {}, toolCallId: "srv-1", toolName: "lookup", type: "tool-call"},
+        ],
+        role: "assistant",
+        seq: 4,
+      },
+      {
+        conversationId: id,
+        parts: [toolResult("srv-1", "lookup", {ok: true})],
+        role: "tool",
+        seq: 5,
+      },
+    ]);
+    await ConversationModel.updateOne({_id: id}, {$set: {seq: 5}});
+    const turn = await conversation.submit({content: "NEWQUESTION", requestId: "r1"});
+    await primaryStarted.promise;
+    // The answer the running turn consumes, stored as that turn's.
+    await MessageModel.create({
+      conversationId: id,
+      parts: [toolResult("ask-1", "ask_choice", {choice: "a"})],
+      role: "tool",
+      seq: 100,
+      turnTaskId: turn._id,
+    });
+
+    const task = await conversation.compact({});
+    const done = await harness.waitForTask(task._id, {timeout: {seconds: 15}});
+    primaryRelease.release();
+    await harness.waitForTask(turn._id, {timeout: {seconds: 15}});
+
+    expect(done.status).toBe("completed");
+    expect(done.outcome?.result).toMatchObject({coversToSeq: 3});
+  });
+
   it("puts optional instructions in every summarizer prompt", async () => {
     const {conversation, harness, summarizer} = await setup({
       agent: compactingAgent({contextWindow: 20_000}),

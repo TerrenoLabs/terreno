@@ -13,14 +13,18 @@ const registerTerrenoDevCommand = mock(
   }): void => {}
 );
 
+// The rest of the package stays real: the test preload imports more of it than this file mocks.
+const actualSyncDb = await import("@terreno/syncdb");
+
 mock.module("@terreno/syncdb", () => ({
+  ...actualSyncDb,
   registerTerrenoDevClientDispatch,
   registerTerrenoDevCommand,
 }));
 
 describe("installExampleDevMcpCommands", () => {
   it("registers mcpPing and handler returns json for MCP smoke", async (): Promise<void> => {
-    const {installExampleDevMcpCommands} = await import(`./devMcpCommands.ts?t=${Date.now()}`);
+    const {installExampleDevMcpCommands} = await import(`../devMcpCommands.ts?t=${Date.now()}`);
     installExampleDevMcpCommands();
     expect(registerTerrenoDevClientDispatch.mock.calls.length).toBe(1);
     expect(registerTerrenoDevCommand.mock.calls.length).toBe(1);
@@ -43,7 +47,7 @@ describe("installExampleDevMcpCommands", () => {
     registerTerrenoDevClientDispatch.mock.calls.length = 0;
     registerTerrenoDevCommand.mock.calls.length = 0;
     (globalThis as {__DEV__?: boolean}).__DEV__ = false;
-    const {installExampleDevMcpCommands} = await import(`./devMcpCommands.ts?t=${Date.now()}`);
+    const {installExampleDevMcpCommands} = await import(`../devMcpCommands.ts?t=${Date.now()}`);
     installExampleDevMcpCommands();
     expect(registerTerrenoDevClientDispatch.mock.calls.length).toBe(0);
     expect(registerTerrenoDevCommand.mock.calls.length).toBe(0);

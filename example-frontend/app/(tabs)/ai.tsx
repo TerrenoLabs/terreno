@@ -4,6 +4,7 @@ import {useFeatureFlags} from "@terreno/syncdb/flags";
 import {useMCPTools} from "@terreno/syncdb/mcp";
 import {
   GptConversationError,
+  isShownInChat,
   useApiClient,
   useGptConversation,
   useMutate,
@@ -808,7 +809,7 @@ const AiScreenBody: React.FC = () => {
           }
           // The server saves and answers it in that chat; nothing of it reaches this one. Every
           // send takes its place in its chat's queue when it is made, so a prompt sent to that
-          // chat earlier, even one still checking its account, is posted before this one.
+          // chat earlier is posted before this one.
           markHandedOff();
           try {
             await sendDetachedConversation({
@@ -828,8 +829,8 @@ const AiScreenBody: React.FC = () => {
           attachments: attachmentsBody,
           binding,
           interrupt,
-          // A new chat's id is named before the send checks its account, so the session's next
-          // prompt goes to that chat even when the user leaves before it shows.
+          // A new chat's id is named at once, so the session's next prompt goes to that chat even
+          // when the user leaves before it shows.
           onChat: (historyId) => linkPromptChat({historyId, session: chatSession}),
           prompt,
         });
@@ -840,13 +841,18 @@ const AiScreenBody: React.FC = () => {
         } catch (error) {
           // The hook shows a failure in the chat that is open, including when the user left
           // and came back to it; one in a chat the user is not on shows here.
+          const hasLeftChat = chatSessionRef.current !== chatSession;
           const notice = leftChatNotice({
             failure: error,
-            hasLeftChat: chatSessionRef.current !== chatSession,
+            hasLeftChat,
             notice: leftChatSendFailure(prompt),
           });
           if (notice) {
             setLeftChatError(notice);
+          } else if (!hasLeftChat && !isShownInChat(error)) {
+            // A send the hook refused without showing it (the account changed after the user
+            // pressed send) tells the user here.
+            setSendError(error instanceof Error ? error.message : String(error));
           }
           throw error;
         }

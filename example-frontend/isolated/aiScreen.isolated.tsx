@@ -76,7 +76,7 @@ mock.module("@/store/apiSdk", () => ({
   usePostGptActionsMutation: () => [noopTrigger],
 }));
 
-const {default: AiScreen} = await import("./ai");
+const {default: AiScreen} = await import("@/app/(tabs)/ai");
 
 const Wrapper: React.FC<{children: ReactNode}> = ({children}) => (
   <TerrenoProvider>

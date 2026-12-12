@@ -1496,6 +1496,344 @@ const runSendOrderScenario = async (seed: number): Promise<void> => {
   report("sendOrder", seed, script, failures);
 };
 
+// ---------------------------------------------------------------------------------------------
+// Family I: sends across chats while one chat's account lookup or server answer stalls.
+// ---------------------------------------------------------------------------------------------
+
+type CrossChatOp =
+  | {kind: "bound"; isStalled: boolean}
+  | {kind: "plain"}
+  | {kind: "switch"; to: string}
+  | {kind: "detached"; to: string};
+
+interface CrossChatScript {
+  /** Whether the server holds every answer to `h1` until the cross-chat check is done. */
+  isH1Held: boolean;
+  /** Whether the ops are made in one tick, or with a short pause after each. */
+  isOneTick: boolean;
+  ops: CrossChatOp[];
+}
+
+const CROSS_CHAT_TIMEOUT_MS = 400;
+/** How soon a send to a chat nothing holds must have gone out. */
+const CROSS_CHAT_BOUND_MS = 200;
+const REFUSAL_PATTERN = /account/i;
+
+const makeCrossChatScript = (rng: Rng): CrossChatScript => ({
+  isH1Held: rng.chance(0.5),
+  isOneTick: rng.chance(0.5),
+  ops: [
+    // Every script opens with a send in h1 whose account lookup may hang.
+    {isStalled: rng.chance(0.7), kind: "bound"},
+    ...Array.from({length: rng.int(2, 6)}, (): CrossChatOp => {
+      const roll = rng.int(0, 9);
+      if (roll < 3) {
+        return {isStalled: rng.chance(0.5), kind: "bound"};
+      }
+      if (roll < 5) {
+        return {kind: "plain"};
+      }
+      if (roll < 8) {
+        return {kind: "switch", to: rng.pick(["h2", "h3", "h1"])};
+      }
+      return {kind: "detached", to: rng.pick(["h2", "h3"])};
+    }),
+  ],
+});
+
+interface CrossChatSend {
+  chat: string;
+  madeAt: number;
+  /** The chat open when it was made (its own chat for an on-screen send). */
+  madeIn: string;
+  outcome?: "rejected" | "resolved";
+  prompt: string;
+}
+
+const runCrossChatScenario = async (seed: number): Promise<void> => {
+  const rng = rngOf(seed);
+  const script = makeCrossChatScript(rng);
+  const failures: string[] = [];
+  let releaseH1: () => void = () => {};
+  const h1Released = new Promise<void>((resolve) => {
+    releaseH1 = resolve;
+  });
+  installRoute(async (request) => {
+    if (!request.url.endsWith("/gpt/prompt")) {
+      return new Response("{}", {status: 404});
+    }
+    const historyId = String(request.body?.historyId);
+    if (script.isH1Held && historyId === "h1") {
+      await h1Released;
+    }
+    const requestId = request.headers["x-request-id"];
+    return finishedBody([
+      sse({historyId, requestId, started: true, streamId: `s-${requestId}`}, "1"),
+      sse({done: true, historyId}, "2"),
+    ]);
+  });
+  // A lookup made while `isStalling` holds never answers: an account check of that send hangs.
+  let isStalling = false;
+  const provider: AuthProvider = {
+    getToken: async () => "tok-1",
+    getUserId: () => (isStalling ? new Promise<string>(() => {}) : Promise.resolve("u1")),
+    onAuthChange: () => () => {},
+  };
+  // Every render's open chat and error, to find a refusal shown in a chat it was not made in.
+  let open = "h1";
+  const errorsShown: Array<{chat: string; message: string}> = [];
+  const {result, unmount} = renderHook(() => {
+    const conversation = useGptConversation({
+      authProvider: provider,
+      baseUrl: BASE_URL,
+      historyId: "h1",
+      sendTimeoutMs: CROSS_CHAT_TIMEOUT_MS,
+    });
+    if (conversation.error) {
+      errorsShown.push({chat: open, message: conversation.error.message});
+    }
+    return conversation;
+  });
+  const sends: CrossChatSend[] = [];
+  const settled: Promise<void>[] = [];
+  const track = (entry: CrossChatSend, sending: Promise<void>): void => {
+    sends.push(entry);
+    settled.push(
+      sending.then(
+        () => {
+          entry.outcome = "resolved";
+        },
+        () => {
+          entry.outcome = "rejected";
+        }
+      )
+    );
+  };
+  try {
+    await settle(10);
+    const runOp = (op: CrossChatOp, index: number): void => {
+      const prompt = `p${index}`;
+      const madeAt = performance.now();
+      if (op.kind === "switch") {
+        open = op.to;
+        result.current.reset(op.to);
+        return;
+      }
+      if (op.kind === "detached") {
+        track(
+          {chat: op.to, madeAt, madeIn: open, prompt},
+          result.current.sendDetached({historyId: op.to, prompt})
+        );
+        return;
+      }
+      if (op.kind === "plain") {
+        track({chat: open, madeAt, madeIn: open, prompt}, result.current.send({prompt}));
+        return;
+      }
+      // Only a send made in h1 stalls, so h2 and h3 have nothing of their own holding them.
+      isStalling = op.isStalled && open === "h1";
+      const binding = result.current.bindSend();
+      const sending = result.current.send({binding, prompt});
+      isStalling = false;
+      track({chat: open, madeAt, madeIn: open, prompt}, sending);
+    };
+    if (script.isOneTick) {
+      await act(async () => {
+        script.ops.forEach(runOp);
+      });
+    } else {
+      for (const [index, op] of script.ops.entries()) {
+        await act(async () => {
+          runOp(op, index);
+        });
+        await settle(5);
+      }
+    }
+    // (b) Nothing of h1 holds another chat: each send to h2 or h3 went out within the bound.
+    await settle(CROSS_CHAT_BOUND_MS);
+    const firstPostOf = (prompt: string): Request | undefined =>
+      requests.find(
+        (request) => request.url.endsWith("/gpt/prompt") && request.body?.prompt === prompt
+      );
+    for (const send of sends) {
+      if (send.chat === "h1") {
+        continue;
+      }
+      const posted = firstPostOf(send.prompt);
+      if (!posted) {
+        failures.push(
+          `${send.prompt} to ${send.chat} had not gone out after ${CROSS_CHAT_BOUND_MS} ms`
+        );
+      }
+    }
+    releaseH1();
+    let isSettled = false;
+    void Promise.all(settled).then(() => {
+      isSettled = true;
+    });
+    if (!(await waitUntil(() => isSettled, 4000))) {
+      failures.push(
+        `sends never settled: ${sends
+          .filter((send) => !send.outcome)
+          .map((send) => send.prompt)
+          .join(",")}`
+      );
+    }
+    await settle(20);
+    // (c) A send that never reached the server tells its caller: its promise rejects.
+    for (const send of sends) {
+      if (!firstPostOf(send.prompt) && send.outcome === "resolved") {
+        failures.push(`${send.prompt} never went out, but its send resolved`);
+      }
+    }
+    // (c) A refusal shows only in the chat its send was made in.
+    const refusedIn = new Set(
+      sends.filter((send) => !firstPostOf(send.prompt)).map((send) => send.madeIn)
+    );
+    const misplaced = errorsShown.find(
+      (shown) => REFUSAL_PATTERN.test(shown.message) && !refusedIn.has(shown.chat)
+    );
+    if (misplaced) {
+      failures.push(`a refusal showed in ${misplaced.chat}: ${misplaced.message}`);
+    }
+  } finally {
+    releaseH1();
+    unmount();
+  }
+  report("crossChat", seed, script, failures);
+};
+
+// ---------------------------------------------------------------------------------------------
+// Family J: an account lookup that answers after the hook adopted the next account.
+// ---------------------------------------------------------------------------------------------
+
+interface LateLookupScript {
+  /** What started the previous account's slow lookup: an auth change, or a bound send. */
+  source: "authChange" | "boundSend";
+  /** How long the previous account's lookups take to answer. */
+  slowMs: number;
+  /** Whether the new account sends in its chat before the slow lookup answers. */
+  isSending: boolean;
+}
+
+const makeLateLookupScript = (rng: Rng): LateLookupScript => ({
+  isSending: rng.chance(0.6),
+  slowMs: rng.pick([40, 80]),
+  source: rng.pick(["authChange", "boundSend"] as const),
+});
+
+const runLateLookupScenario = async (seed: number): Promise<void> => {
+  const rng = rngOf(seed);
+  const script = makeLateLookupScript(rng);
+  const failures: string[] = [];
+  installRoute((request) => {
+    if (!request.url.endsWith("/gpt/prompt")) {
+      return new Response("{}", {status: 404});
+    }
+    const historyId = String(request.body?.historyId);
+    const requestId = request.headers["x-request-id"];
+    return finishedBody([
+      sse({historyId, requestId, started: true, streamId: `s-${requestId}`}, "1"),
+      sse({done: true, historyId}, "2"),
+    ]);
+  });
+  // u1 signed in. While `isSlow`, a lookup answers who was signed in when it was asked, late.
+  let userId = "u1";
+  let isSlow = false;
+  const listeners = new Set<() => void>();
+  const provider: AuthProvider = {
+    getToken: async () => `tok-${userId}`,
+    getUserId: async () => {
+      const asked = userId;
+      if (isSlow) {
+        await realSleep(script.slowMs);
+      }
+      return asked;
+    },
+    onAuthChange: (callback) => {
+      listeners.add(callback);
+      return () => listeners.delete(callback);
+    },
+  };
+  const notify = (): void => {
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+  const {result, unmount} = renderHook(() =>
+    useGptConversation({authProvider: provider, baseUrl: BASE_URL, historyId: "h1"})
+  );
+  let sendFailure: unknown;
+  try {
+    await settle(20);
+    await act(async () => {
+      result.current.reset("h1", {messages: [{text: "hello-a", type: "user"}]});
+    });
+    // The previous account's lookup starts, and answers only after the next account signed in.
+    await act(async () => {
+      isSlow = true;
+      if (script.source === "authChange") {
+        notify();
+      } else {
+        void result.current
+          .send({binding: result.current.bindSend(), prompt: "a-msg"})
+          .catch(() => {});
+      }
+    });
+    await settle(5);
+    await act(async () => {
+      isSlow = false;
+      userId = "u2";
+      notify();
+    });
+    await settle(15);
+    await act(async () => {
+      result.current.reset("h2", {messages: [{text: "hello-b", type: "user"}]});
+    });
+    if (script.isSending) {
+      await act(async () => {
+        void result.current.send({prompt: "b-msg"}).catch((caught: unknown) => {
+          sendFailure = caught;
+        });
+      });
+    }
+    await settle(script.slowMs + 60);
+    const shown = shownRows(result.current.view)
+      .map((row) => String(row.text ?? ""))
+      .join("|");
+    if (!shown.includes("hello-b")) {
+      failures.push(`the next account's chat was dropped: ${shown || "nothing"}`);
+    }
+    if (shown.includes("hello-a") || shown.includes("a-msg")) {
+      failures.push(`the previous account's rows show: ${shown}`);
+    }
+    if (script.isSending) {
+      const posted = requests.filter((request) => request.body?.prompt === "b-msg");
+      if (
+        posted.length === 0 ||
+        posted.some((request) => request.headers.authorization !== "Bearer tok-u2")
+      ) {
+        failures.push(`the next account's send did not go out as it: ${posted.length} posts`);
+      }
+      if (sendFailure !== undefined || result.current.error) {
+        failures.push(
+          `the next account's send failed: ${String(sendFailure ?? result.current.error?.message)}`
+        );
+      }
+    }
+    const leaked = requests.filter(
+      (request) =>
+        request.body?.prompt === "a-msg" && request.headers.authorization === "Bearer tok-u2"
+    );
+    if (leaked.length > 0) {
+      failures.push("the previous account's send went out under the next account");
+    }
+  } finally {
+    unmount();
+  }
+  report("lateLookup", seed, script, failures);
+};
+
 describe("useGptConversation frame-sequence properties", () => {
   it("replays, rewinds, stalls and server errors never duplicate text, rewind the cursor, or retry past the budget", async () => {
     for (const seed of seedsFor(1000, 14)) {
@@ -1549,6 +1887,20 @@ describe("useGptConversation frame-sequence properties", () => {
   it("files a legacy tool streamed stay downloadable after done and the saved read", async () => {
     for (const seed of seedsFor(6000, 16)) {
       await runDownloadScenario(seed);
+    }
+    expectNoBrokenSeeds();
+  }, 60_000);
+
+  it("a chat's stalled account lookup or answer never holds another chat, and every send's outcome reaches its own caller and chat", async () => {
+    for (const seed of seedsFor(9000, 40)) {
+      await runCrossChatScenario(seed);
+    }
+    expectNoBrokenSeeds();
+  }, 180_000);
+
+  it("an account lookup that answers after the next account was adopted changes nothing", async () => {
+    for (const seed of seedsFor(9500, 16)) {
+      await runLateLookupScenario(seed);
     }
     expectNoBrokenSeeds();
   }, 60_000);

@@ -601,30 +601,33 @@ Exported types: `UseGptConversationOptions`, `UseGptConversationResult`,
   answered with a 5xx, is retried the same way; a 404 then means nothing is in flight, even after
   a lost try. A 401 or other 4xx sets `error` and does not reconnect.
 - Each send fixes its `body` and `headers` (model, provider key) when it starts; every retry of it
-  reuses them, so a setting changed afterwards applies to the next send. Each send is also bound
-  to the user `authProvider.getUserId` returns when it starts: a retry checks that user is still
-  signed in, and an `onAuthChange` to another user stops the send at once, so a prompt and its
-  attachments are never sent under another account. `sendDetached` then rejects; `send` sets
-  `error` when a retry finds the change.
+  reuses them, so a setting changed afterwards applies to the next send. Each send is also
+  stamped, synchronously, with the account epoch: a value that moves only when the account the
+  hook holds state for changes. Only the auth observer moves it (the provider's first lookup,
+  each `onAuthChange`, and a new or removed provider), and only its newest lookup counts, so a
+  lookup that answers after a later one changes nothing. Every request of a send checks, just
+  before it goes out, that its epoch is still the hook's and that the provider's signed-in user
+  is still the account the hook holds, so a prompt and its attachments are never sent under
+  another account, even before the provider reports the change. A change of account stops the
+  previous account's sends at once; `send` and `sendDetached` then reject with a
+  `GptConversationError` and show nothing.
 - A change of signed-in user (`onAuthChange` to another user id) also clears the hook: the
   previous account's transcript (`view`), `error` and streaming state are dropped, its stream and
   any `reconnect()` or saved-chat load are stopped, late frames of them are ignored, and its chats'
-  send queues are cleared. The hook then follows the chat the screen names in `historyId`.
-- `bindSend()` fixes all of that (settings, request id, signed-in user) when the user presses
+  send queues are cleared. The hook then follows the chat the screen names in `historyId`. From an
+  `onAuthChange` until the account it names is known, the hook returns no view, error or
+  streaming state, as for a new provider.
+- `bindSend()` fixes all of that (settings, request id, account epoch) when the user presses
   send, for a send that goes out later, such as after its attachments are read. Pass the result
   as `binding` to one `send` or `sendDetached`: it never goes out under an account that signed in
-  in between, and uses the model and key chosen at the press. A bound `send` checks its account
-  before it shows anything: one bound before the account changed (another account, signed out, or
-  the provider removed) sets `error` and shows neither its prompt nor its attachments, whether or
-  not the hook had already seen the change. A bound `sendDetached` made after the change rejects.
-  Every `send` takes its place in its chat's queue when it is made, before its account check, so
-  a `sendDetached` to the same chat made while that check runs is posted after it. Sends reach the
-  view in the order they were made, even when an earlier bound send's account check answers later
-  than a later one's. The check is bounded by `sendTimeoutMs`: a lookup that fails or answers
-  later refuses that send (`error` says the account could not be confirmed) and lets the sends
-  after it go. A new chat mints its id when `send` is called, and `onChat(historyId)` is called at
+  in between, and uses the model and key chosen at the press. A bound send made after the account
+  changed (another account, signed out, or the provider removed) rejects at once, shows neither
+  its prompt nor its attachments, and sets no `error`: its chat belonged to the previous account,
+  so only its caller hears of it. No send waits for an account lookup before it shows, so sends
+  reach the view, and their chat's queue, in the order they were made, and a slow lookup holds
+  no chat. A new chat mints its id when `send` is called, and `onChat(historyId)` is called at
   once with the send's chat, so a screen can route its later prompts there even when the user
-  leaves before the chat shows (a send whose chat the user left goes there off screen).
+  leaves before the chat shows (a send whose chat the user left is still delivered off screen).
   Unmounting closes the reader; a send not yet confirmed is still delivered.
 - A legacy resume (`{resumed: true}`) streams its reply from the start. The hook takes the saved
   assistant row of that reply (same `streamId`, or the trailing `status: "streaming"` row) out of

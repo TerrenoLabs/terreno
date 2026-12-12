@@ -2724,21 +2724,16 @@ describe("useGptConversation", () => {
           binding,
           prompt: "private",
         };
-        if (isDetached) {
-          await result.current
-            .sendDetached({...input, historyId: "h9"})
-            .catch((caught: unknown) => {
-              failure = caught;
-            });
-        } else {
-          await result.current.send(input);
-        }
+        const sending = isDetached
+          ? result.current.sendDetached({...input, historyId: "h9"})
+          : result.current.send(input);
+        await sending.catch((caught: unknown) => {
+          failure = caught;
+        });
       });
-      if (!isDetached) {
-        failure = result.current.error;
-        // The old account's prompt and attachments never reach the screen.
-        expect(result.current.view?.messages ?? []).toHaveLength(0);
-      }
+      // The old account's prompt and attachments never reach the screen, nor does its refusal.
+      expect(result.current.view?.messages ?? []).toHaveLength(0);
+      expect(result.current.error).toBeUndefined();
 
       expect(calls).toHaveLength(0);
       expect(failure).toBeInstanceOf(GptConversationError);
@@ -3448,9 +3443,10 @@ describe("useGptConversation", () => {
     expect(calls.at(-1)?.body?.interrupt).toBe(true);
   });
 
-  it("keeps two bound sends in the order they were sent when the first one's account check is slow", async () => {
-    // The lookup of the signed-in user the first send's binding makes answers last.
+  it("keeps two bound sends in the order they were sent while an auth change's account lookup is slow", async () => {
+    // The provider reports an auth change of the same account, and its lookup answers late.
     let isNextLookupSlow = false;
+    const listeners = new Set<() => void>();
     const provider: AuthProvider = {
       getToken: async () => "tok-u1",
       getUserId: async () => {
@@ -3460,7 +3456,10 @@ describe("useGptConversation", () => {
         }
         return "u1";
       },
-      onAuthChange: () => () => {},
+      onAuthChange: (callback) => {
+        listeners.add(callback);
+        return () => listeners.delete(callback);
+      },
     };
     const first = openStream();
     responses.push(first);
@@ -3469,12 +3468,20 @@ describe("useGptConversation", () => {
       useGptConversation({authProvider: provider, baseUrl: BASE_URL, historyId: "h1"})
     );
     await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
       isNextLookupSlow = true;
+      for (const listener of listeners) {
+        listener();
+      }
       const slow = result.current.bindSend();
       const fast = result.current.bindSend();
       void result.current.send({binding: slow, prompt: "summarize"});
       void result.current.send({binding: fast, interrupt: true, prompt: "now"});
     });
+    // Nothing shows until the account the auth change names is known.
+    expect(result.current.view).toBeUndefined();
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0].body).toMatchObject({prompt: "summarize"});
     first.handle?.push(frame({text: "Thinking"}));
@@ -3490,7 +3497,7 @@ describe("useGptConversation", () => {
     expect(prompts).toEqual(["summarize", "now"]);
   });
 
-  it("posts a bound send whose account check is slow before a detached send made to its chat after the user left it", async () => {
+  it("posts a bound send whose request's account check is slow before a detached send made to its chat after the user left it", async () => {
     // The lookup the first send's binding makes answers only when the test lets it.
     let releaseLookup: () => void = () => {};
     let isNextLookupSlow = false;
@@ -3540,7 +3547,7 @@ describe("useGptConversation", () => {
     expect(calls.map((call) => call.body?.prompt)).toEqual(["P1", "P2"]);
   });
 
-  it("names a new chat's minted id before a bound send checks its account, and posts there after the user left", async () => {
+  it("names a new chat's minted id at once, and posts there after the user left before the send went out", async () => {
     let releaseLookup: () => void = () => {};
     let isNextLookupSlow = false;
     const provider: AuthProvider = {
@@ -3572,7 +3579,7 @@ describe("useGptConversation", () => {
         onChat: (historyId) => named.push(historyId),
         prompt: "first words",
       });
-      // Named at once, while the account check still waits.
+      // Named at once, while the request's account check still waits.
       expect(named).toHaveLength(1);
       result.current.reset("h2");
     });
@@ -3585,40 +3592,39 @@ describe("useGptConversation", () => {
     expect(result.current.view?.messages ?? []).toEqual([]);
   });
 
-  it("refuses a bound send whose account check hangs, and lets the next send to its chat go out", async () => {
-    let isNextLookupHung = false;
-    const provider: AuthProvider = {
-      getToken: async () => "tok-u1",
-      getUserId: async () => {
-        if (isNextLookupHung) {
-          isNextLookupHung = false;
-          await new Promise<void>(() => {});
-        }
-        return "u1";
-      },
-      onAuthChange: () => () => {},
-    };
+  it("rejects a send bound before an account change without showing it, and lets a send made in the same tick go out", async () => {
+    const auth = switchableAuth();
     responses.push(fixedStream([frame({text: "Second answer"}), frame({done: true})]));
     const {result} = renderHook(() =>
-      useGptConversation({
-        authProvider: provider,
-        baseUrl: BASE_URL,
-        historyId: "h1",
-        sendTimeoutMs: 150,
-      })
+      useGptConversation({authProvider: auth.provider, baseUrl: BASE_URL, historyId: "h1"})
     );
-    let hung: Promise<void> | undefined;
+    let binding: ReturnType<typeof result.current.bindSend> | undefined;
+    await act(async () => {
+      binding = result.current.bindSend();
+    });
+    await act(async () => {
+      auth.switchTo("u2");
+    });
+    let refused: unknown;
     let next: Promise<void> | undefined;
     await act(async () => {
-      isNextLookupHung = true;
-      hung = result.current.send({binding: result.current.bindSend(), prompt: "never checked"});
+      result.current.reset("h2");
+    });
+    await act(async () => {
+      void result.current.send({binding, prompt: "never sent"}).catch((caught: unknown) => {
+        refused = caught;
+      });
       next = result.current.send({prompt: "second"});
     });
     await act(async () => {
-      await Promise.all([hung, next]);
+      await next;
     });
+    // The refusal reaches its caller; the next account's chat never shows it.
+    expect(refused).toBeInstanceOf(GptConversationError);
+    expect(result.current.error).toBeUndefined();
     expect(calls).toHaveLength(1);
-    expect(calls[0].body).toMatchObject({historyId: "h1", prompt: "second"});
+    expect(calls[0].body).toMatchObject({historyId: "h2", prompt: "second"});
+    expect(calls[0].headers.authorization).toBe("Bearer tok-u2");
     const prompts = (result.current.view?.messages ?? [])
       .filter((row) => row.type === "user")
       .map((row) => row.text);

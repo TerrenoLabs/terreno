@@ -195,7 +195,19 @@ beforeAll(() => {
   gptConversationTestHooks.backoffScale = 0.01;
 });
 
-afterAll(() => {
+/** When a request last reached the stub fetch a scenario leaves behind. */
+let lastStrayAt = 0;
+
+afterAll(async () => {
+  // Sends a scenario let go keep retrying off screen after it ends, on the short test backoff:
+  // they hit the stub below until they gave up, and only then does the real fetch come back, so
+  // none reaches the network or outlives this file.
+  const deadline = performance.now() + 10_000;
+  while (performance.now() < deadline && performance.now() - lastStrayAt < 500) {
+    await realSleep(100);
+  }
+  await realSleep(500);
+  globalThis.fetch = originalFetch;
   gptConversationTestHooks.backoffScale = 1;
 });
 
@@ -204,7 +216,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  globalThis.fetch = originalFetch;
+  // A request made after its scenario ended never reaches the network.
+  globalThis.fetch = (async () => {
+    lastStrayAt = performance.now();
+    throw new TypeError("The scenario has ended");
+  }) as unknown as typeof fetch;
 });
 
 // ---------------------------------------------------------------------------------------------

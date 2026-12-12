@@ -1834,6 +1834,275 @@ const runLateLookupScenario = async (seed: number): Promise<void> => {
   report("lateLookup", seed, script, failures);
 };
 
+// ---------------------------------------------------------------------------------------------
+// Family K: a send made while the account the hook holds is not settled yet.
+// ---------------------------------------------------------------------------------------------
+
+interface AccountFenceScript {
+  /**
+   * The case: a send before the first account lookup answers, with no change, with another
+   * account signing in before that lookup answers (its lookup answering first), or an auth change
+   * whose lookup is still pending when the send is made, for the same user or another one.
+   */
+  kind: "firstSame" | "firstOther" | "pendingSame" | "pendingOther";
+  /** Whether the send is made before or after the provider reports the change. */
+  sendAt: "beforeChange" | "afterChange";
+  /** How long the held lookup takes to answer. */
+  heldMs: number;
+}
+
+const makeAccountFenceScript = (rng: Rng): AccountFenceScript => ({
+  heldMs: rng.pick([20, 60]),
+  kind: rng.pick(["firstSame", "firstOther", "pendingSame", "pendingOther"] as const),
+  sendAt: rng.pick(["beforeChange", "afterChange"] as const),
+});
+
+const runAccountFenceScenario = async (seed: number): Promise<void> => {
+  const rng = rngOf(seed);
+  const script = makeAccountFenceScript(rng);
+  const failures: string[] = [];
+  installRoute((request) => {
+    if (!request.url.endsWith("/gpt/prompt")) {
+      return new Response("{}", {status: 404});
+    }
+    const historyId = String(request.body?.historyId);
+    const requestId = request.headers["x-request-id"];
+    return finishedBody([
+      sse({historyId, requestId, started: true, streamId: `s-${requestId}`}, "1"),
+      sse({done: true, historyId}, "2"),
+    ]);
+  });
+  const isFirst = script.kind === "firstSame" || script.kind === "firstOther";
+  const isOther = script.kind === "firstOther" || script.kind === "pendingOther";
+  // u1 is signed in. A lookup asked while `holdNext` is set answers who was signed in when it was
+  // asked, but only once `release` runs; the others answer at once.
+  let userId = "u1";
+  let token = "tok-u1";
+  let holdNext = isFirst;
+  const held: Array<() => void> = [];
+  const listeners = new Set<() => void>();
+  const provider: AuthProvider = {
+    getToken: async () => token,
+    getUserId: () => {
+      const asked = userId;
+      if (!holdNext) {
+        return Promise.resolve(asked);
+      }
+      holdNext = false;
+      return new Promise<string>((resolve) => {
+        held.push(() => resolve(asked));
+      });
+    },
+    onAuthChange: (callback) => {
+      listeners.add(callback);
+      return () => listeners.delete(callback);
+    },
+  };
+  const change = (): void => {
+    if (isOther) {
+      userId = "u2";
+      token = "tok-u2";
+    } else {
+      // A token rotation: the same user, a new token.
+      token = "tok-u1b";
+    }
+    // The first account's lookup stays held; for a pending change, the change's own lookup does.
+    holdNext = !isFirst;
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+  const {result, unmount} = renderHook(() =>
+    useGptConversation({authProvider: provider, baseUrl: BASE_URL, historyId: "h1"})
+  );
+  let outcome = "pending" as "pending" | "resolved" | "rejected";
+  let rejection: unknown;
+  const sendNow = (): void => {
+    result.current.send({prompt: "secret-a"}).then(
+      () => {
+        outcome = "resolved";
+      },
+      (caught: unknown) => {
+        outcome = "rejected";
+        rejection = caught;
+      }
+    );
+  };
+  try {
+    if (!isFirst) {
+      // The first lookup answered: the hook holds u1.
+      await settle(20);
+    }
+    await act(async () => {
+      if (script.kind === "firstSame") {
+        sendNow();
+      } else if (script.sendAt === "beforeChange") {
+        // The send is made under u1; its request is checked after the provider reported the change.
+        sendNow();
+        change();
+      } else {
+        change();
+        sendNow();
+      }
+    });
+    await settle(script.heldMs);
+    await act(async () => {
+      for (const release of held) {
+        release();
+      }
+    });
+    if (!(await waitUntil(() => outcome !== "pending", 3000))) {
+      failures.push("the send never settled");
+    }
+    await settle(20);
+    const posts = requests.filter((request) => request.body?.prompt === "secret-a");
+    const tokens = posts.map((request) => request.headers.authorization).join(",");
+    // A send made after another account signed in, before the hook knew any account, is that
+    // account's own send.
+    const isNewAccountsSend = script.kind === "firstOther" && script.sendAt === "afterChange";
+    if (isNewAccountsSend) {
+      if (posts.length !== 1 || tokens !== "Bearer tok-u2" || outcome !== "resolved") {
+        failures.push(`the new account's send did not go out once as it: ${tokens} ${outcome}`);
+      }
+    } else if (isOther) {
+      if (posts.length > 0) {
+        failures.push(`the send went out after another account signed in: ${tokens}`);
+      }
+      if (outcome !== "rejected" || !(rejection instanceof Error)) {
+        failures.push(`the refused send did not reject to its caller: ${outcome}`);
+      }
+    } else if (
+      posts.length !== 1 ||
+      !tokens.startsWith("Bearer tok-u1") ||
+      outcome !== "resolved"
+    ) {
+      failures.push(
+        `a send under an unchanged account did not go out once: ${tokens || "no posts"} ${outcome} ${String(rejection)}`
+      );
+    }
+  } finally {
+    unmount();
+  }
+  report("accountFence", seed, script, failures);
+};
+
+// ---------------------------------------------------------------------------------------------
+// Family L: the server refuses a send (4xx) as the user leaves its chat.
+// ---------------------------------------------------------------------------------------------
+
+interface RefusalSwitchScript {
+  /** The refusal's status. */
+  status: 400 | 403 | 413 | 429;
+  /** When the user leaves the chat: before the refusal's headers arrive, or while its body is read. */
+  switchAt: "beforeHeaders" | "duringBody";
+  /** Whether the user is back on the chat when the refusal lands. */
+  isBack: boolean;
+}
+
+const makeRefusalSwitchScript = (rng: Rng): RefusalSwitchScript => ({
+  isBack: rng.chance(0.4),
+  status: rng.pick([400, 403, 413, 429] as const),
+  switchAt: rng.pick(["beforeHeaders", "duringBody"] as const),
+});
+
+const runRefusalSwitchScenario = async (seed: number): Promise<void> => {
+  const rng = rngOf(seed);
+  const script = makeRefusalSwitchScript(rng);
+  const failures: string[] = [];
+  let answerHeaders: () => void = () => {};
+  const headersHeld = new Promise<void>((resolve) => {
+    answerHeaders = resolve;
+  });
+  let finishBody: () => void = () => {};
+  installRoute(async (request) => {
+    if (!request.url.endsWith("/gpt/prompt")) {
+      return new Response("{}", {status: 404});
+    }
+    if (request.body?.historyId !== "h1") {
+      const requestId = request.headers["x-request-id"];
+      return finishedBody([
+        sse({historyId: "h2", requestId, started: true, streamId: `s-${requestId}`}, "1"),
+        sse({done: true, historyId: "h2"}, "2"),
+      ]);
+    }
+    await headersHeld;
+    const body = openBody();
+    finishBody = (): void => {
+      body.push(JSON.stringify({title: `Refused ${script.status}`}));
+      body.close();
+    };
+    return new Response(body.response.body, {
+      headers: {"content-type": "application/json"},
+      status: script.status,
+    });
+  });
+  const {result, unmount} = renderHook(() =>
+    useGptConversation({authProvider, baseUrl: BASE_URL, historyId: "h1", sendTimeoutMs: 1000})
+  );
+  let outcome = "pending" as "pending" | "resolved" | "rejected";
+  let rejection: unknown;
+  try {
+    await settle(20);
+    await act(async () => {
+      result.current.send({prompt: "refused"}).then(
+        () => {
+          outcome = "resolved";
+        },
+        (caught: unknown) => {
+          outcome = "rejected";
+          rejection = caught;
+        }
+      );
+    });
+    await settle(20);
+    const leave = async (): Promise<void> => {
+      await act(async () => {
+        result.current.reset("h2");
+      });
+      if (script.isBack) {
+        await act(async () => {
+          result.current.reset("h1");
+        });
+      }
+    };
+    if (script.switchAt === "beforeHeaders") {
+      await leave();
+      answerHeaders();
+      await settle(20);
+      finishBody();
+    } else {
+      answerHeaders();
+      await settle(20);
+      await leave();
+      finishBody();
+    }
+    if (!(await waitUntil(() => outcome !== "pending", 3000))) {
+      failures.push("the send never settled");
+    }
+    await settle(50);
+    const posts = requests.filter((request) => request.body?.prompt === "refused");
+    if (posts.length !== 1) {
+      failures.push(`the refused send was posted ${posts.length} times`);
+    }
+    if (outcome !== "rejected") {
+      failures.push(`the refused send ${outcome}`);
+    } else if (!String((rejection as Error)?.message).includes(`Refused ${script.status}`)) {
+      failures.push(`the send rejected with another error: ${String(rejection)}`);
+    }
+    if (script.isBack && !result.current.error?.message.includes(`Refused ${script.status}`)) {
+      failures.push(`back on its chat, the refusal does not show: ${result.current.error}`);
+    }
+    if (!script.isBack && result.current.error) {
+      failures.push(`the refusal showed in another chat: ${result.current.error.message}`);
+    }
+  } finally {
+    answerHeaders();
+    finishBody();
+    unmount();
+  }
+  report("refusalSwitch", seed, script, failures);
+};
+
 describe("useGptConversation frame-sequence properties", () => {
   it("replays, rewinds, stalls and server errors never duplicate text, rewind the cursor, or retry past the budget", async () => {
     for (const seed of seedsFor(1000, 14)) {
@@ -1904,6 +2173,20 @@ describe("useGptConversation frame-sequence properties", () => {
     }
     expectNoBrokenSeeds();
   }, 60_000);
+
+  it("a send waits for the account it was made under and goes out only as it; a refusal rejects to its caller", async () => {
+    for (const seed of seedsFor(9700, 24)) {
+      await runAccountFenceScenario(seed);
+    }
+    expectNoBrokenSeeds();
+  }, 120_000);
+
+  it("a send the server refused is never posted again by a chat switch, and its caller hears of it", async () => {
+    for (const seed of seedsFor(9800, 16)) {
+      await runRefusalSwitchScenario(seed);
+    }
+    expectNoBrokenSeeds();
+  }, 120_000);
 
   it("the PRNG replays a seed", () => {
     const a = rngOf(7);

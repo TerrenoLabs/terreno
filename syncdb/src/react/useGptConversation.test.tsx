@@ -1119,14 +1119,20 @@ describe("useGptConversation", () => {
     const opener = frame({historyId: "h1", resumed: true, streamId: "s1"});
     responses.push(...Array.from({length: 7}, () => fixedStream([opener])));
     const {result} = renderConversation();
+    let rejection: unknown;
 
     await act(async () => {
-      void result.current.send({prompt: "long"});
+      void result.current.send({prompt: "long"}).catch((caught: unknown) => {
+        rejection = caught;
+      });
     });
 
     await waitFor(() => expect(result.current.error).toBeDefined(), {timeout: 25000});
     expect(calls.length).toBeLessThanOrEqual(7);
     expect(result.current.isStreaming).toBe(false);
+    // No frame ever confirmed the send, so its caller hears of it too, shown once in its chat.
+    await waitFor(() => expect(rejection).toBe(result.current.error));
+    expect(isShownInChat(rejection)).toBe(true);
   }, 30000);
 
   it("gives up when every legacy resume only repeats the same text", async () => {
@@ -1479,12 +1485,18 @@ describe("useGptConversation", () => {
   it("does not reconnect on 401 and sets error", async () => {
     responses.push(jsonResponse(401, {title: "Unauthorized"}));
     const {result} = renderConversation();
+    let rejection: unknown;
 
     await act(async () => {
-      await result.current.send({prompt: "hi"});
+      await result.current.send({prompt: "hi"}).catch((caught: unknown) => {
+        rejection = caught;
+      });
     });
 
     await waitFor(() => expect(result.current.error).toBeDefined());
+    // The refused send rejects to its caller with the error its chat shows.
+    expect(rejection).toBe(result.current.error);
+    expect(isShownInChat(rejection)).toBe(true);
     expect(result.current.isStreaming).toBe(false);
     expect(calls).toHaveLength(1);
     // A reconnect would need another response; none is queued, so any retry would throw.
@@ -2754,8 +2766,13 @@ describe("useGptConversation", () => {
       })
     );
 
+    let rejection: unknown;
     await act(async () => {
-      void result.current.send({attachments: [{type: "file", url: "data:,x"}], prompt: "private"});
+      void result.current
+        .send({attachments: [{type: "file", url: "data:,x"}], prompt: "private"})
+        .catch((caught: unknown) => {
+          rejection = caught;
+        });
     });
     await waitFor(() => expect(calls).toHaveLength(1));
     await act(async () => {
@@ -2764,7 +2781,11 @@ describe("useGptConversation", () => {
 
     await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
     expect(calls).toHaveLength(1);
-    expect(result.current.error).toBeInstanceOf(GptConversationError);
+    // The refusal belongs to the account the send was made under: its caller hears of it, and
+    // the chat shows nothing.
+    await waitFor(() => expect(rejection).toBeInstanceOf(GptConversationError));
+    expect(isShownInChat(rejection)).toBe(false);
+    expect(result.current.error).toBeUndefined();
   }, 8000);
 
   it("retries a resume the server answers with a 5xx, then shows the reply", async () => {
@@ -2850,10 +2871,14 @@ describe("useGptConversation", () => {
   it("reports a rejected request with its status and body", async () => {
     responses.push(jsonResponse(400, {fields: [{path: "a"}], title: "Invalid askResponse"}));
     const {result} = renderConversation();
+    let rejection: unknown;
     await act(async () => {
-      await result.current.send({prompt: "hi"});
+      await result.current.send({prompt: "hi"}).catch((caught: unknown) => {
+        rejection = caught;
+      });
     });
     const failure = result.current.error as GptConversationError;
+    expect(rejection).toBe(failure);
     expect(failure).toBeInstanceOf(GptConversationError);
     expect(failure.status).toBe(400);
     expect(failure.message).toBe("Invalid askResponse");
@@ -4122,6 +4147,71 @@ describe("useGptConversation", () => {
         {...image, type: "image"},
         {...file, type: "file"},
       ]);
+    });
+
+    it("keeps a finished turn's downloads from its idle view, live and on a late join", async () => {
+      const kept = {
+        file: {filename: "out.csv", id: "piece-1", mimeType: "text/csv", url: "data:text/csv,a"},
+        toolCallId: "c1",
+      };
+      const finished = [
+        {text: "export", type: "user"},
+        {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
+        {result: {ok: true}, toolCallId: "c1", toolName: "export", type: "tool-result"},
+        {status: "complete", text: "Ready.", type: "assistant"},
+      ];
+      const idleView = {
+        downloads: [kept],
+        historyId: "h1",
+        messages: finished,
+        queued: 0,
+        status: "idle",
+      };
+      const live = openStream();
+      responses.push(live);
+      const {result} = renderConversation();
+      await act(async () => {
+        void result.current.send({prompt: "export"});
+      });
+      await act(async () => {
+        live.handle?.push(
+          frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}, 1)
+        );
+        live.handle?.push(
+          frame(
+            {
+              view: {
+                historyId: "h1",
+                messages: [finished[0]],
+                queued: 0,
+                status: "busy",
+                streaming: {
+                  media: [{file: kept.file, toolCallId: "c1"}],
+                  text: "",
+                  toolCalls: [{args: {}, result: {ok: true}, toolCallId: "c1", toolName: "export"}],
+                },
+              },
+            },
+            2
+          )
+        );
+        live.handle?.push(frame({view: idleView}, 3));
+        live.handle?.push(frame({done: true, historyId: "h1"}, 4));
+        live.handle?.close();
+      });
+      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+      expect(result.current.view?.status).toBe("idle");
+      expect(result.current.view?.downloads).toEqual([kept]);
+      expect(result.current.view?.messages).toEqual(finished);
+
+      // Another client opens the finished chat: its join view carries the same downloads.
+      responses.push(fixedStream([frame({view: idleView}), frame({done: true, historyId: "h1"})]));
+      const late = renderConversation();
+      await act(async () => {
+        await late.result.current.reconnect();
+      });
+      expect(late.result.current.view?.downloads).toEqual([kept]);
+      expect(late.result.current.view?.messages).toEqual(finished);
     });
 
     it("keeps a streamed image once when a reconnect's view and replay both carry it", async () => {

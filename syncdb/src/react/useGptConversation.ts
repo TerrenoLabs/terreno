@@ -45,8 +45,24 @@ export type GptConversationViewMedia =
   | {image: {mimeType?: string; url: string}}
   | {file: {filename?: string; mimeType?: string; url: string}};
 
+/**
+ * A file a tool of the chat's finished turn sent that the transcript does not hold (a file kept in
+ * pieces, or one whose pieces expired), as an idle server `{view}` carries it beside the call that
+ * sent it, also for a client that joins after the turn ended. An expired file has `expired: true`
+ * and an empty `url`.
+ */
+export interface GptConversationDownload {
+  file: {expired?: boolean; filename?: string; id?: string; mimeType?: string; url: string};
+  toolCallId: string;
+}
+
 /** The chat a screen renders; mirrors the server's `{view}` frame. */
 export interface GptConversationView {
+  /**
+   * The finished turn's files the transcript cannot hold, by the tool call that sent each. A
+   * screen shows each on that call's result row; the next idle view replaces them.
+   */
+  downloads?: GptConversationDownload[];
   historyId?: string;
   messages: GptConversationMessage[];
   /** `turnTaskId` names the turn that asked; an answer sends it back (D55). */
@@ -229,6 +245,12 @@ export interface UseGptConversationResult {
 
 class NoRetryError extends GptConversationError {}
 
+/**
+ * A send refused because the account it was made under is not, or may not be, the one signed in
+ * now. Its chat belongs to that account, so the hook never shows it: only its caller hears of it.
+ */
+class SessionChangedError extends NoRetryError {}
+
 // Failures of a send let go off screen that the hook also shows as `error`, because the user is
 // back on that send's chat.
 const shownInChat = new WeakSet<object>();
@@ -260,14 +282,19 @@ interface Submission {
    * each request of it goes out only while the signed-in account is still the one the hook holds.
    */
   accountEpoch: number;
+  /**
+   * The newest account lookup the auth observer had started when the send was made. The send's
+   * account is what that lookup (or a later one) adopts: each request of it waits until then.
+   */
+  observation: number;
 }
 
-/** What `bindSend` fixed for one send: its settings, request id and account epoch. */
+/** What `bindSend` fixed for one send: its settings, request id, account epoch and lookup. */
 export type GptConversationSendBinding = Readonly<Submission>;
 
 /** The send was dropped because another user signed in before it could go out again. */
-const sessionChangedError = (): NoRetryError =>
-  new NoRetryError({message: "The signed-in account changed before the message was sent"});
+const sessionChangedError = (): SessionChangedError =>
+  new SessionChangedError({message: "The signed-in account changed before the message was sent"});
 
 /** Stops a send, so a change of signed-in user can stop it at once. */
 interface BoundSend {
@@ -1829,12 +1856,6 @@ export const useGptConversation = (
     []
   );
 
-  const currentUserId = useCallback(
-    (): Promise<string | null> =>
-      authProvider ? authProvider.getUserId().catch(() => null) : Promise.resolve(null),
-    [authProvider]
-  );
-
   /**
    * Drops everything the hook holds for the account that signed out: its transcript, its stream
    * (late frames of it are ignored, as the run is no longer current), its saved-chat loads and its
@@ -1864,10 +1885,14 @@ export const useGptConversation = (
   // provider's account is known, the hook shows none of what it holds, so another account's chat
   // never renders under it, not even for the moment the check takes.
   const [checkedProvider, setCheckedProvider] = useState<AuthProvider | undefined>(authProvider);
-  // The account lookups the observer started, and the latest one whose answer was adopted: an
-  // older lookup that answers after a later one was adopted adopts nothing.
+  // The account lookups the observer started, and the latest one that answered: an older lookup
+  // that answers after a later one adopts nothing. A send waits until the lookup current when it
+  // was made answered (`awaitObservation`); `firstAdoptedRef` is the first lookup that adopted an
+  // account, 0 until one did.
   const observationRef = useRef(0);
-  const adoptedObservationRef = useRef(0);
+  const settledObservationRef = useRef(0);
+  const firstAdoptedRef = useRef(0);
+  const observationWaitersRef = useRef<Set<() => void>>(new Set());
 
   // The user whose state the hook holds; undefined until first known. It outlives one auth
   // provider: a screen that passes another provider is checked against the account before it.
@@ -1897,14 +1922,35 @@ export const useGptConversation = (
     // With no auth provider there is no account: the identity is null, and a previous account's
     // state is dropped the same way as on a sign-out. A lookup that answers after a later one was
     // adopted says nothing about who is signed in now, so it adopts nothing.
+    // True once a lookup of this provider adopted an account.
+    let isProviderChecked = false;
     const observe = (): void => {
       observationRef.current += 1;
       const observation = observationRef.current;
-      void currentUserId().then((userId) => {
-        if (isActive && observation > adoptedObservationRef.current) {
-          adoptedObservationRef.current = observation;
-          adoptAccount(userId);
+      const lookup: Promise<{id: string | null} | undefined> = authProvider
+        ? authProvider.getUserId().then(
+            (id) => ({id}),
+            () => undefined
+          )
+        : Promise.resolve({id: null});
+      void lookup.then((answer) => {
+        if (!isActive || observation <= settledObservationRef.current) {
+          return;
+        }
+        settledObservationRef.current = observation;
+        // A lookup that failed after this provider's account was known says nothing about who is
+        // signed in: the account stays. A request still asks the provider before it goes out.
+        // Until then a failed lookup reads as no account, as a sign-out does.
+        if (answer !== undefined || !isProviderChecked) {
+          isProviderChecked = true;
+          if (firstAdoptedRef.current === 0) {
+            firstAdoptedRef.current = observation;
+          }
+          adoptAccount(answer?.id ?? null);
           setCheckedProvider(() => authProvider);
+        }
+        for (const wake of [...observationWaitersRef.current]) {
+          wake();
         }
       });
     };
@@ -1914,7 +1960,39 @@ export const useGptConversation = (
       isActive = false;
       unsubscribe?.();
     };
-  }, [adoptAccount, authProvider, currentUserId]);
+  }, [adoptAccount, authProvider]);
+
+  /**
+   * Waits, at most `sendTimeoutMs`, until the account lookup current when a send was made (or a
+   * later one) answered, so the account the send goes out under is known. A lookup that never
+   * answers refuses the send.
+   */
+  const awaitObservation = useCallback(
+    async (observation: number): Promise<void> => {
+      if (settledObservationRef.current >= observation) {
+        return;
+      }
+      const waiters = observationWaitersRef.current;
+      await new Promise<void>((resolve, reject) => {
+        const finish = (): void => {
+          clearTimeout(timer);
+          waiters.delete(wake);
+        };
+        const wake = (): void => {
+          if (settledObservationRef.current >= observation) {
+            finish();
+            resolve();
+          }
+        };
+        const timer = setTimeout(() => {
+          finish();
+          reject(new NoRetryError({message: "Could not confirm the signed-in account"}));
+        }, sendTimeoutMs);
+        waiters.add(wake);
+      });
+    },
+    [sendTimeoutMs]
+  );
 
   /** Fixes the settings a send goes out with, for it and every retry of it. */
   const freezeSubmission = useCallback(
@@ -1922,6 +2000,9 @@ export const useGptConversation = (
       accountEpoch: accountEpochRef.current,
       body: extraRef.current.body ? {...extraRef.current.body} : undefined,
       headers: extraRef.current.headers ? {...extraRef.current.headers} : undefined,
+      // The observer's first lookup starts after the first render: a send made before it waits
+      // for that one.
+      observation: Math.max(observationRef.current, 1),
       requestId: generateObjectId(),
     }),
     []
@@ -1937,8 +2018,18 @@ export const useGptConversation = (
         ...(submission ? submission.headers : extraRef.current.headers),
         ...extra,
       };
-      if (submission && submission.accountEpoch !== accountEpochRef.current) {
-        throw sessionChangedError();
+      if (submission) {
+        // The send's account is the one the lookup current when it was made adopts: until that
+        // lookup answered, the account it was made under is not known.
+        await awaitObservation(submission.observation);
+        if (submission.accountEpoch !== accountEpochRef.current) {
+          throw sessionChangedError();
+        }
+        // A later lookup adopted the first account the hook knew: the provider reported a change
+        // after the send was made, before any account was known, so whose send it is is unknown.
+        if (firstAdoptedRef.current === 0 || firstAdoptedRef.current > submission.observation) {
+          throw sessionChangedError();
+        }
       }
       // The provider the screen passes now, even to a request made before it swapped providers:
       // asked again until the same provider answered both questions.
@@ -1973,7 +2064,7 @@ export const useGptConversation = (
       }
       return headers;
     },
-    []
+    [awaitObservation]
   );
 
   /**
@@ -2429,10 +2520,13 @@ export const useGptConversation = (
       // after the run ends, starting from `handOffFrom`, the send's response not yet read.
       let isHandingOff = false;
       let handOffFrom: Response | undefined;
-      let failure: unknown;
-      /** Hands the response in hand to the delivery when it is the send's own, else drops it. */
+      let failure: Error | undefined;
+      /**
+       * Hands the response in hand to the delivery when it is the send's own, else drops it. A
+       * refusal is handed on too: the delivery reports it and never posts the send again.
+       */
       const letGo = (response: Response): void => {
-        if (startedWithPost && !isResumeResponse && response.ok && !placeholders.has(response)) {
+        if (startedWithPost && !isResumeResponse && !placeholders.has(response)) {
           handOffFrom = response;
           return;
         }
@@ -2686,10 +2780,14 @@ export const useGptConversation = (
             }
           }
         } catch (caught) {
-          if (isCurrent()) {
-            setError(caught instanceof Error ? caught : new Error(String(caught)));
-          } else {
-            failure = caught;
+          failure = caught instanceof Error ? caught : new Error(String(caught));
+          // A send refused for its account shows nothing: its chat belongs to that account, so
+          // only its caller hears of it. Any other failure shows in its chat while it is open.
+          if (isCurrent() && !(failure instanceof SessionChangedError)) {
+            if (submission && isUnconfirmed()) {
+              shownInChat.add(failure);
+            }
+            setError(failure);
           }
         } finally {
           isHandingOff =
@@ -2731,6 +2829,14 @@ export const useGptConversation = (
       if (submission && !isOwnAccount() && isUnconfirmed()) {
         throw sessionChangedError();
       }
+      // A send that failed for good before the server confirmed it never reached the server:
+      // its caller hears of it, whether its chat showed it or the user had left that chat.
+      if (submission && failure !== undefined && !isHandingOff && isUnconfirmed()) {
+        if (failure instanceof SessionChangedError || shownInChat.has(failure)) {
+          throw failure;
+        }
+        throw reportLost(failure);
+      }
       if (!isHandingOff || !submission) {
         return;
       }
@@ -2768,7 +2874,7 @@ export const useGptConversation = (
       const payload = JSON.stringify({...submission.body, ...body});
       const timeoutMs =
         sendTimeoutMs + Math.ceil((payload.length / SLOW_UPLOAD_BYTES_PER_SECOND) * 1000);
-      const request = withTimeout(
+      const timed = withTimeout(
         async (signal: AbortSignal, onIssued: () => void): Promise<Response> => {
           const headers = await buildHeaders(
             {"Content-Type": "application/json", [REQUEST_ID_HEADER]: submission.requestId},
@@ -2785,9 +2891,15 @@ export const useGptConversation = (
         },
         timeoutMs
       );
+      // The wait for the send's account has its own bound (`awaitObservation`), outside the try's,
+      // so a lookup that never answers refuses the send instead of reading as a lost try.
+      const request = async (signal: AbortSignal, onIssued: () => void): Promise<Response> => {
+        await awaitObservation(submission.observation);
+        return timed(signal, onIssued);
+      };
       return Object.assign(request, {timeoutMs});
     },
-    [baseUrl, buildHeaders, sendTimeoutMs]
+    [awaitObservation, baseUrl, buildHeaders, sendTimeoutMs]
   );
 
   /**

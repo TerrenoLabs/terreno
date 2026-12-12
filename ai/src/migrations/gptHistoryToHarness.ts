@@ -3,7 +3,7 @@ import {registerHarnessConversation} from "../harness/models/harnessConversation
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {toolPartRefsOf, unansweredCalls} from "../harness/toolModelOutput";
-import {GptHistory, linkableHistoryFilter} from "../models/gptHistory";
+import {GptHistory, linkableHistoryFilter, UNLINKED_LIVE_HISTORY} from "../models/gptHistory";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
 import {logFailureRef, logToken} from "../service/safeLog";
 import {
@@ -430,7 +430,8 @@ export const migrateGptHistoriesToHarness = async ({
   for (;;) {
     const batch = await histories
       .find({
-        conversationId: {$exists: false},
+        // The same eligibility the link write checks, so a dry run counts what a real run moves.
+        ...UNLINKED_LIVE_HISTORY,
         "prompts.0": {$exists: true},
         ...(after ? {_id: {$gt: after}} : {}),
       })

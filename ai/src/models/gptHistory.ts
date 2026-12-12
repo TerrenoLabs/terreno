@@ -260,14 +260,20 @@ export const GptHistory = (mongoose.models.GptHistory ??
   )) as GptHistoryModel;
 
 /**
+ * A history no conversation owns yet and no delete removed: no `conversationId` (missing or
+ * null) and not soft deleted. The link writes (`linkableHistoryFilter`) and the bulk migration's
+ * scan, dry run included, read eligibility from this one filter.
+ */
+export const UNLINKED_LIVE_HISTORY: Readonly<Record<string, unknown>> = Object.freeze({
+  $or: [{conversationId: {$exists: false}}, {conversationId: null}],
+  deleted: {$ne: true},
+});
+
+/**
  * The filter every write that links a history to a conversation uses: the history, while it is
  * not deleted and has no link. A soft delete is a write on the same document, so a delete and a
  * link are ordered: a link after the delete fails, and a delete after the link sees it (D58).
  */
 export const linkableHistoryFilter = (
   historyId: mongoose.Types.ObjectId
-): Record<string, unknown> => ({
-  _id: historyId,
-  $or: [{conversationId: {$exists: false}}, {conversationId: null}],
-  deleted: {$ne: true},
-});
+): Record<string, unknown> => ({_id: historyId, ...UNLINKED_LIVE_HISTORY});

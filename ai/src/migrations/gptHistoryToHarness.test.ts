@@ -670,6 +670,29 @@ describe("GptHistory to harness migration", () => {
       expect(await ConversationModel.countDocuments({})).toBe(0);
     });
 
+    it("a dry run counts only the live, unlinked histories the real run migrates", async () => {
+      await createHistory(TEXT_PROMPTS);
+      const deleted = await createHistory(TOOL_PROMPTS);
+      await GptHistory.collection.updateOne(
+        {_id: new mongoose.Types.ObjectId(deleted)},
+        {$set: {deleted: true}}
+      );
+      const nullLinked = await createHistory(ATTACHMENT_PROMPTS);
+      await GptHistory.collection.updateOne(
+        {_id: new mongoose.Types.ObjectId(nullLinked)},
+        {$set: {conversationId: null}}
+      );
+      const options = {batchSize: 10, db: mongoose.connection.db as never};
+
+      const dry = await migrateGptHistoriesToHarness({...options, dryRun: true});
+      const real = await migrateGptHistoriesToHarness({...options, dryRun: false});
+
+      expect(dry.migrated).toBe(2);
+      expect(real.migrated).toBe(2);
+      expect(await conversationIdOf(nullLinked)).toBeDefined();
+      expect(await ConversationModel.countDocuments({})).toBe(2);
+    });
+
     it("leaves a history with no prompts alone", async () => {
       await createHistory([]);
 

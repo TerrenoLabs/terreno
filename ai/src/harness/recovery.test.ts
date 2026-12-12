@@ -176,6 +176,40 @@ const buildCrashingTask = ({
   };
 };
 
+/**
+ * Lapse every lease `deadOwnerId` still holds, as if it had run out, until `ownerId` holds
+ * the owner lease and none of the dead owner's task leases is live. Repeats because a
+ * renewal already in flight when the process died can extend a lease after it was lapsed.
+ */
+const lapseLeasesOf = async ({
+  deadOwnerId,
+  ownerId,
+}: {
+  deadOwnerId: string;
+  ownerId: string;
+}): Promise<void> => {
+  const deadline = DateTime.now().plus({seconds: 10});
+  for (;;) {
+    const lapsed = DateTime.now().minus({seconds: 1}).toJSDate();
+    await OwnerModel.updateMany({owner: deadOwnerId}, {$set: {expiresAt: lapsed}});
+    await TaskModel.updateMany(
+      {"lease.owner": deadOwnerId, status: "running"},
+      {$set: {"lease.expiresAt": lapsed}}
+    );
+    const [heldOwners, heldTasks] = await Promise.all([
+      OwnerModel.countDocuments({owner: deadOwnerId}),
+      TaskModel.countDocuments({"lease.owner": deadOwnerId, status: "running"}),
+    ]);
+    if (heldOwners === 0 && heldTasks === 0) {
+      return;
+    }
+    if (DateTime.now() > deadline) {
+      throw new Error(`${ownerId} never took over the leases of ${deadOwnerId}`);
+    }
+    await pause(20);
+  }
+};
+
 /** When the crashed owner started the phase it never finished. */
 const ABANDONED_ACQUIRED_AT = DateTime.now().minus({minutes: 2}).startOf("second");
 
@@ -361,6 +395,7 @@ describe("Harness leases and crash recovery", () => {
       hungGates.push(hung);
       const rerunHeld = gate();
       hungGates.push(rerunHeld);
+      const rerunStarted = gate();
       const crashing = buildCrashingTask({
         hung,
         name: "test.staleToken",
@@ -368,12 +403,20 @@ describe("Harness leases and crash recovery", () => {
           // Hold the replay so the zombie commits while the task is running at the
           // same phase: only the lease token differs.
           if (run === 2) {
+            rerunStarted.release();
             await rerunHeld.promise;
           }
         },
         replay: "safe",
       });
-      const first = await openProcess({ownerId: "process-1", registry: [crashing.definition]});
+      // Leases long enough that no event-loop stall lapses the replay's lease while it is
+      // held: a lapsed lease lets the owner re-claim and run the phase a third time, which
+      // commits past `fetch`. The crash is simulated by lapsing the dead process's leases.
+      const first = await openProcess({
+        leaseMs: 60_000,
+        ownerId: "process-1",
+        registry: [crashing.definition],
+      });
       await first.harness.start();
       const created = await first.harness.createTask(crashing.definition as never, {
         patientId: "p3",
@@ -382,12 +425,14 @@ describe("Harness leases and crash recovery", () => {
       const deadToken = (await findTask(created._id)).lease?.token;
       first.die();
 
-      const second = await openProcess({ownerId: "process-2", registry: [crashing.definition]});
+      const second = await openProcess({
+        leaseMs: 60_000,
+        ownerId: "process-2",
+        registry: [crashing.definition],
+      });
       await second.harness.start();
-      await waitUntil(
-        async () => (await findTask(created._id)).lease?.owner === "process-2",
-        "replay claimed by process-2"
-      );
+      await lapseLeasesOf({deadOwnerId: "process-1", ownerId: "process-2"});
+      await rerunStarted.promise;
       const beforeZombie = await findTask(created._id);
       const spansBeforeZombie = await SpanModel.countDocuments({});
       expect(beforeZombie.status).toBe("running");

@@ -400,6 +400,73 @@ describe("mapViewToChat", () => {
     });
   });
 
+  it("shows a finished turn's downloads on the result rows of the calls that sent them", () => {
+    const rows = [
+      {text: "export twice", type: "user"},
+      {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
+      {result: {ok: 1}, toolCallId: "c1", toolName: "export", type: "tool-result"},
+      {args: {}, toolCallId: "c2", toolName: "export", type: "tool-call"},
+      {result: {ok: 2}, toolCallId: "c2", toolName: "export", type: "tool-result"},
+      {status: "complete", text: "Both exports are ready.", type: "assistant"},
+    ];
+    const messages = mapViewToChat({
+      downloads: [
+        {
+          file: {filename: "a.csv", id: "piece-a", mimeType: "text/csv", url: "data:text/csv,a"},
+          toolCallId: "c2",
+        },
+        {
+          file: {expired: true, filename: "b.csv", id: "piece-b", mimeType: "text/csv", url: ""},
+          toolCallId: "c1",
+        },
+        // A call the transcript holds no result for has nowhere to show its file.
+        {file: {filename: "c.csv", url: "data:text/csv,c"}, toolCallId: "gone"},
+      ],
+      messages: rows,
+      savedCount: rows.length,
+      status: "idle",
+    });
+    // No row is added or moved, and every saved row stays rateable.
+    expect(messages.map((message) => String(message.role))).toEqual(rows.map((row) => row.type));
+    expect(messages.some((message) => message.isUnsaved)).toBe(false);
+    expect(messages[2]?.contentParts).toEqual([
+      {expired: true, filename: "b.csv", mimeType: "text/csv", type: "file", url: ""},
+    ]);
+    expect(messages[4]?.contentParts).toEqual([
+      {filename: "a.csv", mimeType: "text/csv", type: "file", url: "data:text/csv,a"},
+    ]);
+    expect(
+      messages
+        .flatMap((message) => message.contentParts ?? [])
+        .map((part) => (part as {url?: string}).url)
+    ).not.toContain("data:text/csv,c");
+  });
+
+  it("puts a download on the latest result of a reused call id, once", () => {
+    const messages = mapViewToChat({
+      downloads: [
+        {file: {filename: "a.csv", id: "piece-a", url: "data:text/csv,a"}, toolCallId: "c1"},
+      ],
+      messages: [
+        {text: "first", type: "user"},
+        {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
+        {result: {ok: 1}, toolCallId: "c1", toolName: "export", type: "tool-result"},
+        {text: "second", type: "user"},
+        {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
+        {
+          content: [{filename: "a.csv", id: "piece-a", type: "file", url: "data:text/csv,a"}],
+          result: {ok: 2},
+          toolCallId: "c1",
+          toolName: "export",
+          type: "tool-result",
+        },
+      ],
+      status: "idle",
+    });
+    expect(messages[2]?.contentParts).toBeUndefined();
+    expect(messages[5]?.contentParts).toHaveLength(1);
+  });
+
   it("keeps a pending ask's input and card from the view's pendingAsk", () => {
     const messages = mapViewToChat({
       messages: [

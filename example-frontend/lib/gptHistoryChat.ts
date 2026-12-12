@@ -1,6 +1,7 @@
 import {parseBlocks} from "@terreno/blocks";
 import {
   askOccurrenceAt,
+  type GptConversationDownload,
   type GptConversationMessage,
   type GptConversationView,
   isShownInChat,
@@ -145,6 +146,58 @@ export const mapHistoryToChat = (history: GptHistory): GPTChatHistory => ({
   updated: history.updated,
 });
 
+/** Whether `part` already shows `file`: the same kept file id, else the same link. */
+const isSameFile = (
+  part: Record<string, unknown>,
+  file: GptConversationDownload["file"]
+): boolean => (file.id !== undefined ? part.id === file.id : part.url === file.url);
+
+/**
+ * The saved rows with each finished turn's download on the result row of the call that sent it
+ * (the latest result with that call id), so a file the transcript cannot hold stays downloadable
+ * once the reply settles and for a client that opens the finished chat. No row is added or moved,
+ * so rating indexes still name the saved rows. A download whose call has no result row is left
+ * out.
+ */
+const withDownloads = (
+  messages: GptConversationMessage[],
+  downloads: GptConversationDownload[] | undefined
+): GptConversationMessage[] => {
+  if (!downloads?.length) {
+    return messages;
+  }
+  const rows = [...messages];
+  for (const {file, toolCallId} of downloads) {
+    let index = rows.length - 1;
+    while (
+      index >= 0 &&
+      !(rows[index]?.type === "tool-result" && rows[index]?.toolCallId === toolCallId)
+    ) {
+      index -= 1;
+    }
+    const row = rows[index];
+    if (!row) {
+      continue;
+    }
+    const content = Array.isArray(row.content)
+      ? (row.content as Array<Record<string, unknown>>)
+      : [];
+    if (content.some((part) => isSameFile(part, file))) {
+      continue;
+    }
+    const part = {
+      ...(file.expired === true ? {expired: true} : {}),
+      filename: file.filename,
+      ...(file.id !== undefined ? {id: file.id} : {}),
+      mimeType: file.mimeType,
+      type: "file",
+      url: file.url,
+    };
+    rows[index] = {...row, content: [...content, part]};
+  }
+  return rows;
+};
+
 /**
  * The transcript of a live chat: the view's saved rows, then the reply in flight so a streaming
  * reply shows as it arrives. The reply's rows come from `streamingRows`, in the order its frames
@@ -154,7 +207,10 @@ export const mapHistoryToChat = (history: GptHistory): GPTChatHistory => ({
  */
 export const mapViewToChat = (view: GptConversationView): GPTChatMessage[] => {
   const pendingAsk = view.pendingAsk as unknown as GptHistory["pendingAsk"];
-  const rows = [...view.messages, ...streamingRows(view)] as unknown as HistoryPrompt[];
+  const rows = [
+    ...withDownloads(view.messages, view.downloads),
+    ...streamingRows(view),
+  ] as unknown as HistoryPrompt[];
   // Rows past the saved watermark (and the reply in flight) are not saved yet.
   const savedCount = view.savedCount ?? view.messages.length;
   return rows.map((prompt, index) => {

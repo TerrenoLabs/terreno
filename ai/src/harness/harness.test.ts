@@ -519,7 +519,11 @@ describe("Harness", () => {
       await harness.createTask(intakeTask, {patientId: "p7"}, {requestId: "shared-key"});
 
       await expect(harness.createTask(other, {}, {requestId: "shared-key"})).rejects.toThrow(
-        harnessErrorMatching("requestIdConflict", 'requestId "shared-key" already belongs to task')
+        harnessErrorMatching(
+          "requestIdConflict",
+          // The detail reaches logs and error tracking, so it never names the caller's id.
+          /^This request id already belongs to a task of another kind$/
+        )
       );
     });
 
@@ -541,7 +545,7 @@ describe("Harness", () => {
       ).rejects.toThrow(
         harnessErrorMatching(
           "requestIdConflict",
-          'requestId "user-key" already belongs to a task for a different user'
+          /^This request id already belongs to a task for a different user$/
         )
       );
       await expect(

@@ -199,13 +199,13 @@ const findByRequestId = async ({
   // Never hand one user's task (input, state) to another caller reusing the key.
   if (String(existing.userId ?? "") !== String(userId ?? "")) {
     throw harnessError({
-      detail: `requestId "${requestId}" already belongs to a task for a different user`,
+      detail: "This request id already belongs to a task for a different user",
       kind: "requestIdConflict",
     });
   }
   if (existing.name !== definition.name) {
     throw harnessError({
-      detail: `requestId "${requestId}" already belongs to task ${existing._id} (${existing.name}), not ${definition.name}`,
+      detail: "This request id already belongs to a task of another kind",
       kind: "requestIdConflict",
     });
   }
@@ -483,7 +483,7 @@ export const createChildTaskRecords = async ({
   if (existing) {
     if (existing.name !== definition.name) {
       throw harnessError({
-        detail: `Child key "${key}" already belongs to task ${existing._id} (${existing.name}), not ${definition.name}`,
+        detail: "This child key already belongs to a task of another kind",
         kind: "requestIdConflict",
       });
     }

@@ -2,7 +2,7 @@ import {describe, expect, it} from "bun:test";
 import mongoose from "mongoose";
 
 import {APIError} from "../errors";
-import {syncErrorFields, syncLogId} from "./syncLog";
+import {syncErrorFields, syncLogId, syncUnexpectedErrorFields, withErrorRef} from "./syncLog";
 
 /** The kind `syncErrorFields` logs for `error`. */
 const syncErrorKind = (error: unknown): string => syncErrorFields(error).errorKind;
@@ -96,5 +96,39 @@ describe("syncLogId", () => {
   it("replaces free text a client sent as an id", () => {
     expect(syncLogId("Jane Doe has depression")).toMatch(/^h:[0-9a-f]{12}$/);
     expect(syncLogId(42)).toBe("[not-an-id]");
+  });
+});
+
+describe("syncUnexpectedErrorFields", () => {
+  it("adds a fresh UUID errorRef to the failure's log fields, never its text", () => {
+    const error = new mongoose.mongo.MongoServerError({
+      code: 11000,
+      codeName: "DuplicateKey",
+      errmsg: ID_SHAPED_PHI,
+    });
+    const first = syncUnexpectedErrorFields(error);
+    const second = syncUnexpectedErrorFields(error);
+    expect(first).toEqual({
+      code: 11000,
+      codeName: "DuplicateKey",
+      errorKind: "MongoServerError",
+      errorRef: expect.stringMatching(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+      ),
+    });
+    expect(second.errorRef).not.toBe(first.errorRef);
+    expect(JSON.stringify(first)).not.toContain(ID_SHAPED_PHI);
+  });
+
+  it("carries only the kind and a ref for a thrown non-error", () => {
+    const fields = syncUnexpectedErrorFields("Jane Doe");
+    expect(Object.keys(fields).sort()).toEqual(["errorKind", "errorRef"]);
+    expect(fields.errorKind).toBe("string");
+  });
+});
+
+describe("withErrorRef", () => {
+  it("appends the failure's log ref to a nack message", () => {
+    expect(withErrorRef("Mutation failed", "abc-123")).toBe("Mutation failed (ref abc-123)");
   });
 });

@@ -1,5 +1,5 @@
 import {afterAll, beforeEach, describe, expect, it, spyOn} from "bun:test";
-import {Duration} from "luxon";
+import {DateTime, Duration} from "luxon";
 import mongoose from "mongoose";
 
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
@@ -47,6 +47,89 @@ describe("claimChatRequest", () => {
     expect(claim.kind).toBe("first");
     if (claim.kind === "first") {
       await claim.release();
+    }
+    expect(await GptRequestClaim.countDocuments({})).toBe(0);
+  });
+
+  it("hands a request with a malformed history id handles that write and free nothing", async () => {
+    await GptRequestClaim.create({
+      claimedAt: DateTime.now().toJSDate(),
+      expiresAt: DateTime.now().plus({days: 1}).toJSDate(),
+      holder: "someone-else",
+      key: "unrelated",
+    });
+    const claim = await claimChatRequest({
+      historyId: "not-an-object-id",
+      isClosed: open,
+      requestId: "r1",
+      userId,
+    });
+
+    expect(claim.kind).toBe("first");
+    if (claim.kind === "first") {
+      claim.stop();
+      await claim.release();
+    }
+    // Another request's claim is untouched, and no claim was taken for this one.
+    expect(await GptRequestClaim.find({}).distinct("key")).toEqual(["unrelated"]);
+  });
+
+  it("rethrows a claim write failure that is not a duplicate key", async () => {
+    const historyId = new mongoose.Types.ObjectId().toHexString();
+    const spy = spyOn(GptRequestClaim, "create").mockImplementation((async () => {
+      throw new Error("disk full");
+    }) as never);
+    try {
+      await expect(
+        claimChatRequest({historyId, isClosed: open, requestId: "r1", userId})
+      ).rejects.toThrow("disk full");
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await GptRequestClaim.countDocuments({})).toBe(0);
+  });
+
+  it("keeps beating after a failed heartbeat, so the holder keeps its claim", async () => {
+    const historyId = new mongoose.Types.ObjectId().toHexString();
+    const staleAfter = Duration.fromMillis(300);
+    let failedBeats = 0;
+    const spy = spyOn(GptRequestClaim, "updateOne").mockImplementation((() => {
+      failedBeats += 1;
+      return Promise.reject(new Error("primary stepped down"));
+    }) as never);
+    const holder = await claimChatRequest({
+      historyId,
+      isClosed: open,
+      requestId: "r1",
+      staleAfter,
+      userId,
+    });
+    expect(holder.kind).toBe("first");
+    try {
+      // Every beat in this window fails (each third of the stale window is 100ms).
+      await sleep(250);
+      expect(failedBeats).toBeGreaterThanOrEqual(1);
+    } finally {
+      spy.mockRestore();
+    }
+    const beforeRecovery = (await GptRequestClaim.find({}).lean())[0]?.claimedAt;
+    // The next beats succeed and move the claim's time forward.
+    await sleep(250);
+    const afterRecovery = (await GptRequestClaim.find({}).lean())[0]?.claimedAt;
+    expect(beforeRecovery).toBeDefined();
+    expect(afterRecovery?.getTime()).toBeGreaterThan(beforeRecovery?.getTime() ?? 0);
+
+    const retry = await claimChatRequest({
+      historyId,
+      isClosed: closedAfter(3),
+      requestId: "r1",
+      staleAfter,
+      userId,
+    });
+    expect(retry.kind).toBe("closed");
+    if (holder.kind === "first") {
+      await holder.release();
     }
     expect(await GptRequestClaim.countDocuments({})).toBe(0);
   });
@@ -424,6 +507,19 @@ describe("claimLegacyRequest", () => {
     await Promise.all([GptRequestClaim.deleteMany({}), GptHistory.collection.deleteMany({})]);
   });
 
+  it("leaves a request without a request id or a valid history id unclaimed", async () => {
+    const history = await GptHistory.create({prompts: [], userId});
+    const historyId = String(history._id);
+
+    expect(
+      await claimLegacyRequest({historyId, isClosed: open, requestId: undefined, userId})
+    ).toEqual({kind: "unclaimed"});
+    expect(
+      await claimLegacyRequest({historyId: "nope", isClosed: open, requestId: "r1", userId})
+    ).toEqual({kind: "unclaimed"});
+    expect(await GptRequestClaim.countDocuments({})).toBe(0);
+  });
+
   it("streams the reply a holder saved and released between the retry's read and its claim", async () => {
     const history = await GptHistory.create({prompts: [], userId});
     const historyId = String(history._id);
@@ -483,6 +579,35 @@ describe("claimLegacyRequest", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("surfaces the read's failure, not the release's, when freeing the claim also fails", async () => {
+    const history = await GptHistory.create({prompts: [], userId});
+    const historyId = String(history._id);
+    const original = GptHistory.findOneOrNone.bind(GptHistory);
+    let reads = 0;
+    const readSpy = spyOn(GptHistory, "findOneOrNone").mockImplementation((async (
+      ...args: Parameters<typeof original>
+    ) => {
+      reads += 1;
+      if (reads === 2) {
+        throw new Error("read failed");
+      }
+      return original(...args);
+    }) as never);
+    const deleteSpy = spyOn(GptRequestClaim, "deleteOne").mockImplementation((() =>
+      Promise.reject(new Error("delete failed"))) as never);
+    try {
+      await expect(
+        claimLegacyRequest({historyId, isClosed: open, requestId: "r7", userId})
+      ).rejects.toThrow("read failed");
+      expect(deleteSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      readSpy.mockRestore();
+      deleteSpy.mockRestore();
+    }
+    // The claim could not be freed, so it stays until it goes stale.
+    expect(await GptRequestClaim.countDocuments({})).toBe(1);
   });
 
   it("keeps a live holder's claim while its first part outlasts the stale window", async () => {

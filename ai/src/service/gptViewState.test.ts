@@ -292,6 +292,7 @@ describe("createViewTracker", () => {
     // The finished turn's terminal frames (its reply text, when the deltas expired) reach the
     // view before the turn's end.
     tracker.apply({replace: true, text: "Here is the export."});
+    tracker.apply({file: {...download, toolCallId: "call_a"}});
 
     await tracker.sendTurnEnd({id: 4});
 

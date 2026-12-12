@@ -537,16 +537,6 @@ const runHarnessHeadlessTurn = async ({
       title: "The turn did not finish in time",
     });
   }
-  if (!isDone) {
-    // Every turn that ends, with a reply, an error or an ask, ends its stream with `{done}`: a
-    // stream that stopped without one (its prompt was dropped, its client left) has no result.
-    throw new APIError({
-      code: "turn-incomplete",
-      detail: "Read the chat with GET /gpt/histories/{id}.",
-      status: 409,
-      title: "The turn ended without a reply",
-    });
-  }
   return result;
 };
 

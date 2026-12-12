@@ -826,6 +826,33 @@ describe("/gpt/histories headless turns", () => {
       resetOpenApiValidatorConfig();
     });
 
+    it("answers a chat-owned hook's failure with a fixed 500 and an error ref, never its text", async () => {
+      const phi = "jane-doe_dob-1990-01-02_mdd";
+      const agent = await authAsUser(historyApp(), "notAdmin");
+      const created = await agent.post("/gpt/histories").send({});
+      const exists = spyOn(GptHistory, "exists").mockImplementation((() => {
+        throw new Error(`lookup failed for ${phi}`);
+      }) as never);
+      const errored = spyOn(logger, "error");
+      const warned = spyOn(logger, "warn");
+      try {
+        const updated = await agent
+          .patch(`/gpt/histories/${created.body.data._id}`)
+          .send({title: "Renamed"});
+
+        expect(updated.status).toBe(500);
+        expect(updated.body.meta?.errorRef).toEqual(expect.any(String));
+        expect(JSON.stringify(updated.body)).not.toContain(phi);
+        // The framework logs and captures the same error it answers with: its line holds no
+        // failure text and no cause.
+        expect(JSON.stringify([...errored.mock.calls, ...warned.mock.calls])).not.toContain(phi);
+      } finally {
+        exists.mockRestore();
+        errored.mockRestore();
+        warned.mockRestore();
+      }
+    });
+
     it("creates a history from an empty body when the host validates request bodies", async () => {
       configureOpenApiValidator();
       const agent = await authAsUser(historyApp(), "notAdmin");

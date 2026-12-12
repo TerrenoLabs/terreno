@@ -1109,6 +1109,46 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
       expect(result).toEqual({error: HARNESS_API_KEY_MISSING_ERROR});
     });
 
+    it("withholds generate_image from a subagent's conversation whose owning turn needs a key this process lacks", async () => {
+      const model = createScriptedModel({steps: []});
+      const {harness} = await openProcess({model});
+      const historyId = new mongoose.Types.ObjectId();
+      const parent = await harness.createConversation({
+        agent: CHAT_AGENT,
+        historyId,
+        userId: ownerId,
+      });
+      // The chat's turn that started the subagent: its request needed a key.
+      const turnTaskId = new mongoose.Types.ObjectId();
+      await TaskModel.collection.insertOne({
+        _id: turnTaskId,
+        input: {conversationId: String(parent.id), requiresApiKey: true},
+        name: AGENT_TURN_TASK_NAME,
+      });
+      // The subagent's conversation carries no key flag of its own: it is owned by that turn.
+      const subagentId = new mongoose.Types.ObjectId();
+      await ConversationModel.collection.insertOne({
+        _id: subagentId,
+        ownership: {id: String(turnTaskId), kind: "task"},
+        userId: new mongoose.Types.ObjectId(ownerId),
+      });
+      const source = sourceOf({
+        imageGeneration: {
+          model: () => createImageOnlyModel() as unknown as LanguageModel,
+          modelId: IMAGE_MODEL_ID,
+        },
+      });
+
+      // Work on it that no turn started still follows the owning turn's requirement.
+      const tools = await source({
+        conversationId: String(subagentId),
+        historyId: String(historyId),
+        userId: ownerId,
+      });
+
+      expect(namesOf(tools)).not.toContain("generate_image");
+    });
+
     it("builds generate_image with the running turn's key, never one a queued request brought", async () => {
       const model = createScriptedModel({steps: []});
       const {harness} = await openProcess({model});

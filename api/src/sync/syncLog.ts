@@ -99,6 +99,10 @@ export const syncUnexpectedErrorFields = (
   error: unknown
 ): SyncErrorLogFields & {errorRef: string} => ({...syncErrorFields(error), errorRef: randomUUID()});
 
+/** A nack message naming the log ref of its failure, so a client's report finds the log line. */
+export const withErrorRef = (message: string, errorRef: string): string =>
+  `${message} (ref ${errorRef})`;
+
 /** Keys `syncLogId`'s hash per process, so a logged hash cannot be matched to a guessed id. */
 const CLIENT_ID_KEY = randomBytes(32);
 

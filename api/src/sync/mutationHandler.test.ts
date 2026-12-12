@@ -1190,7 +1190,7 @@ describe("applySyncMutation", () => {
         })
       );
       expect(nack.code).toBe("error");
-      expect(nack.message).toBe("database exploded");
+      expect(nack.message).toMatch(/^database exploded \(ref [0-9a-f-]{36}\)$/);
       // Task 9.18: an error-class outcome is NOT recorded — it is non-deterministic, so
       // leaving it on the ledger would make the nack sticky for the 30-day TTL.
       expect(await SyncMutation.countDocuments({mutationId: "m-error-1"})).toBe(0);
@@ -1280,6 +1280,72 @@ describe("applySyncMutation", () => {
       expect(saved?.name).toBe("retried");
       const row = await SyncMutation.findOne({mutationId: "m-transient-retry"});
       expect(row?.status).toBe("applied");
+    });
+
+    it("a transient Mongo error from the create write nacks error and re-runs on replay", async () => {
+      registerMutStuff();
+      let attempts = 0;
+      const original = MutStuffModel.create.bind(MutStuffModel);
+      const create = spyOn(MutStuffModel, "create").mockImplementation(((...args: unknown[]) => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new mongoose.mongo.MongoServerError({
+            code: 112,
+            codeName: "WriteConflict",
+            errmsg: "Write conflict",
+          });
+        }
+        return (original as (...rest: unknown[]) => unknown)(...args);
+      }) as never);
+      const mutation: SyncMutateRequest = {
+        collection: "mutStuff",
+        data: {name: "retried write", ownerId: owner.id},
+        mutationId: "m-transient-write",
+        operation: "create",
+      };
+      try {
+        const first = expectNack(await applySyncMutation({mutation, user: owner}));
+        expect(first.code).toBe("error");
+        expect(await SyncMutation.findOne({mutationId: "m-transient-write"})).toBeNull();
+
+        const ack = expectAck(await applySyncMutation({mutation, user: owner}));
+        expect((await MutStuffModel.findById(ack.id))?.name).toBe("retried write");
+      } finally {
+        create.mockRestore();
+      }
+    });
+
+    it("names an unexpected failure's log ref in its nack, so a report can find the log line", async () => {
+      registerMutStuff({
+        options: {
+          ...ownerOptions,
+          preCreate: () => {
+            throw new APIError({status: 500, title: "transient DB hiccup"});
+          },
+        },
+      });
+      const warned = spyOn(logger, "warn").mockImplementation((() => undefined) as never);
+      try {
+        const nack = expectNack(
+          await applySyncMutation({
+            mutation: {
+              collection: "mutStuff",
+              data: {name: "ref", ownerId: owner.id},
+              mutationId: "m-ref",
+              operation: "create",
+            },
+            user: owner,
+          })
+        );
+        const failure = warned.mock.calls.find(
+          ([message]) => message === "[sync] Mutation failed unexpectedly"
+        );
+        const errorRef = (failure?.[1] as {errorRef?: string} | undefined)?.errorRef;
+        expect(errorRef).toBeDefined();
+        expect(nack.message).toContain(errorRef as string);
+      } finally {
+        warned.mockRestore();
+      }
     });
 
     it("Task 9.18: a deterministic validation failure stays recorded and is NOT re-executed", async () => {

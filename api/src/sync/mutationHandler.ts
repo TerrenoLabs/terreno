@@ -30,7 +30,7 @@ import {findSyncEntryByCollectionTag, type SyncRegistryEntry} from "./registry";
 import type {SyncAppOptions} from "./routes";
 import {serializeSyncDoc} from "./routes";
 import {getScopeField, resolveStreamForDoc, resolveUserStreamsForEntry} from "./streams";
-import {syncErrorFields, syncLogId, syncUnexpectedErrorFields} from "./syncLog";
+import {syncErrorFields, syncLogId, syncUnexpectedErrorFields, withErrorRef} from "./syncLog";
 import type {
   SyncAck,
   SyncMutateBatchResponse,
@@ -487,8 +487,24 @@ export const docMatchesMutationData = (
   });
 };
 
+/** Mongo codes that are a verdict on the write itself: a duplicate key, a schema validator. */
+const DETERMINISTIC_MONGO_CODES: ReadonlySet<number> = new Set([11000, 121]);
+
+/**
+ * Whether a write failed on the database rather than on the mutation: a driver error (a write
+ * conflict, a step-down, a network error) that the executor wrapped in its 400 write error. Such
+ * a failure re-runs on replay, like any `error`, instead of being recorded as a verdict.
+ */
+const isDatabaseFailure = (cause: unknown): boolean => {
+  if (!(cause instanceof mongoose.mongo.MongoError)) {
+    return false;
+  }
+  const {code} = cause as {code?: unknown};
+  return typeof code !== "number" || !DETERMINISTIC_MONGO_CODES.has(code);
+};
+
 const nackCodeForError = (error: unknown): SyncNackCode => {
-  if (!isAPIError(error)) {
+  if (!isAPIError(error) || isDatabaseFailure(error.cause)) {
     return "error";
   }
   if (error.status === 403 || error.status === 405) {
@@ -561,9 +577,10 @@ const finalizeNack = async ({
   const reason: SyncNackReason | undefined =
     isAPIError(error) && error.code === ID_COLLISION_CODE ? "id_collision" : undefined;
   if (code === "error") {
+    const fields = syncUnexpectedErrorFields(error);
     logger.warn("[sync] Mutation failed unexpectedly", {
       collection: mutation.collection,
-      ...syncUnexpectedErrorFields(error),
+      ...fields,
       mutationId: syncLogId(mutation.mutationId),
     });
     // Task 9.18: an `error`-class failure is non-deterministic (DB hiccup, replica
@@ -574,7 +591,12 @@ const finalizeNack = async ({
     // mutationId and genuinely re-runs the write. Deterministic outcomes
     // (validation/unauthorized/conflict) stay recorded — replaying those must not re-run.
     await SyncMutation.deleteOne({_id: claimedId});
-    return makeNack({code, message, mutationId: mutation.mutationId});
+    // The ref is the only link from what the client reports to the log line.
+    return makeNack({
+      code,
+      message: withErrorRef(message, fields.errorRef),
+      mutationId: mutation.mutationId,
+    });
   }
   await SyncMutation.updateOne(
     {_id: claimedId},

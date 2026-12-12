@@ -17,7 +17,7 @@ import {
   resolveUserStreamsForEntry,
 } from "./streams";
 import {runSyncBatch, runSyncMutation} from "./syncBatch";
-import {syncErrorFields, syncUnexpectedErrorFields} from "./syncLog";
+import {syncErrorFields, syncUnexpectedErrorFields, withErrorRef} from "./syncLog";
 import type {
   SyncMutateBatchRequest,
   SyncMutateBatchResponse,
@@ -350,10 +350,12 @@ export const installSyncSocketHandlers = (
         }
         respond(outcome);
       } catch (error: unknown) {
-        logger.error(`[sync] sync:mutate failed for socket ${socket.id}`, {
-          ...syncUnexpectedErrorFields(error),
+        const fields = syncUnexpectedErrorFields(error);
+        logger.error(`[sync] sync:mutate failed for socket ${socket.id}`, fields);
+        nack({
+          code: "error",
+          message: withErrorRef("Internal error applying mutation", fields.errorRef),
         });
-        nack({code: "error", message: "Internal error applying mutation"});
       }
     }
   );
@@ -405,10 +407,12 @@ export const installSyncSocketHandlers = (
         }
         respondBatch(response);
       } catch (error: unknown) {
-        logger.error(`[sync] sync:mutateBatch failed for socket ${socket.id}`, {
-          ...syncUnexpectedErrorFields(error),
+        const fields = syncUnexpectedErrorFields(error);
+        logger.error(`[sync] sync:mutateBatch failed for socket ${socket.id}`, fields);
+        singleNackBatch({
+          code: "error",
+          message: withErrorRef("Internal error applying batch", fields.errorRef),
         });
-        singleNackBatch({code: "error", message: "Internal error applying batch"});
       }
     }
   );

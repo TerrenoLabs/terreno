@@ -167,6 +167,18 @@ const GPT_MASCOT_IMAGES: ImageSourcePropType[] = [
   require("../../assets/gptMascots/mascot-4.png"),
 ];
 
+/**
+ * Logs a failed send the screen did not await. One its chat already shows (a refusal while the
+ * user stayed on it) is expected, not an app error.
+ */
+const logSendFailure = (error: unknown): void => {
+  if (isShownInChat(error)) {
+    console.info("The prompt was refused; its chat shows why.");
+    return;
+  }
+  console.error("Error sending prompt:", error);
+};
+
 /** The key of a rating overlay: the chat and the message index it rates. */
 const ratingKey = (historyId: string | undefined, promptIndex: number): string =>
   `${historyId ?? ""}:${promptIndex}`;
@@ -875,19 +887,14 @@ const AiScreenBody: React.FC = () => {
 
   // GPTChat does not await these, so a failed send is reported here instead of escaping.
   const handleSubmit = useCallback(
-    (prompt: string): Promise<void> =>
-      sendPrompt(prompt, {interrupt: false}).catch((error: unknown) => {
-        console.error("Error sending prompt:", error);
-      }),
+    (prompt: string): Promise<void> => sendPrompt(prompt, {interrupt: false}).catch(logSendFailure),
     [sendPrompt]
   );
 
   // Send now: the server stops the reply in flight, saves it as stopped, and starts this prompt.
   const handleSendNow = useCallback(
     (prompt: string): void => {
-      sendPrompt(prompt, {interrupt: true}).catch((error: unknown) => {
-        console.error("Error sending prompt:", error);
-      });
+      sendPrompt(prompt, {interrupt: true}).catch(logSendFailure);
     },
     [sendPrompt]
   );
@@ -919,8 +926,13 @@ const AiScreenBody: React.FC = () => {
         });
       } catch (error) {
         // An answer delivered after its chat was left can fail there. The hook shows it when the
-        // user is back on that chat; otherwise it shows here.
-        console.error("Error answering the question:", error);
+        // user is back on that chat; otherwise it shows here. One its chat shows (a refused
+        // answer's field errors) is expected, not an app error.
+        if (isShownInChat(error)) {
+          console.info("The answer was refused; its chat shows why.");
+        } else {
+          console.error("Error answering the question:", error);
+        }
         const notice = leftChatNotice({
           failure: error,
           hasLeftChat: chatSessionRef.current !== chatSession,

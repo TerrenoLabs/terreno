@@ -674,6 +674,12 @@ export interface HarnessToolApi {
   loadMessages: () => Promise<ModelMessage[]>;
   /** Append progress text; recorded on the tool's span (`output.streamedOutput`). */
   output: (text: string) => void;
+  /**
+   * Whether the conversation is sensitive (its turns' traces are flagged). A tool that calls a
+   * model passes it on (`AIService`'s `sensitive`), so the call keeps the chat's content out of
+   * spans, traces and logs as the turn's own model calls do.
+   */
+  sensitive: boolean;
   /** Aborted when the turn is aborted or this run loses its lease. */
   signal: AbortSignal;
   /** The tool call's own task id. */

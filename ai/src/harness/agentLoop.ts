@@ -1715,6 +1715,13 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         return;
       }
       const args = {data: executed};
+      // Whether the chat is sensitive, so a tool that calls a model itself keeps its content out
+      // of spans, traces and logs as the turn does.
+      const sensitive = await isSensitiveTaskConversation({
+        conversationId,
+        models,
+        taskId: rt.taskId,
+      });
       let returned: unknown;
       try {
         // `args.data` was parsed by this tool's own `parameters`, which match its `execute` args.
@@ -1729,6 +1736,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
             streamed.push(String(text));
           },
           readDoc: api.readDoc,
+          sensitive,
           signal: rt.signal,
           taskId: rt.taskId,
           toolCallId,

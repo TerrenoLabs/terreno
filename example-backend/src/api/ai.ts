@@ -23,7 +23,7 @@ import {
   toHarnessTools,
   verifyVertexModelsEnabled,
 } from "@terreno/ai";
-import type {Harness} from "@terreno/ai/harness";
+import {type AnyHarnessToolDefinition, defineTool, type Harness} from "@terreno/ai/harness";
 import type {ModelRouterOptions, TerrenoUserModel, User} from "@terreno/api";
 import {
   APIError,
@@ -639,67 +639,83 @@ const createPerRequestTools = (req: express.Request): Record<string, Tool> => {
  * The per-user chat tools for a chat on the durable engine. A turn can resume on another
  * process, so they are built from the chat owner (loaded by id), never from an HTTP request. They
  * match the legacy per-request tools: the owner's MCP tools (admin-only ones for an admin), the
- * todo tools, and `generate_joke` with the key and session of the turn that made each call.
+ * todo tools, and `generate_joke` with the key, sensitivity and session of the turn that made each
+ * call.
  */
 export const createConversationTools = async ({
-  apiKeyOf,
   historyId,
   sessionIdOf,
   userId,
 }: {
-  apiKeyOf: (toolCallId: string) => Promise<string | undefined>;
   historyId: string;
   sessionIdOf: (toolCallId: string) => Promise<string | undefined>;
   userId: string;
-}): Promise<ReturnType<typeof toHarnessTools>> => {
+}): Promise<ReadonlyArray<AnyHarnessToolDefinition>> => {
   // Read through the framework's user-model type, as the MCP server loads its caller, so the
   // MCP tools get the owner's whole document as the `User` they check permissions on.
   const users: TerrenoUserModel = UserModel;
   const owner: User | null = await users.findById(userId);
-  return toHarnessTools(
-    {
-      ...(owner ? getMCPTools(owner) : {}),
-      ...createTodoTools({userId}),
-      ...createTodoStatsTool({historyId, userId}),
-      ...createFindPhotosTool(),
-      generate_joke: createConversationJokeTool({apiKeyOf, sessionIdOf, userId}),
-    },
-    {isApprovalEnabled: true}
-  );
+  return [
+    ...toHarnessTools(
+      {
+        ...(owner ? getMCPTools(owner) : {}),
+        ...createTodoTools({userId}),
+        ...createTodoStatsTool({historyId, userId}),
+        ...createFindPhotosTool(),
+      },
+      {isApprovalEnabled: true}
+    ),
+    createConversationJokeTool({sessionIdOf, userId}),
+  ];
 };
 
+/** What `generate_joke` takes, the same on both engines. */
+const jokeParameters = z.object({
+  style: z
+    .string()
+    .optional()
+    .describe("Style of joke: witty, pun, dad joke, dark, absurdist, etc."),
+  topic: z.string().describe("What the joke should be about"),
+});
+
+const JOKE_DESCRIPTION =
+  "Generate a joke about any topic. Uses the joke-generator observability prompt when it exists, otherwise a built-in prompt.";
+
 /**
- * `generate_joke` for a durable chat: each call uses the key and session of the turn that made it
- * (the chat's pasted `x-ai-api-key` and `x-ai-session-id`), as the legacy per-request tool uses
- * its request's.
+ * `generate_joke` for a durable chat: a harness tool, so each call reads what the harness binds
+ * to the turn that made it from its `HarnessToolApi`: the turn's key (`api.apiKey`, set when the
+ * chat runs on the caller's pasted `x-ai-api-key`, so the server's credentials are never used for
+ * it) and whether the chat is sensitive (`api.sensitive`, passed on to the model call). The turn's
+ * session (`x-ai-session-id`) comes from `sessionIdOf`.
  */
 export const createConversationJokeTool = ({
-  apiKeyOf,
   buildJokeTool = createJokeGeneratorTool,
   sessionIdOf,
   userId,
 }: {
-  apiKeyOf: (toolCallId: string) => Promise<string | undefined>;
   buildJokeTool?: typeof createJokeGeneratorTool;
   sessionIdOf?: (toolCallId: string) => Promise<string | undefined>;
   userId: string;
-}): Tool => {
-  const owner = new Types.ObjectId(userId);
-  const offered = buildJokeTool({userId: owner});
-  return tool({
-    ...(offered as Tool<{style?: string; topic: string}, unknown>),
-    execute: async (input: {style?: string; topic: string}, callOptions) => {
-      const apiKey = await apiKeyOf(callOptions.toolCallId);
-      const sessionId = await sessionIdOf?.(callOptions.toolCallId);
+}): AnyHarnessToolDefinition =>
+  defineTool({
+    description: JOKE_DESCRIPTION,
+    execute: async (input: z.infer<typeof jokeParameters>, api) => {
+      const sessionId = await sessionIdOf?.(api.toolCallId);
       const run = buildJokeTool({
-        ...(apiKey ? {apiKey} : {}),
+        ...(api.apiKey ? {apiKey: api.apiKey} : {}),
+        ...(api.sensitive ? {sensitive: true} : {}),
         ...(sessionId ? {sessionId} : {}),
-        userId: owner,
-      }) as Tool<{style?: string; topic: string}, unknown>;
-      return run.execute?.(input, callOptions);
+        userId: new Types.ObjectId(userId),
+      }) as Tool<z.infer<typeof jokeParameters>, unknown>;
+      return run.execute?.(input, {
+        abortSignal: api.signal,
+        messages: await api.loadMessages(),
+        toolCallId: api.toolCallId,
+      });
     },
-  }) as Tool;
-};
+    name: "generate_joke",
+    parameters: jokeParameters,
+  }) as unknown as AnyHarnessToolDefinition;
 
 const pdfTool = tool({
   description: GENERATE_PDF_DESCRIPTION,
@@ -747,22 +763,23 @@ const JOKE_PROMPT_NAME = "joke-generator";
 export const createJokeGeneratorTool = ({
   aiService,
   apiKey,
+  sensitive,
   sessionId,
   userId,
 }: {
   aiService?: AIService;
+  /** The caller's key: when set, the joke runs on it and never on the server's credentials. */
   apiKey?: string;
+  /** The chat is sensitive: the joke's model call keeps its prompt and reply out of traces. */
+  sensitive?: boolean;
   sessionId?: string;
   userId?: UserDocument["_id"];
 }): Tool => {
   return tool({
-    description:
-      "Generate a joke about any topic. Uses the joke-generator observability prompt when it exists, otherwise a built-in prompt.",
+    description: JOKE_DESCRIPTION,
     execute: async ({topic, style}: {topic: string; style?: string}) => {
       const svc =
-        aiService ??
-        getAiService() ??
-        (apiKey ? new AIService({model: createModelFromKey(apiKey)}) : undefined);
+        aiService ?? (apiKey ? new AIService({model: createModelFromKey(apiKey)}) : getAiService());
       if (!svc) {
         return {joke: `Why did the developer quit? Because they couldn't find their ${topic}!`};
       }
@@ -773,6 +790,7 @@ export const createJokeGeneratorTool = ({
       const joke = await svc.generateText({
         prompt: `Tell me a ${style ?? "witty"} joke about: ${topic}`,
         sessionId,
+        ...(sensitive ? {sensitive: true} : {}),
         temperature: 1.2,
         userId,
         ...(registered
@@ -781,15 +799,7 @@ export const createJokeGeneratorTool = ({
       });
       return {joke: joke.trim()};
     },
-    inputSchema: zodSchema(
-      z.object({
-        style: z
-          .string()
-          .optional()
-          .describe("Style of joke: witty, pun, dad joke, dark, absurdist, etc."),
-        topic: z.string().describe("What the joke should be about"),
-      })
-    ),
+    inputSchema: zodSchema(jokeParameters),
   }) as Tool;
 };
 

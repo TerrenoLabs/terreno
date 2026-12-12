@@ -612,6 +612,52 @@ describe("Agent turns", () => {
     }
   });
 
+  it("tells a tool whether its conversation is sensitive, from the first sensitive turn on", async () => {
+    const seen: boolean[] = [];
+    const primary = scriptedModel("primary-model", [
+      {toolCalls: [{id: "call-1", input: {patientId: "p1"}, name: "chart"}]},
+      {text: "Read."},
+      {toolCalls: [{id: "call-2", input: {patientId: "p1"}, name: "chart"}]},
+      {text: "Read again."},
+      {toolCalls: [{id: "call-3", input: {patientId: "p1"}, name: "chart"}]},
+      {text: "And again."},
+    ]);
+    const chartTool = defineTool({
+      description: "Read a chart",
+      execute: async (_args, api) => {
+        seen.push(api.sensitive);
+        return {note: "ok"};
+      },
+      name: "chart",
+      parameters: z.object({patientId: z.string()}),
+    });
+    const agent = agentWith({name: "test.sensitive-tool-api", tools: [chartTool]});
+    const harness = await openHarness({
+      models: {"primary-model": primary.model},
+      registry: [agent],
+    });
+    const conversation = await harness.createConversation({agent});
+    for (const [requestId, isFlagged] of [
+      ["r1", false],
+      ["r2", true],
+      ["r3", false],
+    ] as const) {
+      const done = await harness.waitForTask(
+        (
+          await conversation.submit({
+            content: "Read",
+            requestId,
+            ...(isFlagged ? {trace: {sensitive: true}} : {}),
+          })
+        )._id,
+        {timeout: {seconds: 10}}
+      );
+      expect([done.status, done.outcome?.error]).toEqual(["completed", undefined]);
+    }
+
+    expect(seen).toEqual([false, true, true]);
+  });
+
   it("keeps a failing tool's error text off a sensitive conversation's spans and trace", async () => {
     const MARKER = "PHI-ERROR-7720";
     const primary = scriptedModel("primary-model", [

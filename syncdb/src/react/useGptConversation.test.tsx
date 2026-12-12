@@ -2413,6 +2413,76 @@ describe("useGptConversation", () => {
     };
   };
 
+  describe("a send waits for the account it was made under", () => {
+    it("refuses a send whose account lookup never answers, in its chat and to its caller", async () => {
+      const provider: AuthProvider = {
+        getToken: async () => "tok-1",
+        getUserId: () => new Promise<string>(() => {}),
+        onAuthChange: () => () => {},
+      };
+      const {result} = renderHook(() =>
+        useGptConversation({authProvider: provider, baseUrl: BASE_URL, sendTimeoutMs: 100})
+      );
+      let rejection: unknown;
+      await act(async () => {
+        await result.current.send({prompt: "hi"}).catch((caught: unknown) => {
+          rejection = caught;
+        });
+      });
+      expect(calls).toHaveLength(0);
+      expect((rejection as Error).message).toBe("Could not confirm the signed-in account");
+      expect(isShownInChat(rejection)).toBe(true);
+    });
+
+    it("keeps the account and view when a lookup after an auth change fails", async () => {
+      let isFailing = false;
+      const listeners = new Set<() => void>();
+      const provider: AuthProvider = {
+        getToken: async () => "tok-1",
+        getUserId: async () => {
+          if (isFailing) {
+            throw new Error("lookup failed");
+          }
+          return "u1";
+        },
+        onAuthChange: (callback) => {
+          listeners.add(callback);
+          return () => listeners.delete(callback);
+        },
+      };
+      responses.push(
+        fixedStream([
+          frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}),
+          frame({text: "Hello"}),
+          frame({done: true}),
+        ])
+      );
+      const {result} = renderHook(() =>
+        useGptConversation({authProvider: provider, baseUrl: BASE_URL, historyId: "h1"})
+      );
+      await act(async () => {
+        result.current.reset("h1", {messages: [{text: "earlier", type: "user"}]});
+      });
+      await act(async () => {
+        isFailing = true;
+        for (const listener of listeners) {
+          listener();
+        }
+      });
+      await act(async () => {
+        isFailing = false;
+      });
+      // The failed lookup read as no sign-out: the chat stays, and a send still goes out.
+      expect(result.current.view?.messages[0]?.text).toBe("earlier");
+      await act(async () => {
+        await result.current.send({prompt: "still me"});
+      });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.headers.authorization).toBe("Bearer tok-1");
+      expect(result.current.error).toBeUndefined();
+    });
+  });
+
   describe("a change of signed-in user clears the hook", () => {
     /** Pushes a frame the old stream sends late; the hook may already have cancelled it. */
     const pushLate = (stream: FakeResponse, chunk: string): void => {

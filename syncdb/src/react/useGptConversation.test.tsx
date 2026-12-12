@@ -2715,32 +2715,15 @@ describe("useGptConversation", () => {
     });
   });
 
-  describe("a send the durable engine refuses, marked on its error frame", () => {
-    /** Runs one send on chat h1 whose response carries a `{view}`, so h1 is a durable chat. */
-    const openDurableChat = async (result: {
-      current: ReturnType<typeof useGptConversation>;
-    }): Promise<void> => {
-      responses.push(
-        fixedStream([
-          frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}, 1),
-          frame({view: {historyId: "h1", messages: [{text: "first", type: "user"}]}}, 1.1),
-          frame({done: true}, 2),
-        ])
-      );
-      await act(async () => {
-        await result.current.send({prompt: "first"});
-      });
-    };
-
+  describe("a send's error frame that says whether the durable engine accepted it", () => {
     it("rejects a send whose error frame is marked refused", async () => {
       const {result} = renderConversation();
-      await openDurableChat(result);
       responses.push(
         fixedStream([frame({error: "prompt-failed", errorRef: "ref-1", refused: true})])
       );
       let rejection: unknown;
       await act(async () => {
-        await result.current.send({prompt: "second"}).catch((caught: unknown) => {
+        await result.current.send({prompt: "first"}).catch((caught: unknown) => {
           rejection = caught;
         });
       });
@@ -2748,49 +2731,53 @@ describe("useGptConversation", () => {
       expect(isShownInChat(rejection)).toBe(true);
       expect(result.current.error?.message).toBe("prompt-failed");
       // Refused: nothing resumes the chat or sends the prompt again.
-      expect(calls.map((call) => call.method)).toEqual(["POST", "POST"]);
+      expect(calls.map((call) => call.method)).toEqual(["POST"]);
       expect(result.current.isStreaming).toBe(false);
     });
 
-    it("resolves a send on a durable chat whose unmarked error came before its turn started, and resumes the turn", async () => {
+    it("keeps a send refused when a done frame follows its refused error", async () => {
       const {result} = renderConversation();
-      await openDurableChat(result);
+      responses.push(
+        fixedStream([frame({error: "prompt-failed", refused: true}), frame({done: true})])
+      );
+      let rejection: unknown;
+      await act(async () => {
+        await result.current.send({prompt: "first"}).catch((caught: unknown) => {
+          rejection = caught;
+        });
+      });
+      expect((rejection as Error)?.message).toBe("prompt-failed");
+      expect(calls.map((call) => call.method)).toEqual(["POST"]);
+    });
+
+    it("resolves the first send on a saved chat whose error before its turn started says refused: false, and resumes the turn", async () => {
+      const {result} = renderConversation();
       // The server accepted the prompt, then failed before `{started}`: its catch-all error frame
-      // carries no event id and no marker.
-      responses.push(fixedStream([frame({error: "prompt-failed", errorRef: "ref-2"})]));
+      // carries no event id, and says the prompt was accepted.
+      responses.push(
+        fixedStream([frame({error: "prompt-failed", errorRef: "ref-2", refused: false})])
+      );
       responses.push(
         fixedStream([
-          frame(
-            {
-              view: {
-                historyId: "h1",
-                messages: [
-                  {text: "first", type: "user"},
-                  {text: "second", type: "user"},
-                ],
-              },
-            },
-            3
-          ),
+          frame({view: {historyId: "h1", messages: [{text: "first", type: "user"}]}}, 3),
           frame({done: true}, 4),
         ])
       );
       let rejection: unknown;
       await act(async () => {
-        await result.current.send({prompt: "second"}).catch((caught: unknown) => {
+        await result.current.send({prompt: "first"}).catch((caught: unknown) => {
           rejection = caught;
         });
       });
       expect(rejection).toBeUndefined();
       // The accepted turn is followed by its history, never posted again.
-      expect(calls.map((call) => call.method)).toEqual(["POST", "POST", "GET"]);
-      expect(calls[2]?.url).toContain("/gpt/histories/h1/stream");
+      expect(calls.map((call) => call.method)).toEqual(["POST", "GET"]);
+      expect(calls[1]?.url).toContain("/gpt/histories/h1/stream");
       expect(result.current.isStreaming).toBe(false);
     });
 
-    it("shows a durable chat's unmarked error in its chat as the turn's failure", async () => {
+    it("shows an error marked refused: false in its chat as the turn's failure", async () => {
       const {result} = renderConversation();
-      await openDurableChat(result);
       const stream = openStream();
       responses.push(stream);
       const resume = openStream();
@@ -2798,13 +2785,13 @@ describe("useGptConversation", () => {
       let rejection: unknown;
       let sending: Promise<void> | undefined;
       await act(async () => {
-        sending = result.current.send({prompt: "second"}).catch((caught: unknown) => {
+        sending = result.current.send({prompt: "first"}).catch((caught: unknown) => {
           rejection = caught;
         });
       });
-      await waitFor(() => expect(calls).toHaveLength(2));
+      await waitFor(() => expect(calls).toHaveLength(1));
       await act(async () => {
-        stream.handle?.push(frame({error: "prompt-failed"}));
+        stream.handle?.push(frame({error: "prompt-failed", refused: false}));
       });
       await waitFor(() => expect(result.current.error?.message).toBe("prompt-failed"));
       await act(async () => {
@@ -2814,11 +2801,11 @@ describe("useGptConversation", () => {
         await sending;
       });
       expect(rejection).toBeUndefined();
-      expect(calls[2]?.url).toContain("/gpt/histories/h1/stream");
+      expect(calls[1]?.url).toContain("/gpt/histories/h1/stream");
       expect(result.current.error?.message).toBe("prompt-failed");
     });
 
-    it("still reads an unmarked error before any frame as a refusal on a chat whose engine is not known", async () => {
+    it("still reads an unmarked error before any frame as a refusal, as the legacy engine sends it", async () => {
       responses.push(fixedStream([frame({error: "The prompt could not be accepted"})]));
       const {result} = renderConversation();
       let rejection: unknown;
@@ -2831,45 +2818,43 @@ describe("useGptConversation", () => {
       expect(calls).toHaveLength(1);
     });
 
-    it("resolves a let-go send on a durable chat whose unmarked error came before its turn started", async () => {
+    it("resolves a let-go send whose error before its turn started says refused: false", async () => {
       const {result} = renderConversation();
-      await openDurableChat(result);
       const stream = openStream();
       responses.push(stream);
       let rejection: unknown;
       let sending: Promise<void> | undefined;
       await act(async () => {
-        sending = result.current.send({prompt: "second"}).catch((caught: unknown) => {
+        sending = result.current.send({prompt: "first"}).catch((caught: unknown) => {
           rejection = caught;
         });
       });
-      await waitFor(() => expect(calls).toHaveLength(2));
+      await waitFor(() => expect(calls).toHaveLength(1));
       await act(async () => {
         result.current.reset("h2");
       });
       await act(async () => {
-        stream.handle?.push(frame({error: "prompt-failed"}));
+        stream.handle?.push(frame({error: "prompt-failed", refused: false}));
         stream.handle?.close();
         await sending;
       });
       expect(rejection).toBeUndefined();
       expect(result.current.error).toBeUndefined();
-      expect(calls.filter((call) => call.method === "POST")).toHaveLength(2);
+      expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
     });
 
-    it("rejects a let-go send on a durable chat whose error frame is marked refused", async () => {
+    it("rejects a let-go send whose error frame is marked refused", async () => {
       const {result} = renderConversation();
-      await openDurableChat(result);
       const stream = openStream();
       responses.push(stream);
       let rejection: unknown;
       let sending: Promise<void> | undefined;
       await act(async () => {
-        sending = result.current.send({prompt: "second"}).catch((caught: unknown) => {
+        sending = result.current.send({prompt: "first"}).catch((caught: unknown) => {
           rejection = caught;
         });
       });
-      await waitFor(() => expect(calls).toHaveLength(2));
+      await waitFor(() => expect(calls).toHaveLength(1));
       await act(async () => {
         result.current.reset("h2");
       });
@@ -2881,6 +2866,37 @@ describe("useGptConversation", () => {
       expect((rejection as Error)?.message).toBe("prompt-failed");
       expect(isShownInChat(rejection)).toBe(false);
       expect(result.current.error).toBeUndefined();
+    });
+
+    it("resolves a detached send whose error before its turn started says refused: false", async () => {
+      responses.push(fixedStream([frame({error: "prompt-failed", refused: false})]));
+      const {result} = renderConversation();
+      let failure: unknown;
+      await act(async () => {
+        await result.current
+          .sendDetached({historyId: "h9", prompt: "hi"})
+          .catch((caught: unknown) => {
+            failure = caught;
+          });
+      });
+      expect(failure).toBeUndefined();
+      // Accepted: the server owns the turn, so the send is not posted again.
+      expect(calls).toHaveLength(1);
+    });
+
+    it("rejects a detached send whose error frame is marked refused", async () => {
+      responses.push(fixedStream([frame({error: "prompt-failed", refused: true})]));
+      const {result} = renderConversation();
+      let failure: unknown;
+      await act(async () => {
+        await result.current
+          .sendDetached({historyId: "h9", prompt: "hi"})
+          .catch((caught: unknown) => {
+            failure = caught;
+          });
+      });
+      expect((failure as Error)?.message).toBe("prompt-failed");
+      expect(calls).toHaveLength(1);
     });
   });
 

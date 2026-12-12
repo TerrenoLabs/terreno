@@ -1517,8 +1517,20 @@ export const isRefusedBeforeAcceptance = (error: unknown): boolean =>
 
 export const runHarnessChatTurn = async (args: HarnessChatTurnArgs): Promise<void> => {
   const claim: ClaimState = {isAccepted: false};
+  // Every `{error}` the turn sends says whether the server had accepted the prompt by then (D83),
+  // so a client never infers it from the frames around it.
+  const sink: ChatTurnSink = {
+    ...args.sink,
+    emit: (frame, meta) => {
+      if ("error" in frame && typeof frame.refused !== "boolean") {
+        args.sink.emit({...frame, refused: !claim.isAccepted}, meta);
+        return;
+      }
+      args.sink.emit(frame, meta);
+    },
+  };
   try {
-    await runClaimedChatTurn({...args, claim});
+    await runClaimedChatTurn({...args, claim, sink});
   } catch (error: unknown) {
     // A request that failed before its turn was accepted frees its id for a retry.
     if (!claim.isAccepted) {

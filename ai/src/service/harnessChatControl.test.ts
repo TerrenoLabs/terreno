@@ -45,6 +45,7 @@ import {
   buildApp as buildLegacyApp,
   createScriptedModel,
   deferred,
+  failingTextStep,
   type ModelCallOptions,
   type ScriptedModel,
   type ServedApp,
@@ -796,7 +797,7 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     expect(turns[0]?.status).toBe("completed");
   });
 
-  describe("an {error} before {started}", () => {
+  describe("the refused field on an {error}", () => {
     /** A chat with one finished turn, and its history id. */
     const chatWithATurn = async (): Promise<{
       agent: Agent;
@@ -855,8 +856,30 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       }
 
       const last = parseAllFrames(res.text).at(-1);
-      expect(last).toMatchObject({error: expect.any(String)});
-      expect(last).not.toHaveProperty("refused");
+      expect(last).toMatchObject({error: expect.any(String), refused: false});
+    });
+
+    it("marks a turn that started streaming and then failed as not refused", async () => {
+      const model = createScriptedModel({
+        steps: [textStep("First."), failingTextStep("Sec", "Connection reset")],
+      });
+      const harness = await openHarness(model);
+      const agent = await authAsUser(
+        await serve(buildApp({harness, model})).then((s) => s.url),
+        "notAdmin"
+      );
+      const created = await agent.post("/gpt/prompt").send({prompt: FIRST_PROMPT});
+      const historyId = String(historyIdOf(created.text));
+
+      const res = await agent.post("/gpt/prompt").send({historyId, prompt: SECOND_PROMPT});
+
+      const frames = parseAllFrames(res.text);
+      expect(frames.some((frame) => frame.started === true)).toBe(true);
+      const errors = frames.filter((frame) => typeof frame.error === "string");
+      expect(errors.length).toBeGreaterThan(0);
+      for (const error of errors) {
+        expect(error).toMatchObject({refused: false});
+      }
     });
   });
 
@@ -1815,7 +1838,11 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       // starts or ending as if it had.
       const dropped = await queued.result;
       expect(textOf(dropped.frames)).toBe("");
-      expect(dropped.frames.at(-1)).toEqual({error: "The prompt was dropped before it started"});
+      // It was accepted (queued) before it was dropped, so its error is not a refusal.
+      expect(dropped.frames.at(-1)).toEqual({
+        error: "The prompt was dropped before it started",
+        refused: false,
+      });
     });
 
     it("refuses a headless prompt that waited in the queue when its chat is deleted", async () => {

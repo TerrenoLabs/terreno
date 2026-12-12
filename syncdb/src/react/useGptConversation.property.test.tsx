@@ -2177,20 +2177,32 @@ const runRefusalSwitchScenario = async (seed: number): Promise<void> => {
 // ---------------------------------------------------------------------------------------------
 
 interface PreAcceptErrorScript {
-  /** The chat's engine: durable chats sent a `{view}` on an earlier send, legacy ones never do. */
+  /**
+   * The chat's engine: the durable engine says `refused: true` or `refused: false` on every
+   * `{error}` and sends `{view}` frames; the legacy engine sends neither.
+   */
   engine: "durable" | "legacy";
-  /** Whether the error frame carries `refused: true` (only the durable engine marks one). */
-  isMarked: boolean;
+  /** Whether an earlier send ran on the chat before the probe, or the probe is its first send. */
+  hasEarlierSend: boolean;
+  /** Whether a `{done}` follows the error on the probe's own response. */
+  isFollowedByDone: boolean;
+  /** The durable engine's `refused` field on the error; unused on the legacy engine. */
+  isRefused: boolean;
   /** Where the user is when the error lands: on the chat, gone, or gone and back. */
   place: "stay" | "leave" | "leaveAndBack";
 }
 
 const makePreAcceptErrorScript = (rng: Rng): PreAcceptErrorScript => {
   const engine = rng.pick(["durable", "legacy"] as const);
+  const place = rng.pick(["stay", "leave", "leaveAndBack"] as const);
   return {
     engine,
-    isMarked: engine === "durable" && rng.chance(0.5),
-    place: rng.pick(["stay", "leave", "leaveAndBack"] as const),
+    hasEarlierSend: rng.chance(0.5),
+    // A let-go send reads only the first frame of its response, so on the legacy engine (no
+    // field) a `{done}` after the error matters only while the user stays on the chat.
+    isFollowedByDone: (engine === "durable" || place === "stay") && rng.chance(0.3),
+    isRefused: engine === "durable" && rng.chance(0.5),
+    place,
   };
 };
 
@@ -2238,9 +2250,11 @@ const runPreAcceptErrorScenario = async (seed: number): Promise<void> => {
   let outcome = "pending" as "pending" | "resolved" | "rejected";
   let rejection: unknown;
   try {
-    await act(async () => {
-      await result.current.send({prompt: "first"});
-    });
+    if (script.hasEarlierSend) {
+      await act(async () => {
+        await result.current.send({prompt: "first"});
+      });
+    }
     await act(async () => {
       result.current.send({prompt: "probe"}).then(
         () => {
@@ -2263,7 +2277,10 @@ const runPreAcceptErrorScenario = async (seed: number): Promise<void> => {
         });
       }
     }
-    probe.push(sse({error: "prompt-failed", ...(script.isMarked ? {refused: true} : {})}));
+    probe.push(sse({error: "prompt-failed", ...(isDurable ? {refused: script.isRefused} : {})}));
+    if (script.isFollowedByDone) {
+      probe.push(sse({done: true}));
+    }
     probe.close();
     if (!(await waitUntil(() => outcome !== "pending", 3000))) {
       failures.push("the send never settled");
@@ -2273,7 +2290,9 @@ const runPreAcceptErrorScenario = async (seed: number): Promise<void> => {
     if (posts.length !== 1) {
       failures.push(`the send was posted ${posts.length} times`);
     }
-    const isRefused = script.isMarked || !isDurable;
+    // The durable engine's field decides; with none (legacy), an unnumbered error refuses the
+    // send unless a `{done}` follows it on the same response.
+    const isRefused = isDurable ? script.isRefused : !script.isFollowedByDone;
     if (isRefused) {
       if (outcome !== "rejected") {
         failures.push(`the refused send ${outcome}`);
@@ -2547,7 +2566,7 @@ describe("useGptConversation frame-sequence properties", () => {
     expectNoBrokenSeeds();
   }, 180_000);
 
-  it("an error before a send's turn started rejects the send only when the server refused it, and an accepted send's failure resolves", async () => {
+  it("an error before a send's turn started rejects the send only when the server refused it, and an accepted send's failure resolves, on a chat's first send too", async () => {
     for (const seed of seedsFor(10_000, 24)) {
       await runPreAcceptErrorScenario(seed);
     }

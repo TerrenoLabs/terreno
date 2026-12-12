@@ -421,9 +421,10 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
       } catch (caught) {
         // Catch-all for errors thrown before or after SSE streaming. A caller's key never
         // reaches the log or the response.
-        // A request the durable engine refused before accepting its turn says so on its
-        // `{error}` frame, so a client tells it from a turn that was accepted and then failed.
-        const refused = isRefusedBeforeAcceptance(caught) ? {refused: true} : {};
+        // The durable engine's `{error}` frame always says whether it had accepted the turn
+        // (D83), so a client tells a refusal from a turn that was accepted and then failed. The
+        // legacy engine sends no such field.
+        const refused = options.harness ? {refused: isRefusedBeforeAcceptance(caught)} : {};
         const error = redactCredential(caught, req.header("x-ai-api-key"));
         if (!isAPIError(error)) {
           // Any other error can be a provider's or storage's, quoting the request, an object

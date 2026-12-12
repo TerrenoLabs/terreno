@@ -121,11 +121,12 @@ interface ChatTurnErrorEvent {
   /** The opaque ref the server logged the failure under, for a failure whose text it withholds. */
   errorRef?: string;
   /**
-   * Set only by the durable engine's `/gpt/prompt` route on an `{error}` that ended the request
-   * before the prompt was accepted (D83): nothing was recorded, so a client neither resumes nor
-   * waits for it. An `{error}` without it is a turn that was accepted and then failed.
+   * Set on every `{error}` the durable engine's `/gpt/prompt` route sends (D83): `true` when the
+   * request ended before the prompt was accepted, so nothing was recorded and a client neither
+   * resumes nor waits for it; `false` when the turn was accepted (started or queued) and then
+   * failed. The legacy engine never sets it.
    */
-  refused?: true;
+  refused?: boolean;
 }
 
 interface ChatTurnFileEvent {

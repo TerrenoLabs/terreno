@@ -1485,20 +1485,15 @@ interface StreamState {
   /** The `{error}` that answered the send after the run was let go, so its caller hears it. */
   refusal?: string;
   /**
-   * The send's refusal before the server accepted it: an `{error}` marked `refused: true` (the
-   * durable engine marks every such refusal), or, on a chat not known to run on the durable engine,
-   * an unnumbered `{error}` that answered the send's own response before any frame confirmed it.
-   * A `{done}` after it on the same response shows a turn that ran and failed instead (the legacy
-   * engine saves such a prompt), and clears it. A numbered `{error}` is a recorded event of a turn
-   * the server accepted, and so is an unmarked one on a durable chat.
+   * The send's refusal before the server accepted it: an `{error}` marked `refused: true`, or an
+   * unmarked, unnumbered `{error}` that answered the send's own response before any frame
+   * confirmed it (the legacy engine, which marks none). A `{done}` after an unmarked one on the
+   * same response shows a turn that ran and failed instead (the legacy engine saves such a
+   * prompt), and clears it; a marked refusal stands.
    */
   refusedWith?: Error;
-  /**
-   * True when the run's chat is known to run on the durable engine: a `{view}` of it arrived
-   * (the legacy engine sends none), in this run or an earlier one. Its server marks a refusal, so
-   * an unmarked `{error}` there is a turn that was accepted and then failed.
-   */
-  isDurableChat?: boolean;
+  /** True when `refusedWith` came from an `{error}` marked `refused: true`. */
+  isMarkedRefusal?: boolean;
   /** True while the response being read is this send's own, not a resume of the history. */
   isOwnResponse: boolean;
   phase: TurnPhase;
@@ -1530,21 +1525,23 @@ interface StreamState {
 }
 
 /**
- * Whether an `{error}` answering a send's own response before any frame confirmed it is the
- * server refusing the send before accepting it. `refused: true` says so (the durable engine marks
- * every refusal). Unmarked, a numbered `{error}` is a recorded turn event and an error on a chat
- * known to run on the durable engine is a turn accepted and then failed; otherwise (the legacy
- * engine, or a chat whose engine is not known yet) an unnumbered one is a refusal.
+ * Whether the run's send stands refused: a refusal no `{done}` cleared. A `{done}` clears only an
+ * unmarked one; a refusal marked `refused: true` stands even when a `{done}` follows it.
  */
-const isRefusalFrame = (
-  frame: Record<string, unknown>,
-  event: SseEvent,
-  state: StreamState
-): boolean => {
-  if (frame.refused === true) {
-    return true;
+const isRefusalStanding = (state: StreamState): state is StreamState & {refusedWith: Error} =>
+  state.refusedWith !== undefined && (state.phase !== "done" || state.isMarkedRefusal === true);
+
+/**
+ * Whether an `{error}` answering a send's own response before any frame confirmed it is the
+ * server refusing the send before accepting it. The durable engine says so on every `{error}`:
+ * `refused: true` is a refusal and `refused: false` a turn accepted and then failed. Unmarked (the
+ * legacy engine), a numbered `{error}` is a recorded turn event and an unnumbered one a refusal.
+ */
+const isRefusalFrame = (frame: Record<string, unknown>, event: SseEvent): boolean => {
+  if (typeof frame.refused === "boolean") {
+    return frame.refused;
   }
-  return event.id === undefined && state.isDurableChat !== true;
+  return event.id === undefined;
 };
 
 /**
@@ -1663,7 +1660,12 @@ const isStartedFor = async (
       }
       if (typeof parsed?.error === "string") {
         isDecided = true;
-        failure = parsed.error;
+        // `refused: false`: the server accepted this send, and its turn then failed.
+        if (parsed.refused === false) {
+          isMatch = true;
+        } else {
+          failure = parsed.error;
+        }
         controller.abort();
         return;
       }
@@ -1888,8 +1890,6 @@ export const useGptConversation = (
   // detached), so the next send to that chat is posted after them and the server receives them in
   // order. This queue alone orders a chat's sends.
   const chatIssuedRef = useRef<Map<string, Promise<void>>>(new Map());
-  // The chats a `{view}` showed run on the durable engine; a chat never moves back to legacy.
-  const durableChatsRef = useRef<Set<string>>(new Set());
 
   /**
    * Queues a send to `historyId` behind the one before it. `held` settles once the server
@@ -2276,8 +2276,9 @@ export const useGptConversation = (
       signal.addEventListener("abort", onAbort, {once: true});
       /**
        * The first frame of a let-go send's own response: `{started}` naming another send means
-       * this one goes out again, an `{error}` is the server refusing it (on a durable chat, only
-       * one marked `refused: true`), and anything else shows the server has it.
+       * this one goes out again, an `{error}` is the server refusing it (unless it is marked
+       * `refused: false`, a turn accepted and then failed), and anything else shows the server
+       * has it.
        */
       const confirmLetGo = (event: SseEvent): void => {
         let parsed: Record<string, unknown>;
@@ -2294,11 +2295,7 @@ export const useGptConversation = (
             parsed.streamId !== state.expectedRequestId);
         if (isForeignStart) {
           state.isForeignResponse = true;
-        } else if (
-          typeof parsed?.error === "string" &&
-          (parsed.refused === true || state.isDurableChat !== true)
-        ) {
-          // An unmarked `{error}` on a durable chat is a turn accepted and then failed.
+        } else if (typeof parsed?.error === "string" && parsed.refused !== false) {
           state.refusal = parsed.error;
           advance(state, "error");
         } else {
@@ -2381,7 +2378,7 @@ export const useGptConversation = (
             typeof frame.error === "string" &&
             state.isOwnResponse &&
             state.phase === "sendPending" &&
-            isRefusalFrame(frame, event, state);
+            isRefusalFrame(frame, event);
           // Any other frame on this send's own response shows the server has the send.
           if (state.isOwnResponse && !isRefusal) {
             advance(state, "confirm");
@@ -2448,13 +2445,9 @@ export const useGptConversation = (
           }
           if (frame.view && typeof frame.view === "object") {
             state.sawView = true;
-            state.isDurableChat = true;
             const next = frame.view as GptConversationView;
             if (next.historyId) {
               historyIdRef.current = next.historyId;
-            }
-            if (historyIdRef.current) {
-              durableChatsRef.current.add(historyIdRef.current);
             }
             if (viewShowsReply(next)) {
               showReply();
@@ -2469,12 +2462,15 @@ export const useGptConversation = (
             const failed = new GptConversationError({message: frame.error});
             if (isRefusal) {
               state.refusedWith = failed;
+              state.isMarkedRefusal = frame.refused === true;
             }
             advance(state, "error");
             setError(failed);
           } else if (frame.done === true) {
             isDone = true;
-            state.refusedWith = undefined;
+            if (!state.isMarkedRefusal) {
+              state.refusedWith = undefined;
+            }
             advance(state, "done");
           }
           // Taken now: the update runs later, and must not read state the next frame changes.
@@ -2613,7 +2609,6 @@ export const useGptConversation = (
       let isReleased = false;
       const state: StreamState = {
         expectedRequestId: startedWithPost ? submission?.requestId : undefined,
-        isDurableChat: chatId !== undefined && durableChatsRef.current.has(chatId),
         isOwnResponse: startedWithPost,
         // A send is pending until a frame shows the server has it; a reconnect sends nothing.
         phase: startedWithPost ? "sendPending" : "confirmed",
@@ -2790,7 +2785,7 @@ export const useGptConversation = (
             if (!isCurrent()) {
               return;
             }
-            if (state.refusedWith !== undefined && state.phase !== "done" && isCleanEnd) {
+            if (isRefusalStanding(state) && isCleanEnd) {
               // The server ended the body after refusing the send before accepting it: there is
               // no turn to resume. A connection that failed after the `{error}` may have cut a
               // failed turn's `{done}`, so it resumes as before.
@@ -2999,7 +2994,7 @@ export const useGptConversation = (
       }
       // The server refused the send before accepting it: the send rejects, whether its chat still
       // shows the refusal or the user left that chat since.
-      if (submission && state.refusedWith !== undefined && state.phase !== "done") {
+      if (submission && isRefusalStanding(state)) {
         if (isCurrent()) {
           shownInChat.add(state.refusedWith);
           throw state.refusedWith;

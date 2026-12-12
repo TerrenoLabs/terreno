@@ -33,6 +33,7 @@ import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {FileAttachment} from "../models/fileAttachment";
 import {GptHistory} from "../models/gptHistory";
+import {GptRequestClaim} from "../models/gptRequestClaim";
 import {Project} from "../models/project";
 import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
 import {registerObsSpan} from "../observability/local/models/obsSpan";
@@ -793,6 +794,57 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       .lean();
     expect(turns).toHaveLength(1);
     expect(turns[0]?.status).toBe("completed");
+  });
+
+  it("stops a request a retry took over while it uploaded: no turn, and its upload deleted", async () => {
+    const model = createScriptedModel({steps: [textStep("First."), textStep("Second.")]});
+    const harness = await openHarness(model);
+    const uploadStarted = deferred();
+    const uploadGate = deferred();
+    const deleted: string[] = [];
+    const fileStorageService = {
+      delete: async (gcsKey: string): Promise<void> => {
+        deleted.push(gcsKey);
+      },
+      getSignedUrl: async (gcsKey: string): Promise<string> => `https://storage.test/${gcsKey}`,
+      upload: async () => {
+        uploadStarted.resolve();
+        await uploadGate.promise;
+        const gcsKey = "uploads/taken-over.png";
+        return {gcsKey, id: "f1", url: `https://storage.test/${gcsKey}`};
+      },
+    } as unknown as GptRouteOptions["fileStorageService"];
+    const served = await serve(buildApp({fileStorageService, harness, model}));
+    const agent = await authAsUser(served.url, "notAdmin");
+    const created = await agent.post("/gpt/prompt").send({prompt: FIRST_PROMPT});
+    const historyId = String(historyIdOf(created.text));
+
+    const pending = agent
+      .post("/gpt/prompt")
+      .set("x-request-id", "taken-over")
+      .send({
+        attachments: [
+          {mimeType: "image/png", type: "image", url: "data:image/png;base64,iVBORw0KGgo="},
+        ],
+        historyId,
+        prompt: SECOND_PROMPT,
+      })
+      .then((res) => res);
+    await uploadStarted.promise;
+    // A retry on another instance took the claim over while this request's upload was stalled.
+    const taken = await GptRequestClaim.updateOne(
+      {key: {$regex: `:${historyId}:taken-over$`}},
+      {$set: {holder: "the-retry"}}
+    );
+    expect(taken.modifiedCount).toBe(1);
+    uploadGate.resolve();
+    const res = await pending;
+
+    expect(res.status).toBe(409);
+    expect(res.body.title).toBe("A retry of this request took it over");
+    expect(deleted).toEqual(["uploads/taken-over.png"]);
+    expect(await registerHarnessTask().countDocuments({requestId: /taken-over/})).toBe(0);
+    expect(model.doStream.mock.calls).toHaveLength(1);
   });
 
   it("lets the hook resend a Send now whose response it lost and finish the turn that Send now started", async () => {

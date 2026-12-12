@@ -40,6 +40,7 @@ import {checkPermissions, type PermissionMethod, Permissions} from "../permissio
 import {buildAccessPermissions, validateAccessWritePayload} from "../rbac/modelRouterAccess";
 import {assertCanWriteTargetUser, assertCanWriteUserIdentity} from "../rbac/userWriteGuards";
 import {transform} from "../transformers";
+import {FORCE_SYNC_SEQ_LOCAL, requestForcesSyncSeq} from "./syncSeqPlugin";
 
 /** A hydrated mongoose document joined with the router's base type. */
 export type ExecutorDoc<T> = Document<unknown, unknown, unknown> & T;
@@ -746,6 +747,12 @@ export const executeUpdate = async <T>({
     // The pre-write document passed the update checks; the written state must stay in scope too.
     if (!skipPermissionChecks) {
       await assertWriteStaysInScope({doc, method: "update", model, options, user});
+    }
+    // A `preUpdate` hook that dropped part of the body sets this flag, so the update's own save
+    // claims a sync seq even when nothing else changed: the client that pushed the dropped write
+    // gets the server's document back in the delta its ack arms, in the same commit.
+    if (requestForcesSyncSeq(request)) {
+      doc.$locals[FORCE_SYNC_SEQ_LOCAL] = true;
     }
     await doc.save();
   } catch (error: unknown) {

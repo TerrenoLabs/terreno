@@ -64,6 +64,27 @@ import {
 
 const INITIAL_STREAM_KEY = "_syncInitialStream";
 
+/** The document local a save reads to claim a seq even when nothing meaningful changed. */
+export const FORCE_SYNC_SEQ_LOCAL = "_syncForceSeq";
+
+/** The request flag `forceSyncSeqOnUpdate` sets. */
+const FORCE_SYNC_SEQ_REQUEST_KEY = "terrenoForceSyncSeq";
+
+/**
+ * Marks a modelRouter update (REST or a sync push) so its own save claims a sync seq and emits a
+ * delta even when the written body changes nothing, for a `preUpdate` hook that dropped part of
+ * the body the client pushed. The client that pushed it then gets the server's document back in
+ * the delta its ack arms, in the same commit as the update's verdict: a failure fails the update,
+ * and its retry corrects again. Call it from `preUpdate`.
+ */
+export const forceSyncSeqOnUpdate = (request: object): void => {
+  (request as Record<string, unknown>)[FORCE_SYNC_SEQ_REQUEST_KEY] = true;
+};
+
+/** Whether `forceSyncSeqOnUpdate` marked this request. */
+export const requestForcesSyncSeq = (request: object | undefined): boolean =>
+  (request as Record<string, unknown> | undefined)?.[FORCE_SYNC_SEQ_REQUEST_KEY] === true;
+
 /**
  * Resolve the stream for a plain object under an entry's scope. Total by design: this also
  * runs on documents already in the database (hydration, post-commit seq confirmation, and
@@ -364,7 +385,9 @@ export const syncPlugin = (schema: Schema): void => {
     // A save whose only modified path is that is a no-op: skip the claim. The sync stamps
     // (`_syncSeq`, `_syncPrevStream`) still count: this hook has not written them yet, so a
     // change to them came from the caller, and it must be restamped rather than persisted.
-    if (!this.isNew) {
+    const isForced = this.$locals[FORCE_SYNC_SEQ_LOCAL] === true;
+    this.$locals[FORCE_SYNC_SEQ_LOCAL] = undefined;
+    if (!this.isNew && !isForced) {
       const ignored = new Set(["updated"]);
       const meaningful = this.modifiedPaths().filter((p) => !ignored.has(p));
       if (meaningful.length === 0) {

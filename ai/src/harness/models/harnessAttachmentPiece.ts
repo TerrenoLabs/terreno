@@ -33,6 +33,8 @@ const harnessAttachmentPieceSchema = new mongoose.Schema<
 );
 
 harnessAttachmentPieceSchema.index({fileKey: 1, index: 1}, {unique: true});
+// A read is scoped to its conversation, and a deleted chat drops every piece it kept.
+harnessAttachmentPieceSchema.index({conversationId: 1, fileKey: 1, index: 1});
 harnessAttachmentPieceSchema.index({expiresAt: 1}, {expireAfterSeconds: 0});
 
 /** The `HarnessAttachmentPiece` model on the default connection, registered once. */

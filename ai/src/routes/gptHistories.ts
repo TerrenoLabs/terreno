@@ -1,6 +1,7 @@
 import {
   APIError,
   defaultResponseHandler,
+  forceSyncSeqOnUpdate,
   getOpenApiSpecForModel,
   type JSONValue,
   type ModelRouterOptions,
@@ -21,8 +22,6 @@ import {
 import type express from "express";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
-import {dropConversationAttachmentPieces} from "../harness/attachmentPieces";
-import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {GptHistory, LINKED_HISTORY, setFailedSoftDeleteUndo} from "../models/gptHistory";
 import {askIdentityFrame, askIdentityOf, isSameAsk} from "../service/askIdentity";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
@@ -36,7 +35,13 @@ import {chatCredentialsOf} from "../service/conversationCredentials";
 import {linkHistory, migrateOnDemand, runHarnessChatTurn} from "../service/harnessChat";
 import {idleConversationError, interruptConversation} from "../service/harnessChatControl";
 import {conversationBelongsTo} from "../service/harnessChatRequests";
-import {newDeleteToken, releaseDeleteTokens} from "../service/historyDeletes";
+import {
+  closeForDelete,
+  finishAbandonedChatDeletes,
+  finishChatDelete,
+  newDeleteToken,
+  releaseDeleteTokens,
+} from "../service/historyDeletes";
 import {aiLog, clientIdToken, logFailureRef, logToken, publicChatFailure} from "../service/safeLog";
 import type {
   GptHistoryDocument,
@@ -708,13 +713,6 @@ const abortActions = ({
 });
 
 /**
- * Requests whose transcript writes `preUpdate` dropped: an accepted one gets the correction
- * write in `postUpdate`, so the pushing client hears back. Keyed by the request object the
- * hooks share (REST and the sync executor alike).
- */
-const transcriptCorrections = new WeakSet<express.Request>();
-
-/**
  * Closes the conversation linked to `history`, if it belongs to that history and its stored
  * owner: a prompt another request already admitted can neither start a turn nor queue from here
  * on, and the queued ones are dropped. Idempotent. Returns the conversation it closed.
@@ -738,13 +736,7 @@ const closeLinkedConversation = async ({
   if (!(await conversationBelongsTo({conversationId, historyId: history._id, userId}))) {
     return undefined;
   }
-  await registerHarnessConversation().findOneAndUpdate(
-    {_id: conversationId},
-    {
-      $set: {closed: true, queued: []},
-      ...(deleteToken ? {$addToSet: {deletesInFlight: deleteToken}} : {}),
-    }
-  );
+  await closeForDelete({conversationId, deleteToken});
   return {conversationId};
 };
 
@@ -865,46 +857,22 @@ export const addGptHistoryRoutes = (
           if (!conversationId) {
             return;
           }
-          // A turn still running (on any instance) stops before its chat is deleted, so it writes
-          // nothing more for a chat the user removed; nothing running is not an error here.
-          if (chat?.harness) {
-            await interruptConversation({
-              conversationId,
-              harness: chat.harness,
-              historyId: history._id,
-              reason: "chat deleted",
-              scope: "all",
-              userId: userIdOf(req),
-              waitMs: chat.interruptWaitMs,
-            });
-          }
-          // A prompt that queued while the stop ran is dropped with the chat.
-          await registerHarnessConversation().updateOne(
-            {_id: conversationId},
-            {$set: {deleted: true, queued: []}}
-          );
-          // A deleted chat's per-request key (and every key a request of it brought) goes with it.
-          if (chat) {
-            chatCredentialsOf(chat).remove(String(conversationId));
-          }
-          // So do the file bytes kept for it (a tool's file kept in pieces without file storage).
-          await dropConversationAttachmentPieces(conversationId);
+          // The delete's token stays on the conversation until this finishes, so a process that
+          // exits part way leaves a record a later delete's sweep finishes from.
+          await finishChatDelete({
+            chat,
+            conversationId,
+            historyId: history._id,
+            userId: userIdOf(req),
+          });
         },
       });
+      // Any delete also finishes, in a bounded batch, the deletes other processes abandoned.
+      await finishAbandonedChatDeletes({chat});
       // The host's hook runs once the chat is closed, so its failure cannot leave it open.
       await routerOptions.postDelete?.(req, history);
     },
-    postUpdate: async (value, cleanedBody, req, prevValue): Promise<void> => {
-      if (transcriptCorrections.delete(req)) {
-        // A query write bumps the entity's sync seq (a save with only `updated` changed is a
-        // no-op), so the pushing client gets the server's transcript back as a delta.
-        await GptHistory.updateOne(
-          {_id: req.params.id ?? value._id},
-          {$set: {updated: DateTime.now().toJSDate()}}
-        );
-      }
-      await routerOptions.postUpdate?.(value, cleanedBody, req, prevValue);
-    },
+    ...(routerOptions.postUpdate ? {postUpdate: routerOptions.postUpdate} : {}),
     preCreate: async (body, req): Promise<GptHistoryDocument> => {
       const kept = await chatOwned({
         historyId: "",
@@ -971,9 +939,11 @@ export const addGptHistoryRoutes = (
                 historyId: clientIdToken(String(req.params.id)),
               });
               checked = kept;
-              // The correction waits for postUpdate: an update a host hook refuses or a stale base
-              // rejects must not move the history's order or sync seq.
-              transcriptCorrections.add(req);
+              // The update's own save claims a sync seq even when nothing else changed, so the
+              // pushing client gets the server's transcript back in the delta its ack arms. It
+              // is part of the update's commit: an update a host hook refuses or a stale base
+              // rejects writes nothing, and a failed one fails the update, whose retry corrects.
+              forceSyncSeqOnUpdate(req);
             }
           }
           return checked;

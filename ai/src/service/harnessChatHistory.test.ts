@@ -147,6 +147,10 @@ const rowsOf = async (historyId: string): Promise<Row[]> => {
   );
 };
 
+/** Whether a raw conversation update is a delete's close (`closeForDelete`'s pipeline). */
+const isDeleteClose = (update: unknown): boolean =>
+  Array.isArray(update) && (update[0] as {$set?: {closed?: unknown}})?.$set?.closed === true;
+
 describe("/gpt/histories routes on a harness-backed history", () => {
   const MessageModel = registerHarnessMessage();
   const ConversationModel = registerHarnessConversation();
@@ -522,6 +526,34 @@ describe("/gpt/histories routes on a harness-backed history", () => {
       expect((await stateOf(historyId, agent)).seq).toBeGreaterThan(before.seq);
       expect(await rowsOf(historyId)).toEqual(TWO_PROMPTS);
     });
+
+    it("acks a corrected push only with the seq of the save that corrects it, so a failed one is retried and corrects then", async () => {
+      const {historyId} = await createMigrated();
+      const before = await stateOf(historyId, agent);
+      const push = transcriptPush(historyId, before.seq);
+      // A transient database failure, which the sync ledger lets the same mutation retry.
+      const save = spyOn(GptHistory.prototype, "save").mockImplementationOnce((async () => {
+        throw new mongoose.mongo.MongoNetworkError("write failed for patient-jane-doe");
+      }) as never);
+      let failed: supertest.Response;
+      try {
+        failed = await agent.post("/sync/mutate").send(push);
+      } finally {
+        save.mockRestore();
+      }
+      expect(failed.body.ack).toBeUndefined();
+      expect(JSON.stringify(failed.body)).not.toContain("patient-jane-doe");
+      expect(await stateOf(historyId, agent)).toEqual(before);
+
+      const retried = await agent.post("/sync/mutate").send(push);
+
+      expect(retried.body.ack).toBeDefined();
+      const after = await stateOf(historyId, agent);
+      expect(after.seq).toBeGreaterThan(before.seq);
+      // The ack names the correcting save's seq, so its delta reaches the pushing client.
+      expect(retried.body.ack.seq).toBe(after.seq);
+      expect(await rowsOf(historyId)).toEqual(TWO_PROMPTS);
+    });
   });
 
   describe("delete", () => {
@@ -543,7 +575,6 @@ describe("/gpt/histories routes on a harness-backed history", () => {
 
     /** A chat a delete closed, as a process that exited before the soft delete leaves it. */
     const closeAsAbandonedDelete = async (
-      token: string,
       closedAt: DateTime = DateTime.now()
     ): Promise<{
       conversationId: string;
@@ -552,14 +583,21 @@ describe("/gpt/histories routes on a harness-backed history", () => {
       const created = await createMigrated();
       await ConversationModel.collection.updateOne(
         {_id: new mongoose.Types.ObjectId(created.conversationId)},
-        {$set: {closed: true, deletesInFlight: [token], queued: [], updated: closedAt.toJSDate()}}
+        {
+          $set: {
+            closed: true,
+            deletesInFlight: [{at: closedAt.toJSDate(), id: crypto.randomUUID()}],
+            queued: [],
+          },
+        }
       );
       return created;
     };
 
     it("reopens a live chat whose delete was abandoned long ago when its next prompt arrives", async () => {
-      const minted = DateTime.now().minus({hours: 1}).toMillis();
-      const {conversationId, historyId} = await closeAsAbandonedDelete(`${minted}:a1`);
+      const {conversationId, historyId} = await closeAsAbandonedDelete(
+        DateTime.now().minus({hours: 1})
+      );
 
       const res = await agent.post("/gpt/prompt").send({historyId, prompt: "Hello again"});
 
@@ -572,25 +610,8 @@ describe("/gpt/histories routes on a harness-backed history", () => {
       expect(res.text).toContain("headless reply");
     });
 
-    it("treats a delete token from before tokens carried their time as abandoned once its close is old", async () => {
-      const {conversationId, historyId} = await closeAsAbandonedDelete(
-        "3f1c2a9e-5b7d-4e8f-9a0b-1c2d3e4f5a6b",
-        DateTime.now().minus({hours: 1})
-      );
-
-      const res = await agent.post("/gpt/prompt").send({historyId, prompt: "Hello again"});
-
-      expect(res.status).toBe(200);
-      const conversation = await ConversationModel.collection.findOne({
-        _id: new mongoose.Types.ObjectId(conversationId),
-      });
-      expect(conversation?.closed).toBe(false);
-    });
-
     it("keeps a chat closed while its delete is recent, so a delete in flight is never undone", async () => {
-      const {conversationId, historyId} = await closeAsAbandonedDelete(
-        `${DateTime.now().toMillis()}:a2`
-      );
+      const {conversationId, historyId} = await closeAsAbandonedDelete();
 
       await agent.post("/gpt/prompt").send({historyId, prompt: "Hello again"});
 
@@ -599,6 +620,24 @@ describe("/gpt/histories routes on a harness-backed history", () => {
       });
       expect(conversation?.closed).toBe(true);
       expect(conversation?.deletesInFlight).toHaveLength(1);
+    });
+
+    it("finishes, on a later delete, a delete whose process exited after the soft delete", async () => {
+      const abandoned = await closeAsAbandonedDelete(DateTime.now().minus({hours: 1}));
+      // The exited delete's soft delete committed; its cleanup never ran.
+      await GptHistory.collection.updateOne(
+        {_id: new mongoose.Types.ObjectId(abandoned.historyId)},
+        {$set: {deleted: true}}
+      );
+      const other = await createMigrated();
+
+      await agent.delete(`/gpt/histories/${other.historyId}`).expect(204);
+
+      const conversation = await ConversationModel.collection.findOne({
+        _id: new mongoose.Types.ObjectId(abandoned.conversationId),
+      });
+      expect(conversation?.deleted).toBe(true);
+      expect(conversation?.closed).toBe(true);
     });
 
     it("closes the chat and drops its queue before a host postDelete that fails runs (R16)", async () => {
@@ -647,17 +686,14 @@ describe("/gpt/histories routes on a harness-backed history", () => {
 
     it("reopens the chat when the soft delete fails after its close, and a retry deletes it", async () => {
       const {conversationId, historyId} = await createMigrated();
-      const original = ConversationModel.findOneAndUpdate.bind(ConversationModel);
+      const original = ConversationModel.collection.updateOne.bind(ConversationModel.collection);
       let isRaced = false;
       // A write that lands between the close and the soft delete: the save fails its version check.
-      const spy = spyOn(ConversationModel, "findOneAndUpdate").mockImplementation(((
+      const spy = spyOn(ConversationModel.collection, "updateOne").mockImplementation(((
         ...args: unknown[]
       ) => {
-        const query = (original as (...rest: unknown[]) => mongoose.Query<unknown, unknown>)(
-          ...args
-        );
-        const update = args[1] as {$set?: {closed?: boolean}} | undefined;
-        if (isRaced || update?.$set?.closed !== true) {
+        const query = (original as (...rest: unknown[]) => Promise<unknown>)(...args);
+        if (isRaced || !isDeleteClose(args[1])) {
           return query;
         }
         isRaced = true;
@@ -696,25 +732,25 @@ describe("/gpt/histories routes on a harness-backed history", () => {
 
     it("keeps the chat closed when a failed delete's soft delete loses to another delete in flight", async () => {
       const {conversationId, historyId} = await createMigrated();
-      const original = ConversationModel.findOneAndUpdate.bind(ConversationModel);
+      const original = ConversationModel.collection.updateOne.bind(ConversationModel.collection);
       let isRaced = false;
       // After this delete closes the chat, a second delete closes it too (it holds its own token
       // and is about to tombstone the history), and its write fails this delete's version check.
-      const spy = spyOn(ConversationModel, "findOneAndUpdate").mockImplementation(((
+      const spy = spyOn(ConversationModel.collection, "updateOne").mockImplementation(((
         ...args: unknown[]
       ) => {
-        const query = (original as (...rest: unknown[]) => mongoose.Query<unknown, unknown>)(
-          ...args
-        );
-        const update = args[1] as {$set?: {closed?: boolean}} | undefined;
-        if (isRaced || update?.$set?.closed !== true) {
+        const query = (original as (...rest: unknown[]) => Promise<unknown>)(...args);
+        if (isRaced || !isDeleteClose(args[1])) {
           return query;
         }
         isRaced = true;
         return query.then(async (result) => {
           await ConversationModel.collection.updateOne(
             {_id: new mongoose.Types.ObjectId(conversationId)},
-            {$addToSet: {deletesInFlight: "the-other-delete"}, $set: {closed: true}} as never
+            {
+              $push: {deletesInFlight: {at: new Date(), id: "the-other-delete"}},
+              $set: {closed: true},
+            } as never
           );
           await GptHistory.collection.updateOne(
             {_id: new mongoose.Types.ObjectId(historyId)},
@@ -736,54 +772,44 @@ describe("/gpt/histories routes on a harness-backed history", () => {
       });
       expect(conversation?.closed).toBe(true);
       // Only the other delete's token is left: once it finishes or fails, nothing waits on this one.
-      expect(conversation?.deletesInFlight).toEqual(["the-other-delete"]);
+      expect(
+        (conversation?.deletesInFlight as Array<{id: string}> | undefined)?.map((token) => token.id)
+      ).toEqual(["the-other-delete"]);
     });
 
     it("reopens the chat once the last of two overlapping failed deletes finishes, whatever their order", async () => {
       const {conversationId, historyId} = await createMigrated();
-      const originalClose = ConversationModel.findOneAndUpdate.bind(ConversationModel);
-      // Each delete's soft delete fails its version check: a write lands right after its close.
-      const closeSpy = spyOn(ConversationModel, "findOneAndUpdate").mockImplementation(((
-        ...args: unknown[]
-      ) => {
-        const query = (originalClose as (...rest: unknown[]) => mongoose.Query<unknown, unknown>)(
-          ...args
-        );
-        const update = args[1] as {$set?: {closed?: boolean}} | undefined;
-        if (update?.$set?.closed !== true) {
-          return query;
-        }
-        return query.then(async (result) => {
-          await GptHistory.collection.updateOne(
-            {_id: new mongoose.Types.ObjectId(historyId)},
-            {$inc: {__v: 1}}
-          );
-          return result;
-        });
-      }) as never);
-      // Both failed deletes reach their token write while both tokens are still held.
-      const originalUpdate = ConversationModel.collection.updateOne.bind(
-        ConversationModel.collection
-      );
+      const original = ConversationModel.collection.updateOne.bind(ConversationModel.collection);
       let arrived = 0;
       let releaseBoth: () => void = () => undefined;
       const bothArrived = new Promise<void>((resolve) => {
         releaseBoth = resolve;
       });
-      const updateSpy = spyOn(ConversationModel.collection, "updateOne").mockImplementation(((
+      const spy = spyOn(ConversationModel.collection, "updateOne").mockImplementation(((
         ...args: unknown[]
       ) => {
-        const filter = args[0] as {deletesInFlight?: unknown} | undefined;
-        if (filter?.deletesInFlight === undefined || arrived >= 2) {
-          return (originalUpdate as (...rest: unknown[]) => unknown)(...args);
+        const write = (): Promise<unknown> =>
+          (original as (...rest: unknown[]) => Promise<unknown>)(...args);
+        // Each delete's soft delete fails its version check: a write lands right after its close.
+        if (isDeleteClose(args[1])) {
+          return write().then(async (result) => {
+            await GptHistory.collection.updateOne(
+              {_id: new mongoose.Types.ObjectId(historyId)},
+              {$inc: {__v: 1}}
+            );
+            return result;
+          });
+        }
+        // Both failed deletes reach their token write while both tokens are still held.
+        const filter = args[0] as Record<string, unknown> | undefined;
+        if (filter?.["deletesInFlight.id"] === undefined || arrived >= 2) {
+          return write();
         }
         arrived += 1;
         if (arrived === 2) {
           releaseBoth();
         }
-        return bothArrived.then(() =>
-          (originalUpdate as (...rest: unknown[]) => Promise<unknown>)(...args)
-        );
+        return bothArrived.then(write);
       }) as never);
       try {
         const [first, second] = await Promise.all([
@@ -792,8 +818,7 @@ describe("/gpt/histories routes on a harness-backed history", () => {
         ]);
         expect([first.status, second.status]).toEqual([409, 409]);
       } finally {
-        closeSpy.mockRestore();
-        updateSpy.mockRestore();
+        spy.mockRestore();
       }
 
       expect(arrived).toBe(2);
@@ -808,12 +833,11 @@ describe("/gpt/histories routes on a harness-backed history", () => {
     it("answers a retryable 503 with no error text, and deletes nothing, when closing the chat fails", async () => {
       const {conversationId, historyId} = await createMigrated();
       const SECRET = "lost primary at db-7.internal";
-      const original = ConversationModel.findOneAndUpdate.bind(ConversationModel);
-      const spy = spyOn(ConversationModel, "findOneAndUpdate").mockImplementation(((
+      const original = ConversationModel.collection.updateOne.bind(ConversationModel.collection);
+      const spy = spyOn(ConversationModel.collection, "updateOne").mockImplementation(((
         ...args: unknown[]
       ) => {
-        const update = args[1] as {$set?: {closed?: boolean}} | undefined;
-        if (update?.$set?.closed === true) {
+        if (isDeleteClose(args[1])) {
           return Promise.reject(new Error(SECRET));
         }
         return (original as (...rest: unknown[]) => unknown)(...args);

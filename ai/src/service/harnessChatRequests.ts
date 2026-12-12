@@ -73,7 +73,12 @@ export const conversationBelongsTo = async ({
 };
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-const unclaimed: ChatRequestClaim = {kind: "first", release: async () => {}, stop: () => {}};
+const unclaimed: ChatRequestClaim = {
+  isHeld: async () => true,
+  kind: "first",
+  release: async () => {},
+  stop: () => {},
+};
 
 /** The turn a request with `requestId` started on the chat, or its queued entry. */
 const acceptedRequestOf = async ({
@@ -195,6 +200,11 @@ export const claimChatRequest = async ({
 
 /** A claim a request holds: kept alive until it is released or stopped. */
 export interface HeldRequestClaim {
+  /**
+   * Whether this request still holds its claim: one whose heartbeat went stale (a stalled
+   * process) can be taken over by a retry, which then runs the request's effects in its place.
+   */
+  isHeld: () => Promise<boolean>;
   /** Stops keeping the claim alive and frees it, for a request that failed before acceptance. */
   release: () => Promise<void>;
   /** Stops keeping the claim alive and leaves it, for a request whose acceptance answers retries. */
@@ -295,6 +305,7 @@ const takeRequestClaim = async ({
     clearInterval(heartbeat);
   };
   return {
+    isHeld: async (): Promise<boolean> => Boolean(await GptRequestClaim.exists({holder, key})),
     release: async (): Promise<void> => {
       stop();
       // Only this holder's claim: one taken over since belongs to the request that took it.

@@ -1,9 +1,14 @@
 import {randomUUID} from "node:crypto";
 import {DateTime, Duration} from "luxon";
-import type mongoose from "mongoose";
+import mongoose from "mongoose";
 
+import {dropConversationAttachmentPieces} from "../harness/attachmentPieces";
+import type {Harness} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {GptHistory} from "../models/gptHistory";
+import type {ConversationCredentials} from "./conversationCredentials";
+import {chatCredentialsOf} from "./conversationCredentials";
+import {interruptConversation} from "./harnessChatControl";
 import {logFailureRef, logToken} from "./safeLog";
 
 /**
@@ -13,33 +18,64 @@ import {logFailureRef, logToken} from "./safeLog";
  */
 const ABANDONED_DELETE_AGE = Duration.fromObject({minutes: 10});
 
-/** A delete's token: its mint time, so an abandoned one can be told from one in flight, and a UUID. */
-export const newDeleteToken = (): string => `${DateTime.now().toMillis()}:${randomUUID()}`;
+/** How often one process looks for deletes another process abandoned. */
+const ABANDONED_DELETE_SWEEP_INTERVAL = Duration.fromObject({minutes: 1});
+
+/** How many abandoned deletes one sweep finishes. */
+const ABANDONED_DELETE_SWEEP_LIMIT = 20;
+
+/** A delete's own id. Its time is the database's, stamped when the delete closes the chat. */
+export const newDeleteToken = (): string => randomUUID();
+
+/** A delete in flight on a conversation, as `closeForDelete` stamped it. */
+interface DeleteInFlight {
+  at?: Date;
+  id?: string;
+}
 
 /**
- * Whether `token` was minted longer ago than any delete takes, judged against the database's clock
- * (`now`), so every instance ages a token the same way. A token with no mint time (minted before
- * tokens carried one) is old only once the conversation's last write (`updated`, which the close
- * made) is: during a rolling deploy such a delete may still be in flight.
+ * Whether `token` was stamped longer ago than any delete takes, judged against the database's
+ * clock (`now`), which also stamped it, so no instance's clock decides. A token with no time is
+ * malformed and counts as abandoned, so it can never hold a chat closed for good.
  */
-const isAbandonedToken = ({
-  now,
-  token,
-  updated,
-}: {
-  now: DateTime;
-  token: string;
-  updated: DateTime | undefined;
-}): boolean => {
-  const minted = Number(token.split(":")[0]);
-  const since =
-    Number.isFinite(minted) && minted > 0 && token.includes(":")
-      ? DateTime.fromMillis(minted)
-      : updated;
-  if (!since) {
+const isAbandonedToken = ({now, token}: {now: DateTime; token: DeleteInFlight}): boolean => {
+  if (!token.at) {
     return true;
   }
-  return now.diff(since) > ABANDONED_DELETE_AGE;
+  return now.diff(DateTime.fromJSDate(token.at)) > ABANDONED_DELETE_AGE;
+};
+
+/**
+ * Closes `conversationId` for the delete `deleteToken` and drops its queue, recording the delete
+ * with the database's time in the same write. Raw, so the conversation model's update hook (which
+ * adds a `$set`, which a pipeline cannot take) stays out; `updated` is set here instead.
+ */
+export const closeForDelete = async ({
+  conversationId,
+  deleteToken,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  deleteToken?: string;
+}): Promise<void> => {
+  await registerHarnessConversation().collection.updateOne({_id: conversationId}, [
+    {
+      $set: {
+        closed: true,
+        ...(deleteToken
+          ? {
+              deletesInFlight: {
+                $concatArrays: [
+                  {$ifNull: ["$deletesInFlight", []]},
+                  [{at: "$$NOW", id: {$literal: deleteToken}}],
+                ],
+              },
+            }
+          : {}),
+        queued: {$literal: []},
+        updated: "$$NOW",
+      },
+    },
+  ]);
 };
 
 /**
@@ -68,10 +104,16 @@ export const releaseDeleteTokens = async ({
       {_id: historyId, deleted: true},
       {limit: 1}
     );
-    const remaining = {$setDifference: [{$ifNull: ["$deletesInFlight", []]}, deleteTokens]};
+    const remaining = {
+      $filter: {
+        as: "token",
+        cond: {$not: [{$in: ["$$token.id", {$literal: deleteTokens}]}]},
+        input: {$ifNull: ["$deletesInFlight", []]},
+      },
+    };
     // A raw write: the conversation model's update hook adds a `$set`, which a pipeline cannot take.
     await registerHarnessConversation().collection.updateOne(
-      {_id: conversationId, deletesInFlight: {$in: deleteTokens}},
+      {_id: conversationId, "deletesInFlight.id": {$in: deleteTokens}},
       [
         {
           $set: {
@@ -103,6 +145,24 @@ export const releaseDeleteTokens = async ({
   }
 };
 
+/** The conversation a delete closed, its delete tokens and the database's time, read together. */
+const readDeletesInFlight = async (
+  conversationId: mongoose.Types.ObjectId
+): Promise<{closed?: boolean; deletesInFlight?: DeleteInFlight[]; now: Date} | undefined> => {
+  const [conversation] = await registerHarnessConversation().aggregate<{
+    closed?: boolean;
+    deletesInFlight?: DeleteInFlight[];
+    now: Date;
+  }>([{$match: {_id: conversationId}}, {$project: {closed: 1, deletesInFlight: 1, now: "$$NOW"}}]);
+  return conversation;
+};
+
+/** The ids of the abandoned deletes among `tokens`, by the database's time `now`. */
+const abandonedIdsOf = ({now, tokens}: {now: Date; tokens: DeleteInFlight[]}): string[] =>
+  tokens
+    .filter((token) => isAbandonedToken({now: DateTime.fromJSDate(now), token}))
+    .map((token) => token.id ?? "");
+
 /**
  * Reopens a live history's chat that a delete closed and never finished: its process exited after
  * closing the chat and before the soft delete or its failure's undo, so no in-process callback is
@@ -116,23 +176,140 @@ export const reopenAfterAbandonedDeletes = async ({
   conversationId: mongoose.Types.ObjectId;
   historyId: mongoose.Types.ObjectId;
 }): Promise<void> => {
-  // The database's own time comes back with the read, so no instance's clock decides alone.
-  const [conversation] = await registerHarnessConversation().aggregate<{
-    closed?: boolean;
-    deletesInFlight?: string[];
-    now: Date;
-    updated?: Date;
-  }>([
-    {$match: {_id: conversationId}},
-    {$project: {closed: 1, deletesInFlight: 1, now: "$$NOW", updated: 1}},
-  ]);
+  const conversation = await readDeletesInFlight(conversationId);
   if (!conversation?.closed) {
     return;
   }
-  const now = DateTime.fromJSDate(conversation.now);
-  const updated = conversation.updated ? DateTime.fromJSDate(conversation.updated) : undefined;
-  const abandoned = (conversation.deletesInFlight ?? []).filter((token) =>
-    isAbandonedToken({now, token, updated})
-  );
+  const abandoned = abandonedIdsOf({
+    now: conversation.now,
+    tokens: conversation.deletesInFlight ?? [],
+  });
   await releaseDeleteTokens({conversationId, deleteTokens: abandoned, historyId});
+};
+
+/** What finishing a chat's delete needs from the chat routes' options. */
+export interface ChatDeleteOptions {
+  conversationCredentials?: ConversationCredentials;
+  harness?: Harness;
+  interruptWaitMs?: number;
+}
+
+/**
+ * Everything a history delete does after its soft delete: stops what the chat still runs (on any
+ * instance), marks the conversation deleted and drops its queue, forgets the keys its requests
+ * brought to this process, and deletes the file bytes kept for it. Each step is idempotent, so a
+ * sweep can run it again for a delete whose process exited part way.
+ */
+export const finishChatDelete = async ({
+  chat,
+  conversationId,
+  historyId,
+  userId,
+}: {
+  chat: ChatDeleteOptions | undefined;
+  conversationId: mongoose.Types.ObjectId;
+  historyId: mongoose.Types.ObjectId;
+  userId: mongoose.Types.ObjectId | undefined;
+}): Promise<void> => {
+  // A turn still running stops before its chat is deleted, so it writes nothing more for a chat
+  // the user removed; nothing running is not an error here.
+  if (chat?.harness) {
+    await interruptConversation({
+      conversationId,
+      harness: chat.harness,
+      historyId,
+      reason: "chat deleted",
+      scope: "all",
+      userId,
+      waitMs: chat.interruptWaitMs,
+    });
+  }
+  // A prompt that queued while the stop ran is dropped with the chat.
+  await registerHarnessConversation().updateOne(
+    {_id: conversationId},
+    {$set: {deleted: true, queued: []}}
+  );
+  // A deleted chat's per-request key (and every key a request of it brought) goes with it.
+  if (chat) {
+    chatCredentialsOf(chat).remove(String(conversationId));
+  }
+  // So do the file bytes kept for it (a tool's file kept in pieces without file storage).
+  await dropConversationAttachmentPieces(conversationId);
+};
+
+/** When this process may next look for abandoned deletes, per set of chat routes. */
+const nextAbandonedDeleteSweepAt = new WeakMap<object, DateTime>();
+
+/** The throttle key of routes registered with no chat options. */
+const NO_CHAT_OPTIONS = {};
+
+/**
+ * Finishes the deletes another process abandoned: a conversation a delete closed whose token has
+ * outlived any delete is finished (`finishChatDelete`) when its history was soft deleted, and
+ * reopened when it was not. The token is the delete's durable record, so a delete whose process
+ * exited between its soft delete and its cleanup leaves no running chat, queue or kept file once
+ * any later delete runs this. At most once per `ABANDONED_DELETE_SWEEP_INTERVAL` per process
+ * unless `force`. Never throws; returns how many deletes it finished.
+ */
+export const finishAbandonedChatDeletes = async ({
+  chat,
+  force = false,
+}: {
+  chat: ChatDeleteOptions | undefined;
+  force?: boolean;
+}): Promise<number> => {
+  const throttleKey = chat ?? NO_CHAT_OPTIONS;
+  const nextAt = nextAbandonedDeleteSweepAt.get(throttleKey);
+  if (!force && nextAt && DateTime.now() < nextAt) {
+    return 0;
+  }
+  nextAbandonedDeleteSweepAt.set(throttleKey, DateTime.now().plus(ABANDONED_DELETE_SWEEP_INTERVAL));
+  let finished = 0;
+  try {
+    // The index narrows by this instance's clock with a margin; each candidate is then aged by
+    // the database's clock, as `reopenAfterAbandonedDeletes` ages it.
+    const candidates = await registerHarnessConversation()
+      .find({
+        deleted: {$ne: true},
+        "deletesInFlight.at": {
+          $lte: DateTime.now().minus(ABANDONED_DELETE_AGE).plus({minutes: 5}).toJSDate(),
+        },
+      })
+      .select({historyId: 1, userId: 1})
+      .limit(ABANDONED_DELETE_SWEEP_LIMIT)
+      .lean();
+    for (const candidate of candidates) {
+      const conversationId = candidate._id as mongoose.Types.ObjectId;
+      try {
+        const conversation = await readDeletesInFlight(conversationId);
+        const abandoned = conversation
+          ? abandonedIdsOf({now: conversation.now, tokens: conversation.deletesInFlight ?? []})
+          : [];
+        const historyId = candidate.historyId;
+        if (abandoned.length === 0 || !historyId) {
+          continue;
+        }
+        // A raw read: isDeletedPlugin hides a soft-deleted history from every model query.
+        const isHistoryDeleted =
+          (await GptHistory.collection.countDocuments(
+            {_id: new mongoose.Types.ObjectId(String(historyId)), deleted: true},
+            {limit: 1}
+          )) > 0;
+        if (isHistoryDeleted) {
+          await finishChatDelete({chat, conversationId, historyId, userId: candidate.userId});
+          finished += 1;
+        }
+        await releaseDeleteTokens({conversationId, deleteTokens: abandoned, historyId});
+      } catch (error: unknown) {
+        logFailureRef({
+          context: {conversationId: logToken(String(conversationId))},
+          error,
+          message: "Could not finish a chat delete another process abandoned",
+        });
+      }
+    }
+  } catch (error: unknown) {
+    logFailureRef({error, message: "Could not look for abandoned chat deletes"});
+  }
+  return finished;
 };

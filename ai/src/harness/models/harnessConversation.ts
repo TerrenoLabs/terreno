@@ -69,8 +69,20 @@ const harnessConversationSchema = new mongoose.Schema<
     deletesInFlight: {
       default: undefined,
       description:
-        "Tokens of the history deletes that closed this conversation and have not finished; a delete whose soft delete fails removes its token and reopens the conversation when no token is left",
-      type: [String],
+        "The history deletes that closed this conversation and have not finished; a delete whose soft delete fails removes its own and reopens the conversation when none is left",
+      type: [
+        new mongoose.Schema(
+          {
+            at: {
+              description: "When the delete closed the conversation, by the database's clock",
+              required: true,
+              type: Date,
+            },
+            id: {description: "The delete's own id", required: true, type: String},
+          },
+          {_id: false, strict: "throw"}
+        ),
+      ],
     },
     hasForks: {
       description:
@@ -254,6 +266,11 @@ harnessConversationSchema.index({status: 1, activeTurnTaskId: 1});
 harnessConversationSchema.index(
   {"queued.requestId": 1, status: 1},
   {partialFilterExpression: {"queued.requestId": {$exists: true}}}
+);
+// The abandoned-delete sweep finds conversations a delete closed and never finished.
+harnessConversationSchema.index(
+  {"deletesInFlight.at": 1},
+  {partialFilterExpression: {"deletesInFlight.at": {$exists: true}}}
 );
 // One subagent conversation per rt.runAgent call, however often the phase re-runs.
 harnessConversationSchema.index(

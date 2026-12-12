@@ -101,7 +101,7 @@ import {
 } from "./harnessTurnFrames";
 import {reopenAfterAbandonedDeletes} from "./historyDeletes";
 import {createKeyedModel, redactCredential} from "./keyedModel";
-import {type LogToken, logFailureRef, logToken} from "./safeLog";
+import {fileLogRef, type LogToken, logFailureRef, logToken} from "./safeLog";
 import {sanitizeBlocksText} from "./sanitizeHtml";
 import {resolveTurnSkills} from "./skills";
 
@@ -453,6 +453,37 @@ const prepareAttachments = async ({
       },
     ];
   });
+};
+
+/**
+ * Deletes the files `prepareAttachments` uploaded for a request that will not run. Best effort:
+ * a failure is logged by ref, and the file stays as an unreferenced upload.
+ */
+const discardUploads = async ({
+  attachments,
+  options,
+}: {
+  attachments: ReadonlyArray<HarnessFilePart>;
+  options: GptRouteOptions;
+}): Promise<void> => {
+  const storage = options.fileStorageService;
+  if (!storage || !("delete" in storage)) {
+    return;
+  }
+  for (const part of attachments) {
+    if (!part.gcsKey) {
+      continue;
+    }
+    try {
+      await storage.delete(part.gcsKey);
+    } catch (error: unknown) {
+      logFailureRef({
+        context: {file: fileLogRef(part.gcsKey)},
+        error,
+        message: "Could not delete an upload of a request a retry took over",
+      });
+    }
+  }
 };
 
 /**
@@ -1687,6 +1718,17 @@ const runClaimedChatTurn = async ({
   const attachments = await prepareAttachments({body, options, req, userId});
   const {conversation, historyId, isNew} = await resolveChat({body, options, userId});
   const conversationId = conversation.document._id;
+  // A request whose claim a retry took over while it prepared (its process stalled past the
+  // claim's heartbeat) stops here: the retry uploads, binds the key and starts the turn in its
+  // place, so this one leaves no key and no uploaded file behind.
+  if (claimed?.kind === "first" && !(await claimed.isHeld())) {
+    await discardUploads({attachments, options});
+    throw new APIError({
+      code: "request-taken-over",
+      status: 409,
+      title: "A retry of this request took it over",
+    });
+  }
   // The turn this request starts (now or from the queue) keeps the key it came with.
   const turnKey = apiKey ?? held.apiKey;
   if (turnKey) {

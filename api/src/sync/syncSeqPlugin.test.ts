@@ -2,9 +2,10 @@ import {beforeAll, beforeEach, describe, expect, it} from "bun:test";
 import {type Model, model, Schema} from "mongoose";
 import {createdUpdatedPlugin, type IsDeleted, isDeletedPlugin} from "../plugins";
 import {setupDb} from "../tests";
+import {executeUpdate} from "./executors";
 import {SyncCounter, SyncScopeMove} from "./models";
 import {clearSyncRegistry, registerSync} from "./registry";
-import {syncPlugin} from "./syncSeqPlugin";
+import {forceSyncSeqOnUpdate, syncPlugin} from "./syncSeqPlugin";
 import type {SyncConfig} from "./types";
 
 /**
@@ -286,6 +287,39 @@ describe("syncPlugin write-path failure and recovery branches", () => {
     await expect(TenantModel.updateOne({_id: null}, {$set: {name: "x"}}).exec()).rejects.toThrow(
       /must target a single document by _id/
     );
+  });
+
+  // ── forceSyncSeqOnUpdate: a dropped push still gets its delta in the same save ──
+  it("claims a seq for an update whose preUpdate dropped the whole body only when forced", async () => {
+    const doc = await TenantModel.create({name: "n", orgId: "org1"});
+    const createSeq = doc._syncSeq as number;
+    const user = {_id: "u1", admin: true, id: "u1"} as never;
+    const update = async (isForced: boolean): Promise<number | undefined> => {
+      await executeUpdate({
+        body: {name: "client-edit"},
+        id: String(doc._id),
+        model: TenantModel,
+        options: {
+          ...stubOptions,
+          preUpdate: (_body: unknown, request: object) => {
+            if (isForced) {
+              forceSyncSeqOnUpdate(request);
+            }
+            return {};
+          },
+        } as never,
+        req: {} as never,
+        skipPermissionChecks: true,
+        user,
+      });
+      return (await TenantModel.findById(doc._id))?._syncSeq;
+    };
+
+    expect(await update(false)).toBe(createSeq);
+    expect(await update(true)).toBe(createSeq + 1);
+    // The flag is the request's, and a later plain save of the document is a no-op again.
+    expect(await update(false)).toBe(createSeq + 1);
+    expect((await TenantModel.findById(doc._id))?.name).toBe("n");
   });
 
   // ── C1: confirm failures never fail the user's write ──────────────────────

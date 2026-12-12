@@ -1,4 +1,4 @@
-import {APIError, asyncHandler, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
+import {APIError, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
 import type express from "express";
 import type mongoose from "mongoose";
 import multer from "multer";
@@ -6,7 +6,7 @@ import multer from "multer";
 import {FileAttachment} from "../models/fileAttachment";
 import type {FileStorageService} from "../service/fileStorage";
 import {assertFileUploadsEnabled} from "../service/fileUploadsGate";
-import {uploadToStorage} from "../service/safeLog";
+import {safeHandler, uploadToStorage} from "../service/safeLog";
 import type {FileRouteOptions} from "../types";
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -119,7 +119,7 @@ export const addFileRoutes = (
         .withValidation({enabled: false})
         .build(),
     ],
-    asyncHandler(async (req: express.Request, res: express.Response) => {
+    safeHandler(async (req: express.Request, res: express.Response) => {
       await assertFileUploadsEnabled(req, options.fileUploadsEnabled);
       const storage = fileStorageService();
       const file = (req as express.Request & {file?: Express.Multer.File}).file;
@@ -164,7 +164,7 @@ export const addFileRoutes = (
         )
         .build(),
     ],
-    asyncHandler(async (req: express.Request, res: express.Response) => {
+    safeHandler(async (req: express.Request, res: express.Response) => {
       const storage = fileStorageService();
       const gcsKey = gcsKeyParam(req);
 
@@ -204,7 +204,7 @@ export const addFileRoutes = (
         )
         .build(),
     ],
-    asyncHandler(async (req: express.Request, res: express.Response) => {
+    safeHandler(async (req: express.Request, res: express.Response) => {
       const storage = fileStorageService();
       const gcsKey = gcsKeyParam(req);
       const userId = requestUserId(req);

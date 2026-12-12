@@ -7,9 +7,7 @@ import {internalRuntime} from "./internalRuntime";
 
 describe("harness errors", () => {
   it("builds an APIError whose message is the kind's stable title", () => {
-    const cause = new Error("socket hang up");
     const error = harnessError({
-      cause,
       detail: "Task 1 is already completed",
       kind: "taskTerminal",
     });
@@ -21,7 +19,8 @@ describe("harness errors", () => {
       name: "HarnessTaskTerminal",
       status: 409,
     });
-    expect(error.cause).toBe(cause);
+    // A harness error carries no cause for the framework to log or send to error tracking.
+    expect(error.cause).toBeUndefined();
     expect(error.toJSON()).toMatchObject({
       code: "harness-task-terminal",
       detail: "Task 1 is already completed",

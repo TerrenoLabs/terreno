@@ -1,10 +1,11 @@
-import {APIError, asyncHandler, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
+import {APIError, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
 import {DATASET_GRAINS} from "@terreno/blocks";
 import type express from "express";
 import mongoose from "mongoose";
 
 import {AIDataset} from "../models/aiDataset";
 import {type DatasetGrain, readDatasetRows} from "../service/aiDatasets";
+import {safeHandler} from "../service/safeLog";
 
 const DEFAULT_LIMIT = 500;
 const MAX_LIMIT = 1000;
@@ -68,7 +69,7 @@ export const addGptDatasetRoutes = (
         })
         .build(),
     ],
-    asyncHandler(async (req: express.Request, res: express.Response) => {
+    safeHandler(async (req: express.Request, res: express.Response) => {
       const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
       if (!id || !mongoose.Types.ObjectId.isValid(id)) {
         throw new APIError({status: 400, title: "Dataset id is not valid"});

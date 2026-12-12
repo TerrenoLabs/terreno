@@ -1,6 +1,6 @@
-import {APIError, asyncHandler, createOpenApiBuilder} from "@terreno/api";
+import {APIError, createOpenApiBuilder} from "@terreno/api";
 import type express from "express";
-
+import {safeHandler} from "../../service/safeLog";
 import type {LocalReviewBatchStore} from "../local/reviewBatchStore";
 import type {ObservabilityGenerateClient, ObservabilityRequestAiServiceFactory} from "../types";
 import {
@@ -38,7 +38,7 @@ export const addObservabilityReviewBatchRoutes = (
         .withResponse(200, {data: {type: "array"}})
         .build()
     ),
-    asyncHandler(async (_req, res) => {
+    safeHandler(async (_req, res) => {
       return res.json({data: await options.store.list(), more: false});
     })
   );
@@ -56,7 +56,7 @@ export const addObservabilityReviewBatchRoutes = (
         .withResponse(201, {data: {type: "object"}})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const body = req.body as {
         datasetId?: string;
         description?: string;
@@ -100,7 +100,7 @@ export const addObservabilityReviewBatchRoutes = (
         .withResponse(200, {data: {type: "object"}})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       return res.json({data: await options.store.get(req.params.id)});
     })
   );
@@ -117,7 +117,7 @@ export const addObservabilityReviewBatchRoutes = (
         .withResponse(201, {data: {type: "object"}})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const body = req.body as {evaluatorId?: string};
       if (!body.evaluatorId) {
         throw new APIError({status: 400, title: "evaluatorId is required"});

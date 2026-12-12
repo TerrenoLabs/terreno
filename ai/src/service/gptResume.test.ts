@@ -874,6 +874,43 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
       expect(JSON.stringify(errors)).not.toContain(MARKER);
     });
 
+    it("answers a fixed resume-failed 500 and a ref, never the database error, when a read before the stream opens fails", async () => {
+      const {errors, historyId, owner, turn} = await seedStoredImageTurn();
+      const conversations = registerHarnessConversation();
+      spies.push(
+        spyOn(conversations, "findOneOrNone").mockImplementation((() => {
+          throw new Error(`ownership read failed for ${MARKER}`);
+        }) as never)
+      );
+
+      const res = await owner.get(`/gpt/histories/${historyId}/stream?streamId=${turn}`);
+
+      expect(res.status).toBe(500);
+      expect(res.body.detail).toBe(RESUME_FAILED_ERROR);
+      expect(res.body.meta?.errorRef).toEqual(expect.any(String));
+      expect(JSON.stringify(res.body)).not.toContain(MARKER);
+      const logged = errors.filter(([message]) => message === "Error resuming a chat stream");
+      expect(logged[0]?.[1]).toEqual({errorName: "Error", errorRef: res.body.meta.errorRef});
+      expect(JSON.stringify(errors)).not.toContain(MARKER);
+    });
+
+    it("answers a fixed resume-failed 500 when the stream setup's own read fails", async () => {
+      const {errors, historyId, owner, turn} = await seedStoredImageTurn();
+      const events = registerHarnessEvent();
+      spies.push(
+        spyOn(events, "find").mockImplementationOnce((() => {
+          throw new Error(`turn read failed for ${MARKER}`);
+        }) as never)
+      );
+
+      const res = await owner.get(`/gpt/histories/${historyId}/stream?streamId=${turn}`);
+
+      expect(res.status).toBe(500);
+      expect(res.body.detail).toBe(RESUME_FAILED_ERROR);
+      expect(JSON.stringify(res.body)).not.toContain(MARKER);
+      expect(JSON.stringify(errors)).not.toContain(MARKER);
+    });
+
     it("sends the stored URL and done, never the storage error, when a live event signs", async () => {
       const {base, errors, historyId, owner, turn} = await seedStoredImageTurn();
 

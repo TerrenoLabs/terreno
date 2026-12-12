@@ -1,6 +1,6 @@
-import {APIError, asyncHandler, createOpenApiBuilder} from "@terreno/api";
+import {APIError, createOpenApiBuilder} from "@terreno/api";
 import type express from "express";
-
+import {safeHandler} from "../../service/safeLog";
 import {EXPERIMENT_LIST_DEFAULT_LIMIT, type LocalExperimentRunner} from "../local/experimentRunner";
 import {
   type ObservabilityRouteAccessOptions,
@@ -68,7 +68,7 @@ export const addObservabilityExperimentRoutes = (
         .withResponse(200, {})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const data = await options.runner.estimate(req.body);
       return res.json({data});
     })
@@ -89,7 +89,7 @@ export const addObservabilityExperimentRoutes = (
         .withResponse(200, {})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const listed = await options.runner.list({
         kind: parseKind(req.query.kind),
         limit: parsePositiveInt(req.query.limit, EXPERIMENT_LIST_DEFAULT_LIMIT),
@@ -118,7 +118,7 @@ export const addObservabilityExperimentRoutes = (
         .withResponse(201, {})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const data = await options.runner.create(req.body);
       return res.status(201).json({data});
     })
@@ -136,7 +136,7 @@ export const addObservabilityExperimentRoutes = (
         .withResponse(200, {})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       return res.json({data: await options.runner.get(req.params.id)});
     })
   );
@@ -153,7 +153,7 @@ export const addObservabilityExperimentRoutes = (
         .withResponse(200, {})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const body = req.body as {version?: number};
       const experiment = await options.runner.get(req.params.id);
       const version = body.version ?? experiment.versions[experiment.versions.length - 1];

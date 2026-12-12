@@ -8,7 +8,7 @@ import {
   z,
 } from "@terreno/api";
 import type express from "express";
-
+import {safeAction} from "../../service/safeLog";
 import type {HarnessConversationDocument, HarnessSubmitResult} from "../../types/harness";
 import {HARNESS_WHEN_BUSY} from "../../types/harness";
 import type {Harness} from "../harness";
@@ -86,7 +86,7 @@ export const addHarnessConversationRoutes = (
           body: submitBody,
           description:
             "Send a user message. Idle: starts a turn. Busy: queue runs it as a later turn; steer adds it to the active turn's next model request. Idempotent on requestId.",
-          handler: submit,
+          handler: safeAction(submit, "Could not submit to a harness conversation"),
           method: "POST",
           permissions: [Permissions.IsAuthenticated, ownerOnly as PermissionMethod<unknown>],
           summary: "Submit a message to a harness conversation",

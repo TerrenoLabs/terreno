@@ -1,6 +1,6 @@
-import {APIError, asyncHandler, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
+import {APIError, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
 import type express from "express";
-
+import {safeHandler} from "../../service/safeLog";
 import type {LocalReviewStore, ReviewStatus} from "../local/reviewStore";
 import {getObservabilityApp} from "../observabilityAppRegistry";
 import {
@@ -35,7 +35,7 @@ export const addObservabilityReviewRoutes = (
         .withResponse(201, {data: {type: "array"}})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const body = req.body as {evaluatorId?: string; reason?: "manual"; traceIds?: string[]};
       if (!body.evaluatorId || !body.traceIds) {
         throw new APIError({status: 400, title: "evaluatorId and traceIds are required"});
@@ -60,7 +60,7 @@ export const addObservabilityReviewRoutes = (
         .withResponse(200, {data: {type: "array"}})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const status = req.query.status as ReviewStatus | undefined;
       const batchId = typeof req.query.batchId === "string" ? req.query.batchId : undefined;
       return res.json({...(await options.store.list(status, {batchId})), more: false});
@@ -79,7 +79,7 @@ export const addObservabilityReviewRoutes = (
         .withResponse(200, {data: {type: "object"}})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       return res.json({data: await options.store.getDetail(req.params.id)});
     })
   );
@@ -96,7 +96,7 @@ export const addObservabilityReviewRoutes = (
         .withResponse(200, {data: {type: "object"}})
         .build(),
     ],
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const body = req.body as {
         action?: "assign" | "skip" | "submit";
         assigneeId?: string;

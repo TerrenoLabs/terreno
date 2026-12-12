@@ -1,5 +1,14 @@
-import {afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout} from "bun:test";
-import {z} from "@terreno/api";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+  spyOn,
+} from "bun:test";
+import {logger, z} from "@terreno/api";
 import type {LanguageModel} from "ai";
 import mongoose from "mongoose";
 
@@ -369,6 +378,34 @@ describe("A tool's model output", () => {
       expect(unhandled).toEqual([]);
     } finally {
       process.off("unhandledRejection", onUnhandled);
+    }
+  });
+});
+
+describe("A serializer failure's log line", () => {
+  it("logs a model-chosen call id only as a keyed hash, never its text", async () => {
+    const lines: unknown[][] = [];
+    const warn = spyOn(logger, "warn").mockImplementation(((...args: unknown[]) => {
+      lines.push(args);
+    }) as never);
+    try {
+      // Id-shaped, so it passes `logToken`'s pattern, but it spells content.
+      const callId = "patient-jane-doe-diagnosis-depression";
+      await replayedOutputOf(
+        olderResult(callId),
+        lookupWith(() => {
+          throw new Error("serializer failed");
+        })
+      );
+
+      const logged = lines.filter(([message]) => String(message).includes("toModelOutput"));
+      expect(logged).toHaveLength(1);
+      expect(JSON.stringify(lines)).not.toContain(callId);
+      expect((logged[0]?.[1] as {toolCallId?: string} | undefined)?.toolCallId).toMatch(
+        /^h:[0-9a-f]{12}$/
+      );
+    } finally {
+      warn.mockRestore();
     }
   });
 });

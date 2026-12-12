@@ -812,7 +812,7 @@ const cancelUnclaimedAsk = async ({
     logFailureRef({
       context: {
         historyId: logToken(history._id.toString()),
-        toolCallId: logToken(toolCallId),
+        toolCallId: clientIdToken(toolCallId),
       },
       error,
       message: "Failed to cancel an ask a failed turn left pending",
@@ -857,7 +857,7 @@ const cancelPendingAsk = async (
   if (history.pendingAsk) {
     aiLog.warn("Sent a message without cancelling an ask that other requests kept replacing", {
       historyId: logToken(history._id.toString()),
-      toolCallId: logToken(history.pendingAsk.toolCallId),
+      toolCallId: clientIdToken(history.pendingAsk.toolCallId),
     });
   }
   return {history};
@@ -1850,7 +1850,7 @@ const consumeStream = async ({
       if (askKind) {
         if (part.invalid) {
           aiLog.debug("Model sent an invalid ask; it receives the errors as a tool error", {
-            toolCallId: logToken(toolCallId),
+            toolCallId: clientIdToken(toolCallId),
             toolName: logToken(toolName),
           });
         } else {
@@ -2841,7 +2841,7 @@ const runRegisteredTurn = async ({
     if (ask && !pausedAsk) {
       aiLog.warn("Cancelled an ask because another turn's ask is already pending", {
         historyId: logToken(history._id.toString()),
-        toolCallId: logToken(ask.toolCallId),
+        toolCallId: clientIdToken(ask.toolCallId),
       });
     }
     if (pausedAsk) {

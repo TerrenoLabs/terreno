@@ -1,6 +1,7 @@
 import {createHmac, randomBytes, randomUUID} from "node:crypto";
 
-import {APIError, isAPIError, logger} from "@terreno/api";
+import {APIError, asyncHandler, isAPIError, logger} from "@terreno/api";
+import type express from "express";
 
 /** Keys `fileLogRef` per process, so a logged reference cannot be matched to a guessed key. */
 const FILE_REF_KEY = randomBytes(32);
@@ -89,6 +90,15 @@ declare const LOG_TOKEN: unique symbol;
  */
 export type LogToken = string & {readonly [LOG_TOKEN]: true};
 
+declare const CLIENT_ID_TOKEN: unique symbol;
+
+/**
+ * A `LogToken` made by `clientIdToken`: an ObjectId, a UUID or a keyed hash, never a chosen text.
+ * A log context's tool call id keys take only this (`SafeLogContext`), since a provider's model
+ * picks the call id and an id-shaped one can still spell content.
+ */
+export type ClientIdLogToken = LogToken & {readonly [CLIENT_ID_TOKEN]: true};
+
 /** An id-shaped token: no spaces, no free text, at most 128 characters. */
 const LOG_TOKEN_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:@/+-]{0,127}$/;
 
@@ -125,14 +135,14 @@ const STRICT_CLIENT_ID_PATTERN =
  * patient's name or a diagnosis. The same id gives the same hash within one process, so a run of
  * log lines still correlates. `logToken` stays for ids the server, a provider or the code mints.
  */
-export const clientIdToken = (value: string | null | undefined): LogToken | undefined => {
+export const clientIdToken = (value: string | null | undefined): ClientIdLogToken | undefined => {
   if (value === null || value === undefined) {
     return undefined;
   }
   if (STRICT_CLIENT_ID_PATTERN.test(value)) {
-    return value as LogToken;
+    return value as ClientIdLogToken;
   }
-  return `h:${createHmac("sha256", CLIENT_ID_KEY).update(value).digest("hex").slice(0, 12)}` as LogToken;
+  return `h:${createHmac("sha256", CLIENT_ID_KEY).update(value).digest("hex").slice(0, 12)}` as ClientIdLogToken;
 };
 
 /** Model ids the server configured (agents, fallbacks, an `AIService`), which logs name as is. */
@@ -199,6 +209,12 @@ type ContentLogKey =
   | "urlPrefix";
 
 /**
+ * Keys that name a tool call id. A model call's provider (or a client answering an ask) picks the
+ * id, so it is logged only through `clientIdToken` (`ClientIdLogToken`), never `logToken`.
+ */
+type CallIdLogKey = "callId" | `${string}CallId`;
+
+/**
  * A log context as written: its keys are literal (an object with computed keys, such as one built
  * from a client's field names, has an index signature and is refused), none is a content key, and
  * each value is a count, a flag, a `logToken` or a string literal from the code. A plain `string`
@@ -209,11 +225,15 @@ export type SafeLogContext<C> = string extends keyof C
   : {
       [K in keyof C]: K extends ContentLogKey
         ? never
-        : [C[K]] extends [string | SafeLogValue]
-          ? string extends C[K]
-            ? never
-            : C[K]
-          : never;
+        : K extends CallIdLogKey
+          ? [C[K]] extends [ClientIdLogToken | undefined]
+            ? C[K]
+            : never
+          : [C[K]] extends [string | SafeLogValue]
+            ? string extends C[K]
+              ? never
+              : C[K]
+            : never;
     };
 
 const logAt =
@@ -344,12 +364,18 @@ export const PROMPT_FAILED_ERROR = "prompt-failed";
  */
 export const publicChatFailure = <C extends object = Record<never, never>>({
   context,
+  detail = PROMPT_FAILED_ERROR,
   error,
   message,
+  title = "The chat request failed",
 }: {
   context?: C & SafeLogContext<C>;
+  /** The fixed code a failure that is not an `APIError` answers with. */
+  detail?: string;
   error: unknown;
   message: string;
+  /** The fixed title a failure that is not an `APIError` answers with. */
+  title?: string;
 }): APIError => {
   if (isAPIError(error) && error.cause === undefined) {
     return error;
@@ -371,12 +397,37 @@ export const publicChatFailure = <C extends object = Record<never, never>>({
     });
   }
   return new APIError({
-    detail: PROMPT_FAILED_ERROR,
+    detail,
     meta: {errorRef},
     status: 500,
-    title: "The chat request failed",
+    title,
   });
 };
+
+/** The fixed code a route failure that is not an `APIError` answers with. */
+export const REQUEST_FAILED_ERROR = "request-failed";
+
+/**
+ * `asyncHandler` for every route in `@terreno/ai` (lint bans `@terreno/api`'s own here): whatever
+ * the handler throws, including a database read before it answers, reaches the framework's error
+ * middleware and error tracking only as `publicChatFailure` makes it, with no cause and no failure
+ * text, logged here by an opaque ref.
+ */
+export const safeHandler = (
+  handler: Parameters<typeof asyncHandler>[0],
+  {
+    detail = REQUEST_FAILED_ERROR,
+    message = "A route failed",
+    title = "The request failed",
+  }: {detail?: string; message?: string; title?: string} = {}
+): ReturnType<typeof asyncHandler> =>
+  asyncHandler(async (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    try {
+      return await handler(req, res, next);
+    } catch (error: unknown) {
+      throw publicChatFailure({detail, error, message, title});
+    }
+  });
 
 /** The fixed error a resumed stream sends for a failure it cannot describe safely. */
 export const RESUME_FAILED_ERROR = "resume-failed";
@@ -414,3 +465,25 @@ export const uploadToStorage = async <T, C extends object = Record<never, never>
     });
   }
 };
+
+/**
+ * A `modelRouter` action handler for `@terreno/ai` (an action has no `asyncHandler` of its own):
+ * whatever it throws reaches the framework only as `publicChatFailure` makes it.
+ */
+export const safeAction =
+  <A extends unknown[], R>(
+    handler: (...args: A) => Promise<R> | R,
+    message = "A route action failed"
+  ): ((...args: A) => Promise<R>) =>
+  async (...args: A): Promise<R> => {
+    try {
+      return await handler(...args);
+    } catch (error: unknown) {
+      throw publicChatFailure({
+        detail: REQUEST_FAILED_ERROR,
+        error,
+        message,
+        title: "The request failed",
+      });
+    }
+  };

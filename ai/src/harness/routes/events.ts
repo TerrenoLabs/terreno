@@ -1,6 +1,5 @@
 import {
   APIError,
-  asyncHandler,
   authenticateMiddleware,
   ForbiddenError,
   NotFoundError,
@@ -9,7 +8,7 @@ import {
 import type express from "express";
 import {Duration, type DurationLike} from "luxon";
 import mongoose from "mongoose";
-import {logFailureRef} from "../../service/safeLog";
+import {logFailureRef, safeHandler} from "../../service/safeLog";
 
 import type {HarnessEventDocument} from "../../types/harness";
 import {harnessError} from "../errors";
@@ -237,7 +236,7 @@ export const addHarnessEventRoutes = (
   router.get(`${basePath}/conversations/:id/events`, [
     trackConnection,
     authenticateMiddleware(),
-    asyncHandler(async (req: express.Request, res: express.Response) => {
+    safeHandler(async (req: express.Request, res: express.Response) => {
       const conversation = await loadOr404(
         (id) => registerHarnessConversation().findOneOrNone({_id: id}),
         req.params.id as string | undefined,
@@ -260,7 +259,7 @@ export const addHarnessEventRoutes = (
   router.get(`${basePath}/tasks/:id/events`, [
     trackConnection,
     authenticateMiddleware(),
-    asyncHandler(async (req: express.Request, res: express.Response) => {
+    safeHandler(async (req: express.Request, res: express.Response) => {
       const task = await loadOr404(
         (id) => registerHarnessTask().findOneOrNone({_id: id}),
         req.params.id as string | undefined,

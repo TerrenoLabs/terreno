@@ -143,15 +143,13 @@ export type HarnessErrorKindName = keyof typeof HARNESS_ERRORS;
 
 /** Build an `APIError` of one harness kind; `detail` is a self-contained sentence. */
 export const harnessError = ({
-  cause,
   detail,
   kind,
 }: {
-  cause?: unknown;
   detail: string;
   kind: HarnessErrorKindName;
 }): APIError => {
-  return new APIError({...HARNESS_ERRORS[kind], cause, detail});
+  return new APIError({...HARNESS_ERRORS[kind], detail});
 };
 
 /**

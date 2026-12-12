@@ -1,6 +1,5 @@
 import {
   APIError,
-  asyncHandler,
   authenticateMiddleware,
   createOpenApiBuilder,
   isAPIError,
@@ -39,6 +38,7 @@ import {
   logToken,
   PROMPT_FAILED_ERROR,
   RESUME_FAILED_ERROR,
+  safeHandler,
   trustModelIdsForLogs,
 } from "../service/safeLog";
 import {isTurnRunning} from "../service/turnInterrupts";
@@ -132,6 +132,13 @@ const chatPromptBodyOf = (raw: unknown): Record<string, unknown> => {
     body.historyId = body.historyId.toLowerCase();
   }
   return body;
+};
+
+/** How a resume that fails before its stream opens answers: the stream's own fixed code. */
+const RESUME_ROUTE_FAILURE = {
+  detail: RESUME_FAILED_ERROR,
+  message: "Error resuming a chat stream",
+  title: "The chat stream could not be resumed",
 };
 
 export const addGptRoutes = (router: express.Router, options: GptRouteOptions): void => {
@@ -492,7 +499,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         .withResponse(200, {data: {type: "string"}})
         .build(),
     ],
-    asyncHandler(async (req: express.Request, res: express.Response) => {
+    safeHandler(async (req: express.Request, res: express.Response) => {
       const {id} = req.params;
       const userId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
       const requestedStreamId =
@@ -541,7 +548,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
       }
       await streamLegacyReply({history, req, requestedStreamId, res, startOffset: offset});
       res.end();
-    })
+    }, RESUME_ROUTE_FAILURE)
   );
 
   router.patch(
@@ -569,7 +576,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         .withResponse(200, {data: {type: "object"}})
         .build(),
     ],
-    asyncHandler(async (req: express.Request, res: express.Response) => {
+    safeHandler(async (req: express.Request, res: express.Response) => {
       const {id} = req.params;
       const {comment, promptIndex, rating} = req.body;
       const userId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
@@ -649,7 +656,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         .withResponse(200, {data: {type: "string"}})
         .build(),
     ],
-    asyncHandler(async (req: express.Request, res: express.Response) => {
+    safeHandler(async (req: express.Request, res: express.Response) => {
       const {text} = req.body;
       const userId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
       const hasPromptReference =
@@ -695,7 +702,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         })
         .build(),
     ],
-    asyncHandler(async (req: express.Request, res: express.Response) => {
+    safeHandler(async (req: express.Request, res: express.Response) => {
       const tools: Array<{name: string; description: string; source: string}> = [];
       // The tools a chat on this route would offer, by the rule both engines use.
       const eligibility = {

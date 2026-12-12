@@ -1,6 +1,6 @@
-import {APIError, asyncHandler, createOpenApiBuilder} from "@terreno/api";
+import {APIError, createOpenApiBuilder} from "@terreno/api";
 import type express from "express";
-
+import {safeHandler} from "../../service/safeLog";
 import {EVALUATOR_TEMPLATES} from "../evaluatorTemplates";
 import type {EvaluatorWriteInput, LocalEvaluatorStore} from "../local/evaluatorStore";
 import {
@@ -82,7 +82,7 @@ export const addObservabilityEvaluatorRoutes = (
         .withResponse(200, {data: {type: "array"}})
         .build()
     ),
-    asyncHandler(async (_req, res) => {
+    safeHandler(async (_req, res) => {
       return res.json({data: EVALUATOR_TEMPLATES});
     })
   );
@@ -99,7 +99,7 @@ export const addObservabilityEvaluatorRoutes = (
         .withResponse(201, {data: {type: "object"}})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const data = await options.store.installTemplate(req.params.name);
       return res.status(201).json({data});
     })
@@ -116,7 +116,7 @@ export const addObservabilityEvaluatorRoutes = (
         .withResponse(200, {data: {type: "array"}})
         .build()
     ),
-    asyncHandler(async (_req, res) => {
+    safeHandler(async (_req, res) => {
       return res.json({data: await options.store.list()});
     })
   );
@@ -132,7 +132,7 @@ export const addObservabilityEvaluatorRoutes = (
         .withResponse(201, {data: {type: "object"}})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const input = writeFromBody(
         req.body as Record<string, unknown>,
         "create"
@@ -161,7 +161,7 @@ export const addObservabilityEvaluatorRoutes = (
         .withResponse(200, {data: {type: "object"}})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       return res.json({data: await options.store.get(req.params.id)});
     })
   );
@@ -178,7 +178,7 @@ export const addObservabilityEvaluatorRoutes = (
         .withResponse(200, {data: {type: "object"}})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const data = await options.store.update(
         req.params.id,
         writeFromBody(req.body as Record<string, unknown>, "update")
@@ -199,7 +199,7 @@ export const addObservabilityEvaluatorRoutes = (
         .withResponse(204, {})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       await options.store.remove(req.params.id);
       return res.status(204).end();
     })

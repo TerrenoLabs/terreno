@@ -1,6 +1,7 @@
-import {asyncHandler, createOpenApiBuilder} from "@terreno/api";
+import {createOpenApiBuilder} from "@terreno/api";
 import type express from "express";
 import type mongoose from "mongoose";
+import {safeHandler} from "../../service/safeLog";
 import {runTestMultiStageWorkflow} from "../testMultiStageWorkflow";
 import type {
   ObservabilityGenerateClient,
@@ -71,7 +72,7 @@ export const addObservabilityTestMultiStageRoutes = (
         .withResponse(503, {title: {type: "string"}})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const aiService = resolveRequestAiService({
         aiService: options.aiService,
         req,

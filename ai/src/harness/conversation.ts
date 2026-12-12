@@ -972,7 +972,8 @@ export class HarnessConversationHandle {
     const settled = await this.findSubmission(requestId);
     if (!settled) {
       throw harnessError({
-        detail: `Conversation ${this.id}: could not record submission ${requestId}`,
+        // The request id is the client's own `x-request-id`: it stays out of the error's text.
+        detail: `Conversation ${this.id}: could not record a submission`,
         kind: "internal",
       });
     }

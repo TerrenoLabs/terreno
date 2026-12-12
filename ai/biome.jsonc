@@ -33,8 +33,8 @@
                   "@sentry/bun": "Report failures with logFailureRef from service/safeLog.ts; error tracking gets fixed text and an opaque ref only.",
                   "@sentry/node": "Report failures with logFailureRef from service/safeLog.ts; error tracking gets fixed text and an opaque ref only.",
                   "@terreno/api": {
-                    "importNames": ["logAndCaptureAPIError", "logger"],
-                    "message": "Log through aiLog or logFailureRef from service/safeLog.ts, which accept no error or content (D72); hand the framework errors through publicChatFailure."
+                    "importNames": ["asyncHandler", "logAndCaptureAPIError", "logger"],
+                    "message": "Log through aiLog or logFailureRef from service/safeLog.ts, which accept no error or content (D72); hand the framework errors through publicChatFailure, and wrap routes in safeHandler."
                   }
                 }
               }
@@ -59,7 +59,7 @@
       // An error handed to `@terreno/api` (its log, its error tracking) carries no cause and no
       // error text in its detail. safeLog.ts builds the one cause-free translation.
       "includes": ["src/**/*.ts", "!src/service/safeLog.ts", "!src/**/*.test.ts", "!src/tests/**"],
-      "plugins": ["./biome/error-content.grit"]
+      "plugins": ["./biome/error-content.grit", "./biome/error-cause-shorthand.grit"]
     }
   ],
   "root": true

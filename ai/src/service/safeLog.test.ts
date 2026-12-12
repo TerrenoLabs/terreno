@@ -12,6 +12,9 @@ import {
   logToken,
   modelLogToken,
   publicChatFailure,
+  REQUEST_FAILED_ERROR,
+  safeAction,
+  safeHandler,
   trustModelIdsForLogs,
 } from "./safeLog";
 
@@ -188,6 +191,36 @@ describe("modelLogToken", () => {
     } finally {
       consoled.mockRestore();
       warned.mockRestore();
+    }
+  });
+
+  it("hands a route's or an action's failure on with no cause and no text", async () => {
+    const logged = spyOn(logger, "error").mockImplementation((() => undefined) as never);
+    try {
+      const failing = async (): Promise<never> => {
+        throw new Error(`database quoted ${ID_SHAPED_PHI}`);
+      };
+      const forwarded: unknown[] = [];
+      await safeHandler(failing)({} as never, {} as never, (error: unknown) => {
+        forwarded.push(error);
+      });
+      let thrown: unknown;
+      try {
+        await safeAction(failing)();
+      } catch (error: unknown) {
+        thrown = error;
+      }
+      for (const error of [forwarded[0], thrown] as APIError[]) {
+        expect([error.cause, error.status, error.detail]).toEqual([
+          undefined,
+          500,
+          REQUEST_FAILED_ERROR,
+        ]);
+      }
+      expect(await safeAction(async (value: number) => value + 1)(1)).toBe(2);
+      expect(JSON.stringify([logged.mock.calls, forwarded, thrown])).not.toContain(ID_SHAPED_PHI);
+    } finally {
+      logged.mockRestore();
     }
   });
 

@@ -1,5 +1,6 @@
-import {APIError, asyncHandler, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
+import {APIError, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
 import type express from "express";
+import {safeHandler} from "../../service/safeLog";
 import {FEEDBACK_SIGNALS, recordTraceFeedback, type TraceFeedbackInput} from "../feedback";
 import {
   DEFAULT_TRACE_LIST_SORT,
@@ -189,7 +190,7 @@ export const addObservabilityTraceRoutes = (
         .withResponse(200, {data: {type: "array"}})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const prompt = parsePrompt(req.query.prompt);
       const listed = await options.store.list({
         flaggedForDataset: parseBoolean(req.query.flaggedForDataset),
@@ -236,7 +237,7 @@ export const addObservabilityTraceRoutes = (
         .withResponse(200, {data: {type: "object"}})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const data = await options.store.getDetail(req.params.id);
       return res.json({data});
     })
@@ -283,7 +284,7 @@ export const addObservabilityTraceRoutes = (
         },
       })
       .build(),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const user = req.user as {_id?: unknown; admin?: boolean} | undefined;
       const data = await recordTraceFeedback({
         input: req.body as TraceFeedbackInput,
@@ -306,7 +307,7 @@ export const addObservabilityTraceRoutes = (
         .withResponse(201, {data: {type: "object"}})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       await options.store.getDetail(req.params.id);
       const body = req.body as Partial<ScoreRecord>;
       if (!body.name || body.value === undefined || !body.dataType || !body.source) {

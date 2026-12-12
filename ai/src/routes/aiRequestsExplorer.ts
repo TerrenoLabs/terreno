@@ -1,8 +1,9 @@
-import {APIError, asyncHandler, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
+import {APIError, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
 import type express from "express";
 import {DateTime} from "luxon";
 
 import {AIRequest} from "../models/aiRequest";
+import {safeHandler} from "../service/safeLog";
 import type {AiRequestsExplorerRouteOptions} from "../types";
 
 const parseRequestTypes = (raw: unknown): string[] => {
@@ -44,7 +45,7 @@ export const addAiRequestsExplorerRoutes = (
         })
         .build(),
     ],
-    asyncHandler(async (req: express.Request, res: express.Response) => {
+    safeHandler(async (req: express.Request, res: express.Response) => {
       const user = req.user as {admin?: boolean} | undefined;
       if (!user?.admin) {
         return res.status(403).json({error: "Admin access required"});

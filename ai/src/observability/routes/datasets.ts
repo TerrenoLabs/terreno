@@ -1,7 +1,7 @@
-import {APIError, asyncHandler, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
+import {APIError, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
 import type expressTypes from "express";
 import express from "express";
-
+import {safeHandler} from "../../service/safeLog";
 import {type LocalDatasetStore, throwOnDatasetImportErrors} from "../local/datasetStore";
 import {
   type ObservabilityRouteAccessOptions,
@@ -35,7 +35,7 @@ export const addObservabilityDatasetRoutes = (
         .withResponse(200, {})
         .build()
     ),
-    asyncHandler(async (_req, res) => {
+    safeHandler(async (_req, res) => {
       return res.json({data: await options.store.list()});
     })
   );
@@ -51,7 +51,7 @@ export const addObservabilityDatasetRoutes = (
         .withResponse(201, {})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const data = await options.store.create(req.body);
       return res.status(201).json({data});
     })
@@ -69,7 +69,7 @@ export const addObservabilityDatasetRoutes = (
         .withResponse(200, {})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       return res.json({data: await options.store.get(req.params.id)});
     })
   );
@@ -86,7 +86,7 @@ export const addObservabilityDatasetRoutes = (
         .withResponse(200, {})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       return res.json({data: await options.store.update(req.params.id, req.body)});
     })
   );
@@ -103,7 +103,7 @@ export const addObservabilityDatasetRoutes = (
         .withResponse(204, {})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       await options.store.remove(req.params.id);
       return res.status(204).end();
     })
@@ -121,7 +121,7 @@ export const addObservabilityDatasetRoutes = (
         .withResponse(200, {})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       return res.json({data: await options.store.listItems(req.params.id)});
     })
   );
@@ -138,7 +138,7 @@ export const addObservabilityDatasetRoutes = (
         .withResponse(201, {})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const data = await options.store.createItem(req.params.id, req.body);
       return res.status(201).json({data});
     })
@@ -157,7 +157,7 @@ export const addObservabilityDatasetRoutes = (
         .withResponse(200, {})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const data = await options.store.updateItem(req.params.id, req.params.itemId, req.body);
       return res.json({data});
     })
@@ -176,7 +176,7 @@ export const addObservabilityDatasetRoutes = (
         .withResponse(204, {})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       await options.store.removeItem(req.params.id, req.params.itemId);
       return res.status(204).end();
     })
@@ -198,7 +198,7 @@ export const addObservabilityDatasetRoutes = (
         .withResponse(200, {})
         .build(),
     ],
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const contentType = req.headers["content-type"] ?? "";
       if (contentType.includes("text/csv")) {
         const content = typeof req.body === "string" ? req.body : String(req.body ?? "");
@@ -233,7 +233,7 @@ export const addObservabilityDatasetRoutes = (
         .withResponse(201, {})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const body = req.body as {datasetId?: string; traceId?: string; traceIds?: string[]};
       if (!body.datasetId) {
         throw new APIError({status: 400, title: "datasetId is required"});

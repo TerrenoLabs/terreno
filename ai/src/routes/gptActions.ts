@@ -1,11 +1,11 @@
-import {APIError, asyncHandler, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
+import {APIError, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
 import {type BlocksDocument, validateBlocks} from "@terreno/blocks";
 import type express from "express";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
 import {AIRequest} from "../models/aiRequest";
 import {GptHistory} from "../models/gptHistory";
-import {logFailureRef} from "../service/safeLog";
+import {logFailureRef, safeHandler} from "../service/safeLog";
 import type {GptRouteOptions, HostActionResult} from "../types";
 
 /**
@@ -144,7 +144,7 @@ export const addGptActionRoutes = (router: express.Router, options: GptRouteOpti
         })
         .build(),
     ],
-    asyncHandler(async (req: express.Request, res: express.Response) => {
+    safeHandler(async (req: express.Request, res: express.Response) => {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const {blockId, elementId, historyId, messageId, name, payload} = body;
       if (

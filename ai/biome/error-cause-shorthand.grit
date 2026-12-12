@@ -1,0 +1,14 @@
+engine biome(1.0)
+language js(typescript)
+
+// The shorthand form of error-content.grit's `cause:` rule: `new APIError({cause, ...})` hands the
+// framework the cause as surely as `cause: error` does.
+JsShorthandPropertyObjectMember(name = $name) as $member where {
+    $name <: `cause`,
+    $member <: within or { `new $class($...)`, `harnessError($...)` },
+    register_diagnostic(
+        span = $member,
+        message = "An error built here carries no cause: log the failure with logFailureRef and hand on fixed text (publicChatFailure).",
+        severity = "error"
+    )
+}

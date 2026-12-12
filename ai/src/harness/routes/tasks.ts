@@ -11,6 +11,7 @@ import type express from "express";
 /** OpenAPI tag shared with the task read query, so mutations refresh that cache. */
 const TASK_OPENAPI_TAG = "harnesstasks";
 
+import {safeAction} from "../../service/safeLog";
 import type {HarnessTaskDocument} from "../../types/harness";
 import {
   HARNESS_RESOLVE_ACTIONS,
@@ -200,7 +201,7 @@ export const addHarnessTaskRoutes = (
           body: abortBody,
           description:
             "Abort the task and every task it owns, deepest first; each runs its abort handler.",
-          handler: abort,
+          handler: safeAction(abort, "Could not abort a harness task"),
           method: "POST",
           permissions: [Permissions.IsAuthenticated, ownerOrAdmin as PermissionMethod<unknown>],
           summary: "Abort a harness task",
@@ -210,7 +211,7 @@ export const addHarnessTaskRoutes = (
           body: resolveBody,
           description:
             "Decide an interrupted task: retry its phase, abort it, or complete it with a result.",
-          handler: resolveInterrupted,
+          handler: safeAction(resolveInterrupted, "Could not resolve an interrupted harness task"),
           method: "POST",
           permissions: [Permissions.IsAuthenticated, adminOnly as PermissionMethod<unknown>],
           summary: "Resolve an interrupted harness task",

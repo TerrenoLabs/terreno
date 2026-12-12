@@ -1,5 +1,5 @@
 import type {ToolResultPart} from "ai";
-import {aiLog, logToken} from "../service/safeLog";
+import {aiLog, clientIdToken, logToken} from "../service/safeLog";
 import type {AnyHarnessToolDefinition, HarnessToolResultPart} from "../types/harness";
 
 type ModelOutput = ToolResultPart["output"];
@@ -18,7 +18,7 @@ interface ToolCallRef {
 /** Logs a serializer failure by tool and call only: its message can quote the result. */
 const logSerializerFailure = (tool: AnyHarnessToolDefinition, call: ToolCallRef): void => {
   aiLog.warn("A tool's toModelOutput failed, so the model gets a fixed text", {
-    toolCallId: logToken(call.toolCallId),
+    toolCallId: clientIdToken(call.toolCallId),
     toolName: logToken(tool.name),
   });
 };

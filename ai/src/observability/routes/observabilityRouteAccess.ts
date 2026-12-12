@@ -1,13 +1,13 @@
 import {
   ADMIN_PAGE_ACTION,
   type AnyTerrenoAccess,
-  asyncHandler,
   authenticateMiddleware,
   ForbiddenError,
   Permissions,
   UnauthorizedError,
 } from "@terreno/api";
 import type {NextFunction, Request, RequestHandler, Response} from "express";
+import {safeHandler} from "../../service/safeLog";
 
 export interface ObservabilityRoutePermission {
   action: string;
@@ -75,7 +75,7 @@ export const observabilityAccessMiddleware = (
   accessControl?: AnyTerrenoAccess,
   permission?: ObservabilityRoutePermission
 ): RequestHandler =>
-  asyncHandler(async (req: Request, _res: Response, next: NextFunction) => {
+  safeHandler(async (req: Request, _res: Response, next: NextFunction) => {
     await assertObservabilityRouteAccess(req, accessControl, permission);
     next();
   });
@@ -95,7 +95,7 @@ export const observabilityRouteMiddleware = (
 export const observabilityReviewMutationMiddleware = (
   accessControl?: AnyTerrenoAccess
 ): RequestHandler =>
-  asyncHandler(async (req: Request, _res: Response, next: NextFunction) => {
+  safeHandler(async (req: Request, _res: Response, next: NextFunction) => {
     const body = req.body as {action?: string};
     const permission: ObservabilityRoutePermission =
       body.action === "assign"

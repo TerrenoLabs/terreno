@@ -1,8 +1,9 @@
-import {APIError, asyncHandler, createOpenApiBuilder} from "@terreno/api";
+import {APIError, createOpenApiBuilder} from "@terreno/api";
 import type express from "express";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
 import {AIRequest} from "../../models/aiRequest";
+import {safeHandler} from "../../service/safeLog";
 import type {
   LocalPromptStore,
   PlaygroundGenerator,
@@ -112,7 +113,7 @@ export const addObservabilityPromptRoutes = (
         .withResponse(200, {data: {type: "array"}})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const include = typeof req.query.include === "string" ? req.query.include : undefined;
       const data = await options.store.list({
         folder: typeof req.query.folder === "string" ? req.query.folder : undefined,
@@ -139,7 +140,7 @@ export const addObservabilityPromptRoutes = (
         .withResponse(201, {data: {type: "object"}})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const body = req.body as Record<string, unknown>;
       const created = await options.store.create({
         ...versionFieldsFromBody(body),
@@ -165,7 +166,7 @@ export const addObservabilityPromptRoutes = (
         .withResponse(200, {data: {type: "object"}})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const promptVersion = parsePromptVersionQuery(req.query.promptVersion);
       const data = await options.store.getDetail(req.params.name, {promptVersion});
       return res.json({data});
@@ -184,7 +185,7 @@ export const addObservabilityPromptRoutes = (
         .withResponse(201, {data: {type: "object"}})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const created = await options.store.createVersion(
         req.params.name,
         versionFieldsFromBody(req.body as Record<string, unknown>)
@@ -209,7 +210,7 @@ export const addObservabilityPromptRoutes = (
         .withResponse(200, {data: {type: "object"}})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const body = req.body as {label?: string; version?: number};
       if (!body.label || body.version === undefined) {
         throw new APIError({status: 400, title: "label and version are required"});
@@ -234,7 +235,7 @@ export const addObservabilityPromptRoutes = (
         .withResponse(200, {data: {type: "object"}})
         .build()
     ),
-    asyncHandler(async (req, res) => {
+    safeHandler(async (req, res) => {
       const body = req.body as {
         modelId?: string;
         userPrompt?: string;

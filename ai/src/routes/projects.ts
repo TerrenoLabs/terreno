@@ -1,6 +1,5 @@
 import {
   APIError,
-  asyncHandler,
   authenticateMiddleware,
   createOpenApiBuilder,
   modelRouter,
@@ -10,6 +9,7 @@ import type express from "express";
 import type mongoose from "mongoose";
 
 import {getProjectModel} from "../models/project";
+import {safeHandler} from "../service/safeLog";
 import type {ProjectDocument} from "../types";
 
 export const addProjectRoutes = (
@@ -32,7 +32,7 @@ export const addProjectRoutes = (
         .withResponse(200, {data: {type: "object"}})
         .build(),
     ],
-    asyncHandler(async (req: express.Request, res: express.Response) => {
+    safeHandler(async (req: express.Request, res: express.Response) => {
       const {id} = req.params;
       const {text, category} = req.body;
       const userId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
@@ -69,7 +69,7 @@ export const addProjectRoutes = (
         .withResponse(200, {data: {type: "object"}})
         .build(),
     ],
-    asyncHandler(async (req: express.Request, res: express.Response) => {
+    safeHandler(async (req: express.Request, res: express.Response) => {
       const {id, memoryId} = req.params;
       const userId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
 

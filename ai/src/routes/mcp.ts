@@ -1,6 +1,6 @@
-import {APIError, asyncHandler, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
+import {APIError, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
 import type express from "express";
-
+import {safeHandler} from "../service/safeLog";
 import type {McpRouteOptions} from "../types";
 
 export const addMcpRoutes = (router: express.Router, options: McpRouteOptions): void => {
@@ -19,7 +19,7 @@ export const addMcpRoutes = (router: express.Router, options: McpRouteOptions): 
         })
         .build(),
     ],
-    asyncHandler(async (req: express.Request, res: express.Response) => {
+    safeHandler(async (req: express.Request, res: express.Response) => {
       const user = req.user as {admin?: boolean} | undefined;
       if (!user?.admin) {
         throw new APIError({status: 403, title: "Admin access required"});
@@ -40,7 +40,7 @@ export const addMcpRoutes = (router: express.Router, options: McpRouteOptions): 
         .withResponse(200, {tools: {items: {type: "object"}, type: "array"}})
         .build(),
     ],
-    asyncHandler(async (_req: express.Request, res: express.Response) => {
+    safeHandler(async (_req: express.Request, res: express.Response) => {
       const tools = await mcpService.getTools();
       const toolList = Object.entries(tools).map(([name, tool]) => {
         const t = tool as {description?: string; parameters?: unknown};
@@ -61,7 +61,7 @@ export const addMcpRoutes = (router: express.Router, options: McpRouteOptions): 
         .withResponse(200, {connected: {type: "boolean"}, name: {type: "string"}})
         .build(),
     ],
-    asyncHandler(async (req: express.Request, res: express.Response) => {
+    safeHandler(async (req: express.Request, res: express.Response) => {
       const user = req.user as {admin?: boolean} | undefined;
       if (!user?.admin) {
         throw new APIError({status: 403, title: "Admin access required"});

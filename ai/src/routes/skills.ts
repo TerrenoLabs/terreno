@@ -18,7 +18,7 @@ import {
   type OwnedObjectStorageSource,
   resolveOwnedObjectStorage,
 } from "../service/fileStorage";
-import {fileLogRef, logFailureRef, uploadToStorage} from "../service/safeLog";
+import {fileLogRef, logFailureRef, safeAction, uploadToStorage} from "../service/safeLog";
 import {parseSkillPackage} from "../service/skillPackage";
 import type {GptSkillDocument, GptSkillFile} from "../types/skills";
 
@@ -240,8 +240,11 @@ export const addSkillRoutes = (router: express.Router, options?: SkillRouteOptio
         upload: {
           description:
             "Multipart `file` (a SKILL.md or .zip skill package, at most 10 MB) and optional `scope`.",
-          handler: ({req, res}) =>
-            uploadSkill({fileStorageService: options?.fileStorageService, req, res}),
+          handler: safeAction(
+            ({req, res}) =>
+              uploadSkill({fileStorageService: options?.fileStorageService, req, res}),
+            "Could not upload a skill"
+          ),
           method: "POST",
           permissions: [Permissions.IsAuthenticated],
           response: uploadedSkillSchema,

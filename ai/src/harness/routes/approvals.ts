@@ -7,7 +7,7 @@ import {
   z,
 } from "@terreno/api";
 import type express from "express";
-
+import {safeAction} from "../../service/safeLog";
 import type {HarnessApprovalDocument} from "../../types/harness";
 import {HARNESS_APPROVAL_STATUSES} from "../../types/harness";
 import {harnessError} from "../errors";
@@ -69,7 +69,7 @@ export const addHarnessApprovalRoutes = (
         approve: {
           body: approveBody,
           description: "Approve a pending approval; wakes the task waiting on it.",
-          handler: decide(true),
+          handler: safeAction(decide(true), "Could not approve a harness approval"),
           method: "POST",
           permissions: [Permissions.IsAuthenticated, canApprove as PermissionMethod<unknown>],
           summary: "Approve a harness approval",
@@ -78,7 +78,7 @@ export const addHarnessApprovalRoutes = (
         reject: {
           body: rejectBody,
           description: "Reject a pending approval with a reason; wakes the task waiting on it.",
-          handler: decide(false),
+          handler: safeAction(decide(false), "Could not reject a harness approval"),
           method: "POST",
           permissions: [Permissions.IsAuthenticated, canApprove as PermissionMethod<unknown>],
           summary: "Reject a harness approval",

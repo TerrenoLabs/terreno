@@ -83,6 +83,27 @@ describe("reopenAfterAbandonedDeletes", () => {
   });
 });
 
+describe("reopenAfterAbandonedDeletes with tokens from earlier builds", () => {
+  beforeEach(async () => {
+    await registerHarnessConversation().collection.deleteMany({});
+  });
+
+  it("releases a bare string token and an id-less one, so the chat does not stay closed", async () => {
+    const conversationId = await closedConversation({
+      tokens: ["legacy-token", {at: DateTime.now().minus({hours: 1}).toJSDate()}] as never,
+    });
+    expect(await reopen(conversationId)).toEqual({closed: false, deletesInFlight: []});
+  });
+
+  it("drops malformed tokens but keeps the chat closed while a recent delete holds its token", async () => {
+    const fresh = tokenOf(1);
+    const conversationId = await closedConversation({
+      tokens: ["legacy-token", fresh] as never,
+    });
+    expect(await reopen(conversationId)).toEqual({closed: true, deletesInFlight: [fresh]});
+  });
+});
+
 describe("closeForDelete", () => {
   beforeEach(async () => {
     await registerHarnessConversation().collection.deleteMany({});

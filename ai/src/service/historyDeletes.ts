@@ -39,7 +39,7 @@ interface DeleteInFlight {
  * malformed and counts as abandoned, so it can never hold a chat closed for good.
  */
 const isAbandonedToken = ({now, token}: {now: DateTime; token: DeleteInFlight}): boolean => {
-  if (!token.at) {
+  if (isMalformedToken(token) || !token.at) {
     return true;
   }
   return now.diff(DateTime.fromJSDate(token.at)) > ABANDONED_DELETE_AGE;
@@ -89,13 +89,16 @@ export const closeForDelete = async ({
 export const releaseDeleteTokens = async ({
   conversationId,
   deleteTokens,
+  dropMalformed = false,
   historyId,
 }: {
   conversationId: mongoose.Types.ObjectId;
   deleteTokens: string[];
+  /** Also take off tokens without an `{at, id}` shape, which are always abandoned. */
+  dropMalformed?: boolean;
   historyId: mongoose.Types.ObjectId;
 }): Promise<void> => {
-  if (deleteTokens.length === 0) {
+  if (deleteTokens.length === 0 && !dropMalformed) {
     return;
   }
   try {
@@ -107,13 +110,32 @@ export const releaseDeleteTokens = async ({
     const remaining = {
       $filter: {
         as: "token",
-        cond: {$not: [{$in: ["$$token.id", {$literal: deleteTokens}]}]},
+        cond: {
+          $and: [
+            ...(dropMalformed
+              ? [{$eq: [{$type: "$$token"}, "object"]}, {$eq: [{$type: "$$token.id"}, "string"]}]
+              : []),
+            {$not: [{$in: ["$$token.id", {$literal: deleteTokens}]}]},
+          ],
+        },
         input: {$ifNull: ["$deletesInFlight", []]},
       },
     };
     // A raw write: the conversation model's update hook adds a `$set`, which a pipeline cannot take.
     await registerHarnessConversation().collection.updateOne(
-      {_id: conversationId, "deletesInFlight.id": {$in: deleteTokens}},
+      {
+        _id: conversationId,
+        $or: [
+          {"deletesInFlight.id": {$in: deleteTokens}},
+          // A bare string token, or an object one with no string id.
+          ...(dropMalformed
+            ? [
+                {deletesInFlight: {$type: "string"}},
+                {deletesInFlight: {$elemMatch: {id: {$not: {$type: "string"}}}}},
+              ]
+            : []),
+        ],
+      },
       [
         {
           $set: {
@@ -157,11 +179,30 @@ const readDeletesInFlight = async (
   return conversation;
 };
 
-/** The ids of the abandoned deletes among `tokens`, by the database's time `now`. */
-const abandonedIdsOf = ({now, tokens}: {now: Date; tokens: DeleteInFlight[]}): string[] =>
-  tokens
-    .filter((token) => isAbandonedToken({now: DateTime.fromJSDate(now), token}))
-    .map((token) => token.id ?? "");
+/**
+ * Whether `token` lacks the `{at, id}` shape `closeForDelete` writes: a bare string or an id-less
+ * object, as earlier builds of this branch wrote. It has no time, so it is abandoned, and no id,
+ * so only `dropMalformed` on `releaseDeleteTokens` can take it off.
+ */
+const isMalformedToken = (token: unknown): boolean =>
+  typeof token !== "object" || token === null || typeof (token as DeleteInFlight).id !== "string";
+
+/** The abandoned deletes among `tokens`, by the database's time `now`: their ids, and any malformed. */
+const abandonedOf = ({
+  now,
+  tokens,
+}: {
+  now: Date;
+  tokens: DeleteInFlight[];
+}): {hasMalformed: boolean; ids: string[]} => {
+  const abandoned = tokens.filter((token) =>
+    isAbandonedToken({now: DateTime.fromJSDate(now), token})
+  );
+  return {
+    hasMalformed: abandoned.some(isMalformedToken),
+    ids: abandoned.filter((token) => !isMalformedToken(token)).map((token) => token.id as string),
+  };
+};
 
 /**
  * Reopens a live history's chat that a delete closed and never finished: its process exited after
@@ -180,11 +221,16 @@ export const reopenAfterAbandonedDeletes = async ({
   if (!conversation?.closed) {
     return;
   }
-  const abandoned = abandonedIdsOf({
+  const abandoned = abandonedOf({
     now: conversation.now,
     tokens: conversation.deletesInFlight ?? [],
   });
-  await releaseDeleteTokens({conversationId, deleteTokens: abandoned, historyId});
+  await releaseDeleteTokens({
+    conversationId,
+    deleteTokens: abandoned.ids,
+    dropMalformed: abandoned.hasMalformed,
+    historyId,
+  });
 };
 
 /** What finishing a chat's delete needs from the chat routes' options. */
@@ -283,10 +329,10 @@ export const finishAbandonedChatDeletes = async ({
       try {
         const conversation = await readDeletesInFlight(conversationId);
         const abandoned = conversation
-          ? abandonedIdsOf({now: conversation.now, tokens: conversation.deletesInFlight ?? []})
-          : [];
+          ? abandonedOf({now: conversation.now, tokens: conversation.deletesInFlight ?? []})
+          : {hasMalformed: false, ids: []};
         const historyId = candidate.historyId;
-        if (abandoned.length === 0 || !historyId) {
+        if ((abandoned.ids.length === 0 && !abandoned.hasMalformed) || !historyId) {
           continue;
         }
         // A raw read: isDeletedPlugin hides a soft-deleted history from every model query.
@@ -299,7 +345,12 @@ export const finishAbandonedChatDeletes = async ({
           await finishChatDelete({chat, conversationId, historyId, userId: candidate.userId});
           finished += 1;
         }
-        await releaseDeleteTokens({conversationId, deleteTokens: abandoned, historyId});
+        await releaseDeleteTokens({
+          conversationId,
+          deleteTokens: abandoned.ids,
+          dropMalformed: abandoned.hasMalformed,
+          historyId,
+        });
       } catch (error: unknown) {
         logFailureRef({
           context: {conversationId: logToken(String(conversationId))},

@@ -867,8 +867,12 @@ export const addGptHistoryRoutes = (
           });
         },
       });
-      // Any delete also finishes, in a bounded batch, the deletes other processes abandoned.
-      await finishAbandonedChatDeletes({chat});
+      // Any delete also finishes, in a bounded batch, the deletes other processes abandoned. It runs
+      // detached: stopping other users' chats can take seconds each, and the user's own delete
+      // never waits on them. It never throws; the catch only keeps a failure out of the process.
+      void finishAbandonedChatDeletes({chat}).catch((error: unknown) => {
+        logFailureRef({error, message: "Could not look for abandoned chat deletes"});
+      });
       // The host's hook runs once the chat is closed, so its failure cannot leave it open.
       await routerOptions.postDelete?.(req, history);
     },

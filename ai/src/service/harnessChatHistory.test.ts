@@ -633,11 +633,50 @@ describe("/gpt/histories routes on a harness-backed history", () => {
 
       await agent.delete(`/gpt/histories/${other.historyId}`).expect(204);
 
-      const conversation = await ConversationModel.collection.findOne({
-        _id: new mongoose.Types.ObjectId(abandoned.conversationId),
-      });
+      // The sweep runs detached from the delete that started it.
+      const abandonedId = new mongoose.Types.ObjectId(abandoned.conversationId);
+      await waitUntil(
+        async () =>
+          (await ConversationModel.collection.findOne({_id: abandonedId}))?.deleted === true,
+        {label: "abandoned delete finished", timeoutMs: 5000}
+      );
+      const conversation = await ConversationModel.collection.findOne({_id: abandonedId});
       expect(conversation?.deleted).toBe(true);
       expect(conversation?.closed).toBe(true);
+    });
+
+    it("answers a delete without waiting for the sweep of other processes' abandoned deletes", async () => {
+      const {historyId} = await createMigrated();
+      let releaseSweep: () => void = () => undefined;
+      const sweepHeld = new Promise<void>((resolve) => {
+        releaseSweep = resolve;
+      });
+      let isSweepStarted = false;
+      const original = ConversationModel.find.bind(ConversationModel);
+      // The sweep's candidate read hangs until the test lets it go.
+      const spy = spyOn(ConversationModel, "find").mockImplementation(((...args: unknown[]) => {
+        const filter = args[0] as Record<string, unknown> | undefined;
+        if (filter?.["deletesInFlight.at"] === undefined) {
+          return (original as (...rest: unknown[]) => unknown)(...args);
+        }
+        isSweepStarted = true;
+        const held = {
+          lean: async () => {
+            await sweepHeld;
+            return [];
+          },
+          limit: () => held,
+          select: () => held,
+        };
+        return held;
+      }) as never);
+      try {
+        await agent.delete(`/gpt/histories/${historyId}`).expect(204);
+        expect(isSweepStarted).toBe(true);
+      } finally {
+        releaseSweep();
+        spy.mockRestore();
+      }
     });
 
     it("closes the chat and drops its queue before a host postDelete that fails runs (R16)", async () => {

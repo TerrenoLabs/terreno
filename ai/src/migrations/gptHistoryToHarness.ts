@@ -294,22 +294,49 @@ const hasTurnWithoutReply = (prompts: ReadonlyArray<GptHistoryPrompt>): boolean 
 };
 
 /**
- * Whether the legacy chat may hold sensitive turns (D35, D56). A legacy history keeps no flag of
- * its own: a reply's sensitivity is known only from its trace in the local trace store. So a
- * chat counts as sensitive when any reply's local trace is, and also when that cannot be known
- * for every reply (a reply with no trace id, or one whose trace is not in the local store: an
- * external observability backend, observability off, or an expired trace).
+ * Whether the legacy chat ever asked, answered an ask or waited on an approval. Each ask answer
+ * was its own model request that chose its own sensitivity (`body.sensitive`) with no user row
+ * between it and the ask, and it can end in another ask with no reply row, so no row grouping
+ * can tell which trace speaks for it.
  */
-const hasSensitiveLegacyTurn = async ({
+const hasAskShape = ({
+  pendingAsk,
+  prompts,
+}: {
+  pendingAsk: unknown;
+  prompts: ReadonlyArray<GptHistoryPrompt>;
+}): boolean =>
+  Boolean(pendingAsk) ||
+  prompts.some(
+    (row) =>
+      Boolean(row.ask) || (typeof row.toolName === "string" && row.toolName.startsWith("ask_"))
+  );
+
+/**
+ * Whether the legacy chat may hold sensitive turns (D35, D56): the migration's one sensitivity
+ * classifier, which errs to sensitive on any shape it cannot attribute to a trace. A legacy
+ * history keeps no flag of its own: a reply's sensitivity is known only from its trace in the
+ * local trace store. So a chat counts as sensitive when it has any ask, answer or approval shape
+ * (`hasAskShape`), when a turn saved output with no reply row (`hasTurnWithoutReply`), when any
+ * reply's local trace is sensitive, and when that cannot be known for every reply (a reply with
+ * no trace id, or one whose trace is not in the local store: an external observability backend,
+ * observability off, or an expired trace).
+ */
+const legacySensitivityOf = async ({
+  pendingAsk,
   prompts,
   session,
 }: {
+  pendingAsk: unknown;
   prompts: ReadonlyArray<GptHistoryPrompt>;
   session: mongoose.ClientSession;
 }): Promise<boolean> => {
+  if (hasAskShape({pendingAsk, prompts})) {
+    return true;
+  }
   // Every turn that produced output must say through a reply's trace: a turn the legacy engine
-  // saved with only tool or ask rows (no text, so no reply row) tells nothing, and neither does
-  // another turn's trace.
+  // saved with only tool rows (no text, so no reply row) tells nothing, and neither does another
+  // turn's trace.
   if (hasTurnWithoutReply(prompts)) {
     return true;
   }
@@ -374,7 +401,11 @@ export const migrateGptHistory = async ({
     pendingAsk: history.pendingAsk as LegacyPendingAsk | undefined,
     prompts: history.prompts ?? [],
   });
-  const isSensitive = await hasSensitiveLegacyTurn({prompts: history.prompts ?? [], session});
+  const isSensitive = await legacySensitivityOf({
+    pendingAsk: history.pendingAsk,
+    prompts: history.prompts ?? [],
+    session,
+  });
   const [conversation] = await registerHarnessConversation().create(
     [
       {

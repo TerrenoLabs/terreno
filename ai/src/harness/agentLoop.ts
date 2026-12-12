@@ -660,6 +660,10 @@ const loadModelInputs = async ({
   return loaded;
 };
 
+/** What the model reads in place of a file an assistant message holds. */
+const generatedFilePlaceholder = (mediaType: string | undefined): string =>
+  mediaType?.startsWith("image/") ? "[Generated image]" : "[Generated file]";
+
 /** Convert the stored transcript to AI SDK messages. Aborted (partial) messages are skipped. */
 const toModelMessages = (
   history: ReadonlyArray<
@@ -690,6 +694,10 @@ const toModelMessages = (
       for (const part of message.parts) {
         if (part.type === "text" && part.text) {
           content.push({text: part.text, type: "text"});
+        } else if (part.type === "file") {
+          // The model sees a placeholder for a file it made (a generated image), never its bytes,
+          // as the legacy engine did: an image-only reply still has content in the next request.
+          content.push({text: generatedFilePlaceholder(part.mediaType), type: "text"});
         } else if (part.type === "tool-call") {
           content.push({
             input: part.input,

@@ -819,17 +819,25 @@ export const addGptHistoryRoutes = (
         return;
       }
       const {harness} = chat;
-      // A history created with a transcript moves to the durable engine at once.
-      await chatOwned({
-        historyId: history._id,
-        message: "Could not move a new history to the durable engine",
-        run: async () => {
-          const conversationId = await migrateOnDemand({harness, historyId: history._id});
-          if (conversationId) {
-            await linkHistory({conversationId, historyId: history._id});
-          }
-        },
-      });
+      // A history created with a transcript moves to the durable engine at once, in one
+      // transaction. The create has already committed (and a sync push is already acknowledged),
+      // so a failed move does not fail it: a retry would create a second chat. The history stays
+      // unlinked, which every harness send moves first (`migrateOnDemand`), so nothing runs on it
+      // before it moves.
+      try {
+        const conversationId = await migrateOnDemand({harness, historyId: history._id});
+        if (conversationId) {
+          await linkHistory({conversationId, historyId: history._id});
+          // The response (and the sync delta of the link's own write) shows the linked history.
+          history.set("conversationId", conversationId);
+        }
+      } catch (error: unknown) {
+        logFailureRef({
+          context: {historyId: logToken(String(history._id))},
+          error,
+          message: "Could not move a new history to the durable engine; its first send will",
+        });
+      }
     },
     postDelete: async (req, history): Promise<void> => {
       // The stored link decides, not whether this instance runs a harness: during a rollback or a

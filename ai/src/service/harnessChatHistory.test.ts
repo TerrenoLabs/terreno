@@ -219,6 +219,44 @@ describe("/gpt/histories routes on a harness-backed history", () => {
       expect(await rowsOf(historyId)).toEqual(TWO_PROMPTS);
     });
 
+    it("answers the create with the linked history", async () => {
+      const created = await agent
+        .post("/gpt/histories")
+        .send({prompts: TWO_PROMPTS, title: "Seeded"})
+        .expect(201);
+
+      const stored = await GptHistory.findById(created.body.data._id);
+      expect(String(created.body.data.conversationId)).toBe(String(stored?.get("conversationId")));
+    });
+
+    it("keeps a created history whose move fails, with no error text, and moves it on its first send", async () => {
+      const transaction = spyOn(mongoose, "startSession").mockImplementationOnce((() => {
+        throw new Error("transaction failed for patient-jane-doe");
+      }) as never);
+      const errors = spyOn(logger, "error").mockImplementation((() => undefined) as never);
+      let historyId: string;
+      try {
+        const created = await agent
+          .post("/gpt/histories")
+          .send({prompts: TWO_PROMPTS, title: "Seeded"})
+          .expect(201);
+        historyId = String(created.body.data._id);
+        expect(created.body.data.conversationId).toBeUndefined();
+        expect(JSON.stringify(errors.mock.calls)).not.toContain("patient-jane-doe");
+      } finally {
+        transaction.mockRestore();
+        errors.mockRestore();
+      }
+      expect(await GptHistory.countDocuments({})).toBe(1);
+      expect((await GptHistory.findById(historyId))?.get("conversationId")).toBeUndefined();
+
+      const sent = await agent.post("/gpt/prompt").send({historyId, prompt: "And then?"});
+
+      expect(sent.status).toBe(200);
+      const conversationId = (await GptHistory.findById(historyId))?.get("conversationId");
+      expect(await MessageModel.countDocuments({conversationId})).toBeGreaterThanOrEqual(4);
+    });
+
     it("PATCH with transcript fields answers 200 and leaves prompts unchanged", async () => {
       const {historyId} = await createMigrated();
 

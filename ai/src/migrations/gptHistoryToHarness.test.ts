@@ -709,6 +709,34 @@ describe("GptHistory to harness migration", () => {
   });
 
   describe("engines", () => {
+    it("keeps a migrated image-only reply in the next model request as a placeholder, never its bytes", async () => {
+      const model = createScriptedModel({steps: [textStep("A bigger one, then.")]});
+      const harness = await openHarness(model);
+      const historyId = await createHistory([
+        {text: "Draw a dog", type: "user"},
+        {
+          content: [{mimeType: "image/png", type: "image", url: "https://example.com/dog.png"}],
+          model: "old-model",
+          status: "complete",
+          text: "",
+          type: "assistant",
+        },
+      ]);
+      const agent = await authAsUser(buildApp({harness, model}), "notAdmin");
+
+      const res = await agent.post("/gpt/prompt").send({historyId, prompt: "Make it bigger"});
+
+      expect(res.status).toBe(200);
+      const messages = conversationOf(modelCall(model, 0)) as Array<{
+        content: unknown;
+        role: string;
+      }>;
+      const roles = messages.map((message) => message.role);
+      expect(roles).toEqual(["user", "assistant", "user"]);
+      expect(JSON.stringify(messages[1].content)).toContain("[Generated image]");
+      expect(JSON.stringify(messages)).not.toContain("https://example.com/dog.png");
+    });
+
     it("the harness engine migrates an unmigrated history on demand, then answers with prior context", async () => {
       const model = createScriptedModel({steps: [textStep("Nine.")]});
       const harness = await openHarness(model);
@@ -965,6 +993,52 @@ describe("GptHistory to harness migration", () => {
           args: {question: "Pick one"},
           text: "Asked which plan",
           toolCallId: "call_plan",
+          toolName: "ask_choice",
+          type: "tool-call",
+        },
+      ]);
+      await migrateInTransaction(historyId);
+      const conversation = await ConversationModel.findById(
+        await conversationIdOf(historyId)
+      ).lean();
+      expect(conversation?.migratedSensitive).toBe(true);
+    });
+
+    it("marks a chat sensitive when a chained ask answer ended in a later ask with no reply, though a non-sensitive reply shares its user row", async () => {
+      // The first answer ran under a non-sensitive trace and replied; the second answer ran
+      // sensitive (each answer chose its own `body.sensitive`) and only asked again.
+      const historyId = await createHistory([
+        {text: "Plan my week", type: "user"},
+        {
+          args: {question: "Which day?"},
+          ask: {kind: "choice", status: "answered"},
+          text: "Asked which day",
+          toolCallId: "call_day",
+          toolName: "ask_choice",
+          type: "tool-call",
+        },
+        {result: {value: "monday"}, text: "monday", toolCallId: "call_day", type: "tool-result"},
+        {
+          model: "old-model",
+          status: "complete",
+          text: "Monday it is.",
+          traceId: await localTrace(false),
+          type: "assistant",
+        },
+        {
+          args: {question: "Share my diagnosis?"},
+          ask: {kind: "confirm", status: "answered"},
+          text: "Asked to share",
+          toolCallId: "call_share",
+          toolName: "ask_confirm",
+          type: "tool-call",
+        },
+        {result: {value: true}, text: "yes", toolCallId: "call_share", type: "tool-result"},
+        {
+          args: {question: "Which clinician?"},
+          ask: {kind: "choice", status: "pending"},
+          text: "Asked which clinician",
+          toolCallId: "call_clinician",
           toolName: "ask_choice",
           type: "tool-call",
         },

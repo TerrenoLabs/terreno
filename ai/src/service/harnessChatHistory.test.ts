@@ -533,6 +533,20 @@ describe("/gpt/histories routes on a harness-backed history", () => {
       expect(res.text).toContain("headless reply");
     });
 
+    it("treats a delete token from before tokens carried their time as abandoned", async () => {
+      const {conversationId, historyId} = await closeAsAbandonedDelete(
+        "3f1c2a9e-5b7d-4e8f-9a0b-1c2d3e4f5a6b"
+      );
+
+      const res = await agent.post("/gpt/prompt").send({historyId, prompt: "Hello again"});
+
+      expect(res.status).toBe(200);
+      const conversation = await ConversationModel.collection.findOne({
+        _id: new mongoose.Types.ObjectId(conversationId),
+      });
+      expect(conversation?.closed).toBe(false);
+    });
+
     it("keeps a chat closed while its delete is recent, so a delete in flight is never undone", async () => {
       const {conversationId, historyId} = await closeAsAbandonedDelete(
         `${DateTime.now().toMillis()}:a2`

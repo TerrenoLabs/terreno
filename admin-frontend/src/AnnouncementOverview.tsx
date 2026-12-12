@@ -1,6 +1,5 @@
 import {
   Box,
-  Button,
   DataTable,
   type DataTableCellData,
   type DataTableColumn,
@@ -192,20 +191,14 @@ export const AnnouncementOverview: React.FC<AnnouncementOverviewProps> = ({
   const totals = overview?.totals;
 
   return (
-    <AdminScreenPage title="Overview">
+    <AdminScreenPage
+      rightButton={onCreate ? "Create announcement" : undefined}
+      rightButtonOnClick={onCreate}
+      rightButtonTestID="announcement-overview-create-button"
+      rightButtonVariant="primary"
+      title="Overview"
+    >
       <Box gap={4} padding={4}>
-        <Box alignItems="center" direction="row" justifyContent="end">
-          {onCreate ? (
-            <Button
-              iconName="plus"
-              onClick={onCreate}
-              testID="announcement-overview-create-button"
-              text="Create announcement"
-              variant="primary"
-            />
-          ) : null}
-        </Box>
-
         {isLoading ? (
           <Box
             alignItems="center"

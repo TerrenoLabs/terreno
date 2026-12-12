@@ -18,6 +18,8 @@ export type AdminFilterKind = "boolean" | "choice" | "dateRange" | "ref" | "text
 export const ADMIN_LIST_CHOICE_EMPTY_VALUE = "__empty__";
 
 export interface AdminFilterBoolean {
+  /** Value the changelist applies when it first opens; the user can clear it. */
+  defaultValue?: boolean;
   field: string;
   kind: "boolean";
   label?: string;

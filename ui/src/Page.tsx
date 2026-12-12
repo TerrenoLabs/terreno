@@ -5,7 +5,7 @@ import {SafeAreaView} from "react-native-safe-area-context";
 import type {ActionSheet} from "./ActionSheet";
 import {Box} from "./Box";
 import {Button} from "./Button";
-import type {PageProps} from "./Common";
+import type {ButtonProps, PageProps} from "./Common";
 import {ErrorBoundary} from "./ErrorBoundary";
 import {Heading} from "./Heading";
 import {IconButton} from "./IconButton";
@@ -19,6 +19,8 @@ interface PageHeaderProps {
   onClose: () => void;
   onRightButton: () => void;
   rightButton?: string;
+  rightButtonTestID?: string;
+  rightButtonVariant?: ButtonProps["variant"];
   title?: string;
 }
 
@@ -31,6 +33,8 @@ const PageHeader = memo(
     onClose,
     onRightButton,
     rightButton,
+    rightButtonTestID,
+    rightButtonVariant = "muted",
     title,
   }: PageHeaderProps): React.ReactElement | null => {
     if (!title && !backButton) {
@@ -78,8 +82,13 @@ const PageHeader = memo(
           </Box>
         )}
         {rightButton && (
-          <Box alignItems="center" display="block" justifyContent="center" paddingY={3}>
-            <Button onClick={onRightButton} text={rightButton} variant="muted" />
+          <Box alignItems="center" justifyContent="center" paddingX={4} paddingY={3}>
+            <Button
+              onClick={onRightButton}
+              testID={rightButtonTestID}
+              text={rightButton}
+              variant={rightButtonVariant}
+            />
           </Box>
         )}
       </Box>
@@ -171,6 +180,8 @@ export class Page extends React.Component<PageProps, {}> {
             onClose={this.handleClose}
             onRightButton={this.handleRightButton}
             rightButton={this.props.rightButton}
+            rightButtonTestID={this.props.rightButtonTestID}
+            rightButtonVariant={this.props.rightButtonVariant}
             title={this.props.title}
           />
           {this.renderContent()}

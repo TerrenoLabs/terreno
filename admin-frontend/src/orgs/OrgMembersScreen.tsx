@@ -94,6 +94,10 @@ export const OrgMembersScreen: React.FC<OrgMembersScreenProps> = ({
   const latestRef = useRef({removeMember, updateMember});
   latestRef.current = {removeMember, updateMember};
 
+  const handleOpenAdd = useCallback((): void => {
+    setIsAddOpen(true);
+  }, []);
+
   const handleDismiss = useCallback((): void => {
     setIsAddOpen(false);
     setEmail("");
@@ -257,15 +261,15 @@ export const OrgMembersScreen: React.FC<OrgMembersScreenProps> = ({
   );
 
   return (
-    <AdminScreenPage backHref={`${routeBase}/orgs/${organizationId}`} title="Organization members">
+    <AdminScreenPage
+      backHref={`${routeBase}/orgs/${organizationId}`}
+      rightButton="Add existing user"
+      rightButtonOnClick={handleOpenAdd}
+      rightButtonTestID="org-members-add"
+      rightButtonVariant="primary"
+      title="Organization members"
+    >
       <Box gap={4} padding={4}>
-        <Box direction="row" gap={2} justifyContent="end">
-          <Button
-            onClick={() => setIsAddOpen(true)}
-            testID="org-members-add"
-            text="Add existing user"
-          />
-        </Box>
         {actionError ? (
           <Text color="error" testID="org-members-action-error">
             {actionError}

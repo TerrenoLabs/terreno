@@ -71,6 +71,8 @@ export const normalizeAdminHome = (home?: AdminHomeInput): AdminHomeNormalized =
 };
 
 export interface AdminListFilterBoolean {
+  /** Value the changelist applies when it first opens; the user can clear it. */
+  defaultValue?: boolean;
   field: string;
   kind: "boolean";
   label?: string;

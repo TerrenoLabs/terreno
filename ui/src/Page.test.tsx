@@ -164,6 +164,27 @@ describe("Page", () => {
     expect(toJSON()).toMatchSnapshot();
   });
 
+  it("renders the right button with the given variant and testID", async () => {
+    const handleRightClick = mock(() => {});
+    const {getByTestId} = renderWithTheme(
+      <Page
+        navigation={mockNavigation}
+        rightButton="Create"
+        rightButtonOnClick={handleRightClick}
+        rightButtonTestID="page-create-button"
+        rightButtonVariant="primary"
+        title="Page"
+      >
+        <Text>Content</Text>
+      </Page>
+    );
+    await act(async () => {
+      fireEvent.press(getByTestId("page-create-button"));
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    });
+    await waitFor(() => expect(handleRightClick).toHaveBeenCalledTimes(1));
+  });
+
   it("renders loading state", () => {
     const {toJSON} = renderWithTheme(
       <Page loading navigation={mockNavigation}>

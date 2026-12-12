@@ -489,6 +489,169 @@ describe("artifact chat tools", () => {
     });
   });
 
+  describe("revise_artifact, render_template and list_artifacts results", () => {
+    const reviseStep = (artifactId: string, id = "call_revise") =>
+      toolCallStep({
+        input: {artifactId, prompt: "Make it blue"},
+        toolCallId: id,
+        toolName: "revise_artifact",
+      });
+
+    it("an editor's revise_artifact adds v2, emits an artifact event and returns version 2", async () => {
+      const seedApp = buildApp({model: createScriptedModel({steps: [textStep("unused")]})});
+      const artifactId = await createViaRoute(seedApp, "m1", {
+        kind: "image",
+        name: "Bake sale poster",
+        prompt: "A bake sale poster",
+      });
+
+      const model = createScriptedModel({steps: [reviseStep(artifactId), textStep("Done")]});
+      const {events} = await prompt(buildApp({model}), "m1", {org: orgId});
+
+      expect(toolOutputsOf(model)).toEqual([
+        {artifact: {_id: artifactId, kind: "image", name: "Bake sale poster", version: 2}},
+      ]);
+      const versions = await versionDocs(artifactId);
+      expect(versions.map((version) => version.version).sort()).toEqual([1, 2]);
+      expect(artifactEvents(events)).toHaveLength(1);
+      expect(artifactEvents(events)[0].artifact).toMatchObject({
+        artifactId,
+        name: "Bake sale poster",
+      });
+    });
+
+    it("revise_artifact of an unknown id returns 'Artifact not found' with no model call", async () => {
+      const model = createScriptedModel({
+        steps: [reviseStep(new mongoose.Types.ObjectId().toHexString()), textStep("Sorry")],
+      });
+      const {events} = await prompt(buildApp({model}), "m1", {org: orgId});
+      expect(toolOutputsOf(model)).toEqual([{error: "Artifact not found"}]);
+      expect(imageModel.doGenerate).not.toHaveBeenCalled();
+      expect(artifactEvents(events)).toHaveLength(0);
+    });
+
+    it("the second revise_artifact in a turn returns the image limit error (maxCallsPerTurn: 1)", async () => {
+      const seedApp = buildApp({model: createScriptedModel({steps: [textStep("unused")]})});
+      const artifactId = await createViaRoute(seedApp, "m1", {
+        kind: "image",
+        name: "Poster",
+        prompt: "A poster",
+      });
+      const drawsBefore = imageModel.doGenerate.mock.calls.length;
+
+      const model = createScriptedModel({
+        steps: [reviseStep(artifactId, "r1"), reviseStep(artifactId, "r2"), textStep("Done")],
+      });
+      await prompt(buildApp({imageGeneration: {maxCallsPerTurn: 1}, model}), "m1", {org: orgId});
+
+      const outputs = toolOutputsOf(model) as {artifact?: {version: number}; error?: string}[];
+      expect(outputs).toHaveLength(2);
+      expect(outputs[0].artifact?.version).toBe(2);
+      expect(outputs[1]).toEqual({error: "Image limit reached for this turn"});
+      expect(imageModel.doGenerate.mock.calls.length).toBe(drawsBefore + 1);
+      expect(await versionDocs(artifactId)).toHaveLength(2);
+    });
+
+    it("an unexpected (non-API) failure returns the generic tool error and adds no version", async () => {
+      const seedApp = buildApp({model: createScriptedModel({steps: [textStep("unused")]})});
+      const artifactId = await createViaRoute(seedApp, "m1", {
+        kind: "image",
+        name: "Poster",
+        prompt: "A poster",
+      });
+      // The current version's bytes are gone, so downloading the revise reference throws a
+      // plain storage error rather than an APIError.
+      gcs.fileMocks.download.mockImplementation(async () => {
+        throw new Error("storage unavailable");
+      });
+
+      const model = createScriptedModel({steps: [reviseStep(artifactId), textStep("Sorry")]});
+      const {events} = await prompt(buildApp({model}), "m1", {org: orgId});
+
+      expect(toolOutputsOf(model)).toEqual([{error: "The artifact tool failed"}]);
+      expect(await versionDocs(artifactId)).toHaveLength(1);
+      expect(artifactEvents(events)).toHaveLength(0);
+    });
+
+    it("when signing the display URL fails, the artifact is still made and the event has no displayUrl", async () => {
+      gcs.fileMocks.getSignedUrl.mockImplementation(async () => {
+        throw new Error("signing unavailable");
+      });
+      const model = createScriptedModel({steps: createModelSteps("Poster")});
+      const {events} = await prompt(buildApp({model}), "m1", {org: orgId});
+
+      const [doc] = await artifactDocs({name: "Poster"});
+      expect(doc).toBeDefined();
+      expect(toolOutputsOf(model)).toEqual([
+        {artifact: {_id: String(doc._id), kind: "image", name: "Poster", version: 1}},
+      ]);
+      const emitted = artifactEvents(events);
+      expect(emitted).toHaveLength(1);
+      expect(emitted[0].artifact).toEqual({
+        artifactId: String(doc._id),
+        kind: "image",
+        name: "Poster",
+        versionId: String(doc.currentVersionId),
+      });
+    });
+
+    it("render_template of an unknown template returns 'Template not found'", async () => {
+      const model = createScriptedModel({
+        steps: [
+          toolCallStep({
+            input: {
+              name: "Flyer one",
+              templateId: new mongoose.Types.ObjectId().toHexString(),
+              values: {title: "Bake sale"},
+            },
+            toolCallId: "call_render",
+            toolName: "render_template",
+          }),
+          textStep("Sorry"),
+        ],
+      });
+      const {events} = await prompt(buildApp({model}), "m1", {org: orgId});
+      expect(toolOutputsOf(model)).toEqual([{error: "Template not found"}]);
+      expect(artifactEvents(events)).toHaveLength(0);
+    });
+
+    it("render_template with a name already taken returns the API error title as the result", async () => {
+      const seedApp = buildApp({model: createScriptedModel({steps: [textStep("unused")]})});
+      const templateId = await createViaRoute(seedApp, "m1", {
+        kind: "template",
+        name: "Flyer",
+        svg: TITLE_TEMPLATE,
+      });
+      const renderStep = (id: string) =>
+        toolCallStep({
+          input: {name: "Flyer one", templateId, values: {title: "Bake sale"}},
+          toolCallId: id,
+          toolName: "render_template",
+        });
+      const model = createScriptedModel({
+        steps: [renderStep("r1"), renderStep("r2"), textStep("Done")],
+      });
+      const {events} = await prompt(buildApp({model}), "m1", {org: orgId});
+
+      const outputs = toolOutputsOf(model) as {artifact?: unknown; error?: string}[];
+      expect(outputs[0].artifact).toBeDefined();
+      expect(outputs[1]).toEqual({error: "That name is already taken"});
+      expect(artifactEvents(events)).toHaveLength(1);
+      expect(await artifactDocs({kind: "design", name: "Flyer one"})).toHaveLength(1);
+    });
+
+    it("list_artifacts with nothing to list returns an empty list", async () => {
+      const model = createScriptedModel({
+        steps: [
+          toolCallStep({input: {}, toolCallId: "call_list", toolName: "list_artifacts"}),
+          textStep("Nothing yet"),
+        ],
+      });
+      await prompt(buildApp({model}), "m1", {org: orgId});
+      expect(toolOutputsOf(model)).toEqual([{artifacts: []}]);
+    });
+  });
+
   describe("tool offering", () => {
     it("offers all five artifact tools when artifacts is on", async () => {
       const model = createScriptedModel({steps: [textStep("ok")]});

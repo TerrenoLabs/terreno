@@ -1649,6 +1649,169 @@ describe("artifact kinds: templates, renders, characters, and SVG output", () =>
     });
   });
 
+  describe("generation failures and kind rules", () => {
+    const GENERATION_FAILED = "Image generation failed";
+
+    it("the image model throws -> 502 'Image generation failed', nothing saved", async () => {
+      const app = buildApp();
+      imageModel.doGenerate.mockImplementationOnce(async () => {
+        throw new Error("model down");
+      });
+      const res = await generate(app, "m1", {name: "Broken"});
+      expectAPIError(res, {status: 502, title: GENERATION_FAILED});
+      expect(await countArtifacts()).toBe(0);
+      expect(await countVersions()).toBe(0);
+    });
+
+    it("the svgModel fallback receives the named characters' reference images", async () => {
+      const app = buildApp();
+      const mayaId = await seedCharacter({name: "Maya"});
+      const res = await generate(app, "m1", {
+        characters: ["Maya"],
+        format: "svg",
+        kind: "design",
+        name: "Fallback with Maya",
+      });
+      expect(res.status).toBe(201);
+      expect(svgModel.doGenerate).toHaveBeenCalledTimes(1);
+      const files = partsOfCall(svgModel, 0).filter((part) => part.type === "file");
+      expect(files).toHaveLength(1);
+      expect(toBase64(files[0].data)).toBe(MAYA_PNG_BASE64);
+      expect(res.body.data.currentVersion.svg).toContain("FALLBACK");
+      const [v1] = await versionDocs(res.body.data._id);
+      expect((v1.characterIds ?? []).map(String)).toEqual([mayaId]);
+    });
+
+    it("the svgModel fallback throws -> 502 'Image generation failed', nothing saved", async () => {
+      const app = buildApp();
+      svgModel.doGenerate.mockImplementationOnce(async () => {
+        throw new Error("fallback down");
+      });
+      const res = await generate(app, "m1", {format: "svg", kind: "design", name: "Broken SVG"});
+      expectAPIError(res, {status: 502, title: GENERATION_FAILED});
+      expect(await countArtifacts()).toBe(0);
+    });
+
+    it("the svgModel fallback returns no SVG -> 502 'The image model returned no SVG'", async () => {
+      const app = buildApp();
+      svgModel.doGenerate.mockImplementationOnce(async () => ({
+        content: [{text: "Sorry, I can't draw that.", type: "text" as const}],
+        finishReason: "stop" as const,
+        usage: USAGE,
+        warnings: [],
+      }));
+      const res = await generate(app, "m1", {format: "svg", kind: "design", name: "No SVG 2"});
+      expectAPIError(res, {status: 502, title: NO_SVG});
+      expect(await countArtifacts()).toBe(0);
+    });
+
+    it("a model-drawn template with unsafe markup -> 502 'The model returned SVG that isn't allowed'", async () => {
+      const app = buildApp();
+      imageModel.doGenerate.mockImplementationOnce(async () =>
+        svgFileResult(wrapSvg(`<script>alert(1)</script><text>{{title}}</text>`))
+      );
+      const res = await generate(app, "m1", {kind: "template", name: "Evil template"});
+      expectAPIError(res, {status: 502, title: NOT_ALLOWED});
+      expect(await countArtifacts()).toBe(0);
+      expect(await countVersions()).toBe(0);
+    });
+
+    it("storage fails -> 500 'Could not store the artifact' and the artifact is removed", async () => {
+      const app = buildApp();
+      gcs.fileMocks.save.mockImplementation(async () => {
+        throw new Error("bucket unavailable");
+      });
+      const res = await generate(app, "m1", {name: "Unstored"});
+      expectAPIError(res, {status: 500, title: "Could not store the artifact"});
+      expect(imageModel.doGenerate).toHaveBeenCalledTimes(1);
+      expect(await countArtifacts()).toBe(0);
+      expect(await countVersions()).toBe(0);
+    });
+
+    const misfits: [string, Record<string, unknown>, string][] = [
+      ["svg on an image", {svg: TITLE_TEMPLATE}, "svg is only for templates"],
+      ["appearance on an image", {appearance: "tall"}, "appearance is only for characters"],
+      ["format on an image", {format: "svg"}, "format is only for designs"],
+      [
+        "templateId on an image",
+        {templateId: "0123456789abcdef01234567"},
+        "templateId is only for designs",
+      ],
+      ["values on an image", {values: {title: "x"}}, "templateId is only for designs"],
+      [
+        "characters on a template",
+        {characters: ["Maya"], kind: "template"},
+        "Characters can only be added to images and designs",
+      ],
+      ["a character with no appearance", {kind: "character"}, "A character needs an appearance"],
+    ];
+    for (const [label, body, title] of misfits) {
+      it(`400 '${title}' for ${label}, with no model call and nothing saved`, async () => {
+        const app = buildApp();
+        const res = await generate(app, "m1", {name: "Misfit", ...body});
+        expectAPIError(res, {status: 400, title});
+        expect(imageModel.doGenerate).not.toHaveBeenCalled();
+        expect(await countArtifacts()).toBe(0);
+      });
+    }
+
+    it("generate a design with templateId renders the template: 201, sourceTemplateId, no model call", async () => {
+      const app = buildApp();
+      const templateId = await createTemplate(app, TITLE_TEMPLATE);
+      const res = await generate(app, "m1", {
+        kind: "design",
+        name: "From generate",
+        prompt: undefined,
+        templateId,
+        values: {title: "Bake sale"},
+      });
+      expect(res.status).toBe(201);
+      expect(res.body.data.kind).toBe("design");
+      expect(res.body.data.currentVersion.svg).toContain("Bake sale");
+      const [v1] = await versionDocs(res.body.data._id);
+      expect(String(v1.sourceTemplateId)).toBe(templateId);
+      expect(imageModel.doGenerate).not.toHaveBeenCalled();
+    });
+
+    it("generate a design with an unknown templateId -> 404 'Template not found'", async () => {
+      const app = buildApp();
+      const res = await generate(app, "m1", {
+        kind: "design",
+        name: "Nowhere",
+        templateId: new mongoose.Types.ObjectId().toHexString(),
+      });
+      expectAPIError(res, {status: 404, title: "Template not found"});
+      expect(await countArtifacts()).toBe(0);
+    });
+
+    it("generate a design from a template the caller can't read -> 403, nothing saved", async () => {
+      const app = buildApp();
+      const templateId = await createTemplate(app, TITLE_TEMPLATE);
+      const shared = await (await as(app, "m1"))
+        .post(`/gpt/artifacts/${templateId}/share`)
+        .set("X-Organization-Id", orgId)
+        .send({access: [], visibility: "restricted"});
+      expect(shared.status).toBe(200);
+      const res = await generate(app, "m2", {
+        kind: "design",
+        name: "Not mine",
+        templateId,
+        values: {title: "x"},
+      });
+      expectAPIError(res, {status: 403, title: "Not allowed to use this template"});
+      expect(await countArtifacts()).toBe(1);
+    });
+
+    it("render of an artifact that isn't a template -> 400 'Only templates can be rendered'", async () => {
+      const app = buildApp();
+      const created = await generate(app, "m1", {name: "Plain image"});
+      expect(created.status).toBe(201);
+      const res = await render(app, "m1", created.body.data._id, {name: "Rendered"});
+      expectAPIError(res, {status: 400, title: "Only templates can be rendered"});
+      expect(await countArtifacts()).toBe(1);
+    });
+  });
+
   describe("revise for every kind", () => {
     it("design -> v2 is image/svg+xml and the model received v1's SVG text", async () => {
       const app = buildApp();

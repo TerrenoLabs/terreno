@@ -414,5 +414,5 @@ components, and its criteria are written in T15.
 
 ## Sign-off
 
-Status: approved 2026-12-10
+Status: Complete (PR #1815), approved 2026-12-10
 Cut: 2 rounds, 23 findings: 23 fixed (round 1 F1 added a question, answered at sign-off as D5 and built as T17; round 2 F8 added X8), 0 moved, 0 rebutted

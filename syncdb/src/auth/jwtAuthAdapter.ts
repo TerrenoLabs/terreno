@@ -12,7 +12,7 @@
  */
 import {API_ERROR_CODES, ApiError} from "../api/apiError";
 import {type FetchLike, resolveApiUrl, unwrapEnvelope} from "../api/apiFetch";
-import type {AuthProvider} from "../types";
+import type {AuthProvider, AuthSnapshot} from "../types";
 import type {SessionChangeListener, SessionSnapshot, SessionSource} from "./session";
 import {
   AUTH_TOKEN_KEY,
@@ -370,6 +370,19 @@ export const jwtAuthAdapter = (options: JwtAuthAdapterOptions): JwtAuthAdapter =
     }
   };
 
+  /** The token and the user it names, read from the same stored tokens. */
+  const getAuthSnapshot = async (): Promise<AuthSnapshot> => {
+    const token = await getToken();
+    if (!token) {
+      return {token: null, userId: null};
+    }
+    const tokens = await readJwtTokens(storage);
+    if (tokens.token !== token) {
+      throw new Error("The session changed while it was read");
+    }
+    return {token, userId: userIdFromTokens(tokens)};
+  };
+
   const getSession = async (): Promise<SessionSnapshot<JwtSessionUser> | null> => {
     const tokens = await readJwtTokens(storage);
     if (!tokens.token) {
@@ -403,6 +416,7 @@ export const jwtAuthAdapter = (options: JwtAuthAdapterOptions): JwtAuthAdapter =
   };
 
   return {
+    getAuthSnapshot,
     getSession,
     getToken,
     getUserId,

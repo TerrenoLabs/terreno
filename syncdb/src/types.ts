@@ -340,6 +340,14 @@ export interface SyncStatus {
   persistence: "durable" | "memory" | "error";
 }
 
+/** A bearer token and the account it signs in as, read together (see `AuthProvider.getAuthSnapshot`). */
+export interface AuthSnapshot {
+  /** The bearer/session token, or null when signed out. */
+  token: string | null;
+  /** The id of the user `token` signs in as, or null when signed out. */
+  userId: string | null;
+}
+
 /**
  * Narrow authentication surface consumed by syncdb. Satisfied by the Better Auth
  * adapter shipped in this package; syncdb never manages tokens itself.
@@ -349,6 +357,14 @@ export interface AuthProvider {
   getToken: () => Promise<string | null>;
   /** Current user id, or null when signed out. */
   getUserId: () => Promise<string | null>;
+  /**
+   * Optional: the token and the id of the user it signs in as, from one read, so a caller can
+   * send a request only under the account it checked. Rejects when it cannot tell whose token it
+   * is (for example a failed session read): it never pairs a token with a cached user id. A
+   * provider without it is read as `getToken`, `getUserId`, then `getToken` again, which binds
+   * the two only when both read the same source. Both shipped adapters implement it.
+   */
+  getAuthSnapshot?: () => Promise<AuthSnapshot>;
   /** Subscribe to auth changes (login, logout, user switch). Returns unsubscribe. */
   onAuthChange: (callback: () => void) => () => void;
   /**

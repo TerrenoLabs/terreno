@@ -2,7 +2,7 @@ import {useCallback, useEffect, useRef, useState} from "react";
 
 import {baseUrl as defaultBaseUrl} from "../config/baseUrl";
 import {generateObjectId} from "../mutations/entityIds";
-import type {AuthProvider} from "../types";
+import type {AuthProvider, AuthSnapshot} from "../types";
 import {gptConversationTestHooks} from "./gptConversationTestHooks";
 import {readSseEvents, type SseEvent} from "./sseReader";
 
@@ -287,10 +287,34 @@ interface Submission {
    * account is what that lookup (or a later one) adopts: each request of it waits until then.
    */
   observation: number;
+  /**
+   * How many auth changes the observer had seen when the send was made. When the first account
+   * the hook adopts came from a lookup started after the send, the send is that account's only if
+   * no auth change came between, or the send's own lookup named the same account.
+   */
+  authChanges: number;
 }
 
 /** What `bindSend` fixed for one send: its settings, request id, account epoch and lookup. */
 export type GptConversationSendBinding = Readonly<Submission>;
+
+/**
+ * The token a request goes out with and the user it signs in as, read together: from the
+ * provider's `getAuthSnapshot`, else as token, user, then token again, which must match.
+ * Undefined when the provider cannot tell (a failed read, or the token changed meanwhile).
+ */
+const readAuthSnapshot = async (provider: AuthProvider): Promise<AuthSnapshot | undefined> => {
+  try {
+    if (provider.getAuthSnapshot) {
+      return await provider.getAuthSnapshot();
+    }
+    const token = await provider.getToken();
+    const userId = await provider.getUserId();
+    return (await provider.getToken()) === token ? {token, userId} : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 /** The send was dropped because another user signed in before it could go out again. */
 const sessionChangedError = (): SessionChangedError =>
@@ -1460,6 +1484,13 @@ interface StreamState {
   hasFailed?: boolean;
   /** The `{error}` that answered the send after the run was let go, so its caller hears it. */
   refusal?: string;
+  /**
+   * An unnumbered `{error}` that answered the send's own response before any frame confirmed it:
+   * the server refused the send before accepting it. A `{done}` after it on the same response
+   * shows a turn that ran and failed instead (the legacy engine saves such a prompt), and clears
+   * it. A numbered `{error}` is a recorded event of a turn the server accepted.
+   */
+  refusedWith?: Error;
   /** True while the response being read is this send's own, not a resume of the history. */
   isOwnResponse: boolean;
   phase: TurnPhase;
@@ -1888,11 +1919,25 @@ export const useGptConversation = (
   // The account lookups the observer started, and the latest one that answered: an older lookup
   // that answers after a later one adopts nothing. A send waits until the lookup current when it
   // was made answered (`awaitObservation`); `firstAdoptedRef` is the first lookup that adopted an
-  // account, 0 until one did.
+  // account, 0 until one did, with the account it named and the auth changes seen when it
+  // started.
   const observationRef = useRef(0);
   const settledObservationRef = useRef(0);
   const firstAdoptedRef = useRef(0);
+  const firstAdoptedUserIdRef = useRef<string | null>(null);
+  const firstAdoptedChangesRef = useRef(0);
   const observationWaitersRef = useRef<Set<() => void>>(new Set());
+  // Auth changes the observer has seen (`onAuthChange` calls and new providers): a lookup a send
+  // asks for itself is not one.
+  const authChangesRef = useRef(0);
+  // Until an account is adopted, each lookup's answer by observation, so a send made before the
+  // first adoption can be checked against what its own lookup named.
+  const lookupAnswersRef = useRef<Map<number, Promise<{id: string | null} | undefined>>>(new Map());
+  // Starts a lookup that is not an auth change, for a send made while no account is known;
+  // returns its observation. Undefined while the observer is not mounted.
+  const requestLookupRef = useRef<(() => number) | undefined>(undefined);
+  // True once the observer ran for a provider: a later run is a change of provider.
+  const hasObservedRef = useRef(false);
 
   // The user whose state the hook holds; undefined until first known. It outlives one auth
   // provider: a screen that passes another provider is checked against the account before it.
@@ -1904,7 +1949,7 @@ export const useGptConversation = (
    * by the auth observer, with its newest lookup.
    */
   const adoptAccount = useCallback(
-    (userId: string | null): void => {
+    (userId: string | null | undefined): void => {
       const previousUserId = knownUserIdRef.current;
       knownUserIdRef.current = userId;
       if (previousUserId !== undefined && previousUserId !== userId) {
@@ -1922,9 +1967,13 @@ export const useGptConversation = (
     // With no auth provider there is no account: the identity is null, and a previous account's
     // state is dropped the same way as on a sign-out. A lookup that answers after a later one was
     // adopted says nothing about who is signed in now, so it adopts nothing.
-    // True once a lookup of this provider adopted an account.
+    // True once a lookup of this provider answered.
     let isProviderChecked = false;
-    const observe = (): void => {
+    const observe = (isChange: boolean): number => {
+      if (isChange) {
+        authChangesRef.current += 1;
+      }
+      const changes = authChangesRef.current;
       observationRef.current += 1;
       const observation = observationRef.current;
       const lookup: Promise<{id: string | null} | undefined> = authProvider
@@ -1933,31 +1982,54 @@ export const useGptConversation = (
             () => undefined
           )
         : Promise.resolve({id: null});
+      if (firstAdoptedRef.current === 0) {
+        lookupAnswersRef.current.set(observation, lookup);
+      }
       void lookup.then((answer) => {
         if (!isActive || observation <= settledObservationRef.current) {
           return;
         }
         settledObservationRef.current = observation;
-        // A lookup that failed after this provider's account was known says nothing about who is
-        // signed in: the account stays. A request still asks the provider before it goes out.
-        // Until then a failed lookup reads as no account, as a sign-out does.
-        if (answer !== undefined || !isProviderChecked) {
+        if (answer !== undefined) {
           isProviderChecked = true;
           if (firstAdoptedRef.current === 0) {
             firstAdoptedRef.current = observation;
+            firstAdoptedUserIdRef.current = answer.id;
+            firstAdoptedChangesRef.current = changes;
+            // Only sends made before the first adoption read their own lookup's answer.
+            for (const key of [...lookupAnswersRef.current.keys()]) {
+              if (key >= observation) {
+                lookupAnswersRef.current.delete(key);
+              }
+            }
           }
-          adoptAccount(answer?.id ?? null);
+          adoptAccount(answer.id);
+          setCheckedProvider(() => authProvider);
+        } else if (!isProviderChecked) {
+          // This provider's first lookup failed: whose account it signs in as is not known, so
+          // a previous provider's account's state is dropped, and no account is adopted. A send
+          // then asks for a lookup of its own. A lookup that fails once this provider's account
+          // is known says nothing about who is signed in: the account stays, and a request still
+          // asks the provider before it goes out.
+          isProviderChecked = true;
+          adoptAccount(undefined);
           setCheckedProvider(() => authProvider);
         }
         for (const wake of [...observationWaitersRef.current]) {
           wake();
         }
       });
+      return observation;
     };
-    observe();
-    const unsubscribe = authProvider?.onAuthChange(observe);
+    observe(hasObservedRef.current);
+    hasObservedRef.current = true;
+    requestLookupRef.current = (): number => observe(false);
+    const unsubscribe = authProvider?.onAuthChange(() => {
+      observe(true);
+    });
     return () => {
       isActive = false;
+      requestLookupRef.current = undefined;
       unsubscribe?.();
     };
   }, [adoptAccount, authProvider]);
@@ -1998,6 +2070,7 @@ export const useGptConversation = (
   const freezeSubmission = useCallback(
     (): Submission => ({
       accountEpoch: accountEpochRef.current,
+      authChanges: authChangesRef.current,
       body: extraRef.current.body ? {...extraRef.current.body} : undefined,
       headers: extraRef.current.headers ? {...extraRef.current.headers} : undefined,
       // The observer's first lookup starts after the first render: a send made before it waits
@@ -2006,6 +2079,53 @@ export const useGptConversation = (
       requestId: generateObjectId(),
     }),
     []
+  );
+
+  /**
+   * Refuses a send whose account is not the one the hook holds, or not known to be the one it was
+   * made under. Waits, each bounded by `sendTimeoutMs`, for the lookup current when the send was
+   * made, and with no account known, for a lookup of its own.
+   */
+  const checkSendAccount = useCallback(
+    async (submission: Submission): Promise<void> => {
+      await awaitObservation(submission.observation);
+      if (knownUserIdRef.current === undefined) {
+        // No lookup has named an account yet (the provider's first one failed): ask again.
+        const observation = requestLookupRef.current?.();
+        if (observation !== undefined) {
+          await awaitObservation(observation);
+        }
+      }
+      if (submission.accountEpoch !== accountEpochRef.current) {
+        throw sessionChangedError();
+      }
+      if (firstAdoptedRef.current === 0) {
+        throw new GptConversationError({message: "Could not confirm the signed-in account"});
+      }
+      if (firstAdoptedRef.current <= submission.observation) {
+        return;
+      }
+      // The first account the hook knew came from a lookup started after the send. With no auth
+      // change between, it is the account the send was made under. Otherwise the send is that
+      // account's only when its own lookup named it too.
+      if (firstAdoptedChangesRef.current === submission.authChanges) {
+        return;
+      }
+      const ownLookup = lookupAnswersRef.current.get(submission.observation);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const answer = ownLookup
+        ? await Promise.race([
+            ownLookup,
+            new Promise<undefined>((resolve) => {
+              timer = setTimeout(() => resolve(undefined), sendTimeoutMs);
+            }),
+          ]).finally(() => clearTimeout(timer))
+        : undefined;
+      if (answer === undefined || answer.id !== firstAdoptedUserIdRef.current) {
+        throw sessionChangedError();
+      }
+    },
+    [awaitObservation, sendTimeoutMs]
   );
 
   const buildHeaders = useCallback(
@@ -2019,41 +2139,29 @@ export const useGptConversation = (
         ...extra,
       };
       if (submission) {
-        // The send's account is the one the lookup current when it was made adopts: until that
-        // lookup answered, the account it was made under is not known.
-        await awaitObservation(submission.observation);
-        if (submission.accountEpoch !== accountEpochRef.current) {
-          throw sessionChangedError();
-        }
-        // A later lookup adopted the first account the hook knew: the provider reported a change
-        // after the send was made, before any account was known, so whose send it is is unknown.
-        if (firstAdoptedRef.current === 0 || firstAdoptedRef.current > submission.observation) {
-          throw sessionChangedError();
-        }
+        await checkSendAccount(submission);
       }
       // The provider the screen passes now, even to a request made before it swapped providers:
-      // asked again until the same provider answered both questions.
+      // asked again until the same provider answered.
       let provider: AuthProvider | undefined;
       let token: string | null | undefined;
       do {
         provider = authProviderRef.current;
-        token = await provider?.getToken();
-        // Asked after the token, so the token is no newer than the account this compares: a send
-        // goes out only while the account signed in is the one the hook holds state for, even
-        // when the provider has not reported the change yet.
         if (submission && provider) {
-          const userId = await provider.getUserId().then(
-            (id) => ({id}),
-            () => undefined
-          );
-          if (userId === undefined) {
+          // The token and its user from one read: a send goes out only with a token of the
+          // account the hook holds state for, even when the provider has not reported a change.
+          const snapshot = await readAuthSnapshot(provider);
+          const knownUserId = knownUserIdRef.current;
+          if (snapshot === undefined || knownUserId === undefined) {
             // Another try may confirm it.
             throw new GptConversationError({message: "Could not confirm the signed-in account"});
           }
-          const knownUserId = knownUserIdRef.current;
-          if (knownUserId !== undefined && userId.id !== knownUserId) {
+          if (snapshot.userId !== knownUserId) {
             throw sessionChangedError();
           }
+          token = snapshot.token;
+        } else {
+          token = await provider?.getToken();
         }
       } while (provider !== authProviderRef.current);
       if (submission && submission.accountEpoch !== accountEpochRef.current) {
@@ -2064,7 +2172,7 @@ export const useGptConversation = (
       }
       return headers;
     },
-    [awaitObservation]
+    [checkSendAccount]
   );
 
   /**
@@ -2228,8 +2336,15 @@ export const useGptConversation = (
             stopResponse();
             return;
           }
+          // An `{error}` before any frame confirmed the send, that is no recorded event of a turn
+          // (it has no event id), is the server refusing the send before accepting it.
+          const isRefusal =
+            typeof frame.error === "string" &&
+            event.id === undefined &&
+            state.isOwnResponse &&
+            state.phase === "sendPending";
           // Any other frame on this send's own response shows the server has the send.
-          if (state.isOwnResponse) {
+          if (state.isOwnResponse && !isRefusal) {
             advance(state, "confirm");
           }
           // On a resume, only the reply itself shows the send arrived (a new chat's minted id
@@ -2279,7 +2394,7 @@ export const useGptConversation = (
             frame.askResolved !== undefined ||
             frame.interrupted === true ||
             typeof frame.error === "string";
-          if (isReplyFrame) {
+          if (isReplyFrame && !isRefusal) {
             showReply();
             const isNewItem = isNewReplyItem(frame, state, responseCounts);
             if (!isNewEventId) {
@@ -2308,10 +2423,15 @@ export const useGptConversation = (
           } else if (typeof frame.error === "string") {
             // An error frame ends the reply, but the frames after it still apply until `done`: a
             // failed answer puts its ask back and sends the final view, so a drop resumes.
+            const failed = new GptConversationError({message: frame.error});
+            if (isRefusal) {
+              state.refusedWith = failed;
+            }
             advance(state, "error");
-            setError(new GptConversationError({message: frame.error}));
+            setError(failed);
           } else if (frame.done === true) {
             isDone = true;
+            state.refusedWith = undefined;
             advance(state, "done");
           }
           // Taken now: the update runs later, and must not read state the next frame changes.
@@ -2623,6 +2743,10 @@ export const useGptConversation = (
             if (!isCurrent()) {
               return;
             }
+            if (state.refusedWith !== undefined && state.phase !== "done") {
+              // The server refused the send before accepting it: there is no turn to resume.
+              return;
+            }
             if (state.isForeignResponse) {
               // The server answered with another send's turn: this send was not delivered.
               console.debug("Chat response named another request; sending again");
@@ -2824,6 +2948,15 @@ export const useGptConversation = (
         releaseChat();
         throw reportLost(new GptConversationError({message: state.refusal}));
       }
+      // The server refused the send before accepting it: the send rejects, whether its chat still
+      // shows the refusal or the user left that chat since.
+      if (submission && state.refusedWith !== undefined && state.phase !== "done") {
+        if (isCurrent()) {
+          shownInChat.add(state.refusedWith);
+          throw state.refusedWith;
+        }
+        throw reportLost(state.refusedWith);
+      }
       // The account changed before the server confirmed the send, which then stopped. Its chat
       // belonged to that account, so only its caller hears of it.
       if (submission && !isOwnAccount() && isUnconfirmed()) {
@@ -2852,8 +2985,10 @@ export const useGptConversation = (
       } catch (deliveryError) {
         // A change of signed-in user stopped it; that send is dropped on purpose, and only its
         // caller hears of it.
-        if (delivery.signal.aborted) {
-          throw sessionChangedError();
+        if (delivery.signal.aborted || deliveryError instanceof SessionChangedError) {
+          throw deliveryError instanceof SessionChangedError
+            ? deliveryError
+            : sessionChangedError();
         }
         throw reportLost(deliveryError);
       } finally {

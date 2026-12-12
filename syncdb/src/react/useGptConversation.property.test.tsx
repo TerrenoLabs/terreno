@@ -7,6 +7,7 @@
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it} from "bun:test";
 import {act, renderHook} from "@testing-library/react-native";
 
+import {betterAuthAdapter} from "../auth/betterAuthAdapter";
 import type {AuthProvider} from "../types";
 import {gptConversationTestHooks} from "./gptConversationTestHooks";
 import {
@@ -2013,10 +2014,16 @@ interface RefusalSwitchScript {
   switchAt: "beforeHeaders" | "duringBody";
   /** Whether the user is back on the chat when the refusal lands. */
   isBack: boolean;
+  /**
+   * Who refuses the send: the server, or the hook, because another account signed in while the
+   * send's token read was pending (the provider has not reported the change).
+   */
+  refusedBy: "server" | "account";
 }
 
 const makeRefusalSwitchScript = (rng: Rng): RefusalSwitchScript => ({
   isBack: rng.chance(0.4),
+  refusedBy: rng.pick(["server", "account"] as const),
   status: rng.pick([400, 403, 413, 429] as const),
   switchAt: rng.pick(["beforeHeaders", "duringBody"] as const),
 });
@@ -2052,13 +2059,39 @@ const runRefusalSwitchScenario = async (seed: number): Promise<void> => {
       status: script.status,
     });
   });
+  // u1 signed in. While `isTokenHeld`, a token read answers only once `releaseTokens` runs.
+  let userId = "u1";
+  let isTokenHeld = false;
+  const heldTokens: Array<() => void> = [];
+  const provider: AuthProvider = {
+    getToken: () =>
+      isTokenHeld
+        ? new Promise<string>((resolve) => {
+            heldTokens.push(() => resolve(`tok-${userId}`));
+          })
+        : Promise.resolve(`tok-${userId}`),
+    getUserId: async () => userId,
+    onAuthChange: () => () => {},
+  };
+  const releaseTokens = (): void => {
+    isTokenHeld = false;
+    for (const release of heldTokens.splice(0)) {
+      release();
+    }
+  };
   const {result, unmount} = renderHook(() =>
-    useGptConversation({authProvider, baseUrl: BASE_URL, historyId: "h1", sendTimeoutMs: 1000})
+    useGptConversation({
+      authProvider: provider,
+      baseUrl: BASE_URL,
+      historyId: "h1",
+      sendTimeoutMs: 1000,
+    })
   );
   let outcome = "pending" as "pending" | "resolved" | "rejected";
   let rejection: unknown;
   try {
     await settle(20);
+    isTokenHeld = script.refusedBy === "account";
     await act(async () => {
       result.current.send({prompt: "refused"}).then(
         () => {
@@ -2081,7 +2114,14 @@ const runRefusalSwitchScenario = async (seed: number): Promise<void> => {
         });
       }
     };
-    if (script.switchAt === "beforeHeaders") {
+    if (script.refusedBy === "account") {
+      // Another account signs in while the send's token read is pending, unreported.
+      await leave();
+      await act(async () => {
+        userId = "u2";
+        releaseTokens();
+      });
+    } else if (script.switchAt === "beforeHeaders") {
       await leave();
       answerHeaders();
       await settle(20);
@@ -2097,6 +2137,19 @@ const runRefusalSwitchScenario = async (seed: number): Promise<void> => {
     }
     await settle(50);
     const posts = requests.filter((request) => request.body?.prompt === "refused");
+    if (script.refusedBy === "account") {
+      if (posts.length > 0) {
+        failures.push(`the send went out after another account signed in: ${posts.length}`);
+      }
+      if (outcome !== "rejected") {
+        failures.push(`the send refused for its account ${outcome}`);
+      }
+      if (result.current.error) {
+        failures.push(`an account refusal showed as the chat's error: ${result.current.error}`);
+      }
+      report("refusalSwitch", seed, script, failures);
+      return;
+    }
     if (posts.length !== 1) {
       failures.push(`the refused send was posted ${posts.length} times`);
     }
@@ -2117,6 +2170,152 @@ const runRefusalSwitchScenario = async (seed: number): Promise<void> => {
     unmount();
   }
   report("refusalSwitch", seed, script, failures);
+};
+
+// ---------------------------------------------------------------------------------------------
+// Family M: the bearer token and the confirmed account change apart, as Better Auth's do.
+// ---------------------------------------------------------------------------------------------
+
+interface TokenSplitScript {
+  /**
+   * When another account's bearer lands in the local cache: before the send, just after it (before
+   * its request reads a token), while a session read of the send is in flight, or never.
+   */
+  switchAt: "beforeSend" | "afterSend" | "duringRead" | "never";
+  /** How session reads answer once the send is made: at once, late, or failing (offline). */
+  session: "ok" | "slow" | "fail";
+  /** Whether the session atom reports the new account, and after how long. */
+  emitMs: number | undefined;
+}
+
+const makeTokenSplitScript = (rng: Rng): TokenSplitScript => ({
+  emitMs: rng.chance(0.5) ? rng.pick([0, 30]) : undefined,
+  session: rng.pick(["ok", "slow", "fail"] as const),
+  switchAt: rng.pick(["beforeSend", "afterSend", "duringRead", "never"] as const),
+});
+
+const runTokenSplitScenario = async (seed: number): Promise<void> => {
+  const rng = rngOf(seed);
+  const script = makeTokenSplitScript(rng);
+  const failures: string[] = [];
+  installRoute((request) => {
+    if (!request.url.endsWith("/gpt/prompt")) {
+      return new Response("{}", {status: 404});
+    }
+    const historyId = String(request.body?.historyId);
+    const requestId = request.headers["x-request-id"];
+    return finishedBody([
+      sse({historyId, requestId, started: true, streamId: `s-${requestId}`}, "1"),
+      sse({done: true, historyId}, "2"),
+    ]);
+  });
+  // The bearer cache and the session server: a session read answers for the bearer it was sent
+  // with. A new sign-in writes the bearer first; the atom reports it later, or not at all.
+  let bearer = "tok-u1";
+  let sessionMode: TokenSplitScript["session"] = "ok";
+  let onRead: (() => void) | undefined;
+  const userOf = (token: string): string => token.slice("tok-".length);
+  const atomListeners = new Set<(value: unknown) => void>();
+  const client = {
+    getSession: async (): Promise<unknown> => {
+      const sentWith = bearer;
+      const hook = onRead;
+      onRead = undefined;
+      hook?.();
+      if (sessionMode === "fail") {
+        throw new TypeError("offline");
+      }
+      if (sessionMode === "slow") {
+        await realSleep(20);
+      }
+      return {data: {session: {token: sentWith}, user: {id: userOf(sentWith)}}};
+    },
+    useSession: {
+      subscribe: (listener: (value: unknown) => void): (() => void) => {
+        atomListeners.add(listener);
+        listener({data: {session: {token: bearer}, user: {id: userOf(bearer)}}});
+        return () => atomListeners.delete(listener);
+      },
+    },
+  };
+  const provider = betterAuthAdapter(client as never, {getBearerToken: () => bearer});
+  const switchAccount = (): void => {
+    bearer = "tok-u2";
+    if (script.emitMs === undefined) {
+      return;
+    }
+    const emit = (): void => {
+      for (const listener of atomListeners) {
+        listener({data: {session: {token: "tok-u2"}, user: {id: "u2"}}});
+      }
+    };
+    if (script.emitMs === 0) {
+      emit();
+    } else {
+      realSetTimeout(emit, script.emitMs);
+    }
+  };
+  const {result, unmount} = renderHook(() =>
+    useGptConversation({authProvider: provider, baseUrl: BASE_URL, historyId: "h1"})
+  );
+  let outcome = "pending" as "pending" | "resolved" | "rejected";
+  try {
+    await settle(20);
+    await act(async () => {
+      result.current.reset("h1", {messages: [{text: "hello-u1", type: "user"}]});
+    });
+    await act(async () => {
+      sessionMode = script.session;
+      if (script.switchAt === "beforeSend") {
+        switchAccount();
+      }
+    });
+    await settle(5);
+    // The account the screen shows when the send is made: the send is that account's.
+    const shownAtSend = shownRows(result.current.view)
+      .map((row) => String(row.text ?? ""))
+      .join("|");
+    const sendAccount = shownAtSend.includes("hello-u1") ? "u1" : "u2";
+    await act(async () => {
+      if (script.switchAt === "duringRead") {
+        onRead = switchAccount;
+      }
+      result.current.send({prompt: "secret-p"}).then(
+        () => {
+          outcome = "resolved";
+        },
+        () => {
+          outcome = "rejected";
+        }
+      );
+      if (script.switchAt === "afterSend") {
+        switchAccount();
+      }
+    });
+    if (!(await waitUntil(() => outcome !== "pending", 4000))) {
+      failures.push("the send never settled");
+    }
+    await settle(40);
+    const posts = requests.filter((request) => request.body?.prompt === "secret-p");
+    const tokens = posts.map((request) => request.headers.authorization);
+    const foreign = tokens.filter((token) => token !== `Bearer tok-${sendAccount}`);
+    if (foreign.length > 0) {
+      failures.push(`${sendAccount}'s send went out as ${foreign.join(",")}`);
+    }
+    if (posts.length === 0 && outcome === "resolved") {
+      failures.push("a send that never went out resolved");
+    }
+    if (script.switchAt === "never" && script.session !== "fail") {
+      if (posts.length !== 1 || outcome !== "resolved") {
+        failures.push(
+          `an unchanged account's send did not go out once: ${posts.length} ${outcome}`
+        );
+      }
+    }
+  } finally {
+    unmount();
+  }
+  report("tokenSplit", seed, script, failures);
 };
 
 describe("useGptConversation frame-sequence properties", () => {
@@ -2203,6 +2402,13 @@ describe("useGptConversation frame-sequence properties", () => {
     }
     expectNoBrokenSeeds();
   }, 120_000);
+
+  it("a send goes out only with a token of the account it was made under, however the token and the confirmed account change apart", async () => {
+    for (const seed of seedsFor(9900, 32)) {
+      await runTokenSplitScenario(seed);
+    }
+    expectNoBrokenSeeds();
+  }, 180_000);
 
   it("the PRNG replays a seed", () => {
     const a = rngOf(7);

@@ -2483,6 +2483,189 @@ describe("useGptConversation", () => {
     });
   });
 
+  describe("a send's account when lookups fail or answer out of order", () => {
+    it("lets a send go out when the provider's first lookup failed and a later one names the account", async () => {
+      let lookups = 0;
+      const provider: AuthProvider = {
+        getToken: async () => "tok-u1",
+        getUserId: async () => {
+          lookups += 1;
+          if (lookups === 1) {
+            throw new Error("offline");
+          }
+          return "u1";
+        },
+        onAuthChange: () => () => {},
+      };
+      responses.push(
+        fixedStream([
+          frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}),
+          frame({done: true}),
+        ])
+      );
+      const {result} = renderHook(() =>
+        useGptConversation({authProvider: provider, baseUrl: BASE_URL, historyId: "h1"})
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      let rejection: unknown;
+      await act(async () => {
+        await result.current.send({prompt: "back online"}).catch((caught: unknown) => {
+          rejection = caught;
+        });
+      });
+      expect(rejection).toBeUndefined();
+      expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+      expect(calls[0]?.headers.authorization).toBe("Bearer tok-u1");
+    });
+
+    it("lets a send made before the first account go out when a later lookup answered first with the same account", async () => {
+      const held: Array<() => void> = [];
+      let lookups = 0;
+      const listeners = new Set<() => void>();
+      const provider: AuthProvider = {
+        getToken: async () => "tok-u1",
+        getUserId: () => {
+          lookups += 1;
+          if (lookups === 1) {
+            return new Promise<string>((resolve) => {
+              held.push(() => resolve("u1"));
+            });
+          }
+          return Promise.resolve("u1");
+        },
+        onAuthChange: (callback) => {
+          listeners.add(callback);
+          return () => listeners.delete(callback);
+        },
+      };
+      responses.push(
+        fixedStream([
+          frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}),
+          frame({done: true}),
+        ])
+      );
+      const {result} = renderHook(() =>
+        useGptConversation({authProvider: provider, baseUrl: BASE_URL, historyId: "h1"})
+      );
+      let rejection: unknown;
+      let sending: Promise<void> | undefined;
+      await act(async () => {
+        sending = result.current.send({prompt: "hi"}).catch((caught: unknown) => {
+          rejection = caught;
+        });
+        // A token rotation reported at mount: its lookup answers before the first one.
+        for (const listener of listeners) {
+          listener();
+        }
+      });
+      await act(async () => {
+        for (const release of held) {
+          release();
+        }
+        await sending;
+      });
+      expect(rejection).toBeUndefined();
+      expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+    });
+  });
+
+  describe("a send the server refuses before accepting it", () => {
+    it("rejects the send when the server answers its own request with an unnumbered error", async () => {
+      responses.push(fixedStream([frame({error: "The prompt could not be accepted"})]));
+      const {result} = renderConversation();
+      let rejection: unknown;
+      await act(async () => {
+        await result.current.send({prompt: "hi"}).catch((caught: unknown) => {
+          rejection = caught;
+        });
+      });
+      expect((rejection as Error)?.message).toBe("The prompt could not be accepted");
+      expect(isShownInChat(rejection)).toBe(true);
+      expect(result.current.error?.message).toBe("The prompt could not be accepted");
+      // Nothing was accepted, so nothing is resumed or sent again.
+      expect(calls).toHaveLength(1);
+      expect(result.current.isStreaming).toBe(false);
+    });
+
+    it("rejects an answer the server refuses before accepting it", async () => {
+      responses.push(fixedStream([frame({error: "The answer could not be accepted"})]));
+      const {result} = renderConversation();
+      await openPendingAsk(result, "ask-1");
+      let rejection: unknown;
+      await act(async () => {
+        await result.current
+          .answerAsk({action: "accept", toolCallId: "ask-1"} as never)
+          .catch((caught: unknown) => {
+            rejection = caught;
+          });
+      });
+      expect((rejection as Error)?.message).toBe("The answer could not be accepted");
+      expect(calls).toHaveLength(1);
+    });
+
+    it("resolves a send whose turn failed after the server accepted it", async () => {
+      responses.push(
+        fixedStream([
+          frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}, 1),
+          frame({error: "The model is unavailable"}, 2),
+          frame({done: true}, 3),
+        ])
+      );
+      const {result} = renderConversation();
+      let rejection: unknown;
+      await act(async () => {
+        await result.current.send({prompt: "hi"}).catch((caught: unknown) => {
+          rejection = caught;
+        });
+      });
+      expect(rejection).toBeUndefined();
+      expect(result.current.error?.message).toBe("The model is unavailable");
+    });
+
+    it("resolves a legacy send whose turn failed before any part and still ended with done", async () => {
+      responses.push(
+        fixedStream([frame({error: "The model is unavailable"}), frame({done: true})])
+      );
+      const {result} = renderConversation();
+      let rejection: unknown;
+      await act(async () => {
+        await result.current.send({prompt: "hi"}).catch((caught: unknown) => {
+          rejection = caught;
+        });
+      });
+      expect(rejection).toBeUndefined();
+      expect(result.current.error?.message).toBe("The model is unavailable");
+    });
+
+    it("rejects a send refused after the user left its chat, without showing it in the other chat", async () => {
+      const stream = openStream();
+      responses.push(stream);
+      const {result} = renderConversation();
+      let rejection: unknown;
+      let sending: Promise<void> | undefined;
+      await act(async () => {
+        sending = result.current.send({prompt: "hi"}).catch((caught: unknown) => {
+          rejection = caught;
+        });
+      });
+      await waitFor(() => expect(calls).toHaveLength(1));
+      await act(async () => {
+        result.current.reset("h2");
+      });
+      await act(async () => {
+        stream.handle?.push(frame({error: "The prompt could not be accepted"}));
+        stream.handle?.close();
+        await sending;
+      });
+      expect((rejection as Error)?.message).toBe("The prompt could not be accepted");
+      expect(isShownInChat(rejection)).toBe(false);
+      expect(result.current.error).toBeUndefined();
+      expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+    });
+  });
+
   describe("a change of signed-in user clears the hook", () => {
     /** Pushes a frame the old stream sends late; the hook may already have cancelled it. */
     const pushLate = (stream: FakeResponse, chunk: string): void => {

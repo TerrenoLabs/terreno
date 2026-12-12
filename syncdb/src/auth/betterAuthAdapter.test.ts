@@ -186,6 +186,60 @@ describe("betterAuthAdapter", () => {
     });
   });
 
+  describe("getAuthSnapshot", () => {
+    it("pairs the cached bearer with the user the session read answered for it", async () => {
+      const adapter = betterAuthAdapter(
+        makeClient(async () => ({data: {session: {token: "session-tok"}, user: {id: "u1"}}})),
+        {getBearerToken: () => "bearer-1"}
+      );
+      expect(await adapter.getAuthSnapshot?.()).toEqual({token: "bearer-1", userId: "u1"});
+    });
+
+    it("takes the token from the same session read without a bearer cache", async () => {
+      const adapter = betterAuthAdapter(
+        makeClient(async () => ({data: {session: {token: "session-tok"}, user: {id: "u1"}}}))
+      );
+      expect(await adapter.getAuthSnapshot?.()).toEqual({token: "session-tok", userId: "u1"});
+    });
+
+    it("rejects a failed read instead of pairing the bearer with the last confirmed user", async () => {
+      let isOffline = false;
+      let bearer = "tok-u1";
+      const adapter = betterAuthAdapter(
+        makeClient(async () => {
+          if (isOffline) {
+            throw new TypeError("offline");
+          }
+          return {data: {session: {token: bearer}, user: {id: "u1"}}};
+        }),
+        {getBearerToken: () => bearer}
+      );
+      expect(await adapter.getUserId()).toBe("u1");
+      isOffline = true;
+      bearer = "tok-u2";
+      // getUserId still answers the last confirmed user; the snapshot does not.
+      expect(await adapter.getUserId()).toBe("u1");
+      await expect(adapter.getAuthSnapshot?.() as Promise<unknown>).rejects.toThrow(
+        "Could not read the session"
+      );
+    });
+
+    it("rejects when the bearer changed while the session was read", async () => {
+      let bearer = "tok-u1";
+      const adapter = betterAuthAdapter(
+        makeClient(async () => {
+          const sentWith = bearer;
+          bearer = "tok-u2";
+          return {data: {session: {token: sentWith}, user: {id: "u1"}}};
+        }),
+        {getBearerToken: () => bearer}
+      );
+      await expect(adapter.getAuthSnapshot?.() as Promise<unknown>).rejects.toThrow(
+        "The session changed while it was read"
+      );
+    });
+  });
+
   describe("refresh (A4)", () => {
     it("returns true when a re-fetched session carries a token", async () => {
       const adapter = betterAuthAdapter(

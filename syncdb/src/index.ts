@@ -46,6 +46,7 @@ export {
 
 export type {
   AuthProvider,
+  AuthSnapshot,
   ConflictResolutionStrategy,
   OutboxMutation,
   OutboxStatus,

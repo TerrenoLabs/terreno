@@ -1,4 +1,4 @@
-import type {AuthProvider} from "../types";
+import type {AuthProvider, AuthSnapshot} from "../types";
 import type {
   BetterAuthClientLike,
   BetterAuthGetSessionResult,
@@ -214,6 +214,27 @@ export const betterAuthAdapter = (
   };
 
   /**
+   * The token and its user from one session read. The read is sent with the cached bearer, so it
+   * answers for that bearer only while the cache holds it from before the read to after it. A
+   * failed read rejects instead of answering with the last confirmed user, which may not be the
+   * user the cached bearer now signs in as.
+   */
+  const getAuthSnapshot = async (): Promise<AuthSnapshot> => {
+    const bearerBefore = readBearerToken();
+    const {ok, session} = await readSessionResult();
+    if (!ok) {
+      throw new Error("Could not read the session");
+    }
+    if (readBearerToken() !== bearerBefore) {
+      throw new Error("The session changed while it was read");
+    }
+    return {
+      token: bearerBefore ?? session?.session?.token ?? null,
+      userId: session?.user?.id ?? null,
+    };
+  };
+
+  /**
    * Identity snapshot used by the polling fallback to detect auth changes. Returns null
    * when the read itself failed, so a transient network error is never sampled as a
    * signed-out identity (the same phantom-logout hazard {@link classifyEmission} guards).
@@ -351,5 +372,5 @@ export const betterAuthAdapter = (
     };
   };
 
-  return {getToken, getUserId, onAuthChange, refresh};
+  return {getAuthSnapshot, getToken, getUserId, onAuthChange, refresh};
 };

@@ -548,6 +548,30 @@ describe("jwtAuthAdapter", () => {
     });
   });
 
+  describe("getAuthSnapshot", () => {
+    it("returns the stored token with the user it names", async () => {
+      seedTokens({access: 900, refresh: 3600});
+      expect(await auth.getAuthSnapshot()).toEqual({
+        token: storage.items.get(AUTH_TOKEN_KEY) as string,
+        userId: ada(server).id,
+      });
+    });
+
+    it("returns no token and no user when signed out", async () => {
+      expect(await auth.getAuthSnapshot()).toEqual({token: null, userId: null});
+    });
+
+    it("pairs a refreshed token with its user", async () => {
+      seedTokens({access: 60, refresh: 3600});
+      const snapshot = await auth.getAuthSnapshot();
+      expect(server.refreshCalls()).toBe(1);
+      expect(snapshot).toEqual({
+        token: storage.items.get(AUTH_TOKEN_KEY) as string,
+        userId: ada(server).id,
+      });
+    });
+  });
+
   describe("refresh", () => {
     it("rotates the token pair and reports success", async () => {
       seedTokens({access: 900, refresh: 3600});

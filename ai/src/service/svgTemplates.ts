@@ -148,6 +148,9 @@ const readDeclaredVariables = (svg: string): ParseSvgTemplateResult => {
   return {issues, variables};
 };
 
+/** Escapes every regex metacharacter, backslash included, so a name matches literally. */
+const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 const readDataVar = (attributes: string): string | undefined => {
   const match = DATA_VAR_PATTERN.exec(attributes);
   if (!match) {
@@ -157,7 +160,7 @@ const readDataVar = (attributes: string): string | undefined => {
 };
 
 const hasAttribute = (attributes: string, name: string): boolean =>
-  new RegExp(`\\s${name.replace(/[.:]/g, "\\$&")}\\s*=`).test(attributes);
+  new RegExp(`\\s${escapeRegExp(name)}\\s*=`).test(attributes);
 
 /** Sets (or appends) an attribute in a start tag's attribute string. */
 const setAttribute = ({
@@ -169,10 +172,7 @@ const setAttribute = ({
   name: string;
   value: string;
 }): string => {
-  const pattern = new RegExp(
-    `(\\s${name.replace(/[.:]/g, "\\$&")}\\s*=\\s*)("[^"]*"|'[^']*')`,
-    "g"
-  );
+  const pattern = new RegExp(`(\\s${escapeRegExp(name)}\\s*=\\s*)("[^"]*"|'[^']*')`, "g");
   const escaped = `"${escapeXml(value)}"`;
   if (hasAttribute(attributes, name)) {
     return attributes.replace(pattern, (_whole, prefix: string) => `${prefix}${escaped}`);

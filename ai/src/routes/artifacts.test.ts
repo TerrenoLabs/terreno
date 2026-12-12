@@ -7,6 +7,7 @@ import mongoose from "mongoose";
 import supertest from "supertest";
 
 import {AiApp} from "../aiApp";
+import {Artifact} from "../models/artifact";
 import {ArtifactVersion} from "../models/artifactVersion";
 import {AIService} from "../service/aiService";
 import {
@@ -91,6 +92,21 @@ describe("POST /gpt/artifacts/generate and GET /gpt/artifacts", () => {
 
   const countArtifactDocs = async (): Promise<number> =>
     mongoose.connection.collection("artifacts").countDocuments({});
+
+  describe("create", () => {
+    it("rejects a raw POST to /gpt/artifacts with 405 and stores nothing", async () => {
+      const app = buildApp();
+      const agent = await ownerAgent(app);
+      const res = await agent.post("/gpt/artifacts").send({
+        kind: "image",
+        name: "Raw insert",
+        ownerId: "64b7f0c2a1d3e4f5a6b7c8d9",
+        visibility: "workspace",
+      });
+      expect(res.status).toBe(405);
+      expect(await Artifact.countDocuments({name: "Raw insert"})).toBe(0);
+    });
+  });
 
   describe("generate", () => {
     it("creates a named image artifact: 201, version 1, png, signed displayUrl, bytes in GCS", async () => {

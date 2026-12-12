@@ -336,11 +336,41 @@ const loadQueuedCount = async (conversationId: mongoose.Types.ObjectId): Promise
   return conversation?.queued?.length ?? 0;
 };
 
+/**
+ * The transcript a busy view shows beside the reply in flight. The turn's reply is projected as
+ * a complete row when the model's last step commits, before the turn ends (its finalizer may
+ * still title the chat), and the stream already shows that text as streaming: the row keeps its
+ * place and media but not its text until the turn ends, so the reply is shown once and not as a
+ * saved row early (D84). A row that only held the text is left out; it is the transcript's last.
+ */
+const withoutReplyInFlight = ({
+  messages,
+  turnTaskId,
+  view,
+}: {
+  messages: GptHistoryPrompt[];
+  turnTaskId: string | undefined;
+  view: GptChatViewState;
+}): GptHistoryPrompt[] => {
+  if (!turnTaskId || view.status !== "busy" || !view.streaming?.text) {
+    return messages;
+  }
+  return messages.flatMap((row): GptHistoryPrompt[] => {
+    if (row.type !== "assistant" || row.streamId !== turnTaskId || !row.text) {
+      return [row];
+    }
+    return (row.content?.length ?? 0) > 0 ? [{...row, text: ""}] : [];
+  });
+};
+
 export interface ViewTracker {
   /** Folds a stream frame into the view; does not send anything. */
   apply: (frame: object) => void;
-  /** Marks a turn as running, before any text or tool frame arrives. */
-  markBusy: () => void;
+  /**
+   * Marks turn `turnTaskId` as running, before any text or tool frame arrives. Until it ends, the
+   * view's transcript leaves out that turn's reply rows the stream shows as the reply in flight.
+   */
+  markBusy: (turnTaskId: string) => void;
   /** Sends the view as it stands, reloading the transcript and queue count first. */
   send: (meta?: {id?: number}) => Promise<void>;
   /** Ends the turn: reloads the transcript, clears the streaming reply, and sends the view. */
@@ -378,12 +408,17 @@ export const createViewTracker = ({
 }): ViewTracker => {
   let view = createGptChatView(String(historyId));
   let recorded: GptChatViewDownload[] | undefined;
+  /** The turn in flight, while the view shows its reply as streaming. */
+  let runningTurn: string | undefined;
   const refresh = async (): Promise<void> => {
     const [{messages, pendingAsk}, queued] = await Promise.all([
       loadViewMessages({fileStorageService, historyId}),
       loadQueuedCount(conversationId),
     ]);
-    view = reduceGptChatView(view, {messages, type: "messages"});
+    view = reduceGptChatView(view, {
+      messages: withoutReplyInFlight({messages, turnTaskId: runningTurn, view}),
+      type: "messages",
+    });
     view = reduceGptChatView(view, {queued, type: "queued"});
     // The ask the chat waits on is stored on the history (a migrated chat's too), so even a
     // first view with no turn to replay shows it as pending.
@@ -396,7 +431,8 @@ export const createViewTracker = ({
         view = reduceGptChatView(view, event);
       }
     },
-    markBusy: () => {
+    markBusy: (turnTaskId) => {
+      runningTurn = turnTaskId;
       view = reduceGptChatView(view, {type: "busy"});
     },
     recordDownloads: (frames) => {
@@ -410,6 +446,8 @@ export const createViewTracker = ({
       write({view}, meta);
     },
     sendTurnEnd: async ({id} = {}) => {
+      // The ended turn's reply is the transcript's now.
+      runningTurn = undefined;
       await refresh();
       // A late join's view can hold a reply its terminal frames built after the recorded frames:
       // the turn's downloads are both, each once.

@@ -1756,6 +1756,52 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     await joinLateViewWithImage(1);
   });
 
+  it("shows a reply once to a view client that joins while the turn's title is generated (D84)", async () => {
+    const model = createScriptedModel({steps: [textStep("Here is the plan.")]});
+    const titleArrived = deferred();
+    const titleRelease = deferred();
+    hungGates.push({promise: titleRelease.promise, release: titleRelease.resolve});
+    model.doGenerate.mockImplementation((async () => {
+      titleArrived.resolve();
+      await titleRelease.promise;
+      return {
+        content: [{text: "Plans", type: "text" as const}],
+        finishReason: "stop" as const,
+        usage: {inputTokens: 1, outputTokens: 1, totalTokens: 2},
+      };
+    }) as never);
+    const harness = await openHarness({model});
+    const owner = await authAsUser((await serve(buildApp({harness, model}))).url, "notAdmin");
+    const sent = read(startPrompt(owner, "Plan my week"));
+    await titleArrived.promise;
+    // The reply is committed and projected as complete; the turn still finalizes its title.
+    const [history] = await GptHistory.find({}).lean();
+    const historyId = String(history?._id);
+    expect(await assistantRows(historyId)).toEqual([
+      {status: "complete", text: "Here is the plan."},
+    ]);
+
+    const joined = await read(
+      owner.get(`/gpt/histories/${historyId}/stream`).set(CHAT_VIEW_HEADER, "1"),
+      (frames) => hasKey(frames, "view")
+    );
+    const view = joined.frames.find((frame) => "view" in frame.data)?.data.view as {
+      messages: Array<{text?: string; type: string}>;
+      status: string;
+      streaming?: {text: string};
+    };
+
+    expect(view.status).toBe("busy");
+    const shown = [
+      ...view.messages.filter((row) => row.type === "assistant").map((row) => row.text),
+      view.streaming?.text,
+    ].filter((text) => text?.includes("Here is the plan."));
+    expect(shown).toEqual(["Here is the plan."]);
+    titleRelease.resolve();
+    const ended = await sent;
+    expect(Object.keys(ended.frames.at(-1)?.data ?? {})).toContain("done");
+  });
+
   it("seeds a view client that joins mid-turn with the turn's tool calls", async () => {
     const release = deferred();
     hungGates.push({promise: release.promise, release: release.resolve});

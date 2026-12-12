@@ -257,7 +257,7 @@ describe("createViewTracker", () => {
     const {frames, write} = capture();
     const tracker = createViewTracker({conversationId, historyId, write});
 
-    tracker.markBusy();
+    tracker.markBusy("turn-1");
     tracker.seedStreaming("Hel");
     tracker.apply({text: "lo"});
     tracker.apply({toolCall: {args: {q: 1}, toolCallId: "c1", toolName: "lookup"}});

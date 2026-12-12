@@ -459,7 +459,7 @@ export const streamHarnessResume = async ({
       cursor = lastEventId.seq - 1;
       state = known.state;
       if (tracker) {
-        tracker.markBusy();
+        tracker.markBusy(followed);
         await foldIntoView({frames: known.frames, tracker});
       }
       const [cutEvent] = await events
@@ -542,7 +542,7 @@ export const streamHarnessResume = async ({
         // A finished turn's view holds its whole reply, so its ending sends no text frame.
         isReplyInView = Boolean(finished) && !isHoldingText;
         if (!finished) {
-          tracker.markBusy();
+          tracker.markBusy(followed);
           await foldIntoView({frames: known.frames, tracker});
         } else {
           // The finished view keeps the files its tools sent that the transcript cannot hold.

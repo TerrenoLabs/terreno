@@ -1390,7 +1390,7 @@ const streamTurn = async ({
         write: (frame, meta) => sink.emit(frame, meta),
       })
     : undefined;
-  tracker?.markBusy();
+  tracker?.markBusy(turnTaskId);
   await tracker?.send(startedEvent ? {id: startedEvent.seq} : undefined);
   // Every frame the turn sends also updates the view.
   const emit: ChatTurnSink["emit"] = (frame, meta) => {

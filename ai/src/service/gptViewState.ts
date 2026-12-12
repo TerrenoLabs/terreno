@@ -200,7 +200,7 @@ const unprojectedDownloadsOf = (
   );
 
 /** The downloads the frames of a finished turn carry, for a view that joins after it ended. */
-export const downloadsOfFrames = (frames: ReadonlyArray<object>): GptChatViewDownload[] => {
+const downloadsOfFrames = (frames: ReadonlyArray<object>): GptChatViewDownload[] => {
   let view = reduceGptChatView(createGptChatView(""), {type: "busy"});
   for (const frame of frames) {
     const event = viewEventOfFrame(frame as Record<string, unknown>);

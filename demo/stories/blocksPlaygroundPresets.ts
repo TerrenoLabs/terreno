@@ -476,6 +476,13 @@ blocks:
     svg: '<svg viewBox="0 0 120 80"><defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fdf6e3"/><stop offset="1" stop-color="#e6f2f0"/></linearGradient></defs><rect width="120" height="80" fill="url(#sky)"/><circle cx="90" cy="22" r="10" fill="#e0a526"/><path d="M10 70 L50 20 L90 70 Z" fill="#2b6072"/></svg>'
 `;
 
+const ARTIFACT = `v: 1
+blocks:
+  - type: artifact
+    ref: 64b7f0c2a1d3e4f5a6b7c8d9@2
+    alt: Version 2 of the bake sale poster
+`;
+
 const DETAILS = `v: 1
 blocks:
   - type: details
@@ -621,6 +628,9 @@ ${SIGNUPS_DATASETS}blocks:
   - type: svg
     alt: A teal mountain under a gold sun
     svg: '<svg viewBox="0 0 120 80"><defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fdf6e3"/><stop offset="1" stop-color="#e6f2f0"/></linearGradient></defs><rect width="120" height="80" fill="url(#sky)"/><circle cx="90" cy="22" r="10" fill="#e0a526"/><path d="M10 70 L50 20 L90 70 Z" fill="#2b6072"/></svg>'
+  - type: artifact
+    ref: 64b7f0c2a1d3e4f5a6b7c8d9
+    alt: The bake sale poster
   - type: details
     title: Details
     text: Tap the title to fold the details away.
@@ -681,6 +691,7 @@ export const MAIN_PRESETS = {
 /** One preset per block type, keyed by the block `type`. */
 export const BLOCK_TYPE_PRESETS = {
   actions: ACTIONS,
+  artifact: ARTIFACT,
   badge: BADGE,
   callout: CALLOUT,
   card: CARD,

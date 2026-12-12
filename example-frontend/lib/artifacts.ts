@@ -111,7 +111,7 @@ const EXTENSIONS: Record<string, string> = {
 };
 
 /** A URL for a version's file: its signed URL, or the SVG markup as a data URL. */
-export const artifactVersionUrl = (version: ArtifactViewerVersion): string | undefined => {
+const artifactVersionUrl = (version: ArtifactViewerVersion): string | undefined => {
   if (version.displayUrl) {
     return version.displayUrl;
   }

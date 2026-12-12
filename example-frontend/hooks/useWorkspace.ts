@@ -18,7 +18,7 @@ export interface WorkspaceOption {
   name: string;
 }
 
-export const PERSONAL_WORKSPACE_NAME = "Personal";
+const PERSONAL_WORKSPACE_NAME = "Personal";
 
 export interface UseWorkspaceResult {
   /** True until the stored choice is read; requests wait so they reach the right workspace. */

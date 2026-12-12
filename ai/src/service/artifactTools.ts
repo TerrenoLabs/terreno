@@ -44,7 +44,7 @@ import {
   REVISE_ARTIFACT_TOOL_DESCRIPTION,
 } from "./prompts";
 
-export const ARTIFACT_TOOL_NAMES = {
+const ARTIFACT_TOOL_NAMES = {
   create: "create_artifact",
   createCharacter: "create_character",
   list: "list_artifacts",

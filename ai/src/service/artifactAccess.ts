@@ -11,7 +11,7 @@ import type {
 } from "../types/artifacts";
 
 /** One generic message for every share failure, so responses never reveal registered emails. */
-export const ARTIFACT_SHARE_ERROR = "Couldn't share with that email";
+const ARTIFACT_SHARE_ERROR = "Couldn't share with that email";
 
 const ROLE_RANK: Record<ArtifactRole, number> = {editor: 2, none: 0, owner: 3, viewer: 1};
 
@@ -127,7 +127,7 @@ export const artifactListFilter = (
  * Turns requested `{email, role}` pairs into access entries. Every email must belong to a user,
  * and on an org artifact to an active member of that org; any failure is the same 400 (D7).
  */
-export const resolveShareEntries = async ({
+const resolveShareEntries = async ({
   access,
   organizationId,
   ownerId,

@@ -30,7 +30,7 @@ describe("InMemoryFileStorageService", () => {
     });
     expect(gcsKey).toMatch(/^uploads\/\d+-a_b\.png$/);
     await storage.delete(gcsKey);
-    await expect(storage.download(gcsKey)).rejects.toThrow("No object stored");
+    await expect(storage.download(gcsKey)).rejects.toThrow("File not found");
   });
 });
 

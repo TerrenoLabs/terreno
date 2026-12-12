@@ -54,7 +54,7 @@ const setup = (
   const onDownload = mock(() => {});
   const onRevise = mock(() => {});
   const onSelectVersion = mock(() => {});
-  const onShare = mock(() => {});
+  const onShare = mock(async (): Promise<void> => {});
   const view = renderWithTheme(
     <ArtifactViewer
       artifact={baseArtifact}

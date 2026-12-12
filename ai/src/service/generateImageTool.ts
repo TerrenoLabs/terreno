@@ -174,7 +174,7 @@ const resolveStylePrompt = async ({
  * images in; the first image file out, or undefined when the model returned none. Shared by the
  * `generate_image` tool and artifact generation.
  */
-export const generateImageFile = async (
+const generateImageFile = async (
   options: GenerateImageFilesOptions
 ): Promise<{base64: string; mediaType: string} | undefined> => {
   const {files} = await generateImageFiles(options);

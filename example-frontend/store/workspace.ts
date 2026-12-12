@@ -5,7 +5,7 @@
  */
 
 /** The header the artifact routes and the chat turn read the workspace from. */
-export const ORGANIZATION_ID_HEADER = "X-Organization-Id";
+const ORGANIZATION_ID_HEADER = "X-Organization-Id";
 
 /** `useStoredState` key for the picked workspace. */
 export const WORKSPACE_STORAGE_KEY = "workspaceOrganizationId";

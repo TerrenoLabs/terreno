@@ -47,7 +47,7 @@ import {
 } from "../types/artifacts";
 import {type FileStorageServiceSource, resolveFileStorageService} from "./files";
 
-export const ARTIFACTS_PATH = "/gpt/artifacts";
+const ARTIFACTS_PATH = "/gpt/artifacts";
 
 export interface ArtifactRouteOptions {
   artifacts: ArtifactsOptions;

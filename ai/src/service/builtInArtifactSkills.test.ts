@@ -6,6 +6,15 @@ import {registerGcsMock} from "@terreno/test";
 import {GptSkill} from "../models/gptSkill";
 import {FileStorageService} from "./fileStorage";
 
+/** The tools `createArtifactTools` registers; artifactTools.test.ts pins the same names. */
+const ARTIFACT_TOOL_NAMES = [
+  "create_artifact",
+  "create_character",
+  "list_artifacts",
+  "render_template",
+  "revise_artifact",
+];
+
 const gcs = registerGcsMock();
 
 const EXPECTED_SKILLS = ["artifact-studio", "characters", "svg-templates"];
@@ -68,9 +77,8 @@ describe("built-in artifact skills", () => {
       expect(fm.version).toBeTruthy();
     });
 
-    it(`${folder}: every backticked tool-like name is a T7 artifact tool`, async () => {
-      const {ARTIFACT_TOOL_NAMES} = await import("./artifactTools.js");
-      const known = new Set<string>(Object.values(ARTIFACT_TOOL_NAMES));
+    it(`${folder}: every backticked tool-like name is a T7 artifact tool`, () => {
+      const known = new Set<string>(ARTIFACT_TOOL_NAMES);
       const mentioned = [...readSkill(folder).matchAll(/`([a-z]+_[a-z_]+)`/g)].map((m) => m[1]);
       expect(mentioned.length).toBeGreaterThan(0);
       for (const name of mentioned) {

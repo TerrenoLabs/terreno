@@ -1,4 +1,5 @@
 import {FileStorageService} from "@terreno/ai";
+import {APIError} from "@terreno/api";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
 
@@ -62,7 +63,11 @@ export class InMemoryFileStorageService extends FileStorageService {
   override async download(gcsKey: string): Promise<Buffer> {
     const stored = this.objects.get(gcsKey);
     if (!stored) {
-      throw new Error(`No object stored at ${gcsKey}`);
+      throw new APIError({
+        detail: `No object stored at ${gcsKey}`,
+        status: 404,
+        title: "File not found",
+      });
     }
     return stored.buffer;
   }
@@ -70,7 +75,11 @@ export class InMemoryFileStorageService extends FileStorageService {
   override async getSignedUrl(gcsKey: string): Promise<string> {
     const stored = this.objects.get(gcsKey);
     if (!stored) {
-      throw new Error(`No object stored at ${gcsKey}`);
+      throw new APIError({
+        detail: `No object stored at ${gcsKey}`,
+        status: 404,
+        title: "File not found",
+      });
     }
     return `data:${stored.mimeType};base64,${stored.buffer.toString("base64")}`;
   }

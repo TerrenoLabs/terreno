@@ -138,7 +138,7 @@ export const reviseArtifactBodySchema = z
   })
   .strict();
 
-export const DEFAULT_MAX_GENERATIONS_PER_HOUR = 60;
+const DEFAULT_MAX_GENERATIONS_PER_HOUR = 60;
 
 const SVG_MIME_TYPE = "image/svg+xml";
 
@@ -981,8 +981,9 @@ const claimNextVersion = async ({
 }): Promise<ArtifactVersionDocument> => {
   for (let attempt = 0; attempt < MAX_VERSION_CLAIM_ATTEMPTS; attempt++) {
     // Placeholders count too, so the numbering skips numbers already claimed.
-    const latest = await ArtifactVersion.findOne({artifactId, deleted: {$in: [true, false]}})
+    const [latest] = await ArtifactVersion.find({artifactId, deleted: {$in: [true, false]}})
       .sort({version: -1})
+      .limit(1)
       .select({version: 1});
     try {
       return await ArtifactVersion.create({
@@ -1147,8 +1148,10 @@ export const reviseArtifact = async ({
     claimed.deleted = false;
     await claimed.save();
     // The newest live version becomes current, so a slower, older revision never replaces it.
-    const latest =
-      (await ArtifactVersion.findOne({artifactId: artifact._id}).sort({version: -1})) ?? claimed;
+    const [newest] = await ArtifactVersion.find({artifactId: artifact._id})
+      .sort({version: -1})
+      .limit(1);
+    const latest = newest ?? claimed;
     artifact.currentVersionId = latest._id;
     const update: Record<string, unknown> = {currentVersionId: latest._id};
     if (drawn.variables && latest._id.equals(claimed._id)) {

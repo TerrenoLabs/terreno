@@ -32,7 +32,7 @@ const workspaceSchema = z
  * `/orgs/mine` lists only orgs the caller administers, so plain members use this to pick a
  * workspace (Studio and AI).
  */
-export const listWorkspacesForUser = async (
+const listWorkspacesForUser = async (
   userId: string
 ): Promise<z.infer<typeof workspaceSchema>[]> => {
   const memberships = await Membership.findActiveForUser(userId);

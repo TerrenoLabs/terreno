@@ -8,7 +8,7 @@ import {registerHarnessTask} from "../harness/models/harnessTask";
 import {turnRequestId} from "../harness/turnRequests";
 import {GptHistory} from "../models/gptHistory";
 import {GptRequestClaim} from "../models/gptRequestClaim";
-import {claimChatRequest, claimLegacyRequest} from "./harnessChatRequests";
+import {claimChatRequest, claimLegacyRequest, isRequestRecorded} from "./harnessChatRequests";
 
 const open = (): boolean => false;
 
@@ -22,6 +22,40 @@ const closedAfter = (checks: number): (() => boolean) => {
     return seen > checks;
   };
 };
+
+describe("isRequestRecorded", () => {
+  beforeEach(async () => {
+    await Promise.all([
+      registerHarnessConversation().collection.deleteMany({}),
+      registerHarnessMessage().collection.deleteMany({}),
+      registerHarnessTask().collection.deleteMany({}),
+    ]);
+  });
+
+  it("finds a request the conversation queued, and none it never recorded", async () => {
+    const conversationId = new mongoose.Types.ObjectId();
+    await registerHarnessConversation().collection.insertOne({
+      _id: conversationId,
+      queued: [{content: "hi", requestId: "queued-one", whenBusy: "queue"}],
+    });
+
+    expect(await isRequestRecorded({conversationId, requestId: "queued-one"})).toBe(true);
+    expect(await isRequestRecorded({conversationId, requestId: "never-sent"})).toBe(false);
+  });
+
+  it("counts a request as recorded when its state cannot be read, so it is never called refused", async () => {
+    const spy = spyOn(registerHarnessMessage(), "findOneOrNone").mockImplementationOnce(() =>
+      Promise.reject(new Error("primary stepped down"))
+    );
+    try {
+      expect(
+        await isRequestRecorded({conversationId: new mongoose.Types.ObjectId(), requestId: "r1"})
+      ).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
 
 describe("claimChatRequest", () => {
   const userId = new mongoose.Types.ObjectId();

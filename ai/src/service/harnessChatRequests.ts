@@ -102,6 +102,24 @@ const acceptedRequestOf = async ({
   if (!(await conversationBelongsTo({conversationId, historyId, userId}))) {
     throw new APIError({status: 404, title: "Conversation not found"});
   }
+  const recorded = await recordedRequestOf({conversationId, requestId});
+  return {
+    conversationId,
+    historyId,
+    isQueued: recorded.isQueued,
+    ...(recorded.stopTurnTaskId ? {stopTurnTaskId: recorded.stopTurnTaskId} : {}),
+    ...(recorded.turnTaskId ? {turnTaskId: recorded.turnTaskId} : {}),
+  };
+};
+
+/** What the conversation has committed for a request: the turn it started, or its queued entry. */
+const recordedRequestOf = async ({
+  conversationId,
+  requestId,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  requestId: string;
+}): Promise<{isQueued: boolean; stopTurnTaskId?: string; turnTaskId?: string}> => {
   const [task, message, queued] = await Promise.all([
     // Both keys are unique (a task's `requestId`, a message's `conversationId` + `requestId`).
     registerHarnessTask().findOneOrNone({
@@ -114,12 +132,31 @@ const acceptedRequestOf = async ({
   const turnTaskId = task?._id ?? message?.turnTaskId;
   const entry = queued?.queued?.find((submission) => submission.requestId === requestId);
   return {
-    conversationId,
-    historyId,
     isQueued: Boolean(entry),
     ...(entry?.stopTurnTaskId ? {stopTurnTaskId: entry.stopTurnTaskId} : {}),
     ...(turnTaskId ? {turnTaskId: String(turnTaskId)} : {}),
   };
+};
+
+/**
+ * Whether the conversation committed the request with `requestId` (a started turn, a message or a
+ * queued entry), whatever the call that committed it returned. A request it committed was
+ * accepted, so it is never reported as refused (D83). A state that cannot be read counts as
+ * committed: `refused` promises nothing was recorded, so it is only sent when that is known.
+ */
+export const isRequestRecorded = async ({
+  conversationId,
+  requestId,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  requestId: string;
+}): Promise<boolean> => {
+  try {
+    const recorded = await recordedRequestOf({conversationId, requestId});
+    return recorded.isQueued || recorded.turnTaskId !== undefined;
+  } catch {
+    return true;
+  }
 };
 
 /**

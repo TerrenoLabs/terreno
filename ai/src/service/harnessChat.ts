@@ -90,7 +90,7 @@ import {
   submitOrQueue,
 } from "./harnessChatControl";
 import {createChatModelInputLoader, storeAnswerFiles} from "./harnessChatInputs";
-import {claimChatRequest, conversationBelongsTo} from "./harnessChatRequests";
+import {claimChatRequest, conversationBelongsTo, isRequestRecorded} from "./harnessChatRequests";
 import {
   createEventWaiter,
   framesOfEvent,
@@ -1882,7 +1882,15 @@ const runClaimedChatTurn = async ({
       sink.emit({askResolved: {action: "cancel", ...askIdentityFrame(staleAsk)}});
     }
   } catch (error: unknown) {
-    await discardNewChat();
+    // Acceptance is what the conversation committed, not what a call returned: a prompt that was
+    // started or queued before a later step threw (or while it waited to start) is a turn accepted
+    // and then failed, so its error says refused false and its claim answers a retry (D83).
+    if (!claim.isAccepted && (await isRequestRecorded({conversationId, requestId}))) {
+      claim.isAccepted = true;
+    }
+    if (!claim.isAccepted) {
+      await discardNewChat();
+    }
     throw error;
   }
   await streamTurn({

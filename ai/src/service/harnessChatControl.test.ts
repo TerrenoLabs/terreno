@@ -565,6 +565,60 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     expect(secondResult.frames.at(-1)).toMatchObject({done: true, historyId});
   });
 
+  it("says refused false, keeps the claim and runs the turn once when a prompt queued and then the call failed (D83)", async () => {
+    const {agent, arrived, model, release} = await setup();
+    const {first, historyId} = await startTurnA(agent, arrived);
+    // The prompt is committed to the queue, then the next step of the send (a Mongo failover)
+    // throws before the request hears that it was queued.
+    const prototype = HarnessConversationHandle.prototype as unknown as {
+      enqueue: (...args: unknown[]) => Promise<unknown>;
+    };
+    const realEnqueue = prototype.enqueue;
+    const spy = spyOn(prototype, "enqueue").mockImplementationOnce(async function (
+      this: unknown,
+      ...args: unknown[]
+    ) {
+      await realEnqueue.apply(this, args);
+      throw new Error("primary stepped down");
+    });
+    let res: supertest.Response;
+    try {
+      res = await agent
+        .post("/gpt/prompt")
+        .set("x-request-id", "req-queued-then-failed")
+        .send({historyId, prompt: SECOND_PROMPT});
+    } finally {
+      spy.mockRestore();
+    }
+    const errorFrame = parseAllFrames(res.text).find((frame) => typeof frame.error === "string");
+    expect(errorFrame).toMatchObject({refused: false});
+
+    // A retry under the same id joins the queued prompt's turn instead of sending it again.
+    const retry = readLive(
+      agent
+        .post("/gpt/prompt")
+        .set("x-request-id", "req-queued-then-failed")
+        .send({historyId, prompt: SECOND_PROMPT})
+    );
+    await waitUntil(
+      () => retry.frames.some((frame) => frame.queued === true),
+      "retry acknowledged"
+    );
+    release.resolve();
+    await first;
+    const retried = await retry.result;
+    expect(textOf(retried.frames)).toBe(B_REPLY);
+    const turns = await registerHarnessTask()
+      .find({requestId: {$regex: "req-queued-then-failed"}})
+      .lean();
+    expect(turns).toHaveLength(1);
+    expect(model.doStream.mock.calls).toHaveLength(2);
+    expect(await assistantRows(historyId)).toEqual([
+      {status: "complete", text: expect.any(String)},
+      {status: "complete", text: B_REPLY},
+    ]);
+  });
+
   it("acknowledges a queued prompt again on a retry whose first acknowledgement was lost (D54)", async () => {
     const {agent, arrived, release} = await setup();
     const {first, historyId} = await startTurnA(agent, arrived);

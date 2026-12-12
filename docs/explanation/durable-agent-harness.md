@@ -648,7 +648,7 @@ The turn is a harness task and its frames come from the conversation's event log
 mid-reply resumes on a fresh runner and a client that reconnects with `Last-Event-ID` gets the
 rest once. One event can send several frames (a tool result and its image; a turn's last text,
 ask and `done`), so frame ids are `seq` for an event's first frame and `seq.k` for the rest: an
-event seq alone could not say which of them a client cut between two of them already has. Every client reads the same log, so a second browser opened mid-reply shows the same
+event seq alone could not say which of them a client cut between two of them already has. A turn's ending keeps its reply text in slot `seq` even when it sends none: whether it needs a text frame depends on what the stream sent, which a resume rebuilds from deltas that expire, so a fixed slot keeps the ending's ask and `done` at the same ids on every stream. Every client reads the same log, so a second browser opened mid-reply shows the same
 streaming text. `{view}` frames (opt-in by header) let a client render from one reducer instead
 of rebuilding state from frames. Sending while a turn runs queues on the conversation, and
 `interrupt` aborts the active turn through `harness.abort`, which reaches another instance.

@@ -2173,6 +2173,135 @@ const runRefusalSwitchScenario = async (seed: number): Promise<void> => {
 };
 
 // ---------------------------------------------------------------------------------------------
+// Family N: an `{error}` ends a send's own response before any frame confirmed it.
+// ---------------------------------------------------------------------------------------------
+
+interface PreAcceptErrorScript {
+  /** The chat's engine: durable chats sent a `{view}` on an earlier send, legacy ones never do. */
+  engine: "durable" | "legacy";
+  /** Whether the error frame carries `refused: true` (only the durable engine marks one). */
+  isMarked: boolean;
+  /** Where the user is when the error lands: on the chat, gone, or gone and back. */
+  place: "stay" | "leave" | "leaveAndBack";
+}
+
+const makePreAcceptErrorScript = (rng: Rng): PreAcceptErrorScript => {
+  const engine = rng.pick(["durable", "legacy"] as const);
+  return {
+    engine,
+    isMarked: engine === "durable" && rng.chance(0.5),
+    place: rng.pick(["stay", "leave", "leaveAndBack"] as const),
+  };
+};
+
+const runPreAcceptErrorScenario = async (seed: number): Promise<void> => {
+  const rng = rngOf(seed);
+  const script = makePreAcceptErrorScript(rng);
+  const failures: string[] = [];
+  const isDurable = script.engine === "durable";
+  const probe = openBody();
+  installRoute((request) => {
+    if (request.method === "GET" && request.url.endsWith("/gpt/histories/h1/stream")) {
+      // The accepted turn failed: its resume ends it.
+      return finishedBody([
+        sse({view: {historyId: "h1", messages: [{text: "probe", type: "user"}]}}, "5"),
+        sse({done: true}, "6"),
+      ]);
+    }
+    if (!request.url.endsWith("/gpt/prompt")) {
+      return new Response("{}", {status: 404});
+    }
+    const requestId = request.headers["x-request-id"];
+    if (request.body?.historyId !== "h1") {
+      return finishedBody([
+        sse({historyId: "h2", requestId, started: true, streamId: `s-${requestId}`}, "1"),
+        sse({done: true, historyId: "h2"}, "2"),
+      ]);
+    }
+    if (request.body?.prompt === "first") {
+      const started = {historyId: "h1", requestId, started: true, streamId: "s1"};
+      return finishedBody(
+        isDurable
+          ? [
+              sse(started, "1"),
+              sse({view: {historyId: "h1", messages: [{text: "first", type: "user"}]}}, "1.1"),
+              sse({done: true}, "2"),
+            ]
+          : [sse(started), sse({done: true})]
+      );
+    }
+    return probe.response;
+  });
+  const {result, unmount} = renderHook(() =>
+    useGptConversation({authProvider, baseUrl: BASE_URL, historyId: "h1", sendTimeoutMs: 1000})
+  );
+  let outcome = "pending" as "pending" | "resolved" | "rejected";
+  let rejection: unknown;
+  try {
+    await act(async () => {
+      await result.current.send({prompt: "first"});
+    });
+    await act(async () => {
+      result.current.send({prompt: "probe"}).then(
+        () => {
+          outcome = "resolved";
+        },
+        (caught: unknown) => {
+          outcome = "rejected";
+          rejection = caught;
+        }
+      );
+    });
+    await settle(20);
+    if (script.place !== "stay") {
+      await act(async () => {
+        result.current.reset("h2");
+      });
+      if (script.place === "leaveAndBack") {
+        await act(async () => {
+          result.current.reset("h1");
+        });
+      }
+    }
+    probe.push(sse({error: "prompt-failed", ...(script.isMarked ? {refused: true} : {})}));
+    probe.close();
+    if (!(await waitUntil(() => outcome !== "pending", 3000))) {
+      failures.push("the send never settled");
+    }
+    await settle(50);
+    const posts = requests.filter((request) => request.body?.prompt === "probe");
+    if (posts.length !== 1) {
+      failures.push(`the send was posted ${posts.length} times`);
+    }
+    const isRefused = script.isMarked || !isDurable;
+    if (isRefused) {
+      if (outcome !== "rejected") {
+        failures.push(`the refused send ${outcome}`);
+      } else if ((rejection as Error)?.message !== "prompt-failed") {
+        failures.push(`the send rejected with another error: ${String(rejection)}`);
+      }
+      if (requests.some((request) => request.url.endsWith("/stream"))) {
+        failures.push("a refused send resumed its chat");
+      }
+    } else if (outcome !== "resolved") {
+      failures.push(`an accepted send whose turn failed ${outcome}: ${String(rejection)}`);
+    }
+    const isOnChat = script.place !== "leave";
+    const shown = result.current.error?.message;
+    if (script.place === "stay" && shown !== "prompt-failed") {
+      failures.push(`the error does not show in its chat: ${shown}`);
+    }
+    if (!isOnChat && shown !== undefined) {
+      failures.push(`the error showed in another chat: ${shown}`);
+    }
+  } finally {
+    probe.close();
+    unmount();
+  }
+  report("preAcceptError", seed, script, failures);
+};
+
+// ---------------------------------------------------------------------------------------------
 // Family M: the bearer token and the confirmed account change apart, as Better Auth's do.
 // ---------------------------------------------------------------------------------------------
 
@@ -2417,6 +2546,13 @@ describe("useGptConversation frame-sequence properties", () => {
     }
     expectNoBrokenSeeds();
   }, 180_000);
+
+  it("an error before a send's turn started rejects the send only when the server refused it, and an accepted send's failure resolves", async () => {
+    for (const seed of seedsFor(10_000, 24)) {
+      await runPreAcceptErrorScenario(seed);
+    }
+    expectNoBrokenSeeds();
+  }, 120_000);
 
   it("the PRNG replays a seed", () => {
     const a = rngOf(7);

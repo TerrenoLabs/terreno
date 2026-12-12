@@ -1485,12 +1485,20 @@ interface StreamState {
   /** The `{error}` that answered the send after the run was let go, so its caller hears it. */
   refusal?: string;
   /**
-   * An unnumbered `{error}` that answered the send's own response before any frame confirmed it:
-   * the server refused the send before accepting it. A `{done}` after it on the same response
-   * shows a turn that ran and failed instead (the legacy engine saves such a prompt), and clears
-   * it. A numbered `{error}` is a recorded event of a turn the server accepted.
+   * The send's refusal before the server accepted it: an `{error}` marked `refused: true` (the
+   * durable engine marks every such refusal), or, on a chat not known to run on the durable engine,
+   * an unnumbered `{error}` that answered the send's own response before any frame confirmed it.
+   * A `{done}` after it on the same response shows a turn that ran and failed instead (the legacy
+   * engine saves such a prompt), and clears it. A numbered `{error}` is a recorded event of a turn
+   * the server accepted, and so is an unmarked one on a durable chat.
    */
   refusedWith?: Error;
+  /**
+   * True when the run's chat is known to run on the durable engine: a `{view}` of it arrived
+   * (the legacy engine sends none), in this run or an earlier one. Its server marks a refusal, so
+   * an unmarked `{error}` there is a turn that was accepted and then failed.
+   */
+  isDurableChat?: boolean;
   /** True while the response being read is this send's own, not a resume of the history. */
   isOwnResponse: boolean;
   phase: TurnPhase;
@@ -1520,6 +1528,24 @@ interface StreamState {
   streamId?: string;
   textLength: number;
 }
+
+/**
+ * Whether an `{error}` answering a send's own response before any frame confirmed it is the
+ * server refusing the send before accepting it. `refused: true` says so (the durable engine marks
+ * every refusal). Unmarked, a numbered `{error}` is a recorded turn event and an error on a chat
+ * known to run on the durable engine is a turn accepted and then failed; otherwise (the legacy
+ * engine, or a chat whose engine is not known yet) an unnumbered one is a refusal.
+ */
+const isRefusalFrame = (
+  frame: Record<string, unknown>,
+  event: SseEvent,
+  state: StreamState
+): boolean => {
+  if (frame.refused === true) {
+    return true;
+  }
+  return event.id === undefined && state.isDurableChat !== true;
+};
 
 /**
  * Whether a tool, media, or ask frame adds an item this run has not shown. Each key is counted per
@@ -1862,6 +1888,8 @@ export const useGptConversation = (
   // detached), so the next send to that chat is posted after them and the server receives them in
   // order. This queue alone orders a chat's sends.
   const chatIssuedRef = useRef<Map<string, Promise<void>>>(new Map());
+  // The chats a `{view}` showed run on the durable engine; a chat never moves back to legacy.
+  const durableChatsRef = useRef<Set<string>>(new Set());
 
   /**
    * Queues a send to `historyId` behind the one before it. `held` settles once the server
@@ -2248,8 +2276,8 @@ export const useGptConversation = (
       signal.addEventListener("abort", onAbort, {once: true});
       /**
        * The first frame of a let-go send's own response: `{started}` naming another send means
-       * this one goes out again, an `{error}` is the server refusing it, and anything else shows
-       * the server has it.
+       * this one goes out again, an `{error}` is the server refusing it (on a durable chat, only
+       * one marked `refused: true`), and anything else shows the server has it.
        */
       const confirmLetGo = (event: SseEvent): void => {
         let parsed: Record<string, unknown>;
@@ -2266,7 +2294,11 @@ export const useGptConversation = (
             parsed.streamId !== state.expectedRequestId);
         if (isForeignStart) {
           state.isForeignResponse = true;
-        } else if (typeof parsed?.error === "string") {
+        } else if (
+          typeof parsed?.error === "string" &&
+          (parsed.refused === true || state.isDurableChat !== true)
+        ) {
+          // An unmarked `{error}` on a durable chat is a turn accepted and then failed.
           state.refusal = parsed.error;
           advance(state, "error");
         } else {
@@ -2343,13 +2375,13 @@ export const useGptConversation = (
             stopResponse();
             return;
           }
-          // An `{error}` before any frame confirmed the send, that is no recorded event of a turn
-          // (it has no event id), is the server refusing the send before accepting it.
+          // An `{error}` on the send's own response before any frame confirmed it may be the
+          // server refusing the send before accepting it (`isRefusalFrame`).
           const isRefusal =
             typeof frame.error === "string" &&
-            event.id === undefined &&
             state.isOwnResponse &&
-            state.phase === "sendPending";
+            state.phase === "sendPending" &&
+            isRefusalFrame(frame, event, state);
           // Any other frame on this send's own response shows the server has the send.
           if (state.isOwnResponse && !isRefusal) {
             advance(state, "confirm");
@@ -2416,9 +2448,13 @@ export const useGptConversation = (
           }
           if (frame.view && typeof frame.view === "object") {
             state.sawView = true;
+            state.isDurableChat = true;
             const next = frame.view as GptConversationView;
             if (next.historyId) {
               historyIdRef.current = next.historyId;
+            }
+            if (historyIdRef.current) {
+              durableChatsRef.current.add(historyIdRef.current);
             }
             if (viewShowsReply(next)) {
               showReply();
@@ -2577,6 +2613,7 @@ export const useGptConversation = (
       let isReleased = false;
       const state: StreamState = {
         expectedRequestId: startedWithPost ? submission?.requestId : undefined,
+        isDurableChat: chatId !== undefined && durableChatsRef.current.has(chatId),
         isOwnResponse: startedWithPost,
         // A send is pending until a frame shows the server has it; a reconnect sends nothing.
         phase: startedWithPost ? "sendPending" : "confirmed",

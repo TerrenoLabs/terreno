@@ -2332,10 +2332,23 @@ export const useGptConversation = (
       // stops at once.
       const isConfirming = (): boolean =>
         state.isOwnResponse && (state.phase === "sendPending" || isAwaitingDone(state));
+      // A let-go read waiting for the `{done}` that decides an error gets the same deadline as
+      // the frame that answers a send: a body that stalls before it leaves the answer unknown.
+      let doneTimer: ReturnType<typeof setTimeout> | undefined;
+      const armDoneDeadline = (): void => {
+        if (doneTimer === undefined && isAwaitingDone(state)) {
+          doneTimer = setTimeout(() => {
+            state.acceptTimedOut = true;
+            stopResponse();
+          }, acceptTimeoutMs);
+        }
+      };
       const onAbort = (): void => {
         if (!isConfirming()) {
           stopResponse();
+          return;
         }
+        armDoneDeadline();
       };
       signal.addEventListener("abort", onAbort, {once: true});
       // How many frames of each tool, media and ask key this response sent, so a later step that
@@ -2446,6 +2459,7 @@ export const useGptConversation = (
             if (!isConfirming()) {
               stopResponse();
             }
+            armDoneDeadline();
             return;
           }
           // On a resume, only the reply itself shows the send arrived (a new chat's minted id
@@ -2559,6 +2573,7 @@ export const useGptConversation = (
         });
       } finally {
         clearTimeout(acceptTimer);
+        clearTimeout(doneTimer);
         signal.removeEventListener("abort", onAbort);
       }
       return !state.isForeignResponse && isDone;
@@ -2737,6 +2752,18 @@ export const useGptConversation = (
       let handOffFrom: Response | undefined;
       let failure: Error | undefined;
       /**
+       * A let-go send whose read was cut or stalled between an error that refuses it unless a
+       * `{done}` follows and that `{done}`: the server's answer is not known, so the send stands
+       * unanswered and is delivered again under its request id, as `deliverSend` does. On screen
+       * the run resumes the chat's stream instead.
+       */
+      const forgetUnknownAnswer = (): void => {
+        if (isAwaitingDone(state)) {
+          state.refusedWith = undefined;
+          state.phase = "sendPending";
+        }
+      };
+      /**
        * Hands the response in hand to the delivery when it is the send's own, else drops it. A
        * refusal is handed on too: the delivery reports it and never posts the send again.
        */
@@ -2827,15 +2854,8 @@ export const useGptConversation = (
               // A connection that errors mid-stream (offline, reset) is a drop like a clean close
               // before `done`; after `done` it changes nothing.
               isCleanEnd = false;
-              if (isAwaitingDone(state) && !isCurrent()) {
-                // A let-go send cut between an error that refuses it unless a `{done}` follows and
-                // that `{done}`: the server's answer is not known, so the send stands unanswered
-                // and is delivered again under its request id, as `deliverSend` does. On screen
-                // the run resumes the chat's stream instead.
-                state.refusedWith = undefined;
-                state.phase = "sendPending";
-              }
               if (!isCurrent()) {
+                forgetUnknownAnswer();
                 return;
               }
               if (state.phase !== "done") {
@@ -2847,6 +2867,9 @@ export const useGptConversation = (
               releaseChat();
             }
             if (!isCurrent()) {
+              if (state.acceptTimedOut) {
+                forgetUnknownAnswer();
+              }
               return;
             }
             if (isRefusalStanding(state) && isCleanEnd) {

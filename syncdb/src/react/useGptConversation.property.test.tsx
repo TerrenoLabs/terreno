@@ -2505,11 +2505,11 @@ interface LegacyOffScreenScript {
    * What follows the error: the turn's `{done}`, the server ending the body, or the connection
    * failing (the send's answer is then unknown, and it goes out again under its request id).
    */
-  end: "done" | "eof" | "cut";
+  end: "done" | "eof" | "cut" | "stall";
 }
 
 const makeLegacyOffScreenScript = (rng: Rng): LegacyOffScreenScript => ({
-  end: rng.pick(["done", "eof", "cut"] as const),
+  end: rng.pick(["done", "eof", "cut", "stall"] as const),
   isNumbered: rng.chance(0.3),
   path: rng.pick(["letGo", "detached"] as const),
 });
@@ -2609,7 +2609,7 @@ const runLegacyOffScreenScenario = async (seed: number): Promise<void> => {
     }
     if (script.end === "cut") {
       cutProbe?.();
-    } else {
+    } else if (script.end !== "stall") {
       probe.close();
     }
     if (!(await waitUntil(() => outcome !== "pending", 3000))) {
@@ -2618,7 +2618,7 @@ const runLegacyOffScreenScenario = async (seed: number): Promise<void> => {
     await settle(30);
     const posts = requests.filter((request) => request.body?.prompt === "probe");
     // A cut after an unnumbered error leaves the answer unknown: the send goes out once more.
-    const isUnknown = !script.isNumbered && script.end === "cut";
+    const isUnknown = !script.isNumbered && (script.end === "cut" || script.end === "stall");
     if (posts.length !== (isUnknown ? 2 : 1)) {
       failures.push(`the send was posted ${posts.length} times`);
     }
@@ -3012,7 +3012,7 @@ describe("useGptConversation frame-sequence properties", () => {
   }, 120_000);
 
   it("a legacy error answers a send off screen as it answers one on screen: refused only when no done follows an unnumbered error", async () => {
-    for (const seed of seedsFor(11_000, 16)) {
+    for (const seed of seedsFor(11_000, 32)) {
       await runLegacyOffScreenScenario(seed);
     }
     expectNoBrokenSeeds();

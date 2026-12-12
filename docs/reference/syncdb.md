@@ -113,6 +113,12 @@ Apply plugins **before** the model compiles. Registration validates their presen
 tools, and sync mutations) drop them from the client body, and a save that changes only these
 fields gets a freshly claimed seq instead of keeping the value it was given.
 
+A save that changes nothing claims no seq and emits no delta. A `preUpdate` that drops fields the
+client pushed (so the stored document differs from the client's) calls
+`forceSyncSeqOnUpdate(req)` from `@terreno/api`: that update's own save then claims a seq and
+emits a delta even with an empty body, so the pushing client gets the server's document back in
+the same commit as the update. A failed save fails the update, and its retry corrects again.
+
 ### modelRouter sync config
 
 Use the three-argument `modelRouter` form:

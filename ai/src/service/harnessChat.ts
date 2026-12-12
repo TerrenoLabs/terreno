@@ -1034,12 +1034,14 @@ interface ResumedTurn {
 const checkedFilesAnswer = async ({
   answer,
   ask,
+  conversationId,
   options,
   req,
   userId,
 }: {
   answer: AskResponse;
   ask: HarnessAsk;
+  conversationId: mongoose.Types.ObjectId;
   options: GptRouteOptions;
   req: express.Request;
   userId: mongoose.Types.ObjectId | undefined;
@@ -1056,6 +1058,7 @@ const checkedFilesAnswer = async ({
   const {attachments, files} = await storeAnswerFiles({
     // A host that turned uploads off gets no file in its storage; the bytes stay in pieces.
     canUpload: await isFileUploadsEnabled(req, options.fileUploadsEnabled),
+    conversationId,
     fileStorageService: options.fileStorageService,
     files: resolved,
     userId,
@@ -1114,7 +1117,14 @@ const resumePendingCall = async ({
     }
     assertValidAnswer({ask, response: answer.response});
     const response = answer.response as AskResponse;
-    const checked = await checkedFilesAnswer({answer: response, ask, options, req, userId});
+    const checked = await checkedFilesAnswer({
+      answer: response,
+      ask,
+      conversationId: conversation.document._id,
+      options,
+      req,
+      userId,
+    });
     const result = toolResultOfAnswer({answer: checked.answer, pending});
     const turn = await answerPendingCall({
       conversation,
@@ -1367,6 +1377,7 @@ const streamTurn = async ({
           continue;
         }
         const frames = await signFrames({
+          conversationId,
           fileStorageService: options.fileStorageService,
           frames: framesOfEvent({event, state}),
           ownerId,

@@ -16,6 +16,9 @@ import {
   turnTaskIdOfEvent,
 } from "./harnessTurnFrames";
 
+/** The conversation the files and frames under test belong to. */
+const TEST_CONVERSATION_ID = new mongoose.Types.ObjectId();
+
 const TURN = new mongoose.Types.ObjectId().toString();
 
 const freshState = (isHoldingText = false): TurnFrameState => ({isHoldingText, sentText: ""});
@@ -223,6 +226,7 @@ describe("signFrames", () => {
     } as never);
 
     const frames = await signFrames({
+      conversationId: TEST_CONVERSATION_ID,
       fileStorageService: signingStorage(),
       frames: [
         {image: {gcsKey: "uploads/mine.png", mimeType: "image/png", url: "gs://mine.png"}},
@@ -272,6 +276,7 @@ describe("signFrames", () => {
     );
     try {
       const frames = await signFrames({
+        conversationId: TEST_CONVERSATION_ID,
         fileStorageService: {
           getSignedUrl: async (): Promise<string> => {
             throw new Error(`storage denied for ${marker}`);
@@ -298,9 +303,17 @@ describe("signFrames", () => {
   it("sends the stored URL without storage that signs, and passes frames without keys through", async () => {
     const plain = [{text: "hi"}];
 
-    expect(await signFrames({fileStorageService: undefined, frames: plain, ownerId})).toBe(plain);
     expect(
       await signFrames({
+        conversationId: TEST_CONVERSATION_ID,
+        fileStorageService: undefined,
+        frames: plain,
+        ownerId,
+      })
+    ).toBe(plain);
+    expect(
+      await signFrames({
+        conversationId: TEST_CONVERSATION_ID,
         fileStorageService: undefined,
         frames: [{image: {gcsKey: "uploads/x.png", mimeType: "image/png", url: "gs://x.png"}}],
         ownerId,

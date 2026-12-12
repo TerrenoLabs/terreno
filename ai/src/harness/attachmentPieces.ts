@@ -1,6 +1,6 @@
 import {randomUUID} from "node:crypto";
 import {DateTime, Duration} from "luxon";
-import type mongoose from "mongoose";
+import mongoose from "mongoose";
 
 import type {HarnessFilePart} from "../types/harness";
 import {registerHarnessAttachmentPiece} from "./models/harnessAttachmentPiece";
@@ -20,10 +20,13 @@ const PIECE_TTL = Duration.fromObject({days: 1});
  */
 export const keepAttachmentInPieces = async ({
   bytes,
+  conversationId,
   filename,
   mediaType,
 }: {
   bytes: Uint8Array;
+  /** The conversation the file belongs to; only a read for it finds the pieces. */
+  conversationId: mongoose.Types.ObjectId | string;
   filename?: string;
   mediaType?: string;
 }): Promise<HarnessFilePart> => {
@@ -36,6 +39,7 @@ export const keepAttachmentInPieces = async ({
   let index = 0;
   for (let start = 0; start < buffer.length || index === 0; start += PIECE_BYTES) {
     await pieces.create({
+      conversationId: new mongoose.Types.ObjectId(String(conversationId)),
       data: buffer.subarray(start, start + PIECE_BYTES),
       expiresAt,
       fileKey,
@@ -55,20 +59,58 @@ export const keepAttachmentInPieces = async ({
 export const isKeptInPieces = (url: string | undefined): boolean =>
   url?.startsWith(PIECES_URL_PREFIX) === true;
 
+/** How deep `withoutPiecesReferences` looks into a tool's output. */
+const SCRUB_DEPTH_LIMIT = 32;
+
+/**
+ * A tool's output with every pieces name in it replaced by an empty string. A pieces name is the
+ * server's own reference, which only the server writes beside a result; output a tool returned
+ * (a host or MCP tool echoing one it saw) is scrubbed when it is recorded, so nothing downstream
+ * (frames, the history, the model) can follow or repeat it. Plain objects and arrays are walked;
+ * anything else is returned as is.
+ */
+export const withoutPiecesReferences = (value: unknown, depth = 0): unknown => {
+  if (typeof value === "string") {
+    return isKeptInPieces(value) ? "" : value;
+  }
+  if (depth >= SCRUB_DEPTH_LIMIT || value === null || typeof value !== "object") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => withoutPiecesReferences(item, depth + 1));
+  }
+  if (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, withoutPiecesReferences(item, depth + 1)])
+  );
+};
+
 /** The pieces key a kept part names, if it names one. */
 const fileKeyOf = (part: Pick<HarnessFilePart, "url"> | undefined): string | undefined =>
   part?.url?.startsWith(PIECES_URL_PREFIX) ? part.url.slice(PIECES_URL_PREFIX.length) : undefined;
 
-/** The bytes of a part `keepAttachmentInPieces` made, or undefined for any other part. */
-export const loadAttachmentPieces = async (
-  part: HarnessFilePart | undefined
-): Promise<Uint8Array | undefined> => {
+/**
+ * The bytes of a part `keepAttachmentInPieces` made for `conversationId`, or undefined for any
+ * other part. The pieces name is a bearer reference a tool's output could repeat, so a read is
+ * always scoped to the conversation that kept them: another chat's pieces read as missing.
+ */
+export const loadAttachmentPieces = async ({
+  conversationId,
+  part,
+}: {
+  conversationId: mongoose.Types.ObjectId | string;
+  part: Pick<HarnessFilePart, "url"> | undefined;
+}): Promise<Uint8Array | undefined> => {
   const fileKey = fileKeyOf(part);
   if (!fileKey) {
     return undefined;
   }
   // Hydrated documents, so each piece's bytes are a Buffer of exactly that piece.
-  const pieces = await registerHarnessAttachmentPiece().find({fileKey}).sort({index: 1});
+  const pieces = await registerHarnessAttachmentPiece()
+    .find({conversationId: new mongoose.Types.ObjectId(String(conversationId)), fileKey})
+    .sort({index: 1});
   if (pieces.length === 0) {
     return undefined;
   }

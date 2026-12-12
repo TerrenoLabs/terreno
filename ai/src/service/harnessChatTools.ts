@@ -631,6 +631,7 @@ const withToolFiles = ({
     // Only this wrapper records stored media; a result that names its own is not trusted.
     execute: async (args: never, api) =>
       storeToolFileData({
+        conversationId: scope.conversationId,
         fileStorageService: options.fileStorageService,
         result: withoutStoredFile(withoutStoredImage(await execute(args, api))),
         userId,

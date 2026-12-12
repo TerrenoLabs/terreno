@@ -10,6 +10,12 @@ const harnessAttachmentPieceSchema = new mongoose.Schema<
   HarnessAttachmentPieceModel
 >(
   {
+    conversationId: {
+      description: "The conversation that kept the file; a read for any other finds nothing",
+      ref: "HarnessConversation",
+      required: true,
+      type: mongoose.Schema.Types.ObjectId,
+    },
     data: {description: "The piece's bytes", required: true, type: Buffer},
     expiresAt: {
       description: "When Mongo removes a piece whose answer never committed (TTL)",

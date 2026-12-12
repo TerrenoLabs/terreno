@@ -7,6 +7,9 @@ import type {GptRouteOptions} from "../types";
 import {framesOfEvent, signFrames} from "./harnessTurnFrames";
 import {storedFileOf, storeToolFileData, withoutStoredFile} from "./toolFiles";
 
+/** The conversation the files and frames under test belong to. */
+const TEST_CONVERSATION_ID = new mongoose.Types.ObjectId();
+
 const CSV = "name,count\nwidgets,7\n";
 const CSV_DATA_URL = `data:text/csv;base64,${Buffer.from(CSV).toString("base64")}`;
 
@@ -72,8 +75,13 @@ describe("tool files", () => {
   it("passes a result without fileData through unchanged", async () => {
     const result = {rows: 2};
     expect(
-      await storeToolFileData({fileStorageService: undefined, result, userId: undefined})
-    ).toBe(result);
+      await storeToolFileData({
+        conversationId: TEST_CONVERSATION_ID,
+        fileStorageService: undefined,
+        result,
+        userId: undefined,
+      })
+    ).toEqual(result);
     expect(withoutStoredFile(result)).toBe(result);
     expect(storedFileOf(result)).toBeUndefined();
   });
@@ -81,6 +89,7 @@ describe("tool files", () => {
   it("uploads a data URL file when storage can and keeps only its key beside the result", async () => {
     const storage = fakeStorage();
     const stored = await storeToolFileData({
+      conversationId: TEST_CONVERSATION_ID,
       fileStorageService: storage.service,
       result: {fileData: CSV_DATA_URL, filename: "report.csv", mimeType: "text/csv", rows: 1},
       userId: new mongoose.Types.ObjectId(),
@@ -111,6 +120,7 @@ describe("tool files", () => {
     } as unknown as NonNullable<GptRouteOptions["fileStorageService"]>;
 
     const failure = await storeToolFileData({
+      conversationId: TEST_CONVERSATION_ID,
       fileStorageService: service,
       result: {fileData: CSV_DATA_URL, filename: "report.csv", mimeType: "text/csv"},
       userId: new mongoose.Types.ObjectId(),
@@ -123,6 +133,7 @@ describe("tool files", () => {
 
   it("keeps a file as returned without storage, with the legacy default name and type", async () => {
     const stored = await storeToolFileData({
+      conversationId: TEST_CONVERSATION_ID,
       fileStorageService: undefined,
       result: {fileData: "https://files.test/x"},
       userId: undefined,
@@ -136,6 +147,7 @@ describe("tool files", () => {
 
   it("keeps a data URL file's bytes in pieces without storage and streams it as that data URL", async () => {
     const recorded = await storeToolFileData({
+      conversationId: TEST_CONVERSATION_ID,
       fileStorageService: undefined,
       result: {fileData: CSV_DATA_URL, filename: "report.csv", mimeType: "text/csv"},
       userId: new mongoose.Types.ObjectId(),
@@ -143,6 +155,7 @@ describe("tool files", () => {
 
     expect(JSON.stringify(recorded)).not.toContain(Buffer.from(CSV).toString("base64"));
     const [file] = await signFrames({
+      conversationId: TEST_CONVERSATION_ID,
       fileStorageService: undefined,
       frames: toolFinished(recorded),
       ownerId: undefined,
@@ -160,11 +173,13 @@ describe("tool files", () => {
   it("keeps the type a data URL file names when the tool names none, kept in pieces or uploaded", async () => {
     const pdfUrl = `data:application/pdf;base64,${Buffer.from("%PDF-1.4").toString("base64")}`;
     const kept = await storeToolFileData({
+      conversationId: TEST_CONVERSATION_ID,
       fileStorageService: undefined,
       result: {fileData: pdfUrl, filename: "report.pdf"},
       userId: new mongoose.Types.ObjectId(),
     });
     const [file] = await signFrames({
+      conversationId: TEST_CONVERSATION_ID,
       fileStorageService: undefined,
       frames: toolFinished(kept),
       ownerId: undefined,
@@ -173,6 +188,7 @@ describe("tool files", () => {
 
     const storage = fakeStorage();
     await storeToolFileData({
+      conversationId: TEST_CONVERSATION_ID,
       fileStorageService: storage.service,
       result: {fileData: pdfUrl, filename: "report.pdf"},
       userId: new mongoose.Types.ObjectId(),
@@ -182,15 +198,26 @@ describe("tool files", () => {
 
   it("sends a kept file whose pieces expired in place, marked expired, under the id its live frame had", async () => {
     const recorded = await storeToolFileData({
+      conversationId: TEST_CONVERSATION_ID,
       fileStorageService: undefined,
       result: {fileData: CSV_DATA_URL, filename: "report.csv", mimeType: "text/csv"},
       userId: new mongoose.Types.ObjectId(),
     });
     const frames = toolFinished(recorded);
-    const [live] = await signFrames({fileStorageService: undefined, frames, ownerId: undefined});
+    const [live] = await signFrames({
+      conversationId: TEST_CONVERSATION_ID,
+      fileStorageService: undefined,
+      frames,
+      ownerId: undefined,
+    });
     await registerHarnessAttachmentPiece().deleteMany({});
 
-    const replayed = await signFrames({fileStorageService: undefined, frames, ownerId: undefined});
+    const replayed = await signFrames({
+      conversationId: TEST_CONVERSATION_ID,
+      fileStorageService: undefined,
+      frames,
+      ownerId: undefined,
+    });
 
     expect(replayed).toHaveLength(frames.length);
     expect(replayed[0]).toEqual({
@@ -210,6 +237,7 @@ describe("tool files", () => {
     const ownerId = new mongoose.Types.ObjectId();
     await recordUpload("generated/u/report.csv", ownerId);
     const recorded = await storeToolFileData({
+      conversationId: TEST_CONVERSATION_ID,
       fileStorageService: storage.service,
       result: {fileData: CSV_DATA_URL, filename: "report.csv", mimeType: "text/csv"},
       userId: ownerId,
@@ -227,7 +255,14 @@ describe("tool files", () => {
       state: {isHoldingText: false, sentText: ""},
     });
 
-    expect(await signFrames({fileStorageService: storage.service, frames, ownerId})).toEqual([
+    expect(
+      await signFrames({
+        conversationId: TEST_CONVERSATION_ID,
+        fileStorageService: storage.service,
+        frames,
+        ownerId,
+      })
+    ).toEqual([
       {
         file: {
           filename: "report.csv",
@@ -266,7 +301,12 @@ describe("tool files", () => {
       },
     });
 
-    const signed = await signFrames({fileStorageService: storage.service, frames, ownerId});
+    const signed = await signFrames({
+      conversationId: TEST_CONVERSATION_ID,
+      fileStorageService: storage.service,
+      frames,
+      ownerId,
+    });
 
     expect(JSON.stringify(signed)).not.toContain("https://signed.test/");
     expect(signed.slice(0, 2)).toEqual([
@@ -294,6 +334,7 @@ describe("tool files", () => {
     });
 
     const [file] = await signFrames({
+      conversationId: TEST_CONVERSATION_ID,
       fileStorageService: storage.service,
       frames,
       ownerId: undefined,

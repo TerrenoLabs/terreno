@@ -1146,6 +1146,8 @@ export interface HarnessPendingToolCall {
  * has, has to fit in one Mongo document; the turn's terminal commit deletes them.
  */
 export interface HarnessAttachmentPieceDocument extends mongoose.Document<mongoose.Types.ObjectId> {
+  /** The conversation that kept the file: a read for any other conversation finds nothing. */
+  conversationId: mongoose.Types.ObjectId;
   /** The piece's bytes. */
   data: Buffer;
   /** When Mongo removes a piece whose answer never committed (TTL). */

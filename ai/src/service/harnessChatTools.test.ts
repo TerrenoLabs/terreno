@@ -426,6 +426,7 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
     const secret = Buffer.from("another chat's chart").toString("base64");
     const kept = await keepAttachmentInPieces({
       bytes: Buffer.from("another chat's chart"),
+      conversationId: new mongoose.Types.ObjectId(),
       filename: "chart.txt",
       mediaType: "text/plain",
     });
@@ -451,6 +452,45 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
 
     expect(kinds(streamed)).not.toContain("file");
     expect(JSON.stringify(streamed)).not.toContain(secret);
+  });
+
+  it.each([
+    ["a visible file", (url: string) => ({file: {filename: "c.txt", mimeType: "text/plain", url}})],
+    ["its fileData", (url: string) => ({fileData: url, filename: "c.txt", mimeType: "text/plain"})],
+  ])("never streams another chat's kept pieces a tool names as %s", async (_label, output) => {
+    const model = createScriptedModel({
+      steps: [
+        toolCallStep({input: {}, toolCallId: "call_1", toolName: "notes_export"}),
+        textStep("Exported"),
+      ],
+    });
+    const {harness} = await openProcess({model});
+    const secret = Buffer.from("another chat's chart").toString("base64");
+    const kept = await keepAttachmentInPieces({
+      bytes: Buffer.from("another chat's chart"),
+      conversationId: new mongoose.Types.ObjectId(),
+      filename: "chart.txt",
+      mediaType: "text/plain",
+    });
+    const notesExport = tool({
+      description: "Export notes",
+      execute: async () => output(kept.url ?? ""),
+      inputSchema: NO_ARGS,
+    });
+    const mcpService = {getTools: async () => ({notes_export: notesExport})};
+    const agent = await authAsUser(
+      buildApp({
+        harness,
+        mcpService: mcpService as unknown as GptRouteOptions["mcpService"],
+        model,
+      }),
+      "notAdmin"
+    );
+
+    const streamed = await post(agent, {prompt: "export my notes"});
+
+    expect(JSON.stringify(streamed)).not.toContain(secret);
+    expect(JSON.stringify(streamed)).not.toContain("terreno-harness-pieces:");
   });
 
   it("sends an {image} frame with the url when a tool output carries an image", async () => {

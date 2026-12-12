@@ -1,7 +1,11 @@
 import {parseAskDataUrl} from "@terreno/blocks";
 import type mongoose from "mongoose";
 
-import {keepAttachmentInPieces} from "../harness/attachmentPieces";
+import {
+  isKeptInPieces,
+  keepAttachmentInPieces,
+  withoutPiecesReferences,
+} from "../harness/attachmentPieces";
 import type {GptRouteOptions} from "../types";
 import {decodeDataUrl} from "./askFiles";
 import {uploadToStorage} from "./safeLog";
@@ -65,22 +69,32 @@ export const withoutStoredFile = (result: unknown): unknown => {
  * and the chat has an owner; otherwise its bytes are kept in bounded pieces
  * (`keepAttachmentInPieces`) and the result names them, so a file of any size commits with the
  * tool's result, and `signFrames` streams it as the `data:` URL the legacy engine sends. A link is
- * kept as returned. Any other result is returned unchanged.
+ * kept as returned. Any other result is returned unchanged, except that a pieces name anywhere in
+ * a result is removed (`withoutPiecesReferences`): only this function names pieces.
  */
 export const storeToolFileData = async ({
+  conversationId,
   fileStorageService,
   result,
   userId,
 }: {
+  /** The conversation the tool ran in, which owns any pieces kept for the file. */
+  conversationId: mongoose.Types.ObjectId | string;
   fileStorageService: GptRouteOptions["fileStorageService"];
   result: unknown;
   userId: mongoose.Types.ObjectId | undefined;
 }): Promise<unknown> => {
   const record = asRecord(result);
   if (typeof record?.fileData !== "string") {
-    return result;
+    return withoutPiecesReferences(result);
   }
-  const {fileData, ...visible} = record;
+  const {fileData, ...rest} = record;
+  // A pieces name is the server's own reference: a tool that returns one gets no file, and none
+  // stays in what it returned.
+  const visible = withoutPiecesReferences(rest) as Record<string, unknown>;
+  if (isKeptInPieces(fileData)) {
+    return visible;
+  }
   const filename = typeof visible.filename === "string" ? visible.filename : DEFAULT_FILENAME;
   // A tool that names no type keeps the one its `data:` URL carries, as the legacy engine streams it.
   const mimeType =
@@ -105,7 +119,12 @@ export const storeToolFileData = async ({
     };
   }
   if (bytes) {
-    const kept = await keepAttachmentInPieces({bytes, filename, mediaType: mimeType});
+    const kept = await keepAttachmentInPieces({
+      bytes,
+      conversationId,
+      filename,
+      mediaType: mimeType,
+    });
     return {...visible, [STORED_FILE_KEY]: {filename, mimeType, url: kept.url}};
   }
   return {...visible, [STORED_FILE_KEY]: {filename, mimeType, url: fileData}};

@@ -50,15 +50,22 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
 const mediaFramesOf = (value: unknown): ChatTurnEvent[] => {
   const output = asRecord(value);
   const frames: ChatTurnEvent[] = [];
+  // A pieces name in a tool's own output is never followed: only the file the server recorded
+  // beside the result (`storedFileOf`) can name pieces.
   const image = asRecord(output?.image);
-  if (typeof image?.url === "string" && typeof image.mimeType === "string") {
+  if (
+    typeof image?.url === "string" &&
+    typeof image.mimeType === "string" &&
+    !isKeptInPieces(image.url)
+  ) {
     frames.push({image: {mimeType: image.mimeType, url: image.url}});
   }
   const file = asRecord(output?.file);
   if (
     typeof file?.url === "string" &&
     typeof file.mimeType === "string" &&
-    typeof file.filename === "string"
+    typeof file.filename === "string" &&
+    !isKeptInPieces(file.url)
   ) {
     frames.push({file: {filename: file.filename, mimeType: file.mimeType, url: file.url}});
   }
@@ -170,12 +177,15 @@ export const framesOfEvent = ({
  * so every replay keeps the same frame indices and the client shows the download as expired
  * rather than twice. Other frames pass through unchanged.
  */
-const inlineKeptFile = async (frame: ChatTurnEvent): Promise<ChatTurnEvent> => {
+const inlineKeptFile = async (
+  frame: ChatTurnEvent,
+  conversationId: mongoose.Types.ObjectId
+): Promise<ChatTurnEvent> => {
   if (!("file" in frame) || !isKeptInPieces(frame.file.url)) {
     return frame;
   }
   const id = `kept-${createHash("sha256").update(frame.file.url).digest("hex").slice(0, 24)}`;
-  const bytes = await loadAttachmentPieces({type: "file", url: frame.file.url});
+  const bytes = await loadAttachmentPieces({conversationId, part: {url: frame.file.url}});
   if (!bytes) {
     return {file: {...frame.file, expired: true, id, url: ""}};
   }
@@ -192,16 +202,19 @@ const inlineKeptFile = async (frame: ChatTurnEvent): Promise<ChatTurnEvent> => {
  * frames pass through unchanged.
  */
 export const signFrames = async ({
+  conversationId,
   fileStorageService,
   frames,
   ownerId,
 }: {
+  /** The conversation the frames are of: only pieces it kept are inlined. */
+  conversationId: mongoose.Types.ObjectId;
   fileStorageService: GptRouteOptions["fileStorageService"];
   frames: ChatTurnEvent[];
   ownerId: mongoose.Types.ObjectId | undefined;
 }): Promise<ChatTurnEvent[]> => {
   if (frames.some((frame) => "file" in frame && isKeptInPieces(frame.file.url))) {
-    frames = await Promise.all(frames.map(inlineKeptFile));
+    frames = await Promise.all(frames.map((frame) => inlineKeptFile(frame, conversationId)));
   }
   const keys = frames.flatMap((frame) => {
     if ("file" in frame && frame.file.gcsKey !== undefined) {

@@ -291,6 +291,7 @@ export const streamHarnessResume = async ({
     }): Promise<{isLast: boolean; items: OutgoingItem[]}> => {
       const payload = (event.payload ?? {}) as TurnEventPayload;
       const frames = await signFrames({
+        conversationId,
         fileStorageService: options.fileStorageService,
         frames: framesOfEvent({event: event as never, state}),
         ownerId,
@@ -362,6 +363,7 @@ export const streamHarnessResume = async ({
       tracker: NonNullable<typeof tracker>;
     }): Promise<void> => {
       const signed = await signFrames({
+        conversationId,
         fileStorageService: options.fileStorageService,
         frames: frames.filter((replayed) => !replayed.isInHistory).map(({frame}) => frame),
         ownerId,
@@ -500,6 +502,7 @@ export const streamHarnessResume = async ({
         // with each run of text in one frame.
         for (const {frame, seq} of coalesceText(known.frames)) {
           const [signed] = await signFrames({
+            conversationId,
             fileStorageService: options.fileStorageService,
             frames: [frame],
             ownerId,

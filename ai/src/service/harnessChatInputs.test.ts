@@ -16,6 +16,9 @@ import type {ResolvedAskFile} from "./askFiles";
 import {IMAGE_OUTPUT_PROVIDER_OPTIONS} from "./generateImageTool";
 import {createChatModelInputLoader, storeAnswerFiles} from "./harnessChatInputs";
 
+/** The conversation the files and frames under test belong to. */
+const TEST_CONVERSATION_ID = new mongoose.Types.ObjectId();
+
 type FileStorage = NonNullable<GptRouteOptions["fileStorageService"]>;
 
 const BYTES = new Uint8Array([137, 80, 78, 71]);
@@ -23,7 +26,7 @@ const PNG: ResolvedAskFile = {bytes: BYTES, filename: "chart.png", mimeType: "im
 const signal = new AbortController().signal;
 
 const conversationOf = (userId: mongoose.Types.ObjectId): HarnessConversationDocument =>
-  ({userId}) as unknown as HarnessConversationDocument;
+  ({_id: TEST_CONVERSATION_ID, userId}) as unknown as HarnessConversationDocument;
 
 const context = (
   userId: mongoose.Types.ObjectId
@@ -81,6 +84,7 @@ describe("harness chat model inputs", () => {
 
       const result = await storeAnswerFiles({
         canUpload: true,
+        conversationId: TEST_CONVERSATION_ID,
         fileStorageService: undefined,
         files: [file],
         userId: ownerId,
@@ -99,6 +103,7 @@ describe("harness chat model inputs", () => {
 
       const failure = await storeAnswerFiles({
         canUpload: true,
+        conversationId: TEST_CONVERSATION_ID,
         fileStorageService: storage,
         files: [PNG],
         userId: ownerId,
@@ -122,6 +127,7 @@ describe("harness chat model inputs", () => {
 
       const result = await storeAnswerFiles({
         canUpload: true,
+        conversationId: TEST_CONVERSATION_ID,
         fileStorageService: storage,
         files: [PNG],
         userId: ownerId,
@@ -143,6 +149,7 @@ describe("harness chat model inputs", () => {
 
       const result = await storeAnswerFiles({
         canUpload: true,
+        conversationId: TEST_CONVERSATION_ID,
         fileStorageService: storage,
         files: [PNG],
         userId: ownerId,
@@ -159,6 +166,34 @@ describe("harness chat model inputs", () => {
       ]);
     });
 
+    it("never loads pieces another conversation kept, even when the answer names them", async () => {
+      const files: ResolvedAskFile[] = [
+        {bytes: new Uint8Array([1, 2, 3]), filename: "scan.png", mimeType: "image/png"},
+      ];
+      const result = await storeAnswerFiles({
+        canUpload: true,
+        conversationId: new mongoose.Types.ObjectId(),
+        fileStorageService: undefined,
+        files,
+        userId: ownerId,
+      });
+      const message = await registerHarnessMessage().create({
+        conversationId: TEST_CONVERSATION_ID,
+        parts: [filesAnswer([{filename: "scan.png", mimeType: "image/png"}], result.attachments)],
+        role: "tool",
+        seq: 2,
+        turnTaskId: new mongoose.Types.ObjectId(),
+      });
+
+      const output = await createChatModelInputLoader({} as GptRouteOptions).loadToolResult?.({
+        ...context(ownerId),
+        part: message.parts[0] as HarnessToolResultPart,
+      });
+
+      const value = (output as {value: Array<{type: string}>}).value;
+      expect(value.filter((part) => part.type !== "text")).toHaveLength(0);
+    });
+
     it("keeps files without storage that fit their own limit but not one document together, and loads them back", async () => {
       // Two 7 MiB files: each is valid, but their base64 data URLs together pass 16 MiB.
       const large = (fill: number): ResolvedAskFile => ({
@@ -171,13 +206,14 @@ describe("harness chat model inputs", () => {
 
       const result = await storeAnswerFiles({
         canUpload: true,
+        conversationId: TEST_CONVERSATION_ID,
         fileStorageService: undefined,
         files,
         userId: ownerId,
       });
       const turnTaskId = new mongoose.Types.ObjectId();
       const message = await registerHarnessMessage().create({
-        conversationId: new mongoose.Types.ObjectId(),
+        conversationId: TEST_CONVERSATION_ID,
         parts: [
           filesAnswer(
             files.map(({filename, mimeType}) => ({filename, mimeType})),

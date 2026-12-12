@@ -28,8 +28,14 @@ import {storedFileOf, withoutStoredFile} from "./toolFiles";
 type FileStorage = NonNullable<GptRouteOptions["fileStorageService"]>;
 
 /** The bytes of a kept answer file: its pieces, or (kept by an earlier version) a data URL. */
-const keptFileBytes = async (part: HarnessFilePart | undefined): Promise<Uint8Array | undefined> =>
-  (await loadAttachmentPieces(part)) ?? decodeDataUrl(part?.data ?? "");
+const keptFileBytes = async ({
+  conversationId,
+  part,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  part: HarnessFilePart | undefined;
+}): Promise<Uint8Array | undefined> =>
+  (await loadAttachmentPieces({conversationId, part})) ?? decodeDataUrl(part?.data ?? "");
 
 /** The id of the upload `upload` made, read back from its record when the service returns none. */
 const uploadIdOf = async ({
@@ -56,12 +62,15 @@ const uploadIdOf = async ({
  */
 export const storeAnswerFiles = async ({
   canUpload,
+  conversationId,
   files,
   fileStorageService,
   userId,
 }: {
   /** False when the host turned uploads off for this request: no file goes to storage. */
   canUpload: boolean;
+  /** The conversation the answer is for, which owns any pieces kept for it. */
+  conversationId: mongoose.Types.ObjectId;
   files: ResolvedAskFile[];
   fileStorageService: GptRouteOptions["fileStorageService"];
   userId: mongoose.Types.ObjectId | undefined;
@@ -92,6 +101,7 @@ export const storeAnswerFiles = async ({
     attachments.push(
       await keepAttachmentInPieces({
         bytes: file.bytes,
+        conversationId,
         filename: file.filename,
         mediaType: file.mimeType,
       })
@@ -138,10 +148,12 @@ const loadStoredFile = async ({
 
 /** The model output of an accepted `files` answer recorded by the running turn, with its bytes. */
 const loadAnsweredFiles = async ({
+  conversationId,
   fileStorageService,
   ownerId,
   part,
 }: {
+  conversationId: mongoose.Types.ObjectId;
   fileStorageService: FileStorage | undefined;
   ownerId: mongoose.Types.ObjectId | undefined;
   part: HarnessToolResultPart;
@@ -158,7 +170,7 @@ const loadAnsweredFiles = async ({
     const bytes =
       ref.fileId !== undefined
         ? await loadUpload({fileId: ref.fileId, fileStorageService, userId: ownerId})
-        : await keptFileBytes(kept.shift());
+        : await keptFileBytes({conversationId, part: kept.shift()});
     if (bytes) {
       loaded.push({
         bytes,
@@ -197,6 +209,7 @@ export const createChatModelInputLoader = (options: GptRouteOptions): HarnessMod
       : undefined,
   loadToolResult: async ({conversation, part}) =>
     loadAnsweredFiles({
+      conversationId: conversation._id,
       fileStorageService: options.fileStorageService,
       ownerId: conversation.userId,
       part,

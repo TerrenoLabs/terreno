@@ -604,7 +604,7 @@ Exported types: `UseGptConversationOptions`, `UseGptConversationResult`,
   reuses them, so a setting changed afterwards applies to the next send. Each send is also
   stamped, synchronously, with the account epoch: a value that moves only when the account the
   hook holds state for changes. Only the auth observer moves it (the provider's first lookup,
-  each `onAuthChange`, and a new or removed provider), and only its newest lookup counts, so a
+  each `onAuthChange`, and a new or removed provider), and a lookup adopts only when it started after the last adopted one, so a
   lookup that answers after a later one changes nothing. Every request of a send checks, just
   before it goes out, that its epoch is still the hook's and that the provider's signed-in user
   is still the account the hook holds, so a prompt and its attachments are never sent under
@@ -614,9 +614,7 @@ Exported types: `UseGptConversationOptions`, `UseGptConversationResult`,
 - A change of signed-in user (`onAuthChange` to another user id) also clears the hook: the
   previous account's transcript (`view`), `error` and streaming state are dropped, its stream and
   any `reconnect()` or saved-chat load are stopped, late frames of them are ignored, and its chats'
-  send queues are cleared. The hook then follows the chat the screen names in `historyId`. From an
-  `onAuthChange` until the account it names is known, the hook returns no view, error or
-  streaming state, as for a new provider.
+  send queues are cleared. The hook then follows the chat the screen names in `historyId`.
 - `bindSend()` fixes all of that (settings, request id, account epoch) when the user presses
   send, for a send that goes out later, such as after its attachments are read. Pass the result
   as `binding` to one `send` or `sendDetached`: it never goes out under an account that signed in

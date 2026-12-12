@@ -114,8 +114,7 @@ export interface UseGptConversationOptions {
   /**
    * The signed-in account's provider. Pass a stable object (the one given to `createSyncDb`, or a
    * memoized one): a new object is a new provider, and until its account is checked the hook
-   * returns no view, error or streaming state. The same holds after the provider reports an auth
-   * change, until the account it names is known.
+   * returns no view, error or streaming state.
    */
   authProvider?: AuthProvider;
   baseUrl?: string;
@@ -1865,11 +1864,10 @@ export const useGptConversation = (
   // provider's account is known, the hook shows none of what it holds, so another account's chat
   // never renders under it, not even for the moment the check takes.
   const [checkedProvider, setCheckedProvider] = useState<AuthProvider | undefined>(authProvider);
-  // Whether the provider reported an auth change whose account is not known yet; the hook shows
-  // nothing it holds until it is, as for a new provider.
-  const [isAuthChangePending, setIsAuthChangePending] = useState(false);
-  // The newest account lookup the observer started; an older one that answers later adopts nothing.
+  // The account lookups the observer started, and the latest one whose answer was adopted: an
+  // older lookup that answers after a later one was adopted adopts nothing.
   const observationRef = useRef(0);
+  const adoptedObservationRef = useRef(0);
 
   // The user whose state the hook holds; undefined until first known. It outlives one auth
   // provider: a screen that passes another provider is checked against the account before it.
@@ -1897,24 +1895,21 @@ export const useGptConversation = (
   useEffect(() => {
     let isActive = true;
     // With no auth provider there is no account: the identity is null, and a previous account's
-    // state is dropped the same way as on a sign-out. Only the newest lookup counts: one that
-    // answers after a later one (an auth change before it) says nothing about who is signed in.
+    // state is dropped the same way as on a sign-out. A lookup that answers after a later one was
+    // adopted says nothing about who is signed in now, so it adopts nothing.
     const observe = (): void => {
       observationRef.current += 1;
       const observation = observationRef.current;
       void currentUserId().then((userId) => {
-        if (isActive && observation === observationRef.current) {
+        if (isActive && observation > adoptedObservationRef.current) {
+          adoptedObservationRef.current = observation;
           adoptAccount(userId);
           setCheckedProvider(() => authProvider);
-          setIsAuthChangePending(false);
         }
       });
     };
     observe();
-    const unsubscribe = authProvider?.onAuthChange(() => {
-      setIsAuthChangePending(true);
-      observe();
-    });
+    const unsubscribe = authProvider?.onAuthChange(observe);
     return () => {
       isActive = false;
       unsubscribe?.();
@@ -3065,7 +3060,7 @@ export const useGptConversation = (
     [baseUrl, buildHeaders, freezeSubmission]
   );
 
-  const isAccountChecked = checkedProvider === authProvider && !isAuthChangePending;
+  const isAccountChecked = checkedProvider === authProvider;
   return {
     abort,
     answerAsk,

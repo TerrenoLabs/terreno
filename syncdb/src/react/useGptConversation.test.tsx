@@ -3480,8 +3480,6 @@ describe("useGptConversation", () => {
       void result.current.send({binding: slow, prompt: "summarize"});
       void result.current.send({binding: fast, interrupt: true, prompt: "now"});
     });
-    // Nothing shows until the account the auth change names is known.
-    expect(result.current.view).toBeUndefined();
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0].body).toMatchObject({prompt: "summarize"});
     first.handle?.push(frame({text: "Thinking"}));

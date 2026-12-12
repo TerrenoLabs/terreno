@@ -125,16 +125,16 @@ export const releaseDeleteTokens = async ({
     await registerHarnessConversation().collection.updateOne(
       {
         _id: conversationId,
-        $or: [
-          {"deletesInFlight.id": {$in: deleteTokens}},
-          // A bare string token, or an object one with no string id.
-          ...(dropMalformed
-            ? [
+        ...(dropMalformed
+          ? {
+              $or: [
+                {"deletesInFlight.id": {$in: deleteTokens}},
+                // A bare string token, or an object one with no string id.
                 {deletesInFlight: {$type: "string"}},
                 {deletesInFlight: {$elemMatch: {id: {$not: {$type: "string"}}}}},
-              ]
-            : []),
-        ],
+              ],
+            }
+          : {"deletesInFlight.id": {$in: deleteTokens}}),
       },
       [
         {

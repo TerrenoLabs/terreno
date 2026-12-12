@@ -126,9 +126,10 @@ import {isSensitiveModelCall, isSensitiveTaskConversation} from "./sensitivity";
 import {allocateSeqs} from "./seqs";
 import {isHarnessSuspendSignal} from "./suspend";
 import {
-  inputsOfToolResults,
   pairToolParts,
+  type ReplayedToolOutputs,
   recordToolModelOutput,
+  replayToolModelOutputs,
   type ToolPartRef,
   toolModelOutputOf,
 } from "./toolModelOutput";
@@ -541,6 +542,8 @@ export const NO_LOADED_INPUTS: LoadedModelInputs = {
   toolResults: new Map(),
 };
 
+const NO_REPLAYED_OUTPUTS: ReplayedToolOutputs = new Map();
+
 /** The concrete media type of a `data:` URL, or undefined. */
 const dataUrlMediaType = (source: string): string | undefined => {
   const match = /^data:([^;,]+)[;,]/.exec(source);
@@ -663,12 +666,11 @@ const toModelMessages = (
     Pick<HarnessMessageDocument, "aborted" | "parts" | "role"> &
       Partial<Pick<HarnessMessageDocument, "turnTaskId">>
   >,
-  tools?: ReadonlyMap<string, AnyHarnessToolDefinition>,
-  loaded: LoadedModelInputs = NO_LOADED_INPUTS
+  loaded: LoadedModelInputs = NO_LOADED_INPUTS,
+  /** Old results' outputs through their tools (`replayToolModelOutputs`), awaited beforehand. */
+  replayed: ReplayedToolOutputs = NO_REPLAYED_OUTPUTS
 ): ModelMessage[] => {
   const messages: ModelMessage[] = [];
-  // A tool's `toModelOutput` sees the input of the call its result answers.
-  const inputOfResult = inputsOfToolResults(history);
   for (const message of history) {
     // Aborted partials and recorded system prompts are never replayed to the model.
     if (message.aborted || isSystemPromptRecord(message)) {
@@ -708,11 +710,7 @@ const toModelMessages = (
             output: part.isError
               ? {type: "error-text", value: String(part.output)}
               : (loaded.toolResults.get(part) ??
-                toolModelOutputOf({
-                  input: inputOfResult.get(part),
-                  part,
-                  tool: tools?.get(part.toolName),
-                }) ??
+                toolModelOutputOf({part, replayed}) ??
                 loaded.storedToolResults.get(part) ?? {
                   type: "json",
                   value: (part.output ?? null) as JSONValue,
@@ -1380,7 +1378,9 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       signal,
       turnTaskId: new mongoose.Types.ObjectId(turnTaskId),
     });
-    return toModelMessages(boundary ? [boundary, ...history] : history, tools, loaded);
+    const transcript = boundary ? [boundary, ...history] : history;
+    const replayed = await replayToolModelOutputs({history: transcript, tools});
+    return toModelMessages(transcript, loaded, replayed);
   };
 
   /**

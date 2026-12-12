@@ -12,7 +12,7 @@ import {defineAgent, defineTool, Harness, InProcessRunner} from "./harness";
 import {registerHarnessConversation} from "./models/harnessConversation";
 import {registerHarnessMessage} from "./models/harnessMessage";
 import {registerHarnessTask} from "./models/harnessTask";
-import {modelOutputText, toolModelOutputOf} from "./toolModelOutput";
+import {modelOutputText, replayToolModelOutputs, toolModelOutputOf} from "./toolModelOutput";
 
 setDefaultTimeout(30_000);
 
@@ -86,6 +86,19 @@ const olderResult = (toolCallId: string): HarnessToolResultPart => ({
   toolName: "lookupAccount",
   type: "tool-result",
 });
+
+/** What replay sends for one older result, through `tool`. */
+const replayedOutputOf = async (
+  part: HarnessToolResultPart,
+  tool: AnyHarnessToolDefinition
+): Promise<ReturnType<typeof toolModelOutputOf>> => {
+  const history = [
+    {parts: [{input: {}, toolCallId: part.toolCallId, toolName: part.toolName, type: "tool-call"}]},
+    {parts: [part]},
+  ];
+  const replayed = await replayToolModelOutputs({history, tools: new Map([[tool.name, tool]])});
+  return toolModelOutputOf({part, replayed});
+};
 
 const LOOKUP_STEP = toolCallStep({input: {}, toolCallId: "call_1", toolName: "lookupAccount"});
 
@@ -184,6 +197,45 @@ describe("A tool's model output", () => {
     const summarized = await compactPreModelOutputRow(true);
 
     expect(summarized).toContain('\\"balance\\":12');
+    expect(summarized).not.toContain(SECRET);
+  });
+
+  /** A lookup whose async serializer succeeds, its stored `modelOutput` stripped as an old row. */
+  const preModelOutputRowWithAsyncSerializer = async () => {
+    const opened = await openWith({
+      lookup: lookupWith(async (result) => hideSecret(result)),
+      steps: [LOOKUP_STEP, textStep("Your balance is 12."), textStep("Anything else?")],
+    });
+    await opened.runTurn("Balance?", "r1");
+    await MessageModel.updateMany(
+      {conversationId: opened.conversation.id, role: "tool"},
+      {$unset: {"parts.$[].modelOutput": 1}}
+    );
+    return opened;
+  };
+
+  it("replays an older result through an async serializer that succeeds", async () => {
+    const {model, runTurn} = await preModelOutputRowWithAsyncSerializer();
+
+    expect((await runTurn("Thanks", "r2")).status).toBe("completed");
+
+    const sent = JSON.stringify(modelCall(model, 2).prompt);
+    expect(sent).toContain('"balance":12');
+    expect(sent).not.toContain("could not be prepared");
+    expect(sent).not.toContain(SECRET);
+  });
+
+  it("summarizes an older result through an async serializer that succeeds", async () => {
+    const {conversation, harness, model} = await preModelOutputRowWithAsyncSerializer();
+
+    const task = await conversation.compact({});
+    expect((await harness.waitForTask(task._id, {timeout: {seconds: 15}})).status).toBe(
+      "completed"
+    );
+
+    const summarized = JSON.stringify(model.doGenerate.mock.calls.map(([call]) => call.prompt));
+    expect(summarized).toContain('\\"balance\\":12');
+    expect(summarized).not.toContain("could not be prepared");
     expect(summarized).not.toContain(SECRET);
   });
 
@@ -304,11 +356,10 @@ describe("A tool's model output", () => {
     };
     process.on("unhandledRejection", onUnhandled);
     try {
-      const output = toolModelOutputOf({
-        input: {},
-        part: olderResult("call_old"),
-        tool: lookupWith(() => Promise.reject(new Error(SECRET))),
-      });
+      const output = await replayedOutputOf(
+        olderResult("call_old"),
+        lookupWith(() => Promise.reject(new Error(SECRET)))
+      );
       await new Promise((resolve) => setTimeout(resolve, 20));
 
       expect(output).toEqual({
@@ -323,14 +374,13 @@ describe("A tool's model output", () => {
 });
 
 describe("toolModelOutputOf and modelOutputText", () => {
-  it("answers a serializer that throws on replay with the fixed text", () => {
-    const output = toolModelOutputOf({
-      input: {},
-      part: olderResult("call_throws"),
-      tool: lookupWith(() => {
+  it("answers a serializer that throws on replay with the fixed text", async () => {
+    const output = await replayedOutputOf(
+      olderResult("call_throws"),
+      lookupWith(() => {
         throw new Error(SECRET);
-      }),
-    });
+      })
+    );
 
     expect(output).toEqual({
       type: "error-text",

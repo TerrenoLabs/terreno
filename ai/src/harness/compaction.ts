@@ -49,8 +49,9 @@ import {isSensitiveModelCall} from "./sensitivity";
 import {allocateSeqs} from "./seqs";
 import {isHarnessSuspendSignal} from "./suspend";
 import {
-  inputsOfToolResults,
   modelOutputText,
+  type ReplayedToolOutputs,
+  replayToolModelOutputs,
   storedModelOutputOf,
   toolModelOutputOf,
 } from "./toolModelOutput";
@@ -121,16 +122,16 @@ const UNDESCRIBED_RESULT_TEXT = "(result not shown: its tool is not available to
  */
 const toolResultTextOf = ({
   conversation,
-  inputOfResult,
   loaders,
   part,
+  replayed,
   tools,
 }: {
   conversation: HarnessConversationDocument;
-  /** The input of the call each result answers (`inputsOfToolResults`). */
-  inputOfResult: ReadonlyMap<object, unknown>;
   loaders: AgentLoopContext["modelInputLoaders"];
   part: Extract<HarnessMessageDocument["parts"][number], {type: "tool-result"}>;
+  /** Old results' outputs through their tools (`replayToolModelOutputs`). */
+  replayed: ReplayedToolOutputs;
   tools: ReadonlyMap<string, AnyHarnessToolDefinition>;
 }): string => {
   if (part.isError) {
@@ -138,7 +139,7 @@ const toolResultTextOf = ({
   }
   const tool = tools.get(part.toolName);
   const modelOutput =
-    toolModelOutputOf({input: inputOfResult.get(part), part, tool}) ??
+    toolModelOutputOf({part, replayed}) ??
     (loaders ?? [])
       .map((loader) => loader.storedToolResult?.({conversation, part}))
       .find((output) => output !== undefined);
@@ -488,15 +489,16 @@ export const createCompactionTask = (
         tools = new Map();
       }
     }
-    const inputOfResult = inputsOfToolResults(after);
+    // Old results' serializers run here, awaited, as a turn's request runs them.
+    const replayed = await replayToolModelOutputs({history: after, tools});
     const toolResultText = (
       part: Extract<HarnessMessageDocument["parts"][number], {type: "tool-result"}>
     ): string =>
       toolResultTextOf({
         conversation,
-        inputOfResult,
         loaders: context.modelInputLoaders,
         part,
+        replayed,
         tools,
       });
 

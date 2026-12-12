@@ -16,13 +16,30 @@ const ABANDONED_DELETE_AGE = Duration.fromObject({minutes: 10});
 /** A delete's token: its mint time, so an abandoned one can be told from one in flight, and a UUID. */
 export const newDeleteToken = (): string => `${DateTime.now().toMillis()}:${randomUUID()}`;
 
-/** Whether `token` was minted longer ago than any delete takes. A token with no time is old. */
-const isAbandonedToken = (token: string): boolean => {
+/**
+ * Whether `token` was minted longer ago than any delete takes, judged against the database's clock
+ * (`now`), so every instance ages a token the same way. A token with no mint time (minted before
+ * tokens carried one) is old only once the conversation's last write (`updated`, which the close
+ * made) is: during a rolling deploy such a delete may still be in flight.
+ */
+const isAbandonedToken = ({
+  now,
+  token,
+  updated,
+}: {
+  now: DateTime;
+  token: string;
+  updated: DateTime | undefined;
+}): boolean => {
   const minted = Number(token.split(":")[0]);
-  if (!Number.isFinite(minted) || minted <= 0) {
+  const since =
+    Number.isFinite(minted) && minted > 0 && token.includes(":")
+      ? DateTime.fromMillis(minted)
+      : updated;
+  if (!since) {
     return true;
   }
-  return DateTime.now().diff(DateTime.fromMillis(minted)) > ABANDONED_DELETE_AGE;
+  return now.diff(since) > ABANDONED_DELETE_AGE;
 };
 
 /**
@@ -99,13 +116,23 @@ export const reopenAfterAbandonedDeletes = async ({
   conversationId: mongoose.Types.ObjectId;
   historyId: mongoose.Types.ObjectId;
 }): Promise<void> => {
-  const conversation = await registerHarnessConversation()
-    .findById(conversationId)
-    .select({closed: 1, deletesInFlight: 1})
-    .lean();
+  // The database's own time comes back with the read, so no instance's clock decides alone.
+  const [conversation] = await registerHarnessConversation().aggregate<{
+    closed?: boolean;
+    deletesInFlight?: string[];
+    now: Date;
+    updated?: Date;
+  }>([
+    {$match: {_id: conversationId}},
+    {$project: {closed: 1, deletesInFlight: 1, now: "$$NOW", updated: 1}},
+  ]);
   if (!conversation?.closed) {
     return;
   }
-  const abandoned = (conversation.deletesInFlight ?? []).filter(isAbandonedToken);
+  const now = DateTime.fromJSDate(conversation.now);
+  const updated = conversation.updated ? DateTime.fromJSDate(conversation.updated) : undefined;
+  const abandoned = (conversation.deletesInFlight ?? []).filter((token) =>
+    isAbandonedToken({now, token, updated})
+  );
   await releaseDeleteTokens({conversationId, deleteTokens: abandoned, historyId});
 };

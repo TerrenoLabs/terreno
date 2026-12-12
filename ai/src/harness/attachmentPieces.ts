@@ -16,7 +16,9 @@ const PIECE_TTL = Duration.fromObject({days: 1});
  * Keeps a file's bytes in pieces, each its own document, and returns the part a tool result keeps
  * beside it (`HarnessToolResultPart.attachments`), which names the pieces instead of holding the
  * bytes. So no number of files can push the answer's message past Mongo's document limit. The
- * terminal commit of the turn that answers with it deletes the pieces.
+ * terminal commit of the turn that answers with it deletes a turn attachment's pieces; a tool's
+ * kept file (`storedFile`) stays readable for replays until its TTL, or until the chat is deleted
+ * (`dropConversationAttachmentPieces`).
  */
 export const keepAttachmentInPieces = async ({
   bytes,
@@ -133,4 +135,13 @@ export const dropAttachmentPieces = async ({
     {fileKey: {$in: fileKeys}},
     session ? {session} : {}
   );
+};
+
+/** Deletes every piece kept for `conversationId`: a deleted chat keeps no file bytes at rest. */
+export const dropConversationAttachmentPieces = async (
+  conversationId: mongoose.Types.ObjectId | string
+): Promise<void> => {
+  await registerHarnessAttachmentPiece().deleteMany({
+    conversationId: new mongoose.Types.ObjectId(String(conversationId)),
+  });
 };

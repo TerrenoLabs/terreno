@@ -1,6 +1,7 @@
-import {afterEach, beforeAll, describe, expect, it, mock} from "bun:test";
+import {afterEach, beforeAll, describe, expect, it, mock, spyOn} from "bun:test";
 import {
   configureOpenApiValidator,
+  logger,
   type ModelRouterOptions,
   Permissions,
   resetOpenApiValidatorConfig,
@@ -523,7 +524,15 @@ describe("/gpt/histories headless turns", () => {
       const agent = await authAsUser(buildApp({asks: true, model}), "notAdmin");
       const historyId = await pauseOnPlanAsk(agent);
 
-      const wrongAsk = await postTurn(agent, historyId, {...TEAM_BUTTON, toolCallId: "call_old"});
+      // A caller's call id can be any text; it reaches neither the response nor the log.
+      const warned = spyOn(logger, "warn");
+      const wrongAsk = await postTurn(agent, historyId, {
+        ...TEAM_BUTTON,
+        toolCallId: "jane-doe_dob-1990-01-02_mdd",
+      });
+      const warnings = JSON.stringify(warned.mock.calls);
+      warned.mockRestore();
+      expect(warnings).not.toContain("jane-doe");
       await postTurn(agent, historyId, TEAM_BUTTON);
       const answeredTwice = await postTurn(agent, historyId, TEAM_BUTTON);
       const answerAfterAnswer = await postTurn(agent, historyId, {
@@ -532,7 +541,7 @@ describe("/gpt/histories headless turns", () => {
 
       expect(wrongAsk.status).toBe(409);
       expect(wrongAsk.body).toEqual({
-        detail: "Tool call call_old is not the ask this conversation is waiting on.",
+        detail: "The answered tool call is not the ask this conversation is waiting on.",
         requestId: expect.any(String),
         status: 409,
         title: "This ask is no longer pending",

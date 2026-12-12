@@ -1607,7 +1607,7 @@ describe("/gpt/prompt asks", () => {
 
       expect(res.status).toBe(409);
       expect(res.body).toEqual({
-        detail: "Tool call call_old is not the ask this conversation is waiting on.",
+        detail: "The answered tool call is not the ask this conversation is waiting on.",
         requestId: expect.any(String),
         status: 409,
         title: "This ask is no longer pending",

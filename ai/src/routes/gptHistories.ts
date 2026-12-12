@@ -21,7 +21,7 @@ import {
 import type express from "express";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
-
+import {dropConversationAttachmentPieces} from "../harness/attachmentPieces";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {GptHistory, setFailedSoftDeleteUndo} from "../models/gptHistory";
 import {askIdentityFrame, askIdentityOf, isSameAsk} from "../service/askIdentity";
@@ -37,7 +37,7 @@ import {linkHistory, migrateOnDemand, runHarnessChatTurn} from "../service/harne
 import {idleConversationError, interruptConversation} from "../service/harnessChatControl";
 import {conversationBelongsTo} from "../service/harnessChatRequests";
 import {newDeleteToken, releaseDeleteTokens} from "../service/historyDeletes";
-import {aiLog, clientIdToken, logFailureRef, logToken} from "../service/safeLog";
+import {aiLog, clientIdToken, logFailureRef, logToken, publicChatFailure} from "../service/safeLog";
 import type {
   GptHistoryDocument,
   GptHistoryPrompt,
@@ -414,7 +414,7 @@ const pressedAskOf = ({
       {toolCallId, turnTaskId}
     )
   ) {
-    throw staleAskError(toolCallId);
+    throw staleAskError();
   }
   return pendingAsk;
 };
@@ -617,7 +617,11 @@ const headlessActions = ({
       description:
         "Runs one chat turn to completion and returns the reply as JSON, for clients that do not read server-sent events. The turn finishes and is saved even if the client disconnects.",
       handler: ({body, doc, req}) =>
-        runHeadlessTurn({body: body as TurnRequest, chat, history: doc, req}),
+        chatOwned({
+          historyId: doc._id,
+          message: "Headless turn failed",
+          run: () => runHeadlessTurn({body: body as TurnRequest, chat, history: doc, req}),
+        }),
       method: "POST",
       permissions: [Permissions.IsOwner],
       response: turnResultSchema,
@@ -734,6 +738,31 @@ const closeLinkedConversation = async ({
   return {conversationId};
 };
 
+/**
+ * Runs a chat-owned step of a history route or hook: a failure reaches `@terreno/api` (whose
+ * error middleware and sync executor log an error's detail and cause and send it to error
+ * tracking) only as `publicChatFailure`'s fixed or cause-free error, logged here by ref.
+ */
+const chatOwned = async <T>({
+  historyId,
+  message,
+  run,
+}: {
+  historyId: unknown;
+  message: string;
+  run: () => Promise<T>;
+}): Promise<T> => {
+  try {
+    return await run();
+  } catch (error: unknown) {
+    throw publicChatFailure({
+      context: {historyId: clientIdToken(String(historyId))},
+      error,
+      message,
+    });
+  }
+};
+
 export const addGptHistoryRoutes = (
   router: express.Router,
   options?: HistoryRouterOptions & GptHistoryRouteOptions
@@ -779,11 +808,18 @@ export const addGptHistoryRoutes = (
       if (!chat?.harness || !history.prompts?.length) {
         return;
       }
+      const {harness} = chat;
       // A history created with a transcript moves to the durable engine at once.
-      const conversationId = await migrateOnDemand({harness: chat.harness, historyId: history._id});
-      if (conversationId) {
-        await linkHistory({conversationId, historyId: history._id});
-      }
+      await chatOwned({
+        historyId: history._id,
+        message: "Could not move a new history to the durable engine",
+        run: async () => {
+          const conversationId = await migrateOnDemand({harness, historyId: history._id});
+          if (conversationId) {
+            await linkHistory({conversationId, historyId: history._id});
+          }
+        },
+      });
     },
     postDelete: async (req, history): Promise<void> => {
       // The stored link decides, not whether this instance runs a harness: during a rollback or a
@@ -792,44 +828,51 @@ export const addGptHistoryRoutes = (
       // delete's read and its write, and that conversation is closed too (D58). A link after the
       // soft delete is refused by its own filter. A raw read: isDeletedPlugin hides the history
       // this request just soft deleted from every model query.
-      const stored = await GptHistory.collection.findOne(
-        {_id: history._id},
-        {projection: {conversationId: 1}}
-      );
-      const conversationId = (
-        await closeLinkedConversation({
-          conversationId:
-            (stored?.conversationId as mongoose.Types.ObjectId | undefined) ??
-            conversationIdOf(history),
-          history,
-        })
-      )?.conversationId;
-      if (!conversationId) {
-        await routerOptions.postDelete?.(req, history);
-        return;
-      }
-      // A turn still running (on any instance) stops before its chat is deleted, so it writes
-      // nothing more for a chat the user removed; nothing running is not an error here.
-      if (chat?.harness) {
-        await interruptConversation({
-          conversationId,
-          harness: chat.harness,
-          historyId: history._id,
-          reason: "chat deleted",
-          scope: "all",
-          userId: userIdOf(req),
-          waitMs: chat.interruptWaitMs,
-        });
-      }
-      // A prompt that queued while the stop ran is dropped with the chat.
-      await registerHarnessConversation().updateOne(
-        {_id: conversationId},
-        {$set: {deleted: true, queued: []}}
-      );
-      // A deleted chat's per-request key (and every key a request of it brought) goes with it.
-      if (chat) {
-        chatCredentialsOf(chat).remove(String(conversationId));
-      }
+      await chatOwned({
+        historyId: history._id,
+        message: "Could not close a deleted history's chat",
+        run: async () => {
+          const stored = await GptHistory.collection.findOne(
+            {_id: history._id},
+            {projection: {conversationId: 1}}
+          );
+          const conversationId = (
+            await closeLinkedConversation({
+              conversationId:
+                (stored?.conversationId as mongoose.Types.ObjectId | undefined) ??
+                conversationIdOf(history),
+              history,
+            })
+          )?.conversationId;
+          if (!conversationId) {
+            return;
+          }
+          // A turn still running (on any instance) stops before its chat is deleted, so it writes
+          // nothing more for a chat the user removed; nothing running is not an error here.
+          if (chat?.harness) {
+            await interruptConversation({
+              conversationId,
+              harness: chat.harness,
+              historyId: history._id,
+              reason: "chat deleted",
+              scope: "all",
+              userId: userIdOf(req),
+              waitMs: chat.interruptWaitMs,
+            });
+          }
+          // A prompt that queued while the stop ran is dropped with the chat.
+          await registerHarnessConversation().updateOne(
+            {_id: conversationId},
+            {$set: {deleted: true, queued: []}}
+          );
+          // A deleted chat's per-request key (and every key a request of it brought) goes with it.
+          if (chat) {
+            chatCredentialsOf(chat).remove(String(conversationId));
+          }
+          // So do the file bytes kept for it (a tool's file kept in pieces without file storage).
+          await dropConversationAttachmentPieces(conversationId);
+        },
+      });
       // The host's hook runs once the chat is closed, so its failure cannot leave it open.
       await routerOptions.postDelete?.(req, history);
     },

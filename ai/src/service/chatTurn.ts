@@ -610,10 +610,14 @@ const loadLegacyTurnHistory = async ({
 export const isDuplicateKeyError = (error: unknown): boolean =>
   typeof error === "object" && error !== null && (error as {code?: unknown}).code === 11000;
 
-/** The 409 for an answer that names a tool call the conversation is not waiting on. */
-export const staleAskError = (toolCallId: string): APIError =>
+/**
+ * The 409 for an answer that names a tool call the conversation is not waiting on. The detail is
+ * fixed: the call id is the caller's text, and an error's detail reaches the framework's log and
+ * error tracking.
+ */
+export const staleAskError = (): APIError =>
   new APIError({
-    detail: `Tool call ${toolCallId} is not the ask this conversation is waiting on.`,
+    detail: "The answered tool call is not the ask this conversation is waiting on.",
     status: 409,
     title: "This ask is no longer pending",
   });
@@ -1226,7 +1230,7 @@ const startTurn = async ({
     const history = loaded;
     const pending = history.pendingAsk;
     if (!pending || pending.toolCallId !== askAnswer.toolCallId) {
-      throw staleAskError(askAnswer.toolCallId);
+      throw staleAskError();
     }
     const maxFileSizeBytes = resolveMaxFileSizeBytes(options.asks);
     const fields = validateAskResponse({
@@ -2308,7 +2312,7 @@ const runRegisteredTurn = async ({
   if (answer) {
     const resolved = await resolvePendingAsk({history, ...answer});
     if (!resolved) {
-      throw staleAskError(answer.toolCallId);
+      throw staleAskError();
     }
     history = resolved;
     answeredRowCount = resolved.prompts.length;

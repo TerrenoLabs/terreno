@@ -17,6 +17,7 @@ import mongoose from "mongoose";
 import supertest from "supertest";
 
 import {AGENT_TURN_TASK_NAME} from "../harness/agentTaskNames";
+import {keepAttachmentInPieces} from "../harness/attachmentPieces";
 import {HARNESS_ERRORS} from "../harness/errors";
 import {
   defineAgent,
@@ -25,6 +26,7 @@ import {
   type HarnessConversationHandle,
   InProcessRunner,
 } from "../harness/harness";
+import {registerHarnessAttachmentPiece} from "../harness/models/harnessAttachmentPiece";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessEvent, registerHarnessEventStream} from "../harness/models/harnessEvent";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
@@ -330,12 +332,14 @@ const openHarness = async (
 };
 
 const buildApp = ({
+  asks,
   fileStorageService,
   harness,
   interruptWaitMs,
   model,
   tools,
 }: {
+  asks?: boolean;
   fileStorageService?: GptRouteOptions["fileStorageService"];
   harness: Harness;
   interruptWaitMs?: number;
@@ -346,6 +350,7 @@ const buildApp = ({
     configureApp: (router, options) => {
       const chat = {
         aiService: new AIService({model: model as unknown as LanguageModel}),
+        ...(asks ? {asks: true} : {}),
         ...(fileStorageService ? {fileStorageService} : {}),
         harness,
         ...(interruptWaitMs === undefined ? {} : {interruptWaitMs}),
@@ -495,17 +500,18 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
 
   const setup = async (
     options: SteerOptions & {
+      asks?: boolean;
       interruptWaitMs?: number;
       streaming?: Parameters<typeof openHarness>[1];
       testHooks?: HarnessTestHooks;
       tools?: Record<string, Tool>;
     } = {}
   ) => {
-    const {interruptWaitMs, streaming, testHooks, tools, ...steer} = options;
+    const {asks, interruptWaitMs, streaming, testHooks, tools, ...steer} = options;
     const steerModel = createSteerModel(steer);
     releases.push(steerModel.release);
     const harness = await openHarness(steerModel.model, streaming, undefined, testHooks);
-    const app = buildApp({harness, interruptWaitMs, model: steerModel.model, tools});
+    const app = buildApp({asks, harness, interruptWaitMs, model: steerModel.model, tools});
     const agent = await authAsUser(app, "notAdmin");
     return {agent, app, harness, ...steerModel};
   };
@@ -1689,9 +1695,31 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       expect(turns.map((turn) => turn.status)).toEqual(["aborted"]);
       const stored = await registerHarnessConversation().collection.findOne({_id: conversationId});
       expect(stored?.queued).toEqual([]);
-      // The dropped prompt's stream ends instead of waiting for a turn that never starts.
+      // The dropped prompt's stream ends, saying so, instead of waiting for a turn that never
+      // starts or ending as if it had.
       const dropped = await queued.result;
       expect(textOf(dropped.frames)).toBe("");
+      expect(dropped.frames.at(-1)).toEqual({error: "The prompt was dropped before it started"});
+    });
+
+    it("refuses a headless prompt that waited in the queue when its chat is deleted", async () => {
+      const {agent, arrived, release} = await setup({asks: true});
+      const {first, historyId} = await startTurnA(agent, arrived);
+      const conversationId = (await GptHistory.findById(historyId).lean())?.conversationId;
+      const queued = agent.post(`/gpt/histories/${historyId}/turn`).send({prompt: SECOND_PROMPT});
+      const settled = queued.then((res) => res);
+      await waitUntil(
+        async () =>
+          ((await registerHarnessConversation().findById(conversationId).lean())?.queued.length ??
+            0) === 1,
+        "the prompt queued"
+      );
+
+      await agent.delete(`/gpt/histories/${historyId}`).expect(204);
+      release.resolve();
+      await first;
+
+      expectAPIError(await settled, {code: "prompt-dropped", status: 409});
     });
 
     it("starts no prompt that another request admitted while the delete waits on the running turn", async () => {
@@ -1741,6 +1769,29 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       const historyId = String(done.frames.find((frame) => frame.historyId)?.historyId);
 
       await agent.delete(`/gpt/histories/${historyId}`).expect(204);
+    });
+
+    it("deletes the file pieces a deleted chat kept, and no other chat's", async () => {
+      const {agent, arrived, release} = await setup();
+      release.resolve();
+      const done = await postPrompt(agent, {prompt: FIRST_PROMPT});
+      await arrived.promise;
+      const historyId = String(done.frames.find((frame) => frame.historyId)?.historyId);
+      const conversationId = (await GptHistory.findById(historyId).lean())?.conversationId;
+      const otherConversationId = new mongoose.Types.ObjectId();
+      for (const owner of [conversationId, otherConversationId]) {
+        await keepAttachmentInPieces({
+          bytes: new TextEncoder().encode("a tool's file"),
+          conversationId: String(owner),
+          mediaType: "text/plain",
+        });
+      }
+
+      await agent.delete(`/gpt/histories/${historyId}`).expect(204);
+
+      const pieces = registerHarnessAttachmentPiece();
+      expect(await pieces.countDocuments({conversationId})).toBe(0);
+      expect(await pieces.countDocuments({conversationId: otherConversationId})).toBe(1);
     });
 
     it("rejects an unknown scope with 400", async () => {

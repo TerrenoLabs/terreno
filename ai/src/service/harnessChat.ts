@@ -1119,7 +1119,7 @@ const resumePendingCall = async ({
         ? pendingAsk
         : undefined;
     if (!pending || !ask) {
-      throw staleAskError(answer.toolCallId);
+      throw staleAskError();
     }
     assertValidAnswer({ask, response: answer.response});
     const response = answer.response as AskResponse;
@@ -1301,7 +1301,7 @@ const answerPendingCall = async ({
       isAPIError(error) &&
       error.code === HARNESS_ERRORS.clientToolNotPending.code
     ) {
-      throw staleAskError(pending.toolCallId);
+      throw staleAskError();
     }
     throw error;
   }
@@ -1796,6 +1796,11 @@ const runClaimedChatTurn = async ({
     // Started, or queued behind the running turn: a retry now finds it and joins.
     claim.isAccepted = true;
     if (!startedId) {
+      if (!isClosed()) {
+        // The requester still waits, so its prompt was dropped from the queue (its chat was
+        // deleted): it hears so, instead of a stream that ends with no reply and no `{done}`.
+        throw promptDroppedError();
+      }
       return;
     }
     turnTaskId = startedId;
@@ -1824,6 +1829,16 @@ const runClaimedChatTurn = async ({
     turnTaskId,
   });
 };
+
+/** The refusal a queued prompt gets when its chat is deleted before it starts. */
+const promptDroppedError = (): APIError =>
+  new APIError({
+    code: "prompt-dropped",
+    detail: "The chat was deleted while the prompt waited in its queue, so it never started.",
+    disableExternalErrorTracking: true,
+    status: 409,
+    title: "The prompt was dropped before it started",
+  });
 
 /** The frames that end a finished turn's stream, and what its `{done}` frame carries. */
 export interface FinishedTurnFrames {

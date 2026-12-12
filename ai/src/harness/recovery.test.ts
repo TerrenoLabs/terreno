@@ -284,9 +284,10 @@ describe("Harness leases and crash recovery", () => {
         },
         replay: "safe",
       });
-      // A lease long enough that the standby check below cannot race its expiry.
+      // Leases far longer than the test, so no event-loop stall lapses one: the crash is
+      // simulated by lapsing the dead process's leases on purpose, never by waiting them out.
       const first = await openProcess({
-        leaseMs: 1500,
+        leaseMs: 60_000,
         ownerId: "process-1",
         registry: [crashing.definition],
       });
@@ -297,12 +298,16 @@ describe("Harness leases and crash recovery", () => {
       await crashing.started.promise;
       first.die();
 
-      const second = await openProcess({ownerId: "process-2", registry: [crashing.definition]});
+      const second = await openProcess({
+        leaseMs: 60_000,
+        ownerId: "process-2",
+        registry: [crashing.definition],
+      });
       await second.harness.start();
-      // The dead owner's lease has not lapsed yet, so the fresh process waits on standby.
-      await pause(HEARTBEAT_MS * 2);
+      // The dead owner's lease has not lapsed, so the fresh process waits on standby.
       expect(second.runner.role).toBe("standby");
       expect((await findTask(created._id)).lease?.owner).toBe("process-1");
+      await lapseLeasesOf({deadOwnerId: "process-1", ownerId: "process-2"});
 
       const done = await second.harness.waitForTask(created._id, {timeout: {seconds: 5}});
       expect(second.runner.role).toBe("owner");

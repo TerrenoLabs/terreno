@@ -19,6 +19,9 @@ import {
 import {openStudio, pickWorkspace} from "./helpers/studioUi";
 
 test.describe("Studio workspaces", () => {
+  // The budget covers seeding three users and an org in beforeEach, then two browser sign-ins.
+  test.describe.configure({timeout: 180_000});
+
   let a: ArtifactUser;
   let b: ArtifactUser;
   let c: ArtifactUser;

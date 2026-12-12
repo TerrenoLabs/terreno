@@ -65,22 +65,23 @@ export interface TurnKeyBinding {
   requiresApiKey: boolean;
 }
 
-export const turnKeyBinding = async ({
-  conversation,
+/** The binding of the submitted turn `taskId` belongs to, following its owners and origin. */
+const owningTurnBinding = async ({
   models,
   taskId,
 }: {
-  conversation: Pick<HarnessConversationDocument, "_id" | "requiresApiKey">;
   models: Pick<HarnessModels, "task">;
   taskId: string | undefined;
-}): Promise<TurnKeyBinding> => {
+}): Promise<TurnKeyBinding | undefined> => {
   let current = taskId;
   for (let depth = 0; current && depth < OWNER_DEPTH_LIMIT; depth++) {
     const record = await models.task
       .findById(current)
       .select({input: 1, name: 1, ownership: 1, requestId: 1})
       .lean();
-    const input = record?.input as {conversationId?: unknown; requiresApiKey?: unknown} | undefined;
+    const input = record?.input as
+      | {conversationId?: unknown; requiresApiKey?: unknown; turnTaskId?: unknown}
+      | undefined;
     if (
       record?.name === AGENT_TURN_TASK_NAME &&
       typeof input?.requiresApiKey === "boolean" &&
@@ -96,10 +97,43 @@ export const turnKeyBinding = async ({
         ...(requestId ? {requestId} : {}),
       };
     }
-    current =
-      record?.ownership?.kind === "task" && record.ownership.id
-        ? String(record.ownership.id)
+    // A background compaction names the turn that started it (`CompactionInput.turnTaskId`); any
+    // other task is followed up through the task that owns it.
+    const origin =
+      record?.name !== AGENT_TURN_TASK_NAME && typeof input?.turnTaskId === "string"
+        ? input.turnTaskId
         : undefined;
+    current =
+      origin ??
+      (record?.ownership?.kind === "task" && record.ownership.id
+        ? String(record.ownership.id)
+        : undefined);
+  }
+  return undefined;
+};
+
+export const turnKeyBinding = async ({
+  conversation,
+  models,
+  taskId,
+}: {
+  conversation: Pick<HarnessConversationDocument, "_id" | "requiresApiKey"> &
+    Partial<Pick<HarnessConversationDocument, "ownership">>;
+  models: Pick<HarnessModels, "task">;
+  taskId: string | undefined;
+}): Promise<TurnKeyBinding> => {
+  const own = await owningTurnBinding({models, taskId});
+  if (own) {
+    return own;
+  }
+  // A subagent's conversation is owned by the task that started it: work on it that no turn
+  // started (a compaction from before compactions named their turn) is bound to that task's turn,
+  // never read as unkeyed because the subagent's conversation carries no flag of its own.
+  if (conversation.ownership?.kind === "task" && conversation.ownership.id) {
+    const owner = await owningTurnBinding({models, taskId: String(conversation.ownership.id)});
+    if (owner) {
+      return owner;
+    }
   }
   const conversationId = String(conversation._id);
   const requestId = taskId

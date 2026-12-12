@@ -188,6 +188,10 @@ describe("token budget and automatic compaction", () => {
     expect(promptText(primary.calls[0])).toContain("MSG-1 ");
     await waitUntil(async () => (await compactionTasks()).length >= 1, "compaction task created");
     expect(await compactionTasks()).toHaveLength(1);
+    // It names the turn that started it, so it summarizes on that turn's key binding.
+    expect(
+      ((await compactionTasks())[0]?.input as {turnTaskId?: string} | undefined)?.turnTaskId
+    ).toBe(String(turn._id));
   });
 
   it("does not compact below the background threshold", async () => {

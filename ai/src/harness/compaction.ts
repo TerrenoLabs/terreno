@@ -82,6 +82,12 @@ const COMPACTION_SYSTEM_PROMPT = [
 export interface CompactionInput {
   conversationId: string;
   instructions?: string;
+  /**
+   * The turn that started a background compaction. Its key binding (`turnKeyBinding`) is the
+   * compaction's, so a later request's key or the server's never summarizes that turn's chat.
+   * No key material is stored, only the task id.
+   */
+  turnTaskId?: string;
 }
 
 export interface CompactionResult {

@@ -329,6 +329,28 @@ describe("per-request API keys on the durable engine", () => {
     expect(process.resolved.map((context) => context.apiKey)).toEqual([KEY_ONE, KEY_ONE, KEY_TWO]);
   });
 
+  it("never summarizes a keyed chat on its latest key when no turn of it started the compaction", async () => {
+    const model = createScriptedModel({steps: [textStep("One."), textStep("Two.")]});
+    const process = await openProcess({model, ownerId: "keys-compact"});
+    const agent = await authAsUser(buildApp({harness: process.harness, model}), "notAdmin");
+    const first = await read(
+      agent.post("/gpt/prompt").set("x-ai-api-key", KEY_ONE).send({prompt: "one"})
+    );
+    const historyId = historyIdOf(first);
+    await read(
+      agent.post("/gpt/prompt").set("x-ai-api-key", KEY_TWO).send({historyId, prompt: "two"})
+    );
+    const conversationId = (await GptHistory.findById(historyId))?.get("conversationId");
+    const resolvedBefore = process.resolved.length;
+
+    const conversation = await process.harness.conversation(String(conversationId));
+    const task = await conversation.compact({});
+    const done = await process.harness.waitForTask(task._id, {timeout: {seconds: 15}});
+
+    expect(done.status).toBe("failed");
+    expect(process.resolved.slice(resolvedBefore).map((context) => context.apiKey)).toEqual([]);
+  });
+
   it("hands a headless turn's key to the runner when the registrars get no key store", async () => {
     const model = createScriptedModel({steps: [textStep("Hi."), textStep("Again.")]});
     const process = await openProcess({model, ownerId: "keys-headless"});

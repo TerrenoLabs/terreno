@@ -133,6 +133,41 @@ describe("A subagent's key", () => {
     expect(apiKeyFor({binding, sources: [source]})).toBe(KEY);
   });
 
+  it("binds a background compaction of the subagent's conversation to the chat turn's key", async () => {
+    const compactionId = new mongoose.Types.ObjectId();
+    await TaskModel.collection.insertOne({
+      _id: compactionId,
+      input: {conversationId: String(subagentConversationId)},
+      ownership: {id: subagentConversationId, kind: "conversation"},
+    });
+
+    // A compaction stored before it named its turn: the conversation's owner leads to the chat.
+    const binding = await turnKeyBinding({
+      conversation: {_id: subagentConversationId, ownership: {id: toolTaskId, kind: "task"}},
+      models: {task: TaskModel},
+      taskId: String(compactionId),
+    });
+
+    expect(binding).toEqual({conversationId: chatId, requestId: "req-chat", requiresApiKey: true});
+  });
+
+  it("binds a background compaction to the turn that started it", async () => {
+    const compactionId = new mongoose.Types.ObjectId();
+    await TaskModel.collection.insertOne({
+      _id: compactionId,
+      input: {conversationId: String(subagentConversationId), turnTaskId: String(subagentTurnId)},
+      ownership: {id: subagentConversationId, kind: "conversation"},
+    });
+
+    const binding = await turnKeyBinding({
+      conversation: {_id: subagentConversationId},
+      models: {task: TaskModel},
+      taskId: String(compactionId),
+    });
+
+    expect(binding).toEqual({conversationId: chatId, requestId: "req-chat", requiresApiKey: true});
+  });
+
   it("is missing on a process that does not hold the chat's key, and never the server's", async () => {
     const binding = await turnKeyBinding({
       conversation: {_id: subagentConversationId},

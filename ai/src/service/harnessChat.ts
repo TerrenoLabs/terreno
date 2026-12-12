@@ -1998,12 +1998,11 @@ export const registerChatTurnFinalizer = ({
   }
   finalizingHarnesses.add(harness);
   harness.addModelInputLoader(createChatModelInputLoader(options));
-  // A turn uses the key its own request brought (or held), so a later request's key never
-  // changes a running turn; other work on the chat (compaction) uses the chat's latest key.
+  // Every model call on a keyed chat uses the key bound to the request of the turn it belongs to
+  // (`turnKeyBinding`), so a later request's key never changes it. Work no submitted turn can be
+  // found for gets no key (it fails as missing), never the chat's latest one.
   harness.addApiKeySource(({conversationId, requestId}) =>
-    requestId
-      ? credentials.getForRequest({conversationId, requestId})
-      : credentials.get(conversationId)
+    requestId ? credentials.getForRequest({conversationId, requestId}) : undefined
   );
   harness.addTurnFinalizer(createChatTurnFinalizer({options}));
   harness.addTurnAbortHandler(finalizeAbortedChatTurn);

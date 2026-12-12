@@ -1217,14 +1217,17 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
   /** Start a conversation-owned compaction without waiting, unless one is already running. */
   const startBackgroundCompaction = async ({
     conversationId,
+    turnTaskId,
     userId,
   }: {
     conversationId: string;
+    /** The turn that saw the context fill up: the compaction summarizes on that turn's key. */
+    turnTaskId: string;
     userId?: mongoose.Types.ObjectId;
   }): Promise<void> => {
     await startConversationCompaction({
       definition: compaction as unknown as HarnessTaskDefinition,
-      input: {conversationId} satisfies CompactionInput,
+      input: {conversationId, turnTaskId} satisfies CompactionInput,
       models,
       userId,
     });
@@ -1905,7 +1908,11 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
           return;
         }
       } else if (estimate >= thresholds.backgroundAt) {
-        await startBackgroundCompaction({conversationId, userId: conversation.userId});
+        await startBackgroundCompaction({
+          conversationId,
+          turnTaskId: rt.taskId,
+          userId: conversation.userId,
+        });
       }
     }
     // The prompt record may predate the boundary, so look it up across the whole transcript.

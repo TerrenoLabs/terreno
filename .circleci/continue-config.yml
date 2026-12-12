@@ -592,7 +592,7 @@ commands:
               auth) specs="login login-form signup consents provisionalConsent forgot-password reset-password verify-email two-factor error-tracking" ;;
               app-todos) specs="todos todo-windows todo-browser" ;;
               app-shell) specs="profile realtime pdf notifications socket-flags" ;;
-              app-ai) specs="ai-chat ai-feedback mcp-tokens mcpOAuthConsent ai-image-generation gpt-skills" ;;
+              app-ai) specs="ai-chat ai-feedback mcp-tokens mcpOAuthConsent ai-image-generation gpt-skills ai-artifacts ai-artifacts-share ai-artifacts-template ai-artifacts-characters ai-artifacts-workspace" ;;
               admin-core) specs="admin admin-home admin-form admin-todo-crud admin-title-update-depth org-admin-security admin-user-security admin-ai-configuration" ;;
               admin-table) specs="admin-table-search-filter admin-table-bulk-actions admin-custom-screens admin-comms-back harness-approvals harness-intake harness-runs" ;;
               syncdb) specs="syncdb-load-delta syncdb-offline syncdb-conflicts syncdb-storage syncdb-chaos syncdb-cross-tab" ;;

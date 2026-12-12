@@ -288,6 +288,54 @@ describe("terreno.conversation.compact", () => {
     expect(prompt).not.toContain("MSG-20 ");
   });
 
+  it("never covers a step whose ask the conversation still waits on, even when the step's other call has its result", async () => {
+    const {conversation, harness} = await setup();
+    const id = new mongoose.Types.ObjectId(conversation.id);
+    await MessageModel.insertMany([
+      {conversationId: id, parts: [{text: "Hello", type: "text"}], role: "user", seq: 1},
+      {conversationId: id, parts: [{text: "Hi.", type: "text"}], role: "assistant", seq: 2},
+      {conversationId: id, parts: [{text: "Plan?", type: "text"}], role: "user", seq: 3},
+      {
+        conversationId: id,
+        parts: [
+          {input: {}, toolCallId: "ask-1", toolName: "ask_choice", type: "tool-call"},
+          {input: {}, toolCallId: "srv-1", toolName: "lookup", type: "tool-call"},
+        ],
+        role: "assistant",
+        seq: 4,
+      },
+      {
+        conversationId: id,
+        parts: [
+          {
+            isError: false,
+            output: {ok: true},
+            toolCallId: "srv-1",
+            toolName: "lookup",
+            type: "tool-result",
+          },
+        ],
+        role: "tool",
+        seq: 5,
+      },
+    ]);
+    await ConversationModel.updateOne(
+      {_id: id},
+      {
+        $set: {
+          pendingToolCall: {input: {}, toolCallId: "ask-1", toolName: "ask_choice"},
+          seq: 5,
+        },
+      }
+    );
+
+    const task = await conversation.compact({});
+    const done = await harness.waitForTask(task._id, {timeout: {seconds: 15}});
+
+    expect(done.status).toBe("completed");
+    expect(done.outcome?.result).toMatchObject({coversToSeq: 3});
+  });
+
   it("puts optional instructions in every summarizer prompt", async () => {
     const {conversation, harness, summarizer} = await setup({
       agent: compactingAgent({contextWindow: 20_000}),

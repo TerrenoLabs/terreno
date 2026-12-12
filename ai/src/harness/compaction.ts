@@ -186,19 +186,53 @@ const hasToolCall = (message: HarnessMessageDocument): boolean =>
 /**
  * The messages a compaction may cover: a prefix of the transcript after the previous
  * boundary. It stops before the messages of the turn running now (that turn is still
- * using them) and never ends on a tool call whose results are not stored yet.
+ * using them), never ends on a tool call whose results are not stored yet, and never separates a
+ * call from its result: it ends before any call the prefix holds without its result when that
+ * result is stored later (an ask answered by the turn running now) or the call is the one the
+ * conversation waits on (`pendingCallId`). Model history drops a result whose call a boundary
+ * covered, so a split pair would lose the answer.
  */
 const compactableMessages = ({
   activeTurnTaskId,
   messages,
+  pendingCallId,
 }: {
   activeTurnTaskId?: string;
   messages: ReadonlyArray<HarnessMessageDocument>;
+  pendingCallId?: string;
 }): HarnessMessageDocument[] => {
   const stop = activeTurnTaskId
     ? messages.findIndex((message) => String(message.turnTaskId) === activeTurnTaskId)
     : -1;
   const eligible = stop === -1 ? [...messages] : messages.slice(0, stop);
+  // A result's position by call id, latest last, over the whole transcript.
+  const resultAt = new Map<string, number>();
+  messages.forEach((message, index) => {
+    for (const part of message.parts) {
+      if (part.type === "tool-result") {
+        resultAt.set(part.toolCallId, index);
+      }
+    }
+  });
+  // The longest prefix after which no call waits on a result stored past it.
+  let end = 0;
+  const open = new Set<string>();
+  eligible.forEach((message, index) => {
+    for (const part of message.parts) {
+      if (part.type === "tool-call") {
+        const answeredAt = resultAt.get(part.toolCallId);
+        if ((answeredAt !== undefined && answeredAt > index) || part.toolCallId === pendingCallId) {
+          open.add(part.toolCallId);
+        }
+      } else if (part.type === "tool-result") {
+        open.delete(part.toolCallId);
+      }
+    }
+    if (open.size === 0) {
+      end = index + 1;
+    }
+  });
+  eligible.length = end;
   while (eligible.length > 0 && hasToolCall(eligible[eligible.length - 1] as never)) {
     eligible.pop();
   }
@@ -461,6 +495,7 @@ export const createCompactionTask = (
       messages: after.filter(
         (message) => !message.aborted && !message.parts.some((p) => p.type === "system-prompt")
       ),
+      pendingCallId: conversation.pendingToolCall?.toolCallId ?? undefined,
     });
     const last = eligible.at(-1);
     if (!last) {

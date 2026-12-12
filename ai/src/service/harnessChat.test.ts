@@ -296,11 +296,14 @@ describe("/gpt/prompt on the harness engine (text turn)", () => {
     const streamed = await post(agent, {prompt: "hi"});
 
     expect(streamed.frames.length).toBeGreaterThanOrEqual(3);
+    // An event's first frame is `seq`, its later frames `seq.k`; the ending's empty text slot
+    // takes `seq` without a frame, so `{done}` is `seq.1` (D84).
     for (const frame of streamed.frames) {
-      expect(frame.id).toMatch(/^\d+$/);
+      expect(frame.id).toMatch(/^\d+(\.\d+)?$/);
     }
-    const ids = streamed.frames.map((frame) => Number(frame.id));
+    const ids = streamed.frames.map((frame) => Number(frame.id?.split(".")[0]));
     expect(ids).toEqual([...ids].sort((a, b) => a - b));
+    expect(streamed.frames.at(-1)?.id).toMatch(/^\d+\.1$/);
   });
 
   it("answers a second prompt in the same conversation with the first exchange as context", async () => {

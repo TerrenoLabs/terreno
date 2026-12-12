@@ -43,6 +43,54 @@ describe("isRequestRecorded", () => {
     expect(await isRequestRecorded({conversationId, requestId: "never-sent"})).toBe(false);
   });
 
+  it("finds a request whose queued entry starts its turn between the reads (D84)", async () => {
+    const conversationId = new mongoose.Types.ObjectId();
+    const requestId = "moving-one";
+    await registerHarnessConversation().collection.insertOne({
+      _id: conversationId,
+      queued: [{content: "hi", requestId, whenBusy: "queue"}],
+    });
+    const tasks = registerHarnessTask();
+    const conversations = registerHarnessConversation();
+    // The commit that starts a queued turn: its entry leaves the queue as its task is created.
+    const startQueuedTurn = async (): Promise<void> => {
+      await conversations.collection.updateOne({_id: conversationId}, {
+        $pull: {queued: {requestId}},
+      } as never);
+      await tasks.collection.insertOne({
+        deleted: false,
+        name: "terreno.agent.turn",
+        requestId: turnRequestId(String(conversationId), requestId),
+        status: "running",
+      });
+    };
+    // The turn is read before that commit whenever its read started first; the queue after it.
+    const realFindTask = tasks.findOneOrNone.bind(tasks);
+    let taskRead: Promise<unknown> | undefined;
+    const taskSpy = spyOn(tasks, "findOneOrNone").mockImplementation(((
+      ...args: Parameters<typeof tasks.findOneOrNone>
+    ) => {
+      taskRead = realFindTask(...args);
+      return taskRead;
+    }) as never);
+    const realFindById = conversations.findById.bind(conversations);
+    const queueSpy = spyOn(conversations, "findById").mockImplementation(((id: unknown) => ({
+      select: (fields: Record<string, number>) => ({
+        lean: async () => {
+          await taskRead;
+          await startQueuedTurn();
+          return realFindById(id).select(fields).lean();
+        },
+      }),
+    })) as never);
+    try {
+      expect(await isRequestRecorded({conversationId, requestId})).toBe(true);
+    } finally {
+      taskSpy.mockRestore();
+      queueSpy.mockRestore();
+    }
+  });
+
   it("counts a request as recorded when its state cannot be read, so it is never called refused", async () => {
     const spy = spyOn(registerHarnessMessage(), "findOneOrNone").mockImplementationOnce(() =>
       Promise.reject(new Error("primary stepped down"))

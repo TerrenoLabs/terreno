@@ -120,14 +120,21 @@ const recordedRequestOf = async ({
   conversationId: mongoose.Types.ObjectId;
   requestId: string;
 }): Promise<{isQueued: boolean; stopTurnTaskId?: string; turnTaskId?: string}> => {
-  const [task, message, queued] = await Promise.all([
+  // The queue is read first, then the turn: a queued entry leaves the queue in the transaction
+  // that starts its turn, so a request that moved from one to the other between the reads is
+  // still found in one of them. Read together, the queue could be read after that commit and the
+  // turn before it, and an accepted request would look refused (D84).
+  const queued = await registerHarnessConversation()
+    .findById(conversationId)
+    .select({queued: 1})
+    .lean();
+  const [task, message] = await Promise.all([
     // Both keys are unique (a task's `requestId`, a message's `conversationId` + `requestId`).
     registerHarnessTask().findOneOrNone({
       deleted: {$in: [false, true]},
       requestId: turnRequestId(String(conversationId), requestId),
     }),
     registerHarnessMessage().findOneOrNone({conversationId, requestId}),
-    registerHarnessConversation().findById(conversationId).select({queued: 1}).lean(),
   ]);
   const turnTaskId = task?._id ?? message?.turnTaskId;
   const entry = queued?.queued?.find((submission) => submission.requestId === requestId);

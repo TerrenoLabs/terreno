@@ -1539,6 +1539,40 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
     ]);
   });
 
+  it("says refused false when a retry acknowledges a queued Send now and then its stop fails (D84)", async () => {
+    const {agent, arrived, harness, release} = await setup();
+    const {first, historyId} = await startTurnA(agent, arrived);
+    await queueSendNowThenDie({harness, historyId, requestId: "req-stop-fails"});
+    const spy = spyOn(harness, "abort").mockImplementationOnce(() =>
+      Promise.reject(new Error("primary stepped down"))
+    );
+    let retryFrames: Record<string, unknown>[];
+    try {
+      ({frames: retryFrames} = await readFrames(
+        agent
+          .post("/gpt/prompt")
+          .set("x-request-id", "req-stop-fails")
+          .send({historyId, interrupt: true, prompt: SECOND_PROMPT})
+      ));
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(retryFrames.filter((frame) => frame.queued === true)).toHaveLength(1);
+    // The prompt waits in the queue: the failed stop never makes it refused.
+    expect(retryFrames.find((frame) => typeof frame.error === "string")).toMatchObject({
+      refused: false,
+    });
+    release.resolve();
+    await first;
+    expect(
+      await waitUntil(async () => {
+        const rows = await assistantRows(historyId);
+        return rows.at(-1)?.text === B_REPLY ? rows : false;
+      }, "the queued prompt's reply")
+    ).toHaveLength(2);
+  });
+
   it("stops only the turn Send now saw running, never the turn that started after it", async () => {
     const {agent, arrived, harness, release} = await setup();
     const {first, historyId} = await startTurnA(agent, arrived);

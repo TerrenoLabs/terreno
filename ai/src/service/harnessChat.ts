@@ -1532,8 +1532,18 @@ export const runHarnessChatTurn = async (args: HarnessChatTurnArgs): Promise<voi
   try {
     await runClaimedChatTurn({...args, claim, sink});
   } catch (error: unknown) {
-    // A request that failed before its turn was accepted frees its id for a retry.
+    // The one place a failed request's acceptance is decided (D83, D84): what its conversation
+    // committed, not which step threw or what a call returned. A prompt or answer that was
+    // started or queued before a later step threw (resolving the waiting call, a retry's Send now
+    // stop, the submit) is a turn accepted and then failed: its error says refused false and its
+    // claim answers a retry.
+    if (!claim.isAccepted && claim.recordedOn && (await isRequestRecorded(claim.recordedOn))) {
+      claim.isAccepted = true;
+    }
+    // A request that failed before its turn was accepted leaves no chat of its own behind and
+    // frees its id for a retry.
     if (!claim.isAccepted) {
+      await claim.discard?.();
       await claim.release?.();
     }
     // The route logs and returns what it catches, so no caller key may be in it.
@@ -1559,9 +1569,16 @@ interface HarnessChatTurnArgs {
 
 /** The request's claim on its `x-request-id`, and whether its turn was accepted (started or queued). */
 interface ClaimState {
+  /** Undoes the chat this request created, when its prompt turns out not to be accepted. */
+  discard?: () => Promise<void>;
   /** The key an earlier request of the chat left in this process, once it is looked up. */
   heldApiKey?: string;
   isAccepted: boolean;
+  /**
+   * Where the request's prompt or answer is recorded, once its conversation is known: a request
+   * that fails is accepted when that conversation committed it, whichever step threw (D84).
+   */
+  recordedOn?: {conversationId: mongoose.Types.ObjectId; requestId: string};
   release?: () => Promise<void>;
   /** Stops keeping the request's claim alive, once the request is done with it. */
   stop?: () => void;
@@ -1691,6 +1708,8 @@ const runClaimedChatTurn = async ({
         // Send now's stop was recorded with its acceptance, so the retry makes it in case the
         // first request died before it could; stopping a turn that already ended does nothing (D64).
         onQueued: async ({conversationId: queuedOn, stopTurnTaskId}): Promise<void> => {
+          // Found in the queue, the prompt is accepted, whatever the stop below does.
+          claim.isAccepted = true;
           const queuedHistoryId = new mongoose.Types.ObjectId(String(body.historyId));
           sink.open();
           sink.emit({
@@ -1745,6 +1764,7 @@ const runClaimedChatTurn = async ({
   const attachments = await prepareAttachments({body, options, req, userId});
   const {conversation, historyId, isNew} = await resolveChat({body, options, userId});
   const conversationId = conversation.document._id;
+  claim.recordedOn = {conversationId, requestId};
   // A request whose claim a retry took over while it prepared (its process stalled past the
   // claim's heartbeat) stops here: the retry uploads, binds the key and starts the turn in its
   // place, so this one leaves no key and no uploaded file behind.
@@ -1766,7 +1786,7 @@ const runClaimedChatTurn = async ({
   }
   // Sync-enabled models are soft-deleted. A chat whose id the client minted is kept live and
   // empty: the client retries or resumes with that id, and a soft-deleted id is a 404.
-  const discardNewChat = async (): Promise<void> => {
+  claim.discard = async (): Promise<void> => {
     if (isNew && !body.historyId) {
       await GptHistory.updateOne({_id: historyId}, {$set: {deleted: true}});
       await registerHarnessConversation().deleteOne({_id: conversationId});
@@ -1775,22 +1795,16 @@ const runClaimedChatTurn = async ({
   // The model picker names a model on every prompt: the turn it starts (now or from the queue)
   // runs on it, and so does every later turn until a prompt names another.
   const requestedModel = typeof body.model === "string" && body.model ? body.model : undefined;
-  let setup: TurnSetup;
-  try {
-    setup = await setupTurn({
-      aiService,
-      body,
-      historyId,
-      modelId: requestedModel ?? conversation.document.agent?.model?.modelId,
-      options,
-      req,
-      settings,
-      userId,
-    });
-  } catch (error: unknown) {
-    await discardNewChat();
-    throw error;
-  }
+  const setup: TurnSetup = await setupTurn({
+    aiService,
+    body,
+    historyId,
+    modelId: requestedModel ?? conversation.document.agent?.model?.modelId,
+    options,
+    req,
+    settings,
+    userId,
+  });
   const turnOptions: TurnSetupOptions = {
     // A project the request names becomes the chat's in the transaction that accepts it, so a
     // queued prompt's project is stored before `{queued}` is sent, and survives a process exit.
@@ -1828,70 +1842,56 @@ const runClaimedChatTurn = async ({
 
   // Headers go out before the submit, so a commit that fails ends the stream with `{error}`.
   sink.open();
-  let turnTaskId: string;
-  try {
-    for (const frame of resumed?.frames ?? []) {
-      sink.emit(frame);
+  for (const frame of resumed?.frames ?? []) {
+    sink.emit(frame);
+  }
+  // A prompt sent while a turn runs queues behind it; its stream attaches when it starts.
+  const startedId = resumed
+    ? String(resumed.turn._id)
+    : await submitOrQueue({
+        conversation,
+        isClosed,
+        // The client learns at once that its prompt is accepted and waiting, so a later Send
+        // now is not held behind it (D6).
+        onQueued: () => {
+          sink.emit({historyId: String(historyId), queued: true, requestId});
+        },
+        // Send now: the prompt takes the head of the queue, then the running turn stops
+        // (keeping its partial reply), so this prompt's turn is the one that starts next.
+        ...(body.interrupt === true && !isNew && options.harness
+          ? {
+              stopRunningTurn: async (running: string): Promise<void> => {
+                await interruptConversation({
+                  conversationId,
+                  harness: options.harness as Harness,
+                  historyId,
+                  turnTaskId: running,
+                  userId,
+                  waitMs: options.interruptWaitMs,
+                });
+              },
+            }
+          : {}),
+        submit: {...turnOptions, attachments, content: prompt ?? "", requestId},
+      });
+  // Started, or queued behind the running turn: a retry now finds it and joins.
+  claim.isAccepted = true;
+  if (!startedId) {
+    if (!isClosed()) {
+      // The requester still waits, so its prompt was dropped from the queue (its chat was
+      // deleted): it hears so, instead of a stream that ends with no reply and no `{done}`.
+      throw promptDroppedError();
     }
-    // A prompt sent while a turn runs queues behind it; its stream attaches when it starts.
-    const startedId = resumed
-      ? String(resumed.turn._id)
-      : await submitOrQueue({
-          conversation,
-          isClosed,
-          // The client learns at once that its prompt is accepted and waiting, so a later Send
-          // now is not held behind it (D6).
-          onQueued: () => {
-            sink.emit({historyId: String(historyId), queued: true, requestId});
-          },
-          // Send now: the prompt takes the head of the queue, then the running turn stops
-          // (keeping its partial reply), so this prompt's turn is the one that starts next.
-          ...(body.interrupt === true && !isNew && options.harness
-            ? {
-                stopRunningTurn: async (running: string): Promise<void> => {
-                  await interruptConversation({
-                    conversationId,
-                    harness: options.harness as Harness,
-                    historyId,
-                    turnTaskId: running,
-                    userId,
-                    waitMs: options.interruptWaitMs,
-                  });
-                },
-              }
-            : {}),
-          submit: {...turnOptions, attachments, content: prompt ?? "", requestId},
-        });
-    // Started, or queued behind the running turn: a retry now finds it and joins.
-    claim.isAccepted = true;
-    if (!startedId) {
-      if (!isClosed()) {
-        // The requester still waits, so its prompt was dropped from the queue (its chat was
-        // deleted): it hears so, instead of a stream that ends with no reply and no `{done}`.
-        throw promptDroppedError();
-      }
-      return;
-    }
-    turnTaskId = startedId;
-    // A queued prompt that started while the previous turn waited on an ask settled that ask
-    // (the projection cleared it from the history in the same commit).
-    const staleAsk = resumed
-      ? undefined
-      : await settledAskOf({conversationId, historyId, turnTaskId});
-    if (staleAsk) {
-      sink.emit({askResolved: {action: "cancel", ...askIdentityFrame(staleAsk)}});
-    }
-  } catch (error: unknown) {
-    // Acceptance is what the conversation committed, not what a call returned: a prompt that was
-    // started or queued before a later step threw (or while it waited to start) is a turn accepted
-    // and then failed, so its error says refused false and its claim answers a retry (D83).
-    if (!claim.isAccepted && (await isRequestRecorded({conversationId, requestId}))) {
-      claim.isAccepted = true;
-    }
-    if (!claim.isAccepted) {
-      await discardNewChat();
-    }
-    throw error;
+    return;
+  }
+  const turnTaskId = startedId;
+  // A queued prompt that started while the previous turn waited on an ask settled that ask
+  // (the projection cleared it from the history in the same commit).
+  const staleAsk = resumed
+    ? undefined
+    : await settledAskOf({conversationId, historyId, turnTaskId});
+  if (staleAsk) {
+    sink.emit({askResolved: {action: "cancel", ...askIdentityFrame(staleAsk)}});
   }
   await streamTurn({
     conversationId,

@@ -15,13 +15,14 @@ import type express from "express";
 import mongoose from "mongoose";
 import supertest from "supertest";
 
-import {defineAgent, Harness, InProcessRunner} from "../harness/harness";
+import {defineAgent, Harness, HarnessConversationHandle, InProcessRunner} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {FileAttachment} from "../models/fileAttachment";
 import {GptHistory} from "../models/gptHistory";
+import {GptRequestClaim} from "../models/gptRequestClaim";
 import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
 import {registerObsSpan} from "../observability/local/models/obsSpan";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
@@ -780,6 +781,52 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
     expect(asJson(modelCall(model, 1).prompt)).toContain("user_sent_message");
     expect(asJson(modelCall(model, 1).prompt)).toContain("Actually, wait");
     expect(await pendingAskOfHistory(historyId)).toBeUndefined();
+  });
+
+  it("keeps the claim of a prompt whose cancel of the pending ask committed before the call failed, so a retry joins its turn (D84)", async () => {
+    const model = createScriptedModel({
+      steps: [toolCallStep(PLAN_ASK_CALL), textStep("Okay, I will wait.")],
+    });
+    const {harness} = await openProcess({model});
+    const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+    const paused = await post(agent, {prompt: "Set up my workspace"});
+    const historyId = frameWith(paused, "started").historyId as string;
+    const headers = {"x-request-id": "cancel-then-failed"};
+    await GptRequestClaim.deleteMany({key: {$regex: ":cancel-then-failed$"}});
+    // The prompt and its user_sent_message cancel commit and start the turn, then the next step
+    // of the call (a Mongo failover) throws before the request hears that its turn started.
+    const prototype = HarnessConversationHandle.prototype as unknown as {
+      answerClientTool: (...args: unknown[]) => Promise<unknown>;
+    };
+    const realAnswer = prototype.answerClientTool;
+    const spy = spyOn(prototype, "answerClientTool").mockImplementationOnce(async function (
+      this: unknown,
+      ...args: unknown[]
+    ) {
+      await realAnswer.apply(this, args);
+      throw new Error("primary stepped down");
+    });
+    let failed: Streamed;
+    try {
+      failed = await post(agent, {historyId, prompt: "Actually, wait"}, headers);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(failed.status).toBe(500);
+    // The prompt was accepted, so its claim stands: a retry repeats none of its effects.
+    expect(await GptRequestClaim.countDocuments({key: {$regex: ":cancel-then-failed$"}})).toBe(1);
+
+    // The retry the client makes for a 500 joins the turn the prompt started.
+    const retried = await post(agent, {historyId, prompt: "Actually, wait"}, headers);
+
+    expect(retried.status).toBe(200);
+    expect(kinds(retried)).not.toContain("error");
+    expect(retried.frames.map((frame) => frame.data.text).join("")).toBe("Okay, I will wait.");
+    const turns = await registerHarnessTask()
+      .find({requestId: {$regex: "cancel-then-failed"}})
+      .lean();
+    expect(turns).toHaveLength(1);
+    expect(model.doStream).toHaveBeenCalledTimes(2);
   });
 
   it("pauses on the first ask and cancels a second ask in the same step with one_ask_at_a_time", async () => {

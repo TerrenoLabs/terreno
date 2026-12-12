@@ -299,7 +299,9 @@ const withoutKeptId = (frame: unknown): unknown => {
     return frame;
   }
   expect(String(file.id)).toMatch(/^kept-[0-9a-f]{24}$/);
-  const {id: _id, ...rest} = file;
+  // The durable engine also names the call whose result sent the file.
+  expect(typeof file.toolCallId).toBe("string");
+  const {id: _id, toolCallId: _toolCallId, ...rest} = file;
   return {...(frame as Record<string, unknown>), file: rest};
 };
 
@@ -383,7 +385,8 @@ describe("/gpt/prompt harness engine parity with the legacy engine", () => {
       const fromHarness = await post(harnessAgent, {prompt: "Export"});
 
       expect(kindsOf(fromHarness)).toEqual(kindsOf(fromLegacy));
-      // The durable engine adds the kept file's replay id, which clients key the frame by.
+      // The durable engine adds the kept file's replay id, which clients key the frame by, and
+      // the call that sent it.
       expect(withoutKeptId(frameWith(fromHarness, "file"))).toEqual(frameWith(fromLegacy, "file"));
       expect(frameWith(fromHarness, "toolResult")).toEqual(frameWith(fromLegacy, "toolResult"));
       expect(JSON.stringify(frameWith(fromHarness, "toolResult"))).not.toContain(CSV_BASE64);

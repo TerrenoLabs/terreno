@@ -165,6 +165,7 @@ describe("tool files", () => {
         filename: "report.csv",
         id: expect.stringMatching(/^kept-[0-9a-f]{24}$/),
         mimeType: "text/csv",
+        toolCallId: "call_remote",
         url: CSV_DATA_URL,
       },
     });
@@ -226,6 +227,7 @@ describe("tool files", () => {
         filename: "report.csv",
         id: (live as {file: {id: string}}).file.id,
         mimeType: "text/csv",
+        toolCallId: "call_remote",
         url: "",
       },
     });
@@ -267,6 +269,7 @@ describe("tool files", () => {
         file: {
           filename: "report.csv",
           mimeType: "text/csv",
+          toolCallId: "call_export",
           url: "https://signed.test/generated/u/report.csv",
         },
       },
@@ -310,11 +313,18 @@ describe("tool files", () => {
 
     expect(JSON.stringify(signed)).not.toContain("https://signed.test/");
     expect(signed.slice(0, 2)).toEqual([
-      {image: {mimeType: "image/png", url: "https://storage.test/generated/other/photo.png"}},
+      {
+        image: {
+          mimeType: "image/png",
+          toolCallId: "call_remote",
+          url: "https://storage.test/generated/other/photo.png",
+        },
+      },
       {
         file: {
           filename: "private.pdf",
           mimeType: "application/pdf",
+          toolCallId: "call_remote",
           url: "https://storage.test/uploads/other/private.pdf",
         },
       },
@@ -341,7 +351,12 @@ describe("tool files", () => {
     });
 
     expect(file).toEqual({
-      file: {filename: "report.csv", mimeType: "text/csv", url: "https://storage.test/report"},
+      file: {
+        filename: "report.csv",
+        mimeType: "text/csv",
+        toolCallId: "call_remote",
+        url: "https://storage.test/report",
+      },
     });
   });
 });

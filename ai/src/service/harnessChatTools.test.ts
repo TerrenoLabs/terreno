@@ -512,6 +512,7 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
 
     expect(frameWith(streamed, "image").image).toEqual({
       mimeType: "image/png",
+      toolCallId: "call_1",
       url: "https://cdn.example.com/c.png",
     });
     expect(kinds(streamed).at(-1)).toBe("done");
@@ -772,6 +773,7 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
     expect(imageModel.doGenerate).toHaveBeenCalledTimes(1);
     expect(frameWith(streamed, "image").image).toEqual({
       mimeType: "image/png",
+      toolCallId: "call_img",
       url: "data:image/png;base64,aGVsbG8=",
     });
     // The model's next request holds the tool's result without the stored image.

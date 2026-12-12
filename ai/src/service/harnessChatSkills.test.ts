@@ -385,7 +385,11 @@ describe("durable /gpt/prompt: skills, generate_image and image models", () => {
       expect(kindsOf(streamed)).toEqual(["toolCall", "image", "toolResult", "text", "done"]);
       const image = streamed.frames.find((frame) => "image" in frame.data)?.data;
       expect(image).toEqual({
-        image: {mimeType: "image/png", url: "data:image/png;base64,aGVsbG8="},
+        image: {
+          mimeType: "image/png",
+          toolCallId: "call_img",
+          url: "data:image/png;base64,aGVsbG8=",
+        },
       });
       const toolResult = streamed.frames.find((frame) => "toolResult" in frame.data)?.data
         .toolResult as {result: {images: {id: string; mimeType: string}[]}};
@@ -430,7 +434,7 @@ describe("durable /gpt/prompt: skills, generate_image and image models", () => {
         url: string;
       };
       expect(image.url.startsWith(`https://signed.example/generated/${userId}/`)).toBe(true);
-      expect(Object.keys(image).sort()).toEqual(["mimeType", "url"]);
+      expect(Object.keys(image).sort()).toEqual(["mimeType", "toolCallId", "url"]);
 
       const history = await GptHistory.findById(historyIdOf(streamed)).lean();
       const reply = history?.prompts.find((row) => row.type === "assistant");

@@ -26,7 +26,11 @@ import {
 import {chatCredentialsOf} from "../service/conversationCredentials";
 import {streamHarnessResume} from "../service/gptResume";
 import {CHAT_VIEW_HEADER} from "../service/gptViewState";
-import {registerChatTurnFinalizer, runHarnessChatTurn} from "../service/harnessChat";
+import {
+  isRefusedBeforeAcceptance,
+  registerChatTurnFinalizer,
+  runHarnessChatTurn,
+} from "../service/harnessChat";
 import {claimLegacyRequest, conversationBelongsTo} from "../service/harnessChatRequests";
 import {listConversationTools, registerHarnessChatTools} from "../service/harnessChatTools";
 import {createFrameIds, parseEventCursor} from "../service/harnessTurnFrames";
@@ -417,13 +421,18 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
       } catch (caught) {
         // Catch-all for errors thrown before or after SSE streaming. A caller's key never
         // reaches the log or the response.
+        // A request the durable engine refused before accepting its turn says so on its
+        // `{error}` frame, so a client tells it from a turn that was accepted and then failed.
+        const refused = isRefusedBeforeAcceptance(caught) ? {refused: true} : {};
         const error = redactCredential(caught, req.header("x-ai-api-key"));
         if (!isAPIError(error)) {
           // Any other error can be a provider's or storage's, quoting the request, an object
           // name or a file: the log and the client get fixed text and an opaque ref (D43).
           const errorRef = logFailureRef({error, message: "GPT prompt handler error"});
           if (sink.isOpen()) {
-            res.write(`data: ${JSON.stringify({error: PROMPT_FAILED_ERROR, errorRef})}\n\n`);
+            res.write(
+              `data: ${JSON.stringify({error: PROMPT_FAILED_ERROR, errorRef, ...refused})}\n\n`
+            );
             res.end();
             return;
           }
@@ -450,7 +459,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         if (sink.isOpen()) {
           // Already sent SSE headers — send error as SSE event
           res.write(
-            `data: ${JSON.stringify({error: message, ...(errorRef ? {errorRef} : {})})}\n\n`
+            `data: ${JSON.stringify({error: message, ...(errorRef ? {errorRef} : {}), ...refused})}\n\n`
           );
           res.end();
           return;

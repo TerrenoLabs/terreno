@@ -405,7 +405,7 @@ export const publicChatFailure = <C extends object = Record<never, never>>({
 };
 
 /** The fixed code a route failure that is not an `APIError` answers with. */
-export const REQUEST_FAILED_ERROR = "request-failed";
+const REQUEST_FAILED_ERROR = "request-failed";
 
 /**
  * `asyncHandler` for every route in `@terreno/ai` (lint bans `@terreno/api`'s own here): whatever

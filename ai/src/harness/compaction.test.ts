@@ -411,6 +411,83 @@ describe("terreno.conversation.compact", () => {
     expect(done.outcome?.result).toMatchObject({coversToSeq: 3});
   });
 
+  it("covers past a call that was never answered when a running turn reuses its id", async () => {
+    const primaryStarted = newGate();
+    const primaryRelease = newGate();
+    const primary = (() => {
+      const calls: Call[] = [];
+      const doGenerate = async (options: Call) => {
+        calls.push(options);
+        primaryStarted.release();
+        await primaryRelease.promise;
+        return {
+          content: [{text: "Plan a it is.", type: "text" as const}],
+          finishReason: "stop" as const,
+          usage: {inputTokens: 1, outputTokens: 1, totalTokens: 2},
+          warnings: [],
+        };
+      };
+      const model = withGenerateStreaming({
+        doGenerate,
+        modelId: PRIMARY.modelId,
+        provider: "mock",
+        specificationVersion: "v2" as const,
+        supportedUrls: {},
+      });
+      return {calls, model} as Mock;
+    })();
+    const {conversation, harness} = await setup({primary});
+    const id = new mongoose.Types.ObjectId(conversation.id);
+    const toolResult = (toolCallId: string, toolName: string, output: unknown) => ({
+      isError: false,
+      output,
+      toolCallId,
+      toolName,
+      type: "tool-result" as const,
+    });
+    await MessageModel.insertMany([
+      {conversationId: id, parts: [{text: "Hello", type: "text"}], role: "user", seq: 1},
+      {conversationId: id, parts: [{text: "Hi.", type: "text"}], role: "assistant", seq: 2},
+      // The run died between this call and its result.
+      {
+        conversationId: id,
+        parts: [{input: {}, toolCallId: "c1", toolName: "lookup", type: "tool-call"}],
+        role: "assistant",
+        seq: 3,
+      },
+      {conversationId: id, parts: [{text: "Plan?", type: "text"}], role: "user", seq: 4},
+      {conversationId: id, parts: [{text: "Plan a.", type: "text"}], role: "assistant", seq: 5},
+    ]);
+    await ConversationModel.updateOne({_id: id}, {$set: {seq: 5}});
+    const turn = await conversation.submit({content: "NEWQUESTION", requestId: "r1"});
+    await primaryStarted.promise;
+    // The provider reuses the id in the running turn, whose result is stored past the prefix.
+    await MessageModel.insertMany([
+      {
+        conversationId: id,
+        parts: [{input: {}, toolCallId: "c1", toolName: "lookup", type: "tool-call"}],
+        role: "assistant",
+        seq: 100,
+        turnTaskId: turn._id,
+      },
+      {
+        conversationId: id,
+        parts: [toolResult("c1", "lookup", {ok: true})],
+        role: "tool",
+        seq: 101,
+        turnTaskId: turn._id,
+      },
+    ]);
+
+    const task = await conversation.compact({});
+    const done = await harness.waitForTask(task._id, {timeout: {seconds: 15}});
+    primaryRelease.release();
+    await harness.waitForTask(turn._id, {timeout: {seconds: 15}});
+
+    expect(done.status).toBe("completed");
+    expect(done.outcome?.result).toMatchObject({coversToSeq: 5});
+  });
+
   it("puts optional instructions in every summarizer prompt", async () => {
     const {conversation, harness, summarizer} = await setup({
       agent: compactingAgent({contextWindow: 20_000}),

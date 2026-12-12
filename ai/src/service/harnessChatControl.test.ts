@@ -23,7 +23,7 @@ import {
   defineAgent,
   defineTask,
   Harness,
-  type HarnessConversationHandle,
+  HarnessConversationHandle,
   InProcessRunner,
 } from "../harness/harness";
 import {registerHarnessAttachmentPiece} from "../harness/models/harnessAttachmentPiece";
@@ -794,6 +794,70 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       .lean();
     expect(turns).toHaveLength(1);
     expect(turns[0]?.status).toBe("completed");
+  });
+
+  describe("an {error} before {started}", () => {
+    /** A chat with one finished turn, and its history id. */
+    const chatWithATurn = async (): Promise<{
+      agent: Agent;
+      historyId: string;
+      model: ScriptedModel;
+    }> => {
+      const model = createScriptedModel({steps: [textStep("First."), textStep("Second.")]});
+      const harness = await openHarness(model);
+      const agent = await authAsUser(
+        await serve(buildApp({harness, model})).then((s) => s.url),
+        "notAdmin"
+      );
+      const created = await agent.post("/gpt/prompt").send({prompt: FIRST_PROMPT});
+      return {agent, historyId: String(historyIdOf(created.text)), model};
+    };
+
+    it("marks a prompt the server refused before accepting it as refused", async () => {
+      const {agent, historyId} = await chatWithATurn();
+      const spy = spyOn(HarnessConversationHandle.prototype, "submit").mockImplementationOnce(() =>
+        Promise.reject(new Error("primary stepped down"))
+      );
+      let res: supertest.Response;
+      try {
+        res = await agent.post("/gpt/prompt").send({historyId, prompt: SECOND_PROMPT});
+      } finally {
+        spy.mockRestore();
+      }
+
+      const last = parseAllFrames(res.text).at(-1);
+      expect(last).toMatchObject({error: expect.any(String), refused: true});
+    });
+
+    it("leaves unmarked a turn the server accepted that then failed before it started streaming", async () => {
+      const {agent, historyId} = await chatWithATurn();
+      const messages = registerHarnessMessage();
+      const original = messages.find.bind(messages);
+      // The read right after acceptance (the ask a queued prompt settled) fails.
+      const spy = spyOn(messages, "find").mockImplementation(((...args: unknown[]) => {
+        const filter = args[0] as Record<string, unknown> | undefined;
+        if (filter?.["parts.output.reason"] === undefined) {
+          return (original as (...rest: unknown[]) => unknown)(...args);
+        }
+        const failing = {
+          lean: () => Promise.reject(new Error("primary stepped down")),
+          limit: () => failing,
+          select: () => failing,
+          sort: () => failing,
+        };
+        return failing;
+      }) as never);
+      let res: supertest.Response;
+      try {
+        res = await agent.post("/gpt/prompt").send({historyId, prompt: SECOND_PROMPT});
+      } finally {
+        spy.mockRestore();
+      }
+
+      const last = parseAllFrames(res.text).at(-1);
+      expect(last).toMatchObject({error: expect.any(String)});
+      expect(last).not.toHaveProperty("refused");
+    });
   });
 
   it("stops a request a retry took over while it uploaded: no turn, and its upload deleted", async () => {

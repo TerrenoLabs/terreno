@@ -1723,15 +1723,16 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         return;
       }
       const args = {data: executed};
-      // Whether the chat is sensitive, so a tool that calls a model itself keeps its content out
-      // of spans, traces and logs as the turn does.
-      const sensitive = await isSensitiveTaskConversation({
-        conversationId,
-        models,
-        taskId: rt.taskId,
-      });
       let returned: unknown;
       try {
+        // Whether the chat is sensitive, so a tool that calls a model itself keeps its content
+        // out of spans, traces and logs as the turn does. Read inside the try: a failed read is
+        // this tool's error, which the model sees, not a failure of the whole step.
+        const sensitive = await isSensitiveTaskConversation({
+          conversationId,
+          models,
+          taskId: rt.taskId,
+        });
         // `args.data` was parsed by this tool's own `parameters`, which match its `execute` args.
         returned = await run(args.data as never, {
           ...(apiKey ? {apiKey} : {}),

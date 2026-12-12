@@ -205,22 +205,32 @@ const compactableMessages = ({
     ? messages.findIndex((message) => String(message.turnTaskId) === activeTurnTaskId)
     : -1;
   const eligible = stop === -1 ? [...messages] : messages.slice(0, stop);
-  // A result's position by call id, latest last, over the whole transcript.
-  const resultAt = new Map<string, number>();
+  // Each call id's calls and results in transcript order. A provider can reuse an id across
+  // turns, so a call is paired with the next event of its id: a result answers it, and another
+  // call means it was never answered (its run died between the call and the result).
+  const eventsById = new Map<string, Array<{index: number; isResult: boolean}>>();
   messages.forEach((message, index) => {
     for (const part of message.parts) {
-      if (part.type === "tool-result") {
-        resultAt.set(part.toolCallId, index);
+      if (part.type !== "tool-call" && part.type !== "tool-result") {
+        continue;
       }
+      const events = eventsById.get(part.toolCallId) ?? [];
+      events.push({index, isResult: part.type === "tool-result"});
+      eventsById.set(part.toolCallId, events);
     }
   });
+  /** Where the result of the call at `index` is stored, if it has one. */
+  const answeredAtOf = (toolCallId: string, index: number): number | undefined => {
+    const next = eventsById.get(toolCallId)?.find((event) => event.index > index);
+    return next?.isResult ? next.index : undefined;
+  };
   // The longest prefix after which no call waits on a result stored past it.
   let end = 0;
   const open = new Set<string>();
   eligible.forEach((message, index) => {
     for (const part of message.parts) {
       if (part.type === "tool-call") {
-        const answeredAt = resultAt.get(part.toolCallId);
+        const answeredAt = answeredAtOf(part.toolCallId, index);
         if ((answeredAt !== undefined && answeredAt > index) || part.toolCallId === pendingCallId) {
           open.add(part.toolCallId);
         }

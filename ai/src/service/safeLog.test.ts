@@ -12,7 +12,6 @@ import {
   logToken,
   modelLogToken,
   publicChatFailure,
-  REQUEST_FAILED_ERROR,
   safeAction,
   safeHandler,
   trustModelIdsForLogs,
@@ -214,7 +213,7 @@ describe("modelLogToken", () => {
         expect([error.cause, error.status, error.detail]).toEqual([
           undefined,
           500,
-          REQUEST_FAILED_ERROR,
+          "request-failed",
         ]);
       }
       expect(await safeAction(async (value: number) => value + 1)(1)).toBe(2);

@@ -7,6 +7,7 @@ import {
   it,
   mock,
   setDefaultTimeout,
+  spyOn,
 } from "bun:test";
 import {z} from "@terreno/api";
 import type {LanguageModel} from "ai";
@@ -381,6 +382,51 @@ describe("Extensions, hooks, wraps, and memos", () => {
         status: "ok",
       });
       expect(seen).toEqual([{id: true, since: true}]);
+    });
+
+    it("reports a failed sensitivity read for a call to the model as that tool's error", async () => {
+      const seen: unknown[] = [];
+      let isArmed = false;
+      const hitBy: string[] = [];
+      const arming = defineExtension({
+        hooks: [
+          hook("beforeTool", () => {
+            isArmed = true;
+            return undefined;
+          }),
+        ],
+        name: "arming",
+      });
+      const original = ConversationModel.findById.bind(ConversationModel);
+      // The next conversation read after the hook is the call's sensitivity lookup: it fails once.
+      const spy = spyOn(ConversationModel, "findById").mockImplementation(((...args: unknown[]) => {
+        if (!isArmed) {
+          return (original as (...rest: unknown[]) => unknown)(...args);
+        }
+        isArmed = false;
+        hitBy.push("sensitivity");
+        return {
+          select: () => ({lean: () => Promise.reject(new Error("primary stepped down"))}),
+        };
+      }) as never);
+      let result: Awaited<ReturnType<typeof runTurn>>;
+      try {
+        result = await runTurn({
+          agent: agentWith({extensions: [arming], tools: [recordTool(seen) as never]}),
+          extensions: [arming],
+          steps: [recordCall, {text: "done"}],
+        });
+      } finally {
+        spy.mockRestore();
+      }
+
+      // The step goes on: the model gets the tool's error and answers, with no step retry.
+      expect(result.done.status).toBe("completed");
+      expect(toolResultOf(result.messages).status).toBe("error");
+      expect(result.calls).toHaveLength(2);
+      expect(JSON.stringify(toolResultSeen(result.calls))).toContain("error-text");
+      expect(seen).toEqual([]);
+      expect(hitBy).toHaveLength(1);
     });
 
     it("hands a hook class-instance arguments as their JSON form", async () => {

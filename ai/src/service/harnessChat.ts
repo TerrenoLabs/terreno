@@ -1504,6 +1504,17 @@ const attachFirstProject = async ({
   );
 };
 
+/** Errors of requests the durable engine refused: they failed before the turn was accepted. */
+const refusedErrors = new WeakSet<object>();
+
+/**
+ * Whether `error` ended a `/gpt/prompt` request before the durable engine accepted its turn
+ * (started or queued it): nothing of the prompt was recorded, so a client must not resume or
+ * wait for it. An error after acceptance is a turn that ran and failed.
+ */
+export const isRefusedBeforeAcceptance = (error: unknown): boolean =>
+  typeof error === "object" && error !== null && refusedErrors.has(error);
+
 export const runHarnessChatTurn = async (args: HarnessChatTurnArgs): Promise<void> => {
   const claim: ClaimState = {isAccepted: false};
   try {
@@ -1514,7 +1525,11 @@ export const runHarnessChatTurn = async (args: HarnessChatTurnArgs): Promise<voi
       await claim.release?.();
     }
     // The route logs and returns what it catches, so no caller key may be in it.
-    throw redactCredential(error, [args.req.header("x-ai-api-key"), claim.heldApiKey]);
+    const redacted = redactCredential(error, [args.req.header("x-ai-api-key"), claim.heldApiKey]);
+    if (!claim.isAccepted && typeof redacted === "object" && redacted !== null) {
+      refusedErrors.add(redacted);
+    }
+    throw redacted;
   } finally {
     // Accepted, the request's turn or queue entry answers a retry; failed, it was released.
     claim.stop?.();

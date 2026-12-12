@@ -288,11 +288,16 @@ interface Submission {
    */
   observation: number;
   /**
-   * How many auth changes the observer had seen when the send was made. When the first account
-   * the hook adopts came from a lookup started after the send, the send is that account's only if
-   * no auth change came between, or the send's own lookup named the same account.
+   * How many auth changes the observer had seen when the send was made. A send made while no
+   * account was known is the account a later lookup adopts when no auth change came between.
    */
   authChanges: number;
+  /**
+   * Set when the send was made while the hook knew no account (none adopted yet, or a new
+   * provider's first lookup failed): the lookup the send started then, whose answer is the
+   * account the send was made under.
+   */
+  ownLookup?: AccountLookup;
 }
 
 /** What `bindSend` fixed for one send: its settings, request id, account epoch and lookup. */
@@ -314,6 +319,30 @@ const readAuthSnapshot = async (provider: AuthProvider): Promise<AuthSnapshot | 
   } catch {
     return undefined;
   }
+};
+
+/** An account lookup's answer: undefined when the provider could not tell who is signed in. */
+type AccountLookup = Promise<{id: string | null} | undefined>;
+
+/**
+ * Asks `provider` who is signed in. A provider's snapshot rejects when it cannot tell (a failed
+ * session read), where `getUserId` may answer a cached or null user: that is no answer. With no
+ * provider there is no account.
+ */
+const lookUpAccount = (provider: AuthProvider | undefined): AccountLookup => {
+  if (!provider) {
+    return Promise.resolve({id: null});
+  }
+  if (provider.getAuthSnapshot) {
+    return provider.getAuthSnapshot().then(
+      (snapshot) => ({id: snapshot.userId}),
+      () => undefined
+    );
+  }
+  return provider.getUserId().then(
+    (id) => ({id}),
+    () => undefined
+  );
 };
 
 /** What a send's own account lookup answers when it did not answer within `sendTimeoutMs`. */
@@ -1485,8 +1514,6 @@ interface StreamState {
   droppedFrom?: Exclude<TurnPhase, "done" | "dropped">;
   /** True once the run reached `errorSeen`; it stays set after `done`. */
   hasFailed?: boolean;
-  /** The `{error}` that answered the send after the run was let go, so its caller hears it. */
-  refusal?: string;
   /**
    * The send's refusal before the server accepted it: an `{error}` marked `refused: true`, or an
    * unmarked, unnumbered `{error}` that answered the send's own response before any frame
@@ -1497,6 +1524,11 @@ interface StreamState {
   refusedWith?: Error;
   /** True when `refusedWith` came from an `{error}` marked `refused: true`. */
   isMarkedRefusal?: boolean;
+  /**
+   * True once an `{error}` of the run said `refused` either way. Only the durable engine marks
+   * it, and that engine joins a repeat of an accepted request to the turn that request started.
+   */
+  isDurableAnswer?: boolean;
   /** True while the response being read is this send's own, not a resume of the history. */
   isOwnResponse: boolean;
   phase: TurnPhase;
@@ -1528,23 +1560,39 @@ interface StreamState {
 }
 
 /**
+ * Whether the run's send waits on the `{done}` that would show its unmarked, unnumbered `{error}`
+ * was a turn that ran and failed rather than a refusal (`classifyEarlyError`).
+ */
+const isAwaitingDone = (state: StreamState): boolean =>
+  state.refusedWith !== undefined && state.isMarkedRefusal !== true && state.phase === "errorSeen";
+
+/**
  * Whether the run's send stands refused: a refusal no `{done}` cleared. A `{done}` clears only an
  * unmarked one; a refusal marked `refused: true` stands even when a `{done}` follows it.
  */
 const isRefusalStanding = (state: StreamState): state is StreamState & {refusedWith: Error} =>
   state.refusedWith !== undefined && (state.phase !== "done" || state.isMarkedRefusal === true);
 
+/** What an early `{error}` says about a send (`classifyEarlyError`). */
+type EarlyErrorVerdict = "refused" | "accepted" | "refusedUnlessDone";
+
 /**
- * Whether an `{error}` answering a send's own response before any frame confirmed it is the
- * server refusing the send before accepting it. The durable engine says so on every `{error}`:
- * `refused: true` is a refusal and `refused: false` a turn accepted and then failed. Unmarked (the
- * legacy engine), a numbered `{error}` is a recorded turn event and an unnumbered one a refusal.
+ * What an `{error}` answering a send's own response before any frame confirmed it says about the
+ * send: the one classifier every reader of a send's response uses, on screen, let go and
+ * delivered off screen (D82).
+ *
+ * - `refused`: the server refused the send before accepting it (`refused: true`).
+ * - `accepted`: the server accepted the send and its turn then failed (`refused: false`, or an
+ *   unmarked error with an event id, a recorded turn event).
+ * - `refusedUnlessDone`: an unmarked error with no event id (the legacy engine). A `{done}` on the
+ *   same response shows a turn that ran and failed (the legacy engine saves it); the server
+ *   ending the body without one is a refusal; a connection that fails first decides nothing.
  */
-const isRefusalFrame = (frame: Record<string, unknown>, event: SseEvent): boolean => {
+const classifyEarlyError = (frame: Record<string, unknown>, event: SseEvent): EarlyErrorVerdict => {
   if (typeof frame.refused === "boolean") {
-    return frame.refused;
+    return frame.refused ? "refused" : "accepted";
   }
-  return event.id === undefined;
+  return event.id === undefined ? "refusedUnlessDone" : "accepted";
 };
 
 /**
@@ -1648,6 +1696,8 @@ const isStartedFor = async (
     controller.abort();
   }, timeoutMs);
   let failure: string | undefined;
+  // An error that refuses the send unless a `{done}` follows it (`classifyEarlyError`).
+  let refusedUnlessDone: string | undefined;
   const reading = readSseEvents({
     body: response.body,
     onEvent: (event) => {
@@ -1661,10 +1711,23 @@ const isStartedFor = async (
       } catch {
         return;
       }
+      if (refusedUnlessDone !== undefined) {
+        // The failed turn ended: the server accepted the send.
+        if (parsed?.done === true) {
+          isDecided = true;
+          isMatch = true;
+          controller.abort();
+        }
+        return;
+      }
       if (typeof parsed?.error === "string") {
+        const verdict = classifyEarlyError(parsed, event);
+        if (verdict === "refusedUnlessDone") {
+          refusedUnlessDone = parsed.error;
+          return;
+        }
         isDecided = true;
-        // `refused: false`: the server accepted this send, and its turn then failed.
-        if (parsed.refused === false) {
+        if (verdict === "accepted") {
           isMatch = true;
         } else {
           failure = parsed.error;
@@ -1702,6 +1765,10 @@ const isStartedFor = async (
   }
   if (isExpired && !isDecided) {
     throw new AcceptTimeoutError();
+  }
+  if (!isDecided && refusedUnlessDone !== undefined) {
+    // The server ended the body after the error, with no `{done}`: it refused the send.
+    failure = refusedUnlessDone;
   }
   if (failure !== undefined) {
     throw new GptConversationError({message: failure});
@@ -1949,24 +2016,22 @@ export const useGptConversation = (
   const [checkedProvider, setCheckedProvider] = useState<AuthProvider | undefined>(authProvider);
   // The account lookups the observer started, and the latest one that answered: an older lookup
   // that answers after a later one adopts nothing. A send waits until the lookup current when it
-  // was made answered (`awaitObservation`); `firstAdoptedRef` is the first lookup that adopted an
-  // account, 0 until one did, with the account it named and the auth changes seen when it
-  // started.
+  // was made answered (`awaitObservation`).
   const observationRef = useRef(0);
   const settledObservationRef = useRef(0);
-  const firstAdoptedRef = useRef(0);
-  const firstAdoptedUserIdRef = useRef<string | null>(null);
-  const firstAdoptedChangesRef = useRef(0);
+  // The lookup the account the hook knows now came from, with the auth changes seen when it
+  // started; undefined while no account is known. Every adoption sets it, a failed first lookup
+  // of a new provider included, so it never outlives the account it vouches for.
+  const adoptedRef = useRef<{changes: number; observation: number} | undefined>(undefined);
   const observationWaitersRef = useRef<Set<() => void>>(new Set());
   // Auth changes the observer has seen (`onAuthChange` calls and new providers): a lookup a send
   // asks for itself is not one.
   const authChangesRef = useRef(0);
-  // Until an account is adopted, each lookup's answer by observation, so a send made before the
-  // first adoption can be checked against what its own lookup named.
-  const lookupAnswersRef = useRef<Map<number, Promise<{id: string | null} | undefined>>>(new Map());
-  // Starts a lookup that is not an auth change, for a send made while no account is known;
-  // returns its observation. Undefined while the observer is not mounted.
-  const requestLookupRef = useRef<(() => number) | undefined>(undefined);
+  // Starts a lookup that is not an auth change, for a send made while no account is known.
+  // Undefined while the observer is not mounted.
+  const requestLookupRef = useRef<(() => {lookup: AccountLookup; observation: number}) | undefined>(
+    undefined
+  );
   // True once the observer ran for a provider: a later run is a change of provider.
   const hasObservedRef = useRef(false);
 
@@ -2000,29 +2065,14 @@ export const useGptConversation = (
     // adopted says nothing about who is signed in now, so it adopts nothing.
     // True once a lookup of this provider answered.
     let isProviderChecked = false;
-    const observe = (isChange: boolean): number => {
+    const observe = (isChange: boolean): {lookup: AccountLookup; observation: number} => {
       if (isChange) {
         authChangesRef.current += 1;
       }
       const changes = authChangesRef.current;
       observationRef.current += 1;
       const observation = observationRef.current;
-      // A provider's snapshot rejects when it cannot tell who is signed in (a failed session
-      // read), where `getUserId` may answer a cached or null user: that is no answer.
-      const lookup: Promise<{id: string | null} | undefined> = !authProvider
-        ? Promise.resolve({id: null})
-        : authProvider.getAuthSnapshot
-          ? authProvider.getAuthSnapshot().then(
-              (snapshot) => ({id: snapshot.userId}),
-              () => undefined
-            )
-          : authProvider.getUserId().then(
-              (id) => ({id}),
-              () => undefined
-            );
-      if (firstAdoptedRef.current === 0) {
-        lookupAnswersRef.current.set(observation, lookup);
-      }
+      const lookup = lookUpAccount(authProvider);
       void lookup.then((answer) => {
         if (!isActive || observation <= settledObservationRef.current) {
           return;
@@ -2030,17 +2080,7 @@ export const useGptConversation = (
         settledObservationRef.current = observation;
         if (answer !== undefined) {
           isProviderChecked = true;
-          if (firstAdoptedRef.current === 0) {
-            firstAdoptedRef.current = observation;
-            firstAdoptedUserIdRef.current = answer.id;
-            firstAdoptedChangesRef.current = changes;
-            // Only sends made before the first adoption read their own lookup's answer.
-            for (const key of [...lookupAnswersRef.current.keys()]) {
-              if (key >= observation) {
-                lookupAnswersRef.current.delete(key);
-              }
-            }
-          }
+          adoptedRef.current = {changes, observation};
           adoptAccount(answer.id);
           setCheckedProvider(() => authProvider);
         } else if (!isProviderChecked) {
@@ -2050,6 +2090,7 @@ export const useGptConversation = (
           // is known says nothing about who is signed in: the account stays, and a request still
           // asks the provider before it goes out.
           isProviderChecked = true;
+          adoptedRef.current = undefined;
           adoptAccount(undefined);
           setCheckedProvider(() => authProvider);
         }
@@ -2057,11 +2098,11 @@ export const useGptConversation = (
           wake();
         }
       });
-      return observation;
+      return {lookup, observation};
     };
     observe(hasObservedRef.current);
     hasObservedRef.current = true;
-    requestLookupRef.current = (): number => observe(false);
+    requestLookupRef.current = () => observe(false);
     const unsubscribe = authProvider?.onAuthChange(() => {
       observe(true);
     });
@@ -2109,17 +2150,21 @@ export const useGptConversation = (
     // With no account known (none adopted yet, or the provider's first lookup failed), the send's
     // account is what a lookup started now names: a later lookup may already read another
     // account's session. The observer's first lookup starts after the first render, so a send
-    // made before it waits for that one.
-    const observation =
-      knownUserIdRef.current === undefined
-        ? (requestLookupRef.current?.() ?? Math.max(observationRef.current, 1))
-        : Math.max(observationRef.current, 1);
+    // made before it waits for that one and asks the provider itself.
+    let observation = Math.max(observationRef.current, 1);
+    let ownLookup: AccountLookup | undefined;
+    if (knownUserIdRef.current === undefined) {
+      const requested = requestLookupRef.current?.();
+      observation = requested?.observation ?? observation;
+      ownLookup = requested?.lookup ?? lookUpAccount(authProviderRef.current);
+    }
     return {
       accountEpoch: accountEpochRef.current,
       authChanges: authChangesRef.current,
       body: extraRef.current.body ? {...extraRef.current.body} : undefined,
       headers: extraRef.current.headers ? {...extraRef.current.headers} : undefined,
       observation,
+      ...(ownLookup ? {ownLookup} : {}),
       requestId: generateObjectId(),
     };
   }, []);
@@ -2135,35 +2180,44 @@ export const useGptConversation = (
       if (submission.accountEpoch !== accountEpochRef.current) {
         throw sessionChangedError();
       }
-      if (knownUserIdRef.current === undefined || firstAdoptedRef.current === 0) {
-        // The lookup made for the send named no account: a later one could name another account's
-        // session, so it cannot vouch for this send.
+      const knownUserId = knownUserIdRef.current;
+      if (knownUserId === undefined) {
+        // No lookup named an account since the send was made: a later one could name another
+        // account's session, so none can vouch for this send.
         throw new NoRetryError({message: "Could not confirm the signed-in account"});
       }
-      if (firstAdoptedRef.current <= submission.observation) {
+      // Made while the account was known: a change of account since moved the epoch.
+      if (!submission.ownLookup) {
         return;
       }
-      // The first account the hook knew came from a lookup started after the send. With no auth
-      // change between, it is the account the send was made under. Otherwise the send is that
-      // account's only when its own lookup named it too.
-      if (firstAdoptedChangesRef.current === submission.authChanges) {
+      // Made while no account was known. The account known now came from a lookup started with
+      // or after the send's own, with no auth change between: it is the send's account.
+      // Otherwise the send's own lookup must have named it.
+      const adopted = adoptedRef.current;
+      if (
+        adopted !== undefined &&
+        adopted.observation >= submission.observation &&
+        adopted.changes === submission.authChanges
+      ) {
         return;
       }
-      const ownLookup = lookupAnswersRef.current.get(submission.observation);
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const answer = ownLookup
-        ? await Promise.race([
-            ownLookup,
-            new Promise<typeof LOOKUP_TIMED_OUT>((resolve) => {
-              timer = setTimeout(() => resolve(LOOKUP_TIMED_OUT), sendTimeoutMs);
-            }),
-          ]).finally(() => clearTimeout(timer))
-        : undefined;
+      const answer = await Promise.race([
+        submission.ownLookup,
+        new Promise<typeof LOOKUP_TIMED_OUT>((resolve) => {
+          timer = setTimeout(() => resolve(LOOKUP_TIMED_OUT), sendTimeoutMs);
+        }),
+      ]).finally(() => clearTimeout(timer));
       if (answer === LOOKUP_TIMED_OUT) {
         // A slow session read says nothing about the account: another try may confirm it.
         throw new GptConversationError({message: "Could not confirm the signed-in account"});
       }
-      if (answer === undefined || answer.id !== firstAdoptedUserIdRef.current) {
+      if (answer === undefined) {
+        // The send's own session read failed: it named no account, and every retry reads the
+        // same answer.
+        throw new NoRetryError({message: "Could not confirm the signed-in account"});
+      }
+      if (answer.id !== knownUserId) {
         throw sessionChangedError();
       }
     },
@@ -2273,42 +2327,17 @@ export const useGptConversation = (
         }
       }, acceptTimeoutMs);
       // A send's own response still tells whether the server has the send after the run is let
-      // go, so it is read until its first frame; any other response stops at once.
-      const isConfirming = (): boolean => state.isOwnResponse && state.phase === "sendPending";
+      // go, so it is read until the frame that answers the send (and, after an error that refuses
+      // it unless a `{done}` follows, until that `{done}` or the body's end); any other response
+      // stops at once.
+      const isConfirming = (): boolean =>
+        state.isOwnResponse && (state.phase === "sendPending" || isAwaitingDone(state));
       const onAbort = (): void => {
         if (!isConfirming()) {
           stopResponse();
         }
       };
       signal.addEventListener("abort", onAbort, {once: true});
-      /**
-       * The first frame of a let-go send's own response: `{started}` naming another send means
-       * this one goes out again, an `{error}` is the server refusing it (unless it is marked
-       * `refused: false`, a turn accepted and then failed), and anything else shows the server
-       * has it.
-       */
-      const confirmLetGo = (event: SseEvent): void => {
-        let parsed: Record<string, unknown>;
-        try {
-          parsed = JSON.parse(event.data) as Record<string, unknown>;
-        } catch {
-          return;
-        }
-        const isForeignStart =
-          ((parsed?.started === true || parsed?.queued === true) &&
-            parsed.requestId !== state.expectedRequestId) ||
-          (parsed?.resumed === true &&
-            typeof parsed.streamId === "string" &&
-            parsed.streamId !== state.expectedRequestId);
-        if (isForeignStart) {
-          state.isForeignResponse = true;
-        } else if (typeof parsed?.error === "string" && parsed.refused !== false) {
-          state.refusal = parsed.error;
-          advance(state, "error");
-        } else {
-          advance(state, "confirm");
-        }
-      };
       // How many frames of each tool, media and ask key this response sent, so a later step that
       // reuses a call id is a new item and only a replay of one this run showed is not.
       const responseCounts = new Map<string, number>();
@@ -2317,11 +2346,10 @@ export const useGptConversation = (
           if (state.isForeignResponse) {
             return;
           }
-          // A run the screen let go (another chat, Send now) must not touch its chat or view.
-          if (!isCurrent()) {
-            if (isConfirming()) {
-              confirmLetGo(event);
-            }
+          // A run the screen let go (another chat, Send now) must not touch its chat or view: it
+          // reads its send's own response only until that response answered the send.
+          const isLetGo = !isCurrent();
+          if (isLetGo && !isConfirming()) {
             stopResponse();
             return;
           }
@@ -2380,15 +2408,45 @@ export const useGptConversation = (
             return;
           }
           // An `{error}` on the send's own response before any frame confirmed it may be the
-          // server refusing the send before accepting it (`isRefusalFrame`).
-          const isRefusal =
-            typeof frame.error === "string" &&
-            state.isOwnResponse &&
-            state.phase === "sendPending" &&
-            isRefusalFrame(frame, event);
+          // server refusing the send before accepting it (`classifyEarlyError`).
+          const verdict =
+            typeof frame.error === "string" && state.isOwnResponse && state.phase === "sendPending"
+              ? classifyEarlyError(frame, event)
+              : undefined;
+          const isRefusal = verdict === "refused" || verdict === "refusedUnlessDone";
           // Any other frame on this send's own response shows the server has the send.
           if (state.isOwnResponse && !isRefusal) {
             advance(state, "confirm");
+          }
+          if (typeof frame.refused === "boolean") {
+            state.isDurableAnswer = true;
+          }
+          /** Applies an `{error}` or `{done}` to the run's phase and refusal, on screen or not. */
+          const applyAnswer = (): GptConversationError | undefined => {
+            if (typeof frame.error === "string") {
+              const failed = new GptConversationError({message: frame.error});
+              if (isRefusal) {
+                state.refusedWith = failed;
+                state.isMarkedRefusal = verdict === "refused";
+              }
+              advance(state, "error");
+              return failed;
+            }
+            if (frame.done === true) {
+              isDone = true;
+              if (!state.isMarkedRefusal) {
+                state.refusedWith = undefined;
+              }
+              advance(state, "done");
+            }
+            return undefined;
+          };
+          if (isLetGo) {
+            applyAnswer();
+            if (!isConfirming()) {
+              stopResponse();
+            }
+            return;
           }
           // On a resume, only the reply itself shows the send arrived (a new chat's minted id
           // names no other turn).
@@ -2463,22 +2521,13 @@ export const useGptConversation = (
           } else if (frame.ask && typeof frame.ask === "object") {
             // The view that follows names the ask by id only; keep the full ask for it.
             state.lastAsk = frame.ask as AskFrame;
-          } else if (typeof frame.error === "string") {
+          } else if (typeof frame.error === "string" || frame.done === true) {
             // An error frame ends the reply, but the frames after it still apply until `done`: a
             // failed answer puts its ask back and sends the final view, so a drop resumes.
-            const failed = new GptConversationError({message: frame.error});
-            if (isRefusal) {
-              state.refusedWith = failed;
-              state.isMarkedRefusal = frame.refused === true;
+            const failed = applyAnswer();
+            if (failed) {
+              setError(failed);
             }
-            advance(state, "error");
-            setError(failed);
-          } else if (frame.done === true) {
-            isDone = true;
-            if (!state.isMarkedRefusal) {
-              state.refusedWith = undefined;
-            }
-            advance(state, "done");
           }
           // Taken now: the update runs later, and must not read state the next frame changes.
           const applied = frame;
@@ -2778,6 +2827,14 @@ export const useGptConversation = (
               // A connection that errors mid-stream (offline, reset) is a drop like a clean close
               // before `done`; after `done` it changes nothing.
               isCleanEnd = false;
+              if (isAwaitingDone(state) && !isCurrent()) {
+                // A let-go send cut between an error that refuses it unless a `{done}` follows and
+                // that `{done}`: the server's answer is not known, so the send stands unanswered
+                // and is delivered again under its request id, as `deliverSend` does. On screen
+                // the run resumes the chat's stream instead.
+                state.refusedWith = undefined;
+                state.phase = "sendPending";
+              }
               if (!isCurrent()) {
                 return;
               }
@@ -2869,13 +2926,16 @@ export const useGptConversation = (
             }
             // On a chat that already exists, the history stream may show an earlier reply or
             // another tab's turn, so a send not yet confirmed, or confirmed by a response that
-            // named no turn, goes out again under the same request id. A new chat resumes by its
-            // minted id. After an error the server has the send: resume it, never send it again.
+            // named no turn, goes out again under the same request id until a response names its
+            // turn: the server joins a repeat of a request to the turn that request started. A
+            // new chat resumes by its minted id. After an error only the durable engine (which
+            // marks its errors) joins a repeat; the legacy engine's history stream is resumed.
             if (
               startedWithPost &&
               !isNewChat &&
-              state.droppedFrom !== "errorSeen" &&
-              (state.droppedFrom === "sendPending" || state.streamId === undefined)
+              (state.droppedFrom === "sendPending" ||
+                (state.streamId === undefined &&
+                  (state.droppedFrom !== "errorSeen" || state.isDurableAnswer === true)))
             ) {
               shouldResend = true;
             }
@@ -2995,10 +3055,6 @@ export const useGptConversation = (
         }
         return lost;
       };
-      if (isReleased && state.refusal !== undefined) {
-        releaseChat();
-        throw reportLost(new GptConversationError({message: state.refusal}));
-      }
       // The server refused the send before accepting it: the send rejects, whether its chat still
       // shows the refusal or the user left that chat since.
       if (submission && isRefusalStanding(state)) {

@@ -2820,8 +2820,10 @@ describe("useGptConversation", () => {
       responses.push(
         fixedStream([frame({error: "prompt-failed", errorRef: "ref-2", refused: false})])
       );
+      // The same request again joins the turn it started.
       responses.push(
         fixedStream([
+          frame({requestId: REQUEST_ID, started: true, streamId: "s1"}, 2),
           frame({view: {historyId: "h1", messages: [{text: "first", type: "user"}]}}, 3),
           frame({done: true}, 4),
         ])
@@ -2833,9 +2835,10 @@ describe("useGptConversation", () => {
         });
       });
       expect(rejection).toBeUndefined();
-      // The accepted turn is followed by its history, never posted again.
-      expect(calls.map((call) => call.method)).toEqual(["POST", "GET"]);
-      expect(calls[1]?.url).toContain("/gpt/histories/h1/stream");
+      // No frame named the accepted turn: it is followed by its own request id, never by the
+      // chat's latest turn, which may be another one.
+      expect(calls.map((call) => call.method)).toEqual(["POST", "POST"]);
+      expect(calls[1]?.headers["x-request-id"]).toBe(calls[0]?.headers["x-request-id"]);
       expect(result.current.isStreaming).toBe(false);
     });
 
@@ -2884,7 +2887,9 @@ describe("useGptConversation", () => {
         await sending;
       });
       expect(rejection).toBeUndefined();
-      expect(calls[1]?.url).toContain("/gpt/histories/h1/stream");
+      // The accepted send's response named no turn: it goes out again under its request id.
+      expect(calls[1]?.url).toContain("/gpt/prompt");
+      expect(calls[1]?.headers["x-request-id"]).toBe(calls[0]?.headers["x-request-id"]);
       expect(result.current.error?.message).toBe("prompt-failed");
     });
 

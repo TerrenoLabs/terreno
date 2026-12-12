@@ -2212,6 +2212,7 @@ const runPreAcceptErrorScenario = async (seed: number): Promise<void> => {
   const failures: string[] = [];
   const isDurable = script.engine === "durable";
   const probe = openBody();
+  let probePosts = 0;
   installRoute((request) => {
     if (request.method === "GET" && request.url.endsWith("/gpt/histories/h1/stream")) {
       // The accepted turn failed: its resume ends it.
@@ -2242,6 +2243,16 @@ const runPreAcceptErrorScenario = async (seed: number): Promise<void> => {
           : [sse(started), sse({done: true})]
       );
     }
+    if (probePosts > 0) {
+      // A repeat of the accepted request joins the turn it started (the durable engine).
+      probePosts += 1;
+      return finishedBody([
+        sse({historyId: "h1", requestId, started: true, streamId: "s-probe"}, "7"),
+        sse({error: "prompt-failed", refused: false}, "8"),
+        sse({done: true}, "9"),
+      ]);
+    }
+    probePosts += 1;
     return probe.response;
   });
   const {result, unmount} = renderHook(() =>
@@ -2287,8 +2298,15 @@ const runPreAcceptErrorScenario = async (seed: number): Promise<void> => {
     }
     await settle(50);
     const posts = requests.filter((request) => request.body?.prompt === "probe");
-    if (posts.length !== 1) {
+    // A durable send accepted with no `{done}` and no turn named goes out once more under its
+    // request id, which joins the turn it started.
+    const isJoined =
+      isDurable && !script.isRefused && !script.isFollowedByDone && script.place === "stay";
+    if (posts.length !== (isJoined ? 2 : 1)) {
       failures.push(`the send was posted ${posts.length} times`);
+    }
+    if (new Set(posts.map((request) => request.headers["x-request-id"])).size !== 1) {
+      failures.push("the send went out again under another request id");
     }
     // The durable engine's field decides; with none (legacy), an unnumbered error refuses the
     // send unless a `{done}` follows it on the same response.
@@ -2474,6 +2492,426 @@ const runTokenSplitScenario = async (seed: number): Promise<void> => {
   report("tokenSplit", seed, script, failures);
 };
 
+// ---------------------------------------------------------------------------------------------
+// Family O: a legacy `{error}` answers a send the user left (let go or detached).
+// ---------------------------------------------------------------------------------------------
+
+interface LegacyOffScreenScript {
+  /** How the send is off screen: let go by a chat switch, or sent detached. */
+  path: "letGo" | "detached";
+  /** Whether the `{error}` carries an event id (a recorded turn event) or none. */
+  isNumbered: boolean;
+  /**
+   * What follows the error: the turn's `{done}`, the server ending the body, or the connection
+   * failing (the send's answer is then unknown, and it goes out again under its request id).
+   */
+  end: "done" | "eof" | "cut";
+}
+
+const makeLegacyOffScreenScript = (rng: Rng): LegacyOffScreenScript => ({
+  end: rng.pick(["done", "eof", "cut"] as const),
+  isNumbered: rng.chance(0.3),
+  path: rng.pick(["letGo", "detached"] as const),
+});
+
+const runLegacyOffScreenScenario = async (seed: number): Promise<void> => {
+  const rng = rngOf(seed);
+  const script = makeLegacyOffScreenScript(rng);
+  const failures: string[] = [];
+  const probe = openBody();
+  let cutProbe: (() => void) | undefined;
+  const probeBody = new ReadableStream<Uint8Array>({
+    cancel: () => probe.close(),
+    start: (controller) => {
+      cutProbe = () => controller.error(new TypeError("network error"));
+      const reader = probe.response.body?.getReader();
+      const pump = async (): Promise<void> => {
+        for (;;) {
+          const chunk = await reader?.read();
+          if (!chunk || chunk.done) {
+            try {
+              controller.close();
+            } catch {
+              // already failed
+            }
+            return;
+          }
+          try {
+            controller.enqueue(chunk.value);
+          } catch {
+            return;
+          }
+        }
+      };
+      void pump();
+    },
+  });
+  let probePosts = 0;
+  installRoute((request, signal) => {
+    if (!request.url.endsWith("/gpt/prompt")) {
+      return hang(signal);
+    }
+    if (request.body?.prompt === "probe" && probePosts > 0) {
+      // A legacy server answers a repeat of a delivered send with its saved turn.
+      probePosts += 1;
+      const requestId = request.headers["x-request-id"];
+      return finishedBody([
+        sse({historyId: "h1", resumed: true, streamId: requestId}),
+        sse({done: true, historyId: "h1"}),
+      ]);
+    }
+    if (request.body?.prompt !== "probe") {
+      const requestId = request.headers["x-request-id"];
+      return finishedBody([
+        sse({historyId: "h2", requestId, started: true, streamId: `s-${requestId}`}),
+        sse({done: true, historyId: "h2"}),
+      ]);
+    }
+    probePosts += 1;
+    return new Response(probeBody, {headers: {"content-type": "text/event-stream"}, status: 200});
+  });
+  const {result, unmount} = renderHook(() =>
+    useGptConversation({authProvider, baseUrl: BASE_URL, historyId: "h1", sendTimeoutMs: 1000})
+  );
+  let outcome = "pending" as "pending" | "resolved" | "rejected";
+  let rejection: unknown;
+  const track = (sending: Promise<void>): void => {
+    sending.then(
+      () => {
+        outcome = "resolved";
+      },
+      (caught: unknown) => {
+        outcome = "rejected";
+        rejection = caught;
+      }
+    );
+  };
+  try {
+    await settle(20);
+    await act(async () => {
+      if (script.path === "detached") {
+        result.current.reset("h2");
+        track(result.current.sendDetached({historyId: "h1", prompt: "probe"}));
+      } else {
+        track(result.current.send({prompt: "probe"}));
+      }
+    });
+    await settle(20);
+    if (script.path === "letGo") {
+      await act(async () => {
+        result.current.reset("h2");
+      });
+    }
+    probe.push(sse({error: "prompt-failed"}, script.isNumbered ? "3" : undefined));
+    await settle(10);
+    if (script.end === "done") {
+      probe.push(sse({done: true}, script.isNumbered ? "4" : undefined));
+    }
+    if (script.end === "cut") {
+      cutProbe?.();
+    } else {
+      probe.close();
+    }
+    if (!(await waitUntil(() => outcome !== "pending", 3000))) {
+      failures.push("the send never settled");
+    }
+    await settle(30);
+    const posts = requests.filter((request) => request.body?.prompt === "probe");
+    // A cut after an unnumbered error leaves the answer unknown: the send goes out once more.
+    const isUnknown = !script.isNumbered && script.end === "cut";
+    if (posts.length !== (isUnknown ? 2 : 1)) {
+      failures.push(`the send was posted ${posts.length} times`);
+    }
+    if (new Set(posts.map((request) => request.headers["x-request-id"])).size !== 1) {
+      failures.push("the send went out again under another request id");
+    }
+    // One classifier for every path: an unmarked, unnumbered error refuses the send unless a
+    // `{done}` follows it on the same response; a numbered one is a recorded, failed turn.
+    const isRefused = !script.isNumbered && script.end === "eof";
+    if (isRefused) {
+      if (outcome !== "rejected" || (rejection as Error)?.message !== "prompt-failed") {
+        failures.push(`the refused send ${outcome}: ${String(rejection)}`);
+      }
+    } else if (outcome !== "resolved") {
+      failures.push(`an accepted send whose turn failed ${outcome}: ${String(rejection)}`);
+    }
+  } finally {
+    probe.close();
+    unmount();
+  }
+  report("legacyOffScreen", seed, script, failures);
+};
+
+// ---------------------------------------------------------------------------------------------
+// Family P: a provider swap whose first lookup fails, then a send while the account is unknown.
+// ---------------------------------------------------------------------------------------------
+
+interface UnknownAccountScript {
+  /** Whether another account signs in on the new provider while the send's lookup is held. */
+  isOtherSignIn: boolean;
+  /** Whether the send's own lookup fails (a session read that cannot tell) instead of answering. */
+  isOwnLookupFailing: boolean;
+  /** Whether the auth change's lookup answers before the send's own lookup does. */
+  isChangeFirst: boolean;
+  /** How long the send's own lookup is held. */
+  heldMs: number;
+}
+
+const makeUnknownAccountScript = (rng: Rng): UnknownAccountScript => ({
+  heldMs: rng.pick([20, 60]),
+  isChangeFirst: rng.chance(0.7),
+  isOtherSignIn: rng.chance(0.6),
+  isOwnLookupFailing: rng.chance(0.25),
+});
+
+const runUnknownAccountScenario = async (seed: number): Promise<void> => {
+  const rng = rngOf(seed);
+  const script = makeUnknownAccountScript(rng);
+  const failures: string[] = [];
+  installRoute((request) => {
+    if (!request.url.endsWith("/gpt/prompt")) {
+      return new Response("{}", {status: 404});
+    }
+    const requestId = request.headers["x-request-id"];
+    return finishedBody([
+      sse({historyId: "h1", requestId, started: true, streamId: `s-${requestId}`}, "1"),
+      sse({done: true, historyId: "h1"}, "2"),
+    ]);
+  });
+  const first: AuthProvider = {
+    getAuthSnapshot: async () => ({token: "tok-A", userId: "A"}),
+    getToken: async () => "tok-A",
+    getUserId: async () => "A",
+    onAuthChange: () => () => {},
+  };
+  // The second provider: its first lookup fails, the next (the send's own) is held and answers
+  // who was signed in when it was asked; every later one answers at once.
+  let userId = "A";
+  let calls = 0;
+  const held: Array<() => void> = [];
+  const listeners = new Set<() => void>();
+  const snapshotNow = (): {token: string; userId: string} => ({token: `tok-${userId}`, userId});
+  const second: AuthProvider = {
+    getAuthSnapshot: () => {
+      calls += 1;
+      if (calls === 1) {
+        return Promise.reject(new Error("session read failed"));
+      }
+      const asked = snapshotNow();
+      if (calls === 2) {
+        return new Promise((resolve, reject) => {
+          held.push(() =>
+            script.isOwnLookupFailing ? reject(new Error("session read failed")) : resolve(asked)
+          );
+        });
+      }
+      return Promise.resolve(asked);
+    },
+    getToken: async () => `tok-${userId}`,
+    getUserId: async () => userId,
+    onAuthChange: (callback) => {
+      listeners.add(callback);
+      return () => listeners.delete(callback);
+    },
+  };
+  const {result, rerender, unmount} = renderHook(
+    ({provider}: {provider: AuthProvider}) =>
+      useGptConversation({authProvider: provider, baseUrl: BASE_URL, historyId: "h1"}),
+    {initialProps: {provider: first}}
+  );
+  let outcome = "pending" as "pending" | "resolved" | "rejected";
+  let rejection: unknown;
+  try {
+    await settle(20);
+    await act(async () => {
+      rerender({provider: second});
+    });
+    await settle(20);
+    await act(async () => {
+      result.current.send({prompt: "secret-a"}).then(
+        () => {
+          outcome = "resolved";
+        },
+        (caught: unknown) => {
+          outcome = "rejected";
+          rejection = caught;
+        }
+      );
+    });
+    const change = (): void => {
+      if (script.isOtherSignIn) {
+        userId = "B";
+      }
+      for (const listener of listeners) {
+        listener();
+      }
+    };
+    const release = (): void => {
+      for (const answer of held) {
+        answer();
+      }
+    };
+    await act(async () => {
+      if (script.isChangeFirst) {
+        change();
+      }
+    });
+    await settle(script.heldMs);
+    await act(async () => {
+      release();
+      if (!script.isChangeFirst) {
+        change();
+      }
+    });
+    if (!(await waitUntil(() => outcome !== "pending", 3000))) {
+      failures.push("the send never settled");
+    }
+    await settle(20);
+    const posts = requests.filter((request) => request.body?.prompt === "secret-a");
+    const tokens = posts.map((request) => request.headers.authorization).join(",");
+    if (script.isOwnLookupFailing) {
+      // The send's own lookup named no account: nothing can vouch for it, and a retry reads the
+      // same failed answer.
+      if (posts.length > 0 || outcome !== "rejected") {
+        failures.push(`a send whose own lookup failed went out: ${tokens} ${outcome}`);
+      } else if (
+        script.isChangeFirst &&
+        (rejection as Error)?.message !== "Could not confirm the signed-in account"
+      ) {
+        failures.push(`a send whose own lookup failed said: ${String(rejection)}`);
+      }
+    } else if (script.isOtherSignIn) {
+      if (posts.some((request) => request.headers.authorization === "Bearer tok-B")) {
+        failures.push(`a send made under A went out as B: ${tokens}`);
+      }
+      if (outcome !== "rejected") {
+        failures.push(`a send made under A ${outcome} after B signed in: ${tokens}`);
+      }
+    } else if (posts.length !== 1 || tokens !== "Bearer tok-A" || outcome !== "resolved") {
+      failures.push(`a send under an unchanged account did not go out once: ${tokens} ${outcome}`);
+    }
+  } finally {
+    unmount();
+  }
+  report("unknownAccount", seed, script, failures);
+};
+
+// ---------------------------------------------------------------------------------------------
+// Family Q: an accepted send whose response named no turn drops while another turn runs.
+// ---------------------------------------------------------------------------------------------
+
+interface AcceptedNoTurnScript {
+  /** Whether the server acknowledged the send as queued before its `{error}`. */
+  isQueued: boolean;
+  /** How the send's response ends after the error: a clean close or a failed connection. */
+  end: "close" | "fail";
+}
+
+const makeAcceptedNoTurnScript = (rng: Rng): AcceptedNoTurnScript => ({
+  end: rng.pick(["close", "fail"] as const),
+  isQueued: rng.chance(0.5),
+});
+
+/** A response that sends `chunks`, then fails its connection. */
+const failingBody = (chunks: string[]): Response => {
+  const body = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      for (const chunk of chunks) {
+        controller.enqueue(encoder.encode(chunk));
+      }
+      realSetTimeout(() => controller.error(new TypeError("network error")), 5);
+    },
+  });
+  return new Response(body, {headers: {"content-type": "text/event-stream"}, status: 200});
+};
+
+const runAcceptedNoTurnScenario = async (seed: number): Promise<void> => {
+  const rng = rngOf(seed);
+  const script = makeAcceptedNoTurnScript(rng);
+  const failures: string[] = [];
+  let probeId: string | undefined;
+  installRoute((request) => {
+    if (request.method === "GET" && /\/gpt\/histories\/h1\/stream$/.test(request.url)) {
+      // The chat's latest turn is another one, another tab's: a view client gets its views.
+      const busy = {
+        historyId: "h1",
+        messages: [{text: "other-prompt", type: "user"}],
+        status: "busy",
+        streaming: {text: "<other>", toolCalls: []},
+      };
+      return finishedBody([
+        sse({view: busy}, "20"),
+        sse({text: " more"}, "21"),
+        sse({done: true}, "22"),
+      ]);
+    }
+    if (request.method === "GET") {
+      return new Response("{}", {status: 404});
+    }
+    const requestId = request.headers["x-request-id"];
+    if (probeId === undefined) {
+      probeId = requestId;
+      const frames = [
+        ...(script.isQueued ? [sse({historyId: "h1", queued: true, requestId}, "10")] : []),
+        sse({error: "turn-failed", refused: false}, script.isQueued ? "11" : undefined),
+      ];
+      return script.end === "close" ? finishedBody(frames) : failingBody(frames);
+    }
+    // The same request again joins the turn it started (the durable engine's retry).
+    return finishedBody([
+      sse({historyId: "h1", requestId, started: true, streamId: "s-probe"}, "12"),
+      sse({error: "turn-failed", refused: false}, "13"),
+      sse({done: true}, "14"),
+    ]);
+  });
+  const {result, unmount} = renderHook(() =>
+    useGptConversation({authProvider, baseUrl: BASE_URL, historyId: "h1", sendTimeoutMs: 1000})
+  );
+  let outcome = "pending" as "pending" | "resolved" | "rejected";
+  let rejection: unknown;
+  try {
+    await settle(20);
+    await act(async () => {
+      result.current.reset("h1", {messages: [{text: "earlier", type: "user"}]});
+    });
+    await act(async () => {
+      result.current.send({prompt: "probe"}).then(
+        () => {
+          outcome = "resolved";
+        },
+        (caught: unknown) => {
+          outcome = "rejected";
+          rejection = caught;
+        }
+      );
+    });
+    if (!(await waitUntil(() => outcome !== "pending", 3000))) {
+      failures.push("the send never settled");
+    }
+    await waitUntil(() => !result.current.isStreaming, 2000);
+    await settle(30);
+    const shown = shownRows(result.current.view)
+      .map((row) => String(row.text ?? ""))
+      .join("|");
+    if (shown.includes("<other>")) {
+      failures.push(`the send followed another turn: ${shown}`);
+    }
+    if (requests.some((request) => /\/stream$/.test(request.url))) {
+      failures.push("the send resumed the chat's latest turn instead of its own");
+    }
+    const posts = requests.filter((request) => request.body?.prompt === "probe");
+    if (posts.some((request) => request.headers["x-request-id"] !== probeId)) {
+      failures.push("the send went out again under another request id");
+    }
+    if (outcome !== "resolved") {
+      failures.push(`the accepted send ${outcome}: ${String(rejection)}`);
+    }
+  } finally {
+    unmount();
+  }
+  report("acceptedNoTurn", seed, script, failures);
+};
+
 describe("useGptConversation frame-sequence properties", () => {
   it("replays, rewinds, stalls and server errors never duplicate text, rewind the cursor, or retry past the budget", async () => {
     for (const seed of seedsFor(1000, 14)) {
@@ -2569,6 +3007,27 @@ describe("useGptConversation frame-sequence properties", () => {
   it("an error before a send's turn started rejects the send only when the server refused it, and an accepted send's failure resolves, on a chat's first send too", async () => {
     for (const seed of seedsFor(10_000, 24)) {
       await runPreAcceptErrorScenario(seed);
+    }
+    expectNoBrokenSeeds();
+  }, 120_000);
+
+  it("a legacy error answers a send off screen as it answers one on screen: refused only when no done follows an unnumbered error", async () => {
+    for (const seed of seedsFor(11_000, 16)) {
+      await runLegacyOffScreenScenario(seed);
+    }
+    expectNoBrokenSeeds();
+  }, 120_000);
+
+  it("a send made while a new provider's account is unknown goes out only as the account its own lookup named", async () => {
+    for (const seed of seedsFor(12_000, 16)) {
+      await runUnknownAccountScenario(seed);
+    }
+    expectNoBrokenSeeds();
+  }, 120_000);
+
+  it("an accepted send whose response named no turn resumes by its own request id, never another turn", async () => {
+    for (const seed of seedsFor(13_000, 12)) {
+      await runAcceptedNoTurnScenario(seed);
     }
     expectNoBrokenSeeds();
   }, 120_000);

@@ -34,10 +34,12 @@ import {createFrameIds, parseEventCursor} from "../service/harnessTurnFrames";
 import {redactCredential} from "../service/keyedModel";
 import {durableEngineError, onLegacyEngine} from "../service/legacyEngine";
 import {
+  clientIdToken,
   logFailureRef,
   logToken,
   PROMPT_FAILED_ERROR,
   RESUME_FAILED_ERROR,
+  trustModelIdsForLogs,
 } from "../service/safeLog";
 import {isTurnRunning} from "../service/turnInterrupts";
 import type {GptHistoryDocument, GptRouteOptions} from "../types";
@@ -136,6 +138,8 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
   const {mcpService, tools: routeTools, createRequestTools} = options;
   const askKinds = resolveAskKinds(options.asks);
   const credentials = chatCredentialsOf(options);
+  // The host configured these models; a model a request picks is never added here.
+  trustModelIdsForLogs([options.aiService?.modelId, options.titleModelId]);
   if (options.harness) {
     registerHarnessChatTools({credentials, harness: options.harness, options});
     registerChatTurnFinalizer({credentials, harness: options.harness, options});
@@ -621,7 +625,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         } catch (error) {
           // The rating is already saved; the trace score is best-effort.
           logFailureRef({
-            context: {traceId: logToken(traceId)},
+            context: {traceId: clientIdToken(traceId)},
             error,
             message: "Failed to record chat rating as trace feedback",
           });

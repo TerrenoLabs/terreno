@@ -49,7 +49,7 @@ import {
   TERRENO_UI_BLOCKS_SYSTEM_PROMPT,
   TRANSLATION_PROMPT,
 } from "./prompts";
-import {aiLog, logFailureRef, logToken} from "./safeLog";
+import {aiLog, logFailureRef, logToken, modelLogToken} from "./safeLog";
 
 export const TemperaturePresets = {
   BALANCED: 0.7,
@@ -250,7 +250,7 @@ export class AIService {
       ? undefined
       : logFailureRef({
           context: {
-            aiModel: logToken(getModelId(this.model)),
+            aiModel: modelLogToken(getModelId(this.model)),
             finishReason: logToken(finishReason),
             requestType: logToken(params.requestType),
           },
@@ -476,7 +476,7 @@ export class AIService {
         ? redactModelFailure({
             cause: undefined,
             context: {
-              aiModel: logToken(getModelId(this.model)),
+              aiModel: modelLogToken(getModelId(this.model)),
               requestType: logToken(params.requestType),
             },
             label: "AIService",

@@ -3,7 +3,16 @@ import {describe, expect, it, spyOn} from "bun:test";
 import {APIError, logger} from "@terreno/api";
 import {APICallError, RetryError} from "ai";
 
-import {aiLog, clientIdToken, fileLogRef, logFailureRef, logToken} from "./safeLog";
+import {AIService} from "./aiService";
+import {
+  aiLog,
+  clientIdToken,
+  fileLogRef,
+  logFailureRef,
+  logToken,
+  modelLogToken,
+  trustModelIdsForLogs,
+} from "./safeLog";
 
 /** An id-shaped string that is personal and clinical text. */
 const ID_SHAPED_PHI = "jane-doe_dob-1990-01-02_mdd";
@@ -104,5 +113,38 @@ describe("safeLog", () => {
     expect(clientIdToken("Jane Doe has bipolar disorder")).toMatch(/^h:[0-9a-f]{12}$/);
     expect(clientIdToken(undefined)).toBeUndefined();
     aiLog.debug("probe", {streamId: clientIdToken(ID_SHAPED_PHI)});
+  });
+});
+
+describe("modelLogToken", () => {
+  it("names a server-configured model and hashes any other id", () => {
+    trustModelIdsForLogs(["server-model-42"]);
+
+    expect(modelLogToken("server-model-42") as string).toBe("server-model-42");
+    expect(modelLogToken(ID_SHAPED_PHI) as string).toMatch(/^h:[0-9a-f]{12}$/);
+    expect(modelLogToken(undefined)).toBeUndefined();
+  });
+
+  it("never trusts a model id only because an AIService was built on it", async () => {
+    const failing = {
+      doGenerate: async () => {
+        throw new Error("provider down");
+      },
+      modelId: ID_SHAPED_PHI,
+      provider: "mock-provider",
+      specificationVersion: "v3",
+      supportedUrls: {},
+    };
+    const logged = spyOn(logger, "error").mockImplementation((() => undefined) as never);
+    const warned = spyOn(logger, "warn").mockImplementation((() => undefined) as never);
+    try {
+      const service = new AIService({model: failing as never});
+      await service.generateJsonValue({prompt: "hi"}).catch(() => undefined);
+      const lines = JSON.stringify([...logged.mock.calls, ...warned.mock.calls]);
+      expect(lines).not.toContain(ID_SHAPED_PHI);
+    } finally {
+      logged.mockRestore();
+      warned.mockRestore();
+    }
   });
 });

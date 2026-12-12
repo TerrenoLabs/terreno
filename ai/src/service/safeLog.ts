@@ -135,6 +135,35 @@ export const clientIdToken = (value: string | null | undefined): LogToken | unde
   return `h:${createHmac("sha256", CLIENT_ID_KEY).update(value).digest("hex").slice(0, 12)}` as LogToken;
 };
 
+/** Model ids the server configured (agents, fallbacks, an `AIService`), which logs name as is. */
+const TRUSTED_MODEL_IDS = new Set<string>();
+
+/**
+ * Marks model ids the server itself configured as safe to log by name. The harness calls it for
+ * every registered agent's models and `AIService` for its model; nothing a request carries is
+ * passed here.
+ */
+export const trustModelIdsForLogs = (modelIds: Iterable<string | undefined>): void => {
+  for (const modelId of modelIds) {
+    if (modelId) {
+      TRUSTED_MODEL_IDS.add(modelId);
+    }
+  }
+};
+
+/**
+ * A model id for a log line. A caller can pick the model (the chat's model picker), and its text
+ * reaches the log before or without any provider accepting it, so only an id the server
+ * configured (`trustModelIdsForLogs`) is logged as is; any other goes through `clientIdToken`.
+ * Every log line that names a model goes through this, never `logToken`.
+ */
+export const modelLogToken = (modelId: string | null | undefined): LogToken | undefined => {
+  if (modelId === null || modelId === undefined) {
+    return undefined;
+  }
+  return TRUSTED_MODEL_IDS.has(modelId) ? logToken(modelId) : clientIdToken(modelId);
+};
+
 /** A value a log line may carry: a count, a flag or a checked token, never an object. */
 type SafeLogValue = number | boolean | undefined | LogToken;
 

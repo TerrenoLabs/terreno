@@ -1518,7 +1518,8 @@ const assertModelAvailable = ({
   }
   const modelId = body.model as string;
   if (options.isModelAllowed && !options.isModelAllowed(modelId)) {
-    refuse(`The model ${modelId} is not allowed.`);
+    // The id is the caller's text, and an error's detail is logged: it is never repeated there.
+    refuse("The selected model is not allowed.");
   }
   const harness = options.harness;
   const agent = harness?.agent(GPT_CHAT_AGENT_NAME);
@@ -1532,7 +1533,7 @@ const assertModelAvailable = ({
       {conversationId: "", ...(apiKey ? {apiKey, requiresApiKey: true} : {})}
     );
   } catch {
-    refuse(`The model ${modelId} could not be resolved.`);
+    refuse("The selected model could not be resolved.");
   }
 };
 

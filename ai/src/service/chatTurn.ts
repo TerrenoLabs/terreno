@@ -86,6 +86,7 @@ import {
   fileLogRef,
   logFailureRef,
   logToken,
+  modelLogToken,
   signedUrlOrStored,
   uploadToStorage,
 } from "./safeLog";
@@ -2666,7 +2667,7 @@ const runRegisteredTurn = async ({
     if (resolvedAsk) {
       sink.emit({askResolved: {action: resolvedAsk.action, toolCallId: resolvedAsk.toolCallId}});
     }
-    aiLog.debug("Starting streamText", {model: logToken(modelId), supportsTools});
+    aiLog.debug("Starting streamText", {model: modelLogToken(modelId), supportsTools});
     const result = streamText({
       abortSignal: abortController.signal,
       messages,

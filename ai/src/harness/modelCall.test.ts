@@ -1,7 +1,7 @@
 import {describe, expect, it, mock, spyOn} from "bun:test";
 import {logger} from "@terreno/api";
 import {APICallError, type LanguageModel} from "ai";
-
+import {trustModelIdsForLogs} from "../service/safeLog";
 import {
   callModelWithFallback,
   HarnessModelCallError,
@@ -199,6 +199,29 @@ describe("redactModelFailure", () => {
       const failure = redactModelFailure({attempts: [], cause, label: "turn"});
       expect(JSON.stringify(logged.mock.calls)).not.toContain("PatientJaneDoe");
       expect(JSON.stringify(logged.mock.calls)).toContain(failure.errorRef);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it("logs a caller-selected model id only as a hash, and a server-configured one as itself", () => {
+    const logged = spyOn(logger, "error").mockImplementation((() => undefined) as never);
+    try {
+      trustModelIdsForLogs(["configured-model-1"]);
+      redactModelFailure({
+        attempts: [{modelId: "patient-jane-doe-depression", provider: "p"} as never],
+        cause: new Error("denied"),
+        label: "turn",
+      });
+      redactModelFailure({
+        attempts: [{modelId: "configured-model-1", provider: "p"} as never],
+        cause: new Error("denied"),
+        label: "turn",
+      });
+      const lines = JSON.stringify(logged.mock.calls);
+      expect(lines).not.toContain("patient-jane-doe");
+      expect(lines).toContain('"modelId":"h:');
+      expect(lines).toContain('"modelId":"configured-model-1"');
     } finally {
       logged.mockRestore();
     }

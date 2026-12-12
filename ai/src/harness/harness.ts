@@ -4,6 +4,7 @@ import {DateTime, Duration, type DurationLike} from "luxon";
 import mongoose from "mongoose";
 import {getObservabilityApp} from "../observability/observabilityAppRegistry";
 import type {ModelPrice} from "../observability/types";
+import {trustModelIdsForLogs} from "../service/safeLog";
 import type {
   HarnessAbortOptions,
   HarnessAgentDefinition,
@@ -414,6 +415,14 @@ export class Harness {
     turnFinalizers: HarnessTurnFinalizer[];
   }) {
     this.agents = agents;
+    // Models the registry names are the server's own, so a log line may name them.
+    trustModelIdsForLogs(
+      [...agents.values()].flatMap((agent) => [
+        agent.model.modelId,
+        ...(agent.fallbackModels ?? []).map((model) => model.modelId),
+        agent.context?.compactionModel?.modelId,
+      ])
+    );
     this.agentTasks = agentTasks;
     this.apiKeySources = apiKeySources;
     this.conversationTools = conversationTools;

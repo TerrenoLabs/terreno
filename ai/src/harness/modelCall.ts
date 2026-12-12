@@ -1,6 +1,6 @@
 import {APICallError, type LanguageModel} from "ai";
 import {contentFreeError} from "../observability/spanContent";
-import {type LogToken, logFailureRef, logToken} from "../service/safeLog";
+import {type LogToken, logFailureRef, logToken, modelLogToken} from "../service/safeLog";
 import type {
   HarnessModelRef,
   HarnessModelResolver,
@@ -302,7 +302,7 @@ export const redactModelFailure = ({
   const errorRef = logFailureRef({
     context: {
       attempts: attempts.length,
-      modelId: logToken(last?.modelId),
+      modelId: modelLogToken(last?.modelId),
       provider: logToken(last?.provider),
       statusCode: last?.statusCode,
       ...context,

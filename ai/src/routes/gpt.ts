@@ -112,6 +112,9 @@ const createSseSink = (res: express.Response): SseSink => {
       res.setHeader("Connection", "keep-alive");
       isOpen = true;
     },
+    skipId: (id) => {
+      frameIds(id);
+    },
   };
 };
 

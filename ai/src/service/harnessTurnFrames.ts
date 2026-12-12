@@ -289,6 +289,20 @@ export const parseEventCursor = (text: string | undefined): EventCursor | undefi
   return {index: match[2] === undefined ? 0 : Number(match[2]), seq: Number(match[1])};
 };
 
+/** Whether `frame` is a reply text frame (appended or replacing), not an ask, error or status. */
+export const isReplyTextFrame = (frame: object): frame is {replace?: unknown; text: string} =>
+  typeof (frame as {text?: unknown}).text === "string" && !("ask" in frame);
+
+/**
+ * A turn's ending frames (finished or stopped) in fixed slots: the first is the reply text frame,
+ * or undefined when the client's text needs none. Whether it needs one depends on the text the
+ * stream sent, which a resume rebuilds from deltas that expire, so the slot is always numbered:
+ * every writer takes an id for an empty slot without sending a frame, and the error, ask and
+ * blocks frames after it keep their ids on every stream of the turn (D84).
+ */
+export const endingSlots = <F extends object>(frames: F[]): Array<F | undefined> =>
+  frames[0] !== undefined && isReplyTextFrame(frames[0]) ? frames : [undefined, ...frames];
+
 /**
  * Numbers the frames a stream writes for each event: the first frame of event `seq` gets the id
  * `seq`, the next `seq.1`, and so on. Every writer of a turn's frames (the POST stream and the

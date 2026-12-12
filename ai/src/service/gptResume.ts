@@ -16,7 +16,9 @@ import {
   createEventWaiter,
   createFrameIds,
   type EventCursor,
+  endingSlots,
   framesOfEvent,
+  isReplyTextFrame,
   type ReplayedFrame,
   replayTurn,
   signFrames,
@@ -54,18 +56,17 @@ interface ResumeParams {
  * One thing a resume sends for an event: a frame (numbered with the event's id, unless
  * `isUnnumbered`), or a view client's turn end.
  */
-type OutgoingItem = {frame: object; isUnnumbered?: true} | {turnEnd: true};
-
-/** Whether `frame` is a reply text frame (appended or replacing), not an ask, error or status. */
-const isReplyTextFrame = (frame: object): frame is {replace?: unknown; text: string} =>
-  typeof (frame as {text?: unknown}).text === "string" && !("ask" in frame);
+type OutgoingItem =
+  | {frame: object; isUnnumbered?: true}
+  | {turnEnd: true}
+  /** An empty slot of a turn's ending (`endingSlots`): it takes its id and sends nothing. */
+  | {isEmptySlot: true};
 
 /**
  * A held reply's terminal frames for a client that shows a placeholder of unknown text: the
  * reply arrives as one whole `{replace: true}`. The frames keep the positions, and so the ids,
- * every other resume gives them: the replace takes the reply text frame's place, and when the
- * turn's frames have none (an empty reply, or one the client already has), it goes first,
- * unnumbered, so a cursor resume and an offset resume number the same terminal frames alike.
+ * every other resume gives them: the replace takes the reply text slot (`endingSlots`), filled or
+ * empty, so a cursor resume and an offset resume number the same terminal frames alike.
  */
 const replacingShown = ({
   items,
@@ -74,12 +75,18 @@ const replacingShown = ({
   items: OutgoingItem[];
   sentText: string;
 }): OutgoingItem[] => {
-  const textAt = items.findIndex((item) => "frame" in item && isReplyTextFrame(item.frame));
+  const textAt = items.findIndex(
+    (item) => "isEmptySlot" in item || ("frame" in item && isReplyTextFrame(item.frame))
+  );
   if (textAt === -1) {
     return [{frame: {replace: true, text: sentText}, isUnnumbered: true}, ...items];
   }
-  const {frame} = items[textAt] as {frame: {replace?: unknown; text: string}};
-  const whole = frame.replace === undefined ? sentText + frame.text : frame.text;
+  const slot = items[textAt] as {frame?: {replace?: unknown; text: string}};
+  const whole = !slot.frame
+    ? sentText
+    : slot.frame.replace === undefined
+      ? sentText + slot.frame.text
+      : slot.frame.text;
   return items.map((item, index) =>
     index === textAt ? {frame: {replace: true, text: whole}} : item
   );
@@ -335,7 +342,9 @@ export const streamHarnessResume = async ({
       }
       /** The turn's ending frames, as a placeholder-showing client gets them when it does. */
       const endingOf = (frames: object[]): OutgoingItem[] => {
-        const ending: OutgoingItem[] = frames.map((frame) => ({frame}));
+        const ending: OutgoingItem[] = endingSlots(frames).map((frame) =>
+          frame ? {frame} : {isEmptySlot: true}
+        );
         return isReplacingShown
           ? replacingShown({items: ending, sentText: state.sentText})
           : ending;
@@ -418,6 +427,10 @@ export const streamHarnessResume = async ({
           await tracker?.sendTurnEnd({id: seq});
           continue;
         }
+        if ("isEmptySlot" in item) {
+          frameIds(seq);
+          continue;
+        }
         if (item.isUnnumbered) {
           // Outside the event's numbered frames: it takes no id, so the ones after it keep theirs.
           writeFrame(res, item.frame);
@@ -483,7 +496,7 @@ export const streamHarnessResume = async ({
           lastSeenId = frameIds(cutEvent.seq).id;
           if ("turnEnd" in item) {
             isTurnEnd = true;
-          } else if (!isCutInHistory) {
+          } else if ("frame" in item && !isCutInHistory) {
             tracker?.apply(item.frame);
           }
         }

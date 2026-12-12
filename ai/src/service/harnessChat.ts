@@ -93,6 +93,7 @@ import {createChatModelInputLoader, storeAnswerFiles} from "./harnessChatInputs"
 import {claimChatRequest, conversationBelongsTo, isRequestRecorded} from "./harnessChatRequests";
 import {
   createEventWaiter,
+  endingSlots,
   framesOfEvent,
   signFrames,
   type TurnEventPayload,
@@ -1396,6 +1397,16 @@ const streamTurn = async ({
     tracker?.apply(frame);
     sink.emit(frame, meta);
   };
+  /** Sends a turn's ending in its fixed slots, numbering an empty one without a frame. */
+  const emitEnding = ({frames, seq}: {frames: ChatTurnEvent[]; seq: number}): void => {
+    for (const frame of endingSlots(frames)) {
+      if (frame) {
+        emit(frame, {id: seq});
+      } else {
+        sink.skipId?.(seq);
+      }
+    }
+  };
 
   let cursor = startedEvent?.seq ?? 0;
   const state: TurnFrameState = {isHoldingText, sentText: ""};
@@ -1427,13 +1438,12 @@ const streamTurn = async ({
         }
         // An aborted turn keeps the partial reply the interrupt saved on the history.
         if (payload.status === "aborted") {
-          for (const frame of await interruptedTurnFrames({
+          const ending = await interruptedTurnFrames({
             conversationId,
             sentText: state.sentText,
             turnTaskId,
-          })) {
-            emit(frame, {id: event.seq});
-          }
+          });
+          emitEnding({frames: ending, seq: event.seq});
           await tracker?.sendTurnEnd({id: event.seq});
           emit({done: true, historyId: historyIdText}, {id: event.seq});
           return;
@@ -1447,9 +1457,7 @@ const streamTurn = async ({
           sentText: state.sentText,
           turnTaskId,
         });
-        for (const frame of finished.frames) {
-          emit(frame, {id: event.seq});
-        }
+        emitEnding({frames: finished.frames, seq: event.seq});
         const {pendingAsk, title} = finished;
         await tracker?.sendTurnEnd({id: event.seq});
         emit(

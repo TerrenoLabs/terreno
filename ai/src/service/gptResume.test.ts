@@ -475,6 +475,45 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     }
   });
 
+  it("sends the ask to a client cut after the turn's ending replace, once the turn's deltas expired (D84)", async () => {
+    // The step's text sits beside the ask call, so the turn's ending replaces the streamed text
+    // and then sends the ask.
+    const model = createScriptedModel({
+      steps: [
+        [
+          ...textStep("Let me ask.").slice(0, 3),
+          ...toolCallStep({input: PLAN_ASK_INPUT, toolCallId: "call_plan", toolName: "ask_choice"}),
+        ],
+      ],
+    });
+    const harness = await openHarness({model});
+    const agent = await authAsUser(buildApp({asks: true, harness, model}), "notAdmin");
+    const first = await read(startPrompt(agent, "Set up"));
+    const historyId = historyIdOf(first.frames);
+    const replaceAt = first.frames.findIndex((frame) => frame.data.replace !== undefined);
+    expect(replaceAt).toBeGreaterThan(-1);
+    expect(hasKey(first.frames.slice(replaceAt + 1), "ask")).toBe(true);
+    const cursor = first.frames[replaceAt]?.id as string;
+    // The client slept past the delta TTL: the text it streamed is gone from the log.
+    const conversationId = (await GptHistory.findById(historyId))?.conversationId;
+    await registerHarnessEvent().deleteMany({
+      streamId: conversationId,
+      type: HARNESS_EVENT_TYPES.delta,
+    });
+
+    const resumed = await read(
+      agent.get(`/gpt/histories/${historyId}/stream`).set("Last-Event-ID", cursor)
+    );
+
+    expect(resumed.frames.filter((frame) => "ask" in frame.data)).toHaveLength(1);
+    expect(Object.keys(resumed.frames.at(-1)?.data ?? {})).toContain("done");
+    // Every frame after the cursor keeps the id the POST stream gave it.
+    const sentAfter = first.frames.slice(replaceAt + 1).filter((frame) => frame.id);
+    expect(resumed.frames.filter((frame) => frame.id).map((frame) => frame.id)).toEqual(
+      sentAfter.map((frame) => frame.id)
+    );
+  });
+
   it("resumes on a second app with Last-Event-ID and sends the rest of the reply exactly once", async () => {
     const hold = gate();
     hungGates.push(hold);
@@ -940,8 +979,9 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
       ["toolResult", `${base + 3}`],
       ["image", `${base + 3}.1`],
       ["toolResult", `${base + 4}`],
-      ["error", `${base + 5}`],
-      ["done", `${base + 5}.1`],
+      // The ending's empty text slot takes `${base + 5}` without a frame (D84).
+      ["error", `${base + 5}.1`],
+      ["done", `${base + 5}.2`],
     ]);
     // Cut after each frame: the resume sends exactly the frames after it, with the same ids.
     for (let index = 0; index < whole.length - 1; index++) {
@@ -976,8 +1016,8 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
 
       expect(rest.map((frame) => frame.id)).toEqual([
         `${base + 4}`,
-        `${base + 5}`,
         `${base + 5}.1`,
+        `${base + 5}.2`,
       ]);
     } finally {
       resetOpenApiValidatorConfig();

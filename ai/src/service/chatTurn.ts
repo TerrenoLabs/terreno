@@ -233,6 +233,11 @@ export interface ChatTurnSink {
   /** `id` becomes the frame's SSE `id:` line (the durable engine sends the event seq). */
   emit: (event: ChatTurnEvent, meta?: {id?: number}) => void;
   open: () => void;
+  /**
+   * Takes the next frame id of event `id` without writing a frame, for a slot of a turn's ending
+   * that holds none (`endingSlots`). Only a sink that numbers its frames needs it.
+   */
+  skipId?: (id: number) => void;
 }
 
 interface ChatAttachment {

@@ -461,7 +461,9 @@ describe("/gpt/prompt {view} frames (x-terreno-chat-view: 1)", () => {
     const joined = readLive(agent.get(`/gpt/histories/${historyId}/stream`).set(VIEW_HEADER));
     await waitUntil(() => viewsOf(joined.frames).length > 0 || false, "joined view");
     const firstView = viewsOf(joined.frames)[0] as {streaming?: {media?: unknown[]}};
-    expect(firstView.streaming?.media).toEqual([{file: REPORT, toolCallId: "call_export"}]);
+    expect(firstView.streaming?.media).toEqual([
+      {file: REPORT, toolCallId: "call_export", toolCallOccurrence: 1},
+    ]);
 
     release.resolve();
     const [a, b] = await Promise.all([live.result, joined.result]);
@@ -497,7 +499,7 @@ describe("/gpt/prompt {view} frames (x-terreno-chat-view: 1)", () => {
     const live = await reading.result;
     const historyId = reading.historyId;
     const finished = viewsOf(live.frames).at(-1) as {
-      downloads?: Array<{file: GptChatViewFile; toolCallId: string}>;
+      downloads?: Array<{file: GptChatViewFile; toolCallId: string; toolCallOccurrence: number}>;
     };
     expect(finished.downloads).toEqual([
       {
@@ -508,6 +510,7 @@ describe("/gpt/prompt {view} frames (x-terreno-chat-view: 1)", () => {
           url: csv,
         },
         toolCallId: "call_export",
+        toolCallOccurrence: 1,
       },
     ]);
     const id = finished.downloads?.[0]?.file.id;

@@ -169,9 +169,33 @@ describe("viewEventOfFrame", () => {
     ]) {
       view = reduceGptChatView(view, eventOf(frame));
     }
-    expect(view.streaming?.media).toEqual([{file: download, toolCallId: "call_a"}]);
+    expect(view.streaming?.media).toEqual([
+      {file: download, toolCallId: "call_a", toolCallOccurrence: 1},
+    ]);
     view = reduceGptChatView(view, {messages: [], type: "turnEnd"});
-    expect(view.downloads).toEqual([{file: download, toolCallId: "call_a"}]);
+    expect(view.downloads).toEqual([{file: download, toolCallId: "call_a", toolCallOccurrence: 1}]);
+  });
+
+  it("names which call with a reused id sent a download (D84)", () => {
+    let view = createGptChatView(HISTORY_ID);
+    const first = {filename: "a.csv", mimeType: "text/csv", url: "data:text/csv;base64,YQ=="};
+    const second = {filename: "b.csv", mimeType: "text/csv", url: "data:text/csv;base64,Yg=="};
+    for (const frame of [
+      {toolCall: {toolCallId: "call_a", toolName: "export"}},
+      {file: {...first, toolCallId: "call_a"}},
+      {toolResult: {result: {}, toolCallId: "call_a", toolName: "export"}},
+      // The provider reuses the id for a second call in the same turn.
+      {toolCall: {toolCallId: "call_a", toolName: "export"}},
+      {file: {...second, toolCallId: "call_a"}},
+      {toolResult: {result: {}, toolCallId: "call_a", toolName: "export"}},
+    ]) {
+      view = reduceGptChatView(view, eventOf(frame));
+    }
+    view = reduceGptChatView(view, {messages: [], type: "turnEnd"});
+    expect(view.downloads).toEqual([
+      {file: first, toolCallId: "call_a", toolCallOccurrence: 1},
+      {file: second, toolCallId: "call_a", toolCallOccurrence: 2},
+    ]);
   });
 
   it("files a medium a frame names no call for under the latest call", () => {
@@ -184,7 +208,9 @@ describe("viewEventOfFrame", () => {
     ]) {
       view = reduceGptChatView(view, eventOf(frame));
     }
-    expect(view.streaming?.media).toEqual([{file: download, toolCallId: "call_b"}]);
+    expect(view.streaming?.media).toEqual([
+      {file: download, toolCallId: "call_b", toolCallOccurrence: 1},
+    ]);
   });
 
   it("returns undefined for frames that do not change the view", () => {
@@ -297,7 +323,7 @@ describe("createViewTracker", () => {
 
     const {view} = frames.at(-1) ?? expect.unreachable("No view");
     expect(view.status).toBe("idle");
-    expect(view.downloads).toEqual([{file: download, toolCallId: "call_a"}]);
+    expect(view.downloads).toEqual([{file: download, toolCallId: "call_a", toolCallOccurrence: 1}]);
   });
 
   it("ends the turn idle with the reloaded transcript and the pending ask", async () => {

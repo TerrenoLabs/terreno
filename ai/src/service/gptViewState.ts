@@ -43,7 +43,11 @@ export interface GptChatViewFile {
 export type GptChatViewMedia = (
   | {image: {mimeType: string; url: string}}
   | {file: GptChatViewFile}
-) & {toolCallId?: string};
+) & {
+  toolCallId?: string;
+  /** Which of the turn's calls with `toolCallId` sent it, from 1 in call order (D84). */
+  toolCallOccurrence?: number;
+};
 
 /**
  * A file a tool of the finished turn sent that the transcript does not hold (a `data:` file, kept
@@ -52,6 +56,11 @@ export type GptChatViewMedia = (
 export interface GptChatViewDownload {
   file: GptChatViewFile;
   toolCallId: string;
+  /**
+   * Which of the turn's calls with `toolCallId` sent the file, from 1 in call order, so a turn
+   * whose provider reused a call id still names the one result the file belongs to (D84).
+   */
+  toolCallOccurrence: number;
 }
 
 export interface GptChatViewStreaming {
@@ -152,7 +161,13 @@ export const reduceGptChatView = (
       // A medium belongs to the call its frame names; a frame that names none (the legacy engine)
       // arrives after its call, so it belongs to the latest call shown.
       const toolCallId = event.media.toolCallId ?? streaming.toolCalls.at(-1)?.toolCallId;
-      const media = toolCallId ? {...event.media, toolCallId} : event.media;
+      // It belongs to the latest call with that id: calls are appended in order, so that call's
+      // occurrence is the count of the turn's calls with the id so far (from 1, as the client's
+      // `askOccurrenceAt` counts).
+      const toolCallOccurrence = toolCallId
+        ? Math.max(1, streaming.toolCalls.filter((call) => call.toolCallId === toolCallId).length)
+        : undefined;
+      const media = toolCallId ? {...event.media, toolCallId, toolCallOccurrence} : event.media;
       return {
         ...view,
         status: "busy",
@@ -197,7 +212,13 @@ const unprojectedDownloadsOf = (
 ): GptChatViewDownload[] =>
   (streaming?.media ?? []).flatMap((media): GptChatViewDownload[] =>
     "file" in media && media.toolCallId && isUnprojectedFile(media.file)
-      ? [{file: media.file, toolCallId: media.toolCallId}]
+      ? [
+          {
+            file: media.file,
+            toolCallId: media.toolCallId,
+            toolCallOccurrence: media.toolCallOccurrence ?? 1,
+          },
+        ]
       : []
   );
 
@@ -205,7 +226,11 @@ const unprojectedDownloadsOf = (
 const uniqueDownloads = (downloads: GptChatViewDownload[]): GptChatViewDownload[] => {
   const seen = new Set<string>();
   return downloads.filter((download) => {
-    const key = JSON.stringify([download.toolCallId, download.file.id ?? download.file.url]);
+    const key = JSON.stringify([
+      download.toolCallId,
+      download.toolCallOccurrence,
+      download.file.id ?? download.file.url,
+    ]);
     if (seen.has(key)) {
       return false;
     }

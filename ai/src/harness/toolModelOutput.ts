@@ -230,9 +230,7 @@ interface StoredToolMessage {
  * order and by turn (`pairToolParts`). A tool's `toModelOutput` replayed for an old result gets
  * that call's own input, never a later call's that reused its id.
  */
-export const inputsOfToolResults = (
-  history: ReadonlyArray<StoredToolMessage>
-): Map<object, unknown> => {
+const inputsOfToolResults = (history: ReadonlyArray<StoredToolMessage>): Map<object, unknown> => {
   const inputs = new Map<object, unknown>();
   for (const [result, call] of pairToolParts<object>(toolPartRefsOf(history))) {
     inputs.set(result, (call as {input?: unknown}).input);

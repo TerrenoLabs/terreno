@@ -72,6 +72,23 @@ const mediaFramesOf = (value: unknown): ChatTurnEvent[] => {
   return frames;
 };
 
+/**
+ * A media frame stamped with the call whose result sent it, so a view files it under that call
+ * rather than the latest one (parallel calls stream every call before their results).
+ */
+const withToolCallId = (frame: ChatTurnEvent, toolCallId: string): ChatTurnEvent => {
+  if (!toolCallId) {
+    return frame;
+  }
+  if ("image" in frame) {
+    return {image: {...frame.image, toolCallId}};
+  }
+  if ("file" in frame) {
+    return {file: {...frame.file, toolCallId}};
+  }
+  return frame;
+};
+
 /** The turn an event belongs to: its own `turnTaskId`, or that of the message it created. */
 export const turnTaskIdOfEvent = (payload: TurnEventPayload): string | undefined => {
   if (payload.turnTaskId) {
@@ -154,17 +171,13 @@ export const framesOfEvent = ({
     // A generated image or a returned file is sent before its result, as on the legacy engine.
     const generated = storedImageOf(recorded);
     const file = storedFileOf(recorded);
+    const toolCallId = payload.toolCallId ?? "";
+    const stamp = (frame: ChatTurnEvent): ChatTurnEvent => withToolCallId(frame, toolCallId);
     return [
-      ...(generated ? [{image: generated}] : []),
-      ...(file ? [{file}] : []),
-      {
-        toolResult: {
-          result,
-          toolCallId: payload.toolCallId ?? "",
-          toolName: payload.toolName ?? "",
-        },
-      },
-      ...(isOk ? mediaFramesOf(result) : []),
+      ...(generated ? [stamp({image: generated})] : []),
+      ...(file ? [stamp({file})] : []),
+      {toolResult: {result, toolCallId, toolName: payload.toolName ?? ""}},
+      ...(isOk ? mediaFramesOf(result).map(stamp) : []),
     ];
   }
   return [];
@@ -249,8 +262,8 @@ export const signFrames = async ({
       if (!("image" in frame) || frame.image.gcsKey === undefined) {
         return frame;
       }
-      const {gcsKey, mimeType, url} = frame.image;
-      return {image: {mimeType, url: await urlOf(gcsKey, url)}};
+      const {gcsKey, ...image} = frame.image;
+      return {image: {...image, url: await urlOf(gcsKey, image.url)}};
     })
   );
 };

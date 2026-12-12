@@ -158,6 +158,35 @@ describe("viewEventOfFrame", () => {
     expect(viewEventOfFrame({file: {url: "https://cdn.example.com/r.csv"}})).toBeUndefined();
   });
 
+  it("files a medium under the call whose result sent it, even when a later call streamed first", () => {
+    let view = createGptChatView(HISTORY_ID);
+    const download = {filename: "a.csv", mimeType: "text/csv", url: "data:text/csv;base64,YQ=="};
+    for (const frame of [
+      {toolCall: {toolCallId: "call_a", toolName: "export"}},
+      {toolCall: {toolCallId: "call_b", toolName: "export"}},
+      {file: {...download, toolCallId: "call_a"}},
+      {toolResult: {result: {}, toolCallId: "call_a", toolName: "export"}},
+    ]) {
+      view = reduceGptChatView(view, eventOf(frame));
+    }
+    expect(view.streaming?.media).toEqual([{file: download, toolCallId: "call_a"}]);
+    view = reduceGptChatView(view, {messages: [], type: "turnEnd"});
+    expect(view.downloads).toEqual([{file: download, toolCallId: "call_a"}]);
+  });
+
+  it("files a medium a frame names no call for under the latest call", () => {
+    let view = createGptChatView(HISTORY_ID);
+    const download = {filename: "a.csv", mimeType: "text/csv", url: "data:text/csv;base64,YQ=="};
+    for (const frame of [
+      {toolCall: {toolCallId: "call_a", toolName: "export"}},
+      {toolCall: {toolCallId: "call_b", toolName: "export"}},
+      {file: download},
+    ]) {
+      view = reduceGptChatView(view, eventOf(frame));
+    }
+    expect(view.streaming?.media).toEqual([{file: download, toolCallId: "call_b"}]);
+  });
+
   it("returns undefined for frames that do not change the view", () => {
     expect(viewEventOfFrame({done: true})).toBeUndefined();
     expect(viewEventOfFrame({})).toBeUndefined();

@@ -125,7 +125,8 @@ interface ChatTurnFileEvent {
    * `gcsKey` is set only inside the durable engine, like an image's; clients never receive it. A
    * file the durable engine kept in pieces carries `id`, the same on every replay, which a client
    * keys the frame by instead of its `url`; once its pieces expired, the frame stays in place with
-   * `expired: true` and an empty `url`.
+   * `expired: true` and an empty `url`. `toolCallId` names the durable engine's tool call whose
+   * result sent the file, so parallel calls keep their own files.
    */
   file: {
     expired?: boolean;
@@ -133,6 +134,7 @@ interface ChatTurnFileEvent {
     gcsKey?: string;
     id?: string;
     mimeType: string;
+    toolCallId?: string;
     url: string;
   };
 }
@@ -140,9 +142,10 @@ interface ChatTurnFileEvent {
 interface ChatTurnImageEvent {
   /**
    * `gcsKey` is set only inside the durable engine, on an image whose `url` must be signed before
-   * it is sent (`signFrames`); a frame a client receives never carries it.
+   * it is sent (`signFrames`); a frame a client receives never carries it. `toolCallId` names the
+   * durable engine's tool call whose result sent the image.
    */
-  image: {gcsKey?: string; mimeType: string; url: string};
+  image: {gcsKey?: string; mimeType: string; toolCallId?: string; url: string};
 }
 
 interface ChatTurnBlocksEvent {

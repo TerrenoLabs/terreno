@@ -37,7 +37,8 @@ export interface GptChatViewFile {
 
 /**
  * An `{image}` or `{file}` frame of the reply in flight, as the stream sent it, with the call of
- * the tool that sent it (the turn's latest tool call when it arrived).
+ * the tool that sent it: the call the frame names, or the turn's latest tool call when it arrived
+ * for a frame that names none.
  */
 export type GptChatViewMedia = (
   | {image: {mimeType: string; url: string}}
@@ -148,8 +149,9 @@ export const reduceGptChatView = (
       };
     }
     case "media": {
-      // A tool's media arrives after its call: it belongs to the latest call shown.
-      const toolCallId = streaming.toolCalls.at(-1)?.toolCallId;
+      // A medium belongs to the call its frame names; a frame that names none (the legacy engine)
+      // arrives after its call, so it belongs to the latest call shown.
+      const toolCallId = event.media.toolCallId ?? streaming.toolCalls.at(-1)?.toolCallId;
       const media = toolCallId ? {...event.media, toolCallId} : event.media;
       return {
         ...view,
@@ -211,6 +213,10 @@ const downloadsOfFrames = (frames: ReadonlyArray<object>): GptChatViewDownload[]
   return unprojectedDownloadsOf(view.streaming);
 };
 
+/** The call a media frame names as the one whose result sent it, when it names one. */
+const toolCallOf = (media: {toolCallId?: unknown}): {toolCallId?: string} =>
+  typeof media.toolCallId === "string" && media.toolCallId ? {toolCallId: media.toolCallId} : {};
+
 /** Maps a stream frame onto the view event it implies, when it changes the view. */
 export const viewEventOfFrame = (frame: Record<string, unknown>): GptChatViewEvent | undefined => {
   if (typeof frame.text === "string") {
@@ -228,12 +234,24 @@ export const viewEventOfFrame = (frame: Record<string, unknown>): GptChatViewEve
       type: "toolCall",
     };
   }
-  const image = frame.image as {mimeType?: unknown; url?: unknown} | undefined;
+  const image = frame.image as
+    | {mimeType?: unknown; toolCallId?: unknown; url?: unknown}
+    | undefined;
   if (image && typeof image.url === "string" && typeof image.mimeType === "string") {
-    return {media: {image: {mimeType: image.mimeType, url: image.url}}, type: "media"};
+    return {
+      media: {image: {mimeType: image.mimeType, url: image.url}, ...toolCallOf(image)},
+      type: "media",
+    };
   }
   const file = frame.file as
-    | {expired?: unknown; filename?: unknown; id?: unknown; mimeType?: unknown; url?: unknown}
+    | {
+        expired?: unknown;
+        filename?: unknown;
+        id?: unknown;
+        mimeType?: unknown;
+        toolCallId?: unknown;
+        url?: unknown;
+      }
     | undefined;
   if (
     file &&
@@ -250,6 +268,7 @@ export const viewEventOfFrame = (frame: Record<string, unknown>): GptChatViewEve
           mimeType: file.mimeType,
           url: file.url,
         },
+        ...toolCallOf(file),
       },
       type: "media",
     };

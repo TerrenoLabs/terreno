@@ -112,8 +112,22 @@ describe("framesOfEvent", () => {
       "file",
     ]);
     expect(finished[0]).toEqual({
-      image: {gcsKey: "generated/d.png", mimeType: "image/png", url: "gs://d.png"},
+      image: {
+        gcsKey: "generated/d.png",
+        mimeType: "image/png",
+        toolCallId: "call_1",
+        url: "gs://d.png",
+      },
     });
+    // Every media frame names the call whose result sent it, so parallel calls keep their own.
+    expect(
+      finished.flatMap((frame) => {
+        const media =
+          (frame as {file?: {toolCallId?: string}; image?: {toolCallId?: string}}).image ??
+          (frame as {file?: {toolCallId?: string}}).file;
+        return media ? [media.toolCallId] : [];
+      })
+    ).toEqual(["call_1", "call_1", "call_1", "call_1"]);
     const result = (finished[2] as {toolResult: {result: Record<string, unknown>}}).toolResult
       .result;
     expect(result).not.toHaveProperty("storedFile");
@@ -230,7 +244,14 @@ describe("signFrames", () => {
       fileStorageService: signingStorage(),
       frames: [
         {image: {gcsKey: "uploads/mine.png", mimeType: "image/png", url: "gs://mine.png"}},
-        {image: {gcsKey: "uploads/theirs.png", mimeType: "image/png", url: "gs://theirs.png"}},
+        {
+          image: {
+            gcsKey: "uploads/theirs.png",
+            mimeType: "image/png",
+            toolCallId: "call_2",
+            url: "gs://theirs.png",
+          },
+        },
         {
           file: {
             filename: "mine.png",
@@ -246,7 +267,7 @@ describe("signFrames", () => {
 
     expect(frames).toEqual([
       {image: {mimeType: "image/png", url: "https://signed.test/uploads/mine.png"}},
-      {image: {mimeType: "image/png", url: "gs://theirs.png"}},
+      {image: {mimeType: "image/png", toolCallId: "call_2", url: "gs://theirs.png"}},
       {
         file: {
           filename: "mine.png",

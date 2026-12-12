@@ -5,6 +5,7 @@ import type express from "express";
 import type supertest from "supertest";
 
 import {defineAgent, Harness, InProcessRunner} from "../harness/harness";
+import {registerHarnessAttachmentPiece} from "../harness/models/harnessAttachmentPiece";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessTask} from "../harness/models/harnessTask";
@@ -34,6 +35,7 @@ import {
 import type {GptRouteOptions} from "../types";
 import {AIService} from "./aiService";
 import {projectGptHistory} from "./gptProjection";
+import type {GptChatViewFile} from "./gptViewState";
 
 setDefaultTimeout(30_000);
 
@@ -459,7 +461,7 @@ describe("/gpt/prompt {view} frames (x-terreno-chat-view: 1)", () => {
     const joined = readLive(agent.get(`/gpt/histories/${historyId}/stream`).set(VIEW_HEADER));
     await waitUntil(() => viewsOf(joined.frames).length > 0 || false, "joined view");
     const firstView = viewsOf(joined.frames)[0] as {streaming?: {media?: unknown[]}};
-    expect(firstView.streaming?.media).toEqual([{file: REPORT}]);
+    expect(firstView.streaming?.media).toEqual([{file: REPORT, toolCallId: "call_export"}]);
 
     release.resolve();
     const [a, b] = await Promise.all([live.result, joined.result]);
@@ -469,6 +471,64 @@ describe("/gpt/prompt {view} frames (x-terreno-chat-view: 1)", () => {
       expect(contents).toContainEqual({...REPORT, type: "file"});
     }
     expect(viewsOf(a.frames).at(-1)).toEqual(viewsOf(b.frames).at(-1));
+  });
+
+  it("keeps a tool's kept download, its id and its expiry, in the finished view and in a later join", async () => {
+    const csv = `data:text/csv;base64,${Buffer.from("a,b\n1,2\n").toString("base64")}`;
+    const model = createScriptedModel({
+      steps: [
+        toolCallStep({input: {}, toolCallId: "call_export", toolName: "exportReport"}),
+        textStep("Here is the export."),
+      ],
+    });
+    const exportReport = tool({
+      description: "Export the report",
+      execute: async () => ({fileData: csv, filename: "report.csv", mimeType: "text/csv"}),
+      inputSchema: z.object({}),
+    } as never);
+    const agent = await authAsUser(
+      buildApp(await openHarness(model), model, {tools: {exportReport}}),
+      "notAdmin"
+    );
+
+    const reading = readLive(
+      agent.post("/gpt/prompt").set(VIEW_HEADER).send({prompt: FIRST_PROMPT})
+    );
+    const live = await reading.result;
+    const historyId = reading.historyId;
+    const finished = viewsOf(live.frames).at(-1) as {
+      downloads?: Array<{file: GptChatViewFile; toolCallId: string}>;
+    };
+    expect(finished.downloads).toEqual([
+      {
+        file: {
+          filename: "report.csv",
+          id: expect.stringMatching(/^kept-[0-9a-f]{24}$/),
+          mimeType: "text/csv",
+          url: csv,
+        },
+        toolCallId: "call_export",
+      },
+    ]);
+    const id = finished.downloads?.[0]?.file.id;
+
+    const joined = await readFrames(
+      agent.get(`/gpt/histories/${historyId}/stream`).set(VIEW_HEADER)
+    );
+    expect(viewsOf(joined.frames).at(-1)).toMatchObject({downloads: finished.downloads});
+
+    await registerHarnessAttachmentPiece().deleteMany({});
+    const expired = await readFrames(
+      agent.get(`/gpt/histories/${historyId}/stream`).set(VIEW_HEADER)
+    );
+    expect(viewsOf(expired.frames).at(-1)).toMatchObject({
+      downloads: [
+        {
+          file: {expired: true, filename: "report.csv", id, mimeType: "text/csv", url: ""},
+          toolCallId: "call_export",
+        },
+      ],
+    });
   });
 
   it("without the header the frame types equal the legacy engine's", async () => {

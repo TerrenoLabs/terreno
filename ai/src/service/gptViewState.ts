@@ -22,10 +22,36 @@ export interface GptChatViewToolCall {
   toolName: string;
 }
 
-/** An `{image}` or `{file}` frame of the reply in flight, as the stream sent it. */
-export type GptChatViewMedia =
+/**
+ * A `{file}` frame's file as the stream sent it. A file kept in pieces carries the `id` a client
+ * keys it by, the same on every replay, and once its pieces expired `expired: true` and an empty
+ * `url` (D78).
+ */
+export interface GptChatViewFile {
+  expired?: boolean;
+  filename: string;
+  id?: string;
+  mimeType: string;
+  url: string;
+}
+
+/**
+ * An `{image}` or `{file}` frame of the reply in flight, as the stream sent it, with the call of
+ * the tool that sent it (the turn's latest tool call when it arrived).
+ */
+export type GptChatViewMedia = (
   | {image: {mimeType: string; url: string}}
-  | {file: {filename: string; mimeType: string; url: string}};
+  | {file: GptChatViewFile}
+) & {toolCallId?: string};
+
+/**
+ * A file a tool of the finished turn sent that the transcript does not hold (a `data:` file, kept
+ * in pieces, which the history never stores), kept on the idle view beside the call that sent it.
+ */
+export interface GptChatViewDownload {
+  file: GptChatViewFile;
+  toolCallId: string;
+}
 
 export interface GptChatViewStreaming {
   /** Images and files the turn's tools sent so far, so a client that joins late shows them. */
@@ -36,6 +62,11 @@ export interface GptChatViewStreaming {
 
 /** The whole chat a client renders: the projected transcript plus the reply in flight. */
 export interface GptChatViewState {
+  /**
+   * On the idle view a turn ends with: the files its tools sent that `messages` cannot show, by
+   * the tool call that sent each, so a client that joins or reloads after the turn keeps them.
+   */
+  downloads?: GptChatViewDownload[];
   historyId: string;
   messages: GptHistoryPrompt[];
   pendingAsk?: GptViewPendingAsk;
@@ -50,7 +81,7 @@ export type GptChatViewEvent =
   | {args?: unknown; toolCallId: string; toolName: string; type: "toolCall"}
   | {result: unknown; toolCallId: string; toolName?: string; type: "toolResult"}
   | {media: GptChatViewMedia; type: "media"}
-  | {messages: GptHistoryPrompt[]; type: "turnEnd"}
+  | {downloads?: GptChatViewDownload[]; messages: GptHistoryPrompt[]; type: "turnEnd"}
   | {messages: GptHistoryPrompt[]; type: "messages"}
   | {queued: number; type: "queued"}
   | {pendingAsk: GptViewPendingAsk | undefined; type: "pendingAsk"}
@@ -116,19 +147,29 @@ export const reduceGptChatView = (
         },
       };
     }
-    case "media":
+    case "media": {
+      // A tool's media arrives after its call: it belongs to the latest call shown.
+      const toolCallId = streaming.toolCalls.at(-1)?.toolCallId;
+      const media = toolCallId ? {...event.media, toolCallId} : event.media;
       return {
         ...view,
         status: "busy",
-        streaming: {...streaming, media: [...(streaming.media ?? []), event.media]},
+        streaming: {...streaming, media: [...(streaming.media ?? []), media]},
       };
+    }
     case "busy":
       return {...view, status: "busy"};
     case "messages":
       return {...view, messages: event.messages};
     case "turnEnd": {
-      const {streaming: _streaming, ...rest} = view;
-      return {...rest, messages: event.messages, status: "idle"};
+      const {downloads: _downloads, streaming: _streaming, ...rest} = view;
+      const downloads = event.downloads ?? unprojectedDownloadsOf(view.streaming);
+      return {
+        ...rest,
+        ...(downloads.length > 0 ? {downloads} : {}),
+        messages: event.messages,
+        status: "idle",
+      };
     }
     case "queued":
       return {...view, queued: event.queued};
@@ -139,6 +180,35 @@ export const reduceGptChatView = (
     default:
       return view;
   }
+};
+
+/**
+ * Whether the transcript can show `file`: a stored key or a link is projected onto the history,
+ * while a `data:` file (kept in pieces) or an expired one exists only in the turn's stream.
+ */
+const isUnprojectedFile = (file: GptChatViewFile): boolean =>
+  file.expired === true || file.url.startsWith("data:");
+
+/** The files of a reply in flight that the transcript will not hold, by the call that sent each. */
+const unprojectedDownloadsOf = (
+  streaming: GptChatViewStreaming | undefined
+): GptChatViewDownload[] =>
+  (streaming?.media ?? []).flatMap((media): GptChatViewDownload[] =>
+    "file" in media && media.toolCallId && isUnprojectedFile(media.file)
+      ? [{file: media.file, toolCallId: media.toolCallId}]
+      : []
+  );
+
+/** The downloads the frames of a finished turn carry, for a view that joins after it ended. */
+export const downloadsOfFrames = (frames: ReadonlyArray<object>): GptChatViewDownload[] => {
+  let view = reduceGptChatView(createGptChatView(""), {type: "busy"});
+  for (const frame of frames) {
+    const event = viewEventOfFrame(frame as Record<string, unknown>);
+    if (event?.type === "toolCall" || event?.type === "media") {
+      view = reduceGptChatView(view, event);
+    }
+  }
+  return unprojectedDownloadsOf(view.streaming);
 };
 
 /** Maps a stream frame onto the view event it implies, when it changes the view. */
@@ -162,7 +232,9 @@ export const viewEventOfFrame = (frame: Record<string, unknown>): GptChatViewEve
   if (image && typeof image.url === "string" && typeof image.mimeType === "string") {
     return {media: {image: {mimeType: image.mimeType, url: image.url}}, type: "media"};
   }
-  const file = frame.file as {filename?: unknown; mimeType?: unknown; url?: unknown} | undefined;
+  const file = frame.file as
+    | {expired?: unknown; filename?: unknown; id?: unknown; mimeType?: unknown; url?: unknown}
+    | undefined;
   if (
     file &&
     typeof file.url === "string" &&
@@ -170,7 +242,15 @@ export const viewEventOfFrame = (frame: Record<string, unknown>): GptChatViewEve
     typeof file.filename === "string"
   ) {
     return {
-      media: {file: {filename: file.filename, mimeType: file.mimeType, url: file.url}},
+      media: {
+        file: {
+          ...(file.expired === true ? {expired: true} : {}),
+          filename: file.filename,
+          ...(typeof file.id === "string" ? {id: file.id} : {}),
+          mimeType: file.mimeType,
+          url: file.url,
+        },
+      },
       type: "media",
     };
   }
@@ -238,6 +318,11 @@ export interface ViewTracker {
    * replayed older turn cannot show an ask the user already answered (D46).
    */
   sendTurnEnd: (params?: {id?: number}) => Promise<void>;
+  /**
+   * Keeps the downloads of a finished turn's replayed frames for the idle view it ends with, for
+   * a client that joins after the turn ended (no reply in flight to fold them from).
+   */
+  recordDownloads: (frames: ReadonlyArray<object>) => void;
   /** Seeds the reply in flight from text already streamed. */
   seedStreaming: (text: string) => void;
 }
@@ -260,6 +345,7 @@ export const createViewTracker = ({
   write: (frame: {view: GptChatViewState}, meta?: {id?: number}) => void;
 }): ViewTracker => {
   let view = createGptChatView(String(historyId));
+  let recorded: GptChatViewDownload[] | undefined;
   const refresh = async (): Promise<void> => {
     const [{messages, pendingAsk}, queued] = await Promise.all([
       loadViewMessages({fileStorageService, historyId}),
@@ -281,6 +367,9 @@ export const createViewTracker = ({
     markBusy: () => {
       view = reduceGptChatView(view, {type: "busy"});
     },
+    recordDownloads: (frames) => {
+      recorded = downloadsOfFrames(frames);
+    },
     seedStreaming: (text) => {
       view = reduceGptChatView(view, {text, type: "replaceText"});
     },
@@ -290,7 +379,11 @@ export const createViewTracker = ({
     },
     sendTurnEnd: async ({id} = {}) => {
       await refresh();
-      view = reduceGptChatView(view, {messages: view.messages, type: "turnEnd"});
+      view = reduceGptChatView(view, {
+        ...(view.streaming || !recorded ? {} : {downloads: recorded}),
+        messages: view.messages,
+        type: "turnEnd",
+      });
       write({view}, id === undefined ? undefined : {id});
     },
   };

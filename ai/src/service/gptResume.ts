@@ -488,6 +488,16 @@ export const streamHarnessResume = async ({
         if (!finished) {
           tracker.markBusy();
           await foldIntoView({frames: known.frames, tracker});
+        } else {
+          // The finished view keeps the files its tools sent that the transcript cannot hold.
+          tracker.recordDownloads(
+            await signFrames({
+              conversationId,
+              fileStorageService: options.fileStorageService,
+              frames: known.frames.map(({frame}) => frame),
+              ownerId,
+            })
+          );
         }
         await tracker.send();
       } else if (isHoldingText && offset > 0) {

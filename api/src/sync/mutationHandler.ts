@@ -487,20 +487,53 @@ export const docMatchesMutationData = (
   });
 };
 
-/** Mongo codes that are a verdict on the write itself: a duplicate key, a schema validator. */
-const DETERMINISTIC_MONGO_CODES: ReadonlySet<number> = new Set([11000, 121]);
+/**
+ * Mongo server codes for a failure of the database rather than of the write: a write conflict,
+ * an operation timeout, a primary stepping down or shutting down, or a node that is not (or no
+ * longer) primary.
+ */
+const TRANSIENT_MONGO_CODES: ReadonlySet<number> = new Set([
+  50, // MaxTimeMSExpired
+  91, // ShutdownInProgress
+  112, // WriteConflict
+  189, // PrimarySteppedDown
+  262, // ExceededTimeLimit
+  10107, // NotWritablePrimary
+  11600, // InterruptedAtShutdown
+  11602, // InterruptedDueToReplStateChange
+  13435, // NotPrimaryNoSecondaryOk
+  13436, // NotPrimaryOrSecondary
+]);
+
+/** Driver errors raised before a server could judge the write: no connection, no primary. */
+const TRANSIENT_MONGO_ERRORS: ReadonlyArray<new (...args: never[]) => Error> = [
+  mongoose.mongo.MongoNetworkError,
+  mongoose.mongo.MongoServerSelectionError,
+  mongoose.mongo.MongoNotConnectedError,
+];
 
 /**
- * Whether a write failed on the database rather than on the mutation: a driver error (a write
- * conflict, a step-down, a network error) that the executor wrapped in its 400 write error. Such
- * a failure re-runs on replay, like any `error`, instead of being recorded as a verdict.
+ * Whether a write failed on the database rather than on the mutation: a transient driver error
+ * (labeled retryable by the driver, a network or server selection failure, or a known transient
+ * server code) that the executor wrapped in its 400 write error. Such a failure re-runs on replay,
+ * like any `error`. Every other Mongo error (a duplicate key, a validator, an immutable field, a
+ * document too large) is the server's verdict on the write and is recorded once.
  */
 const isDatabaseFailure = (cause: unknown): boolean => {
   if (!(cause instanceof mongoose.mongo.MongoError)) {
     return false;
   }
+  if (
+    cause.hasErrorLabel(mongoose.mongo.MongoErrorLabel.TransientTransactionError) ||
+    cause.hasErrorLabel(mongoose.mongo.MongoErrorLabel.RetryableWriteError)
+  ) {
+    return true;
+  }
+  if (TRANSIENT_MONGO_ERRORS.some((kind) => cause instanceof kind)) {
+    return true;
+  }
   const {code} = cause as {code?: unknown};
-  return typeof code !== "number" || !DETERMINISTIC_MONGO_CODES.has(code);
+  return typeof code === "number" && TRANSIENT_MONGO_CODES.has(code);
 };
 
 const nackCodeForError = (error: unknown): SyncNackCode => {

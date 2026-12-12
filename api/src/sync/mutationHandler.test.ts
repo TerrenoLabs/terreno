@@ -1315,6 +1315,104 @@ describe("applySyncMutation", () => {
       }
     });
 
+    /** Run one create whose write throws `thrown`, and return its nack and ledger row. */
+    const createWriteFailing = async (thrown: Error, mutationId: string) => {
+      registerMutStuff();
+      const create = spyOn(MutStuffModel, "create").mockImplementation((() => {
+        throw thrown;
+      }) as never);
+      try {
+        const nack = expectNack(
+          await applySyncMutation({
+            mutation: {
+              collection: "mutStuff",
+              data: {name: "failing write", ownerId: owner.id},
+              mutationId,
+              operation: "create",
+            },
+            user: owner,
+          })
+        );
+        return {nack, row: await SyncMutation.findOne({mutationId})};
+      } finally {
+        create.mockRestore();
+      }
+    };
+
+    it("nacks every transient database failure as a retryable error and keeps no ledger row", async () => {
+      const transient: Array<[string, Error]> = [
+        [
+          "labeled",
+          new mongoose.mongo.MongoServerError({
+            code: 251,
+            codeName: "NoSuchTransaction",
+            errmsg: "transaction aborted",
+            errorLabels: ["TransientTransactionError"],
+          } as never),
+        ],
+        [
+          "retryable-write",
+          new mongoose.mongo.MongoServerError({
+            code: 9001,
+            errmsg: "socket exception",
+            errorLabels: ["RetryableWriteError"],
+          } as never),
+        ],
+        ["network", new mongoose.mongo.MongoNetworkError("connection reset")],
+        ["selection", new mongoose.mongo.MongoServerSelectionError("no primary", {} as never)],
+        [
+          "not-primary",
+          new mongoose.mongo.MongoServerError({
+            code: 10107,
+            codeName: "NotWritablePrimary",
+            errmsg: "not primary",
+          }),
+        ],
+        [
+          "max-time",
+          new mongoose.mongo.MongoServerError({
+            code: 50,
+            codeName: "MaxTimeMSExpired",
+            errmsg: "operation exceeded time limit",
+          }),
+        ],
+      ];
+      for (const [name, thrown] of transient) {
+        const {nack, row} = await createWriteFailing(thrown, `m-transient-${name}`);
+        expect({code: nack.code, name, row}).toEqual({code: "error", name, row: null});
+      }
+    });
+
+    it("records a permanent database verdict on the write once, as a validation nack", async () => {
+      const permanent: Array<[string, Error]> = [
+        [
+          "immutable",
+          new mongoose.mongo.MongoServerError({
+            code: 66,
+            codeName: "ImmutableField",
+            errmsg: "field is immutable",
+          }),
+        ],
+        [
+          "too-large",
+          new mongoose.mongo.MongoServerError({
+            code: 10334,
+            codeName: "BSONObjectTooLarge",
+            errmsg: "object too large",
+          }),
+        ],
+        ["unlabeled", new mongoose.mongo.MongoServerError({errmsg: "no code at all"})],
+      ];
+      for (const [name, thrown] of permanent) {
+        const {nack, row} = await createWriteFailing(thrown, `m-permanent-${name}`);
+        expect({code: nack.code, isRecorded: row !== null, name}).toEqual({
+          code: "validation",
+          isRecorded: true,
+          name,
+        });
+      }
+    });
+
     it("names an unexpected failure's log ref in its nack, so a report can find the log line", async () => {
       registerMutStuff({
         options: {

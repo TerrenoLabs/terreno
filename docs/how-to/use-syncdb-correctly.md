@@ -46,7 +46,7 @@ If a screen needs to know the outcome (close a modal only once the create landed
 
 ### A 403 from a write halts the whole outbox
 
-The server maps 403/405 to an `unauthorized` nack and 400/404/422 to `validation`. They behave very differently:
+The server maps 403/405 to an `unauthorized` nack and 400/404/422 to `validation`. A transient database failure under a write (a write conflict, a step-down, a network or server selection error, or a driver error labeled retryable) is an `error` nack and re-runs on replay; any other Mongo error, such as a duplicate key or an immutable field, is recorded once as `validation`. They behave very differently:
 
 | Nack | Client behavior |
 | --- | --- |

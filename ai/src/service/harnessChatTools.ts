@@ -472,15 +472,16 @@ const generateImageHarnessTool = async ({
   }
   const conversation = await registerHarnessConversation()
     .findById(scope.conversationId)
-    .select({requiresApiKey: 1})
+    .select({ownership: 1, requiresApiKey: 1})
     .lean();
   // The key requirement is the turn's own, taken when its request was accepted; without a turn,
-  // the chat's default.
+  // the owning task's turn (a subagent's conversation), else the chat's default.
   const requirementOf = async (turnTaskId: string | undefined): Promise<boolean> =>
     (
       await turnKeyBinding({
         conversation: {
           _id: new mongoose.Types.ObjectId(scope.conversationId),
+          ...(conversation?.ownership ? {ownership: conversation.ownership} : {}),
           requiresApiKey: conversation?.requiresApiKey,
         },
         models: {task: registerHarnessTask()},

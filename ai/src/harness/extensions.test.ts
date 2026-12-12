@@ -383,6 +383,71 @@ describe("Extensions, hooks, wraps, and memos", () => {
       expect(seen).toEqual([{id: true, since: true}]);
     });
 
+    it("hands a hook class-instance arguments as their JSON form", async () => {
+      const handed: unknown[] = [];
+      const reader = defineExtension({
+        hooks: [
+          hook("beforeTool", (call) => {
+            handed.push(call.args);
+            return undefined;
+          }),
+        ],
+        name: "reader",
+      });
+      await runTurn({
+        agent: agentWith({extensions: [reader], tools: [recordTool() as never]}),
+        extensions: [reader],
+        steps: [recordCall, {text: "done"}],
+      });
+      expect(handed).toEqual([{id: RECORD_ID, since: "2026-01-02T00:00:00.000Z"}]);
+    });
+
+    it("refuses an in-place edit of a lossy copy of class-instance arguments", async () => {
+      const seen: unknown[] = [];
+      const editor = defineExtension({
+        hooks: [
+          hook("beforeTool", (call) => {
+            (call.args as {note?: string}).note = "edited";
+            return undefined;
+          }),
+        ],
+        name: "editor",
+      });
+      const {messages} = await runTurn({
+        agent: agentWith({extensions: [editor], tools: [recordTool(seen) as never]}),
+        extensions: [editor],
+        steps: [recordCall, {text: "done"}],
+      });
+      expect(seen).toEqual([]);
+      expect(toolResultOf(messages)).toEqual({
+        output:
+          'A beforeTool hook changed the arguments of "record", which cannot be copied faithfully, so the change was refused',
+        status: "error",
+      });
+    });
+
+    it("refuses returned arguments that cannot be copied faithfully", async () => {
+      const execute = mock(async () => ({chart: "should not run"}));
+      const rewriter = defineExtension({
+        hooks: [hook("beforeTool", () => ({args: {patientId: new Types.ObjectId()}}))],
+        name: "rewriter",
+      });
+      const {messages} = await runTurn({
+        agent: agentWith({
+          extensions: [rewriter],
+          tools: [defineTool({...lookupTool, execute})],
+        }),
+        extensions: [rewriter],
+        steps: [lookupCall, {text: "done"}],
+      });
+      expect(execute).not.toHaveBeenCalled();
+      expect(toolResultOf(messages)).toEqual({
+        output:
+          'A beforeTool hook changed the arguments of "lookup", which cannot be copied faithfully, so the change was refused',
+        status: "error",
+      });
+    });
+
     it("blocks a call: the tool never runs and the model gets the reason as an error result (AC6)", async () => {
       const execute = mock(async () => ({chart: "should not run"}));
       const guarded = defineTool({...lookupTool, execute});

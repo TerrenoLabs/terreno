@@ -349,17 +349,18 @@ export const toolArgsCopy = <T>(args: T): T => {
 };
 
 /**
- * A hook's copy of a call's arguments: `toolArgsCopy`, or a plain structured clone when the
- * arguments hold class instances (a Mongo `ObjectId`, a Luxon `DateTime`) no clone keeps. A hook
- * decides nothing on its copy's kinds: `runBeforeTool` compares what a hook leaves with the copy it
- * was handed, so an untouched call keeps its original arguments, and `afterTool` hashes nothing.
+ * A hook's copy of a call's arguments: `toolArgsCopy`, or, when the arguments hold class
+ * instances no clone keeps (a Mongo `ObjectId`, a Luxon `DateTime`), their JSON form (each value's
+ * own `toJSON`, so an id reads as its hex string and a time as its ISO text, not a byte map).
+ * Such a copy is marked lossy: a hook may read it (an approval shows it), but a change to it can
+ * never become the arguments a tool runs on, since it does not hold the original values.
  */
-const hookArgsCopy = <T>(args: T): T => {
+const hookArgsCopy = <T>(args: T): {copy: T; isLossy: boolean} => {
   try {
-    return toolArgsCopy(args);
+    return {copy: toolArgsCopy(args), isLossy: false};
   } catch (error: unknown) {
     if (error instanceof LossyToolArgsCopyError) {
-      return structuredClone(args);
+      return {copy: JSON.parse(JSON.stringify(args) ?? "null") as T, isLossy: true};
     }
     throw error;
   }
@@ -493,18 +494,22 @@ export const runBeforeTool = async ({
   const refused = (): BeforeToolOutcome => ({
     blocked: `A beforeTool hook changed the arguments of "${call.toolName}" after its approval, which does not cover them`,
   });
+  const refusedLossy = (): BeforeToolOutcome => ({
+    blocked: `A beforeTool hook changed the arguments of "${call.toolName}", which cannot be copied faithfully, so the change was refused`,
+  });
   for (const {extension, run} of hooksOf(extensions, HARNESS_HOOK_KINDS.beforeTool)) {
     const seenHash = hashToolInput(args);
     let didAsk = false;
     const approval = approvalFor(extension);
     let decision: HarnessBeforeToolResult;
     let handed: unknown;
+    let isLossy = false;
     // The copy's own hash, taken before the hook may edit it in place: a plain clone of class
     // instances hashes apart from the original, so only a change to the copy is a rewrite.
     let handedHash: string;
     try {
       // The hook's own copy: an edit it makes in place is seen below and never reaches the tool.
-      handed = hookArgsCopy(args);
+      ({copy: handed, isLossy} = hookArgsCopy(args));
       handedHash = hashToolInput(handed);
       decision = await run(
         {...call, args: handed},
@@ -537,10 +542,22 @@ export const runBeforeTool = async ({
       // The hook's own approval was for the arguments it was handed.
       return refused();
     }
+    if (isChanged && isLossy) {
+      // The hook edited a JSON form of class-instance arguments: adopting it would run the tool on
+      // values it never held (an id as a string, a time without its zone).
+      return refusedLossy();
+    }
     if (isChanged) {
       // An edit in place is a rewrite like a returned `{args}`. Copied, so a hook that keeps the
-      // object cannot change it after this check.
-      args = toolArgsCopy(effective);
+      // object cannot change it after this check; a rewrite no copy keeps faithfully is refused.
+      try {
+        args = toolArgsCopy(effective);
+      } catch (error: unknown) {
+        if (error instanceof LossyToolArgsCopyError) {
+          return refusedLossy();
+        }
+        throw error;
+      }
     }
     if (didAsk || gatesTool(extension)) {
       boundHash ??= seenHash;
@@ -572,7 +589,7 @@ export const runAfterTool = async ({
     let next: unknown;
     try {
       // The hook's own copy; nothing here is hashed or decided on its kinds.
-      next = await run({...call, args: hookArgsCopy(call.args)}, current, api);
+      next = await run({...call, args: hookArgsCopy(call.args).copy}, current, api);
     } catch (error: unknown) {
       throw new HarnessExtensionError(extension, "afterTool hook", error);
     }

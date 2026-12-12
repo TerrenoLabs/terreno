@@ -1,4 +1,4 @@
-import {APIError} from "@terreno/api";
+import {APIError, isAPIError} from "@terreno/api";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
 import {publicDetail} from "../service/safeLog";
@@ -982,7 +982,14 @@ export class HarnessConversationHandle {
       });
       // The turn may have ended meanwhile; start the backlog if nothing runs it.
       await startNextQueuedTurn({context: this.context, conversationId: conversation._id});
-      const recorded = await this.findSubmission(requestId);
+      const recorded = await this.findSubmission(requestId).catch((error: unknown) => {
+        // A chat closed by a delete after the queue write committed dropped the entry it
+        // accepted: the request was queued, and its waiter finds it gone (D84).
+        if (isAPIError(error) && error.code === HARNESS_ERRORS.notFound.code) {
+          return this.result(HARNESS_SUBMIT_DISPOSITIONS.queued, requestId);
+        }
+        throw error;
+      });
       if (recorded) {
         return recorded.disposition === HARNESS_SUBMIT_DISPOSITIONS.queued && queuedBehind
           ? {...recorded, queuedBehind}

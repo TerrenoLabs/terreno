@@ -71,6 +71,7 @@ import {
   interruptedTurnFrames,
   submitOrQueue,
 } from "./harnessChatControl";
+import {closeForDelete} from "./historyDeletes";
 import {INTERRUPTED_TOOL_RESULT} from "./turnInterrupts";
 
 setDefaultTimeout(30_000);
@@ -1931,6 +1932,51 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
         error: "The prompt was dropped before it started",
         refused: false,
       });
+    });
+
+    it("says a prompt was dropped when its chat closes between its queue write and its read-back (D84)", async () => {
+      const {agent, arrived, release} = await setup();
+      const {first, historyId} = await startTurnA(agent, arrived);
+      const conversationId = (await GptHistory.findById(historyId).lean())
+        ?.conversationId as mongoose.Types.ObjectId;
+      const requestId = "closes-after-queue";
+      const prototype = HarnessConversationHandle.prototype as unknown as {
+        findSubmission: (id: string) => Promise<unknown>;
+      };
+      const original = prototype.findSubmission;
+      let isClosed = false;
+      // A delete closes the chat right after this request's queue write committed.
+      const spy = spyOn(prototype, "findSubmission").mockImplementation(async function (
+        this: unknown,
+        id: string
+      ) {
+        const isQueued = await registerHarnessConversation().exists({
+          _id: conversationId,
+          "queued.requestId": requestId,
+        });
+        if (!isClosed && isQueued) {
+          isClosed = true;
+          await closeForDelete({conversationId});
+        }
+        return original.call(this, id);
+      });
+      try {
+        const queued = await readFrames(
+          agent
+            .post("/gpt/prompt")
+            .set("x-request-id", requestId)
+            .send({historyId, prompt: SECOND_PROMPT})
+        );
+        expect(isClosed).toBe(true);
+        expect(queued.frames.at(-1)).toEqual({
+          error: "The prompt was dropped before it started",
+          refused: false,
+        });
+      } finally {
+        spy.mockRestore();
+        release.resolve();
+        await first;
+      }
     });
 
     it("refuses a headless prompt that waited in the queue when its chat is deleted", async () => {

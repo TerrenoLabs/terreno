@@ -153,29 +153,53 @@ const isSameFile = (
 ): boolean => (file.id !== undefined ? part.id === file.id : part.url === file.url);
 
 /**
+ * Where the rows of the turn the view's downloads came from start and end. On an idle view that
+ * turn is the last one, after the last user message. While a later turn runs, the view still
+ * carries the finished turn's downloads: that turn ends at the running turn's user message and
+ * starts after the one before it. A running turn with no user message of its own (an answered
+ * ask) leaves no rows, so a download is left out rather than put on the running turn's rows.
+ */
+const finishedTurnRange = (
+  messages: GptConversationMessage[],
+  isTurnRunning: boolean
+): {end: number; start: number} => {
+  const lastUser = messages.findLastIndex((row) => row.type === "user");
+  if (!isTurnRunning) {
+    return {end: messages.length, start: lastUser + 1};
+  }
+  const previousUser = messages.slice(0, Math.max(lastUser, 0)).findLastIndex((row) => {
+    return row.type === "user";
+  });
+  return {end: Math.max(lastUser, 0), start: previousUser + 1};
+};
+
+/**
  * The saved rows with each finished turn's download on the result row of the call that sent it
- * (the latest result with that call id), so a file the transcript cannot hold stays downloadable
- * once the reply settles and for a client that opens the finished chat. No row is added or moved,
- * so rating indexes still name the saved rows. A download whose call has no result row is left
- * out.
+ * (the latest result with that call id in that turn), so a file the transcript cannot hold stays
+ * downloadable once the reply settles and for a client that opens the finished chat. No row is
+ * added or moved, so rating indexes still name the saved rows. A download whose call has no
+ * result row in its turn is left out. A call id reused within one turn cannot be told apart: the
+ * download names the call only.
  */
 const withDownloads = (
   messages: GptConversationMessage[],
-  downloads: GptConversationDownload[] | undefined
+  downloads: GptConversationDownload[] | undefined,
+  isTurnRunning: boolean
 ): GptConversationMessage[] => {
   if (!downloads?.length) {
     return messages;
   }
   const rows = [...messages];
+  const {end, start} = finishedTurnRange(messages, isTurnRunning);
   for (const {file, toolCallId} of downloads) {
-    let index = rows.length - 1;
+    let index = end - 1;
     while (
-      index >= 0 &&
+      index >= start &&
       !(rows[index]?.type === "tool-result" && rows[index]?.toolCallId === toolCallId)
     ) {
       index -= 1;
     }
-    const row = rows[index];
+    const row = index >= start ? rows[index] : undefined;
     if (!row) {
       continue;
     }
@@ -208,7 +232,7 @@ const withDownloads = (
 export const mapViewToChat = (view: GptConversationView): GPTChatMessage[] => {
   const pendingAsk = view.pendingAsk as unknown as GptHistory["pendingAsk"];
   const rows = [
-    ...withDownloads(view.messages, view.downloads),
+    ...withDownloads(view.messages, view.downloads, view.status === "busy"),
     ...streamingRows(view),
   ] as unknown as HistoryPrompt[];
   // Rows past the saved watermark (and the reply in flight) are not saved yet.

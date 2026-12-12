@@ -467,6 +467,39 @@ describe("mapViewToChat", () => {
     expect(messages[5]?.contentParts).toHaveLength(1);
   });
 
+  it("never puts the finished turn's download on a later turn's result that reuses its call id", () => {
+    const download = {
+      file: {filename: "a.csv", id: "piece-a", mimeType: "text/csv", url: "data:text/csv,a"},
+      toolCallId: "c1",
+    };
+    const finished = [
+      {text: "first", type: "user"},
+      {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
+      {result: {ok: 1}, toolCallId: "c1", toolName: "export", type: "tool-result"},
+    ];
+    // The next turn runs and has committed a result of a call that reuses the id, with no file.
+    const running = mapViewToChat({
+      downloads: [download],
+      messages: [
+        ...finished,
+        {text: "second", type: "user"},
+        {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
+        {result: {ok: 2}, toolCallId: "c1", toolName: "export", type: "tool-result"},
+      ],
+      status: "busy",
+    });
+    expect(running[5]?.contentParts).toBeUndefined();
+    expect(running[2]?.contentParts).toHaveLength(1);
+    // An idle view whose last turn has no result for the call leaves the file out rather than
+    // putting it on an earlier turn's result.
+    const idle = mapViewToChat({
+      downloads: [download],
+      messages: [...finished, {text: "second", type: "user"}, {text: "ok", type: "assistant"}],
+      status: "idle",
+    });
+    expect(idle[2]?.contentParts).toBeUndefined();
+  });
+
   it("keeps a pending ask's input and card from the view's pendingAsk", () => {
     const messages = mapViewToChat({
       messages: [

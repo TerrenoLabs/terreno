@@ -2,6 +2,7 @@ import {
   BooleanField,
   Box,
   Button,
+  CheckBox,
   Heading,
   MarkdownEditor,
   Modal,
@@ -239,6 +240,10 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
   const [generateDescription, setGenerateDescription] = useState("");
   const [generateType, setGenerateType] = useState(type);
 
+  // Publish confirmation state
+  const [isPublishModalVisible, setIsPublishModalVisible] = useState(false);
+  const [notifyOnPublish, setNotifyOnPublish] = useState(false);
+
   const routePath = `${resolvedApiBase}${CONSENT_FORM_ROUTE}`;
 
   const {useReadQuery, useCreateMutation, useUpdateMutation} = useAdminModelApi(
@@ -252,8 +257,8 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
   const [translateRpc, translateRpcState] = useAdminRpcMutation(rpc);
 
   const publishConsentForm = useCallback(
-    (formId: string) =>
-      publishRpc({method: "POST", url: `${CONSENT_FORM_ROUTE}/${formId}/publish`}),
+    (formId: string, notify: boolean) =>
+      publishRpc({body: {notify}, method: "POST", url: `${CONSENT_FORM_ROUTE}/${formId}/publish`}),
     [publishRpc]
   );
   const generateContent = useCallback(
@@ -413,18 +418,35 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
     }
   }, [buildPayload, createForm, id, isEditMode, onSave, slug, title, toast, updateForm]);
 
-  const handlePublish = useCallback(async () => {
+  const handleOpenPublishModal = useCallback((): void => {
+    setNotifyOnPublish(false);
+    setIsPublishModalVisible(true);
+  }, []);
+
+  const handleToggleNotify = useCallback((): void => {
+    setNotifyOnPublish((previous) => !previous);
+  }, []);
+
+  const handleClosePublishModal = useCallback((): void => {
+    setIsPublishModalVisible(false);
+  }, []);
+
+  const handlePublish = useCallback(async (): Promise<void> => {
     if (!id) {
       return;
     }
+    const notify = notifyOnPublish;
+    setIsPublishModalVisible(false);
     try {
-      await publishConsentForm(id).unwrap();
-      console.info("Consent form published", {id});
-      toast.success("New version published");
+      await publishConsentForm(id, notify).unwrap();
+      console.info("Consent form published", {id, notify});
+      toast.success(
+        notify ? "New version published. Affected users will be notified." : "New version published"
+      );
     } catch (err) {
       toast.catch(err, "Failed to publish consent form");
     }
-  }, [id, publishConsentForm, toast]);
+  }, [id, notifyOnPublish, publishConsentForm, toast]);
 
   const handleOpenGenerateModal = useCallback(() => {
     setGenerateType(type);
@@ -557,7 +579,7 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
               )}
               <Button
                 loading={isPublishing}
-                onClick={handlePublish}
+                onClick={handleOpenPublishModal}
                 testID="consent-form-publish-button"
                 text="Publish New Version"
                 variant="primary"
@@ -761,6 +783,48 @@ export const ConsentFormEditor: React.FC<ConsentFormEditorProps> = ({
           </Box>
         </Modal>
       )}
+      {/* Publish confirm modal */}
+      <Modal
+        onDismiss={handleClosePublishModal}
+        primaryButtonOnClick={handlePublish}
+        primaryButtonText="Publish"
+        secondaryButtonOnClick={handleClosePublishModal}
+        secondaryButtonText="Cancel"
+        size="sm"
+        testIDs={{
+          dismiss: "consent-form-publish-modal-dismiss",
+          primaryButton: "consent-form-publish-modal-primary",
+          root: "consent-form-publish-modal",
+          secondaryButton: "consent-form-publish-modal-secondary",
+          title: "consent-form-publish-modal-title",
+        }}
+        title="Publish New Version"
+        visible={isPublishModalVisible}
+      >
+        <Box gap={3}>
+          <Text color="secondaryDark">
+            Publishing creates a new version that users must review and sign.
+          </Text>
+          {/* Box suffixes its testID with "-clickable"; Box also maps Space to a checkbox toggle. */}
+          <Box
+            accessibilityHint="Sends an email or push to users the form applies to who have not answered this version"
+            accessibilityLabel="Notify affected users"
+            accessibilityRole="checkbox"
+            accessibilityState={{checked: notifyOnPublish}}
+            alignItems="center"
+            direction="row"
+            gap={2}
+            onClick={handleToggleNotify}
+            testID="consent-form-publish-notify-checkbox"
+          >
+            <CheckBox selected={notifyOnPublish} />
+            <Text>Notify affected users</Text>
+          </Box>
+          <Text color="secondaryDark" size="sm">
+            Sends an email or push to users the form applies to who have not answered this version.
+          </Text>
+        </Box>
+      </Modal>
     </AdminScreenPage>
   );
 };

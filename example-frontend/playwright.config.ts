@@ -97,6 +97,8 @@ const localProjects: Project[] = [
     testIgnore: [
       /consents\.spec\.ts/,
       /provisionalConsent\.spec\.ts/,
+      /consentChanges\.spec\.ts/,
+      /adminConsentPublishNotify\.spec\.ts/,
       /syncdb-.*\.spec\.ts/,
       CROSS_SITE_SPECS,
       PACKAGE_SMOKE,
@@ -115,8 +117,21 @@ const localProjects: Project[] = [
     testMatch: /provisionalConsent\.spec\.ts/,
     use: chromium,
   },
+  // Each of these creates a globally required active consent form, so they run one at a time.
+  {
+    dependencies: ["provisional-consent"],
+    name: "consent-changes",
+    testMatch: /consentChanges\.spec\.ts/,
+    use: chromium,
+  },
+  {
+    dependencies: ["consent-changes"],
+    name: "admin-consent-publish-notify",
+    testMatch: /adminConsentPublishNotify\.spec\.ts/,
+    use: chromium,
+  },
   ...syncdbFiles.map((file, index) => ({
-    dependencies: [index === 0 ? "provisional-consent" : syncdbFiles[index - 1]],
+    dependencies: [index === 0 ? "admin-consent-publish-notify" : syncdbFiles[index - 1]],
     name: file,
     testMatch: new RegExp(`${file}\\.spec\\.ts`),
     use: chromium,

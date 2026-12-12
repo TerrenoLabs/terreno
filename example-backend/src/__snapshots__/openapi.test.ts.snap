@@ -4925,6 +4925,34 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "description": "Version number of this form. Incrementing the version requires users to re-consent",
                             "type": "number",
                           },
+                          "versionEvent": {
+                            "properties": {
+                              "claimedAt": {
+                                "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
+                                "format": "date-time",
+                                "type": "string",
+                              },
+                              "completedAt": {
+                                "description": "Set when every batch ran, or when a newer version superseded this event",
+                                "format": "date-time",
+                                "type": "string",
+                              },
+                              "notify": {
+                                "description": "Whether built-in notifications are sent to affected users",
+                                "type": "boolean",
+                              },
+                              "status": {
+                                "description": "Dispatch state of the new-version event. Unset on forms created before events existed, which are never dispatched",
+                                "enum": [
+                                  "pending",
+                                  "processing",
+                                  "done",
+                                ],
+                                "type": "string",
+                              },
+                            },
+                            "type": "object",
+                          },
                         },
                         "required": [
                           "content",
@@ -5256,6 +5284,34 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "version": {
                       "description": "Version number of this form. Incrementing the version requires users to re-consent",
                       "type": "number",
+                    },
+                    "versionEvent": {
+                      "properties": {
+                        "claimedAt": {
+                          "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
+                          "format": "date-time",
+                          "type": "string",
+                        },
+                        "completedAt": {
+                          "description": "Set when every batch ran, or when a newer version superseded this event",
+                          "format": "date-time",
+                          "type": "string",
+                        },
+                        "notify": {
+                          "description": "Whether built-in notifications are sent to affected users",
+                          "type": "boolean",
+                        },
+                        "status": {
+                          "description": "Dispatch state of the new-version event. Unset on forms created before events existed, which are never dispatched",
+                          "enum": [
+                            "pending",
+                            "processing",
+                            "done",
+                          ],
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
                     },
                   },
                   "required": [
@@ -5616,6 +5672,34 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                       "description": "Version number of this form. Incrementing the version requires users to re-consent",
                       "type": "number",
                     },
+                    "versionEvent": {
+                      "properties": {
+                        "claimedAt": {
+                          "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
+                          "format": "date-time",
+                          "type": "string",
+                        },
+                        "completedAt": {
+                          "description": "Set when every batch ran, or when a newer version superseded this event",
+                          "format": "date-time",
+                          "type": "string",
+                        },
+                        "notify": {
+                          "description": "Whether built-in notifications are sent to affected users",
+                          "type": "boolean",
+                        },
+                        "status": {
+                          "description": "Dispatch state of the new-version event. Unset on forms created before events existed, which are never dispatched",
+                          "enum": [
+                            "pending",
+                            "processing",
+                            "done",
+                          ],
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
+                    },
                   },
                   "required": [
                     "content",
@@ -5932,6 +6016,34 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "version": {
                       "description": "Version number of this form. Incrementing the version requires users to re-consent",
                       "type": "number",
+                    },
+                    "versionEvent": {
+                      "properties": {
+                        "claimedAt": {
+                          "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
+                          "format": "date-time",
+                          "type": "string",
+                        },
+                        "completedAt": {
+                          "description": "Set when every batch ran, or when a newer version superseded this event",
+                          "format": "date-time",
+                          "type": "string",
+                        },
+                        "notify": {
+                          "description": "Whether built-in notifications are sent to affected users",
+                          "type": "boolean",
+                        },
+                        "status": {
+                          "description": "Dispatch state of the new-version event. Unset on forms created before events existed, which are never dispatched",
+                          "enum": [
+                            "pending",
+                            "processing",
+                            "done",
+                          ],
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
                     },
                   },
                   "required": [
@@ -24399,6 +24511,1497 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
         ],
       },
     },
+    "/consent-forms/": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "_id",
+            "schema": {
+              "properties": {
+                "$in": {
+                  "items": {
+                    "type": "string",
+                  },
+                  "type": "array",
+                },
+              },
+              "type": "object",
+            },
+          },
+          {
+            "in": "query",
+            "name": "slug",
+            "schema": {
+              "oneOf": [
+                {
+                  "description": "URL-safe identifier for this form, combined with version to uniquely identify a form",
+                  "type": "string",
+                },
+                {
+                  "properties": {
+                    "$in": {
+                      "items": {
+                        "type": "string",
+                      },
+                      "type": "array",
+                    },
+                  },
+                  "type": "object",
+                },
+              ],
+            },
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "schema": {
+              "oneOf": [
+                {
+                  "description": "Category of consent form",
+                  "enum": [
+                    "agreement",
+                    "privacy",
+                    "hipaa",
+                    "research",
+                    "terms",
+                    "custom",
+                  ],
+                  "type": "string",
+                },
+                {
+                  "properties": {
+                    "$in": {
+                      "items": {
+                        "type": "string",
+                      },
+                      "type": "array",
+                    },
+                  },
+                  "type": "object",
+                },
+              ],
+            },
+          },
+          {
+            "in": "query",
+            "name": "active",
+            "schema": {
+              "oneOf": [
+                {
+                  "default": false,
+                  "description": "Whether this consent form is currently active and available to users",
+                  "type": "boolean",
+                },
+                {
+                  "properties": {
+                    "$in": {
+                      "items": {
+                        "type": "boolean",
+                      },
+                      "type": "array",
+                    },
+                  },
+                  "type": "object",
+                },
+              ],
+            },
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "schema": {
+              "oneOf": [
+                {
+                  "default": 1,
+                  "description": "Version number of this form. Incrementing the version requires users to re-consent",
+                  "type": "number",
+                },
+                {
+                  "properties": {
+                    "$gt": {
+                      "default": 1,
+                      "description": "Version number of this form. Incrementing the version requires users to re-consent",
+                      "type": "number",
+                    },
+                    "$gte": {
+                      "default": 1,
+                      "description": "Version number of this form. Incrementing the version requires users to re-consent",
+                      "type": "number",
+                    },
+                    "$lt": {
+                      "default": 1,
+                      "description": "Version number of this form. Incrementing the version requires users to re-consent",
+                      "type": "number",
+                    },
+                    "$lte": {
+                      "default": 1,
+                      "description": "Version number of this form. Incrementing the version requires users to re-consent",
+                      "type": "number",
+                    },
+                  },
+                  "type": "object",
+                },
+              ],
+            },
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string",
+            },
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "properties": {
+                          "_id": {
+                            "type": "string",
+                          },
+                          "active": {
+                            "description": "Whether this consent form is currently active and available to users",
+                            "type": "boolean",
+                          },
+                          "agreeButtonText": {
+                            "description": "Label text for the agreement button",
+                            "type": "string",
+                          },
+                          "allowDecline": {
+                            "description": "Whether users are allowed to decline the consent form",
+                            "type": "boolean",
+                          },
+                          "captureSignature": {
+                            "description": "Whether to require a drawn or typed signature when the user agrees",
+                            "type": "boolean",
+                          },
+                          "checkboxes": {
+                            "description": "List of checkboxes the user must interact with before agreeing",
+                            "items": {
+                              "properties": {
+                                "_id": {
+                                  "type": "string",
+                                },
+                                "confirmationPrompt": {
+                                  "description": "Optional prompt shown when the user checks this checkbox",
+                                  "type": "string",
+                                },
+                                "label": {
+                                  "description": "Display label for the checkbox",
+                                  "type": "string",
+                                },
+                                "required": {
+                                  "description": "Whether this checkbox must be checked before the user can agree",
+                                  "type": "boolean",
+                                },
+                              },
+                              "required": [
+                                "label",
+                              ],
+                              "type": "object",
+                            },
+                            "type": "array",
+                          },
+                          "content": {
+                            "additionalProperties": {
+                              "type": "string",
+                            },
+                            "description": "Locale-keyed map of Markdown content for this form (e.g. {"en": "# Terms\\n..."})",
+                            "type": "object",
+                          },
+                          "created": {
+                            "description": "When this document was created",
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                          "declineButtonText": {
+                            "description": "Label text for the decline button (only shown when allowDecline is true)",
+                            "type": "string",
+                          },
+                          "defaultLocale": {
+                            "description": "Default locale to use when the requested locale is not available",
+                            "type": "string",
+                          },
+                          "deleted": {
+                            "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                            "type": "boolean",
+                          },
+                          "order": {
+                            "description": "Display order relative to other consent forms (lower numbers appear first)",
+                            "type": "number",
+                          },
+                          "requireScrollToBottom": {
+                            "description": "Whether users must scroll to the bottom of the form content before agreeing",
+                            "type": "boolean",
+                          },
+                          "required": {
+                            "description": "Whether users must complete this form before accessing the application",
+                            "type": "boolean",
+                          },
+                          "slug": {
+                            "description": "URL-safe identifier for this form, combined with version to uniquely identify a form",
+                            "type": "string",
+                          },
+                          "title": {
+                            "description": "Human-readable title of the consent form",
+                            "type": "string",
+                          },
+                          "type": {
+                            "description": "Category of consent form",
+                            "enum": [
+                              "agreement",
+                              "privacy",
+                              "hipaa",
+                              "research",
+                              "terms",
+                              "custom",
+                            ],
+                            "type": "string",
+                          },
+                          "updated": {
+                            "description": "When this document was last updated",
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                          "version": {
+                            "description": "Version number of this form. Incrementing the version requires users to re-consent",
+                            "type": "number",
+                          },
+                          "versionEvent": {
+                            "properties": {
+                              "claimedAt": {
+                                "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
+                                "format": "date-time",
+                                "type": "string",
+                              },
+                              "completedAt": {
+                                "description": "Set when every batch ran, or when a newer version superseded this event",
+                                "format": "date-time",
+                                "type": "string",
+                              },
+                              "notify": {
+                                "description": "Whether built-in notifications are sent to affected users",
+                                "type": "boolean",
+                              },
+                              "status": {
+                                "description": "Dispatch state of the new-version event. Unset on forms created before events existed, which are never dispatched",
+                                "enum": [
+                                  "pending",
+                                  "processing",
+                                  "done",
+                                ],
+                                "type": "string",
+                              },
+                            },
+                            "type": "object",
+                          },
+                        },
+                        "required": [
+                          "content",
+                          "order",
+                          "slug",
+                          "title",
+                          "type",
+                          "version",
+                          "_id",
+                          "created",
+                          "updated",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "limit": {
+                      "type": "number",
+                    },
+                    "more": {
+                      "type": "boolean",
+                    },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
+                    "page": {
+                      "type": "number",
+                    },
+                    "total": {
+                      "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful list",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "consentforms",
+        ],
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "_id": {
+                    "type": "string",
+                  },
+                  "active": {
+                    "description": "Whether this consent form is currently active and available to users",
+                    "type": "boolean",
+                  },
+                  "agreeButtonText": {
+                    "description": "Label text for the agreement button",
+                    "type": "string",
+                  },
+                  "allowDecline": {
+                    "description": "Whether users are allowed to decline the consent form",
+                    "type": "boolean",
+                  },
+                  "captureSignature": {
+                    "description": "Whether to require a drawn or typed signature when the user agrees",
+                    "type": "boolean",
+                  },
+                  "checkboxes": {
+                    "description": "List of checkboxes the user must interact with before agreeing",
+                    "items": {
+                      "properties": {
+                        "_id": {
+                          "type": "string",
+                        },
+                        "confirmationPrompt": {
+                          "description": "Optional prompt shown when the user checks this checkbox",
+                          "type": "string",
+                        },
+                        "label": {
+                          "description": "Display label for the checkbox",
+                          "type": "string",
+                        },
+                        "required": {
+                          "description": "Whether this checkbox must be checked before the user can agree",
+                          "type": "boolean",
+                        },
+                      },
+                      "required": [
+                        "label",
+                      ],
+                      "type": "object",
+                    },
+                    "type": "array",
+                  },
+                  "content": {
+                    "additionalProperties": {
+                      "type": "string",
+                    },
+                    "description": "Locale-keyed map of Markdown content for this form (e.g. {"en": "# Terms\\n..."})",
+                    "type": "object",
+                  },
+                  "created": {
+                    "description": "When this document was created",
+                    "format": "date-time",
+                    "type": "string",
+                  },
+                  "declineButtonText": {
+                    "description": "Label text for the decline button (only shown when allowDecline is true)",
+                    "type": "string",
+                  },
+                  "defaultLocale": {
+                    "description": "Default locale to use when the requested locale is not available",
+                    "type": "string",
+                  },
+                  "deleted": {
+                    "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                    "type": "boolean",
+                  },
+                  "order": {
+                    "description": "Display order relative to other consent forms (lower numbers appear first)",
+                    "type": "number",
+                  },
+                  "requireScrollToBottom": {
+                    "description": "Whether users must scroll to the bottom of the form content before agreeing",
+                    "type": "boolean",
+                  },
+                  "required": {
+                    "description": "Whether users must complete this form before accessing the application",
+                    "type": "boolean",
+                  },
+                  "slug": {
+                    "description": "URL-safe identifier for this form, combined with version to uniquely identify a form",
+                    "type": "string",
+                  },
+                  "title": {
+                    "description": "Human-readable title of the consent form",
+                    "type": "string",
+                  },
+                  "type": {
+                    "description": "Category of consent form",
+                    "enum": [
+                      "agreement",
+                      "privacy",
+                      "hipaa",
+                      "research",
+                      "terms",
+                      "custom",
+                    ],
+                    "type": "string",
+                  },
+                  "updated": {
+                    "description": "When this document was last updated",
+                    "format": "date-time",
+                    "type": "string",
+                  },
+                  "version": {
+                    "description": "Version number of this form. Incrementing the version requires users to re-consent",
+                    "type": "number",
+                  },
+                },
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "_id": {
+                      "type": "string",
+                    },
+                    "active": {
+                      "description": "Whether this consent form is currently active and available to users",
+                      "type": "boolean",
+                    },
+                    "agreeButtonText": {
+                      "description": "Label text for the agreement button",
+                      "type": "string",
+                    },
+                    "allowDecline": {
+                      "description": "Whether users are allowed to decline the consent form",
+                      "type": "boolean",
+                    },
+                    "captureSignature": {
+                      "description": "Whether to require a drawn or typed signature when the user agrees",
+                      "type": "boolean",
+                    },
+                    "checkboxes": {
+                      "description": "List of checkboxes the user must interact with before agreeing",
+                      "items": {
+                        "properties": {
+                          "_id": {
+                            "type": "string",
+                          },
+                          "confirmationPrompt": {
+                            "description": "Optional prompt shown when the user checks this checkbox",
+                            "type": "string",
+                          },
+                          "label": {
+                            "description": "Display label for the checkbox",
+                            "type": "string",
+                          },
+                          "required": {
+                            "description": "Whether this checkbox must be checked before the user can agree",
+                            "type": "boolean",
+                          },
+                        },
+                        "required": [
+                          "label",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "content": {
+                      "additionalProperties": {
+                        "type": "string",
+                      },
+                      "description": "Locale-keyed map of Markdown content for this form (e.g. {"en": "# Terms\\n..."})",
+                      "type": "object",
+                    },
+                    "created": {
+                      "description": "When this document was created",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "declineButtonText": {
+                      "description": "Label text for the decline button (only shown when allowDecline is true)",
+                      "type": "string",
+                    },
+                    "defaultLocale": {
+                      "description": "Default locale to use when the requested locale is not available",
+                      "type": "string",
+                    },
+                    "deleted": {
+                      "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                      "type": "boolean",
+                    },
+                    "order": {
+                      "description": "Display order relative to other consent forms (lower numbers appear first)",
+                      "type": "number",
+                    },
+                    "requireScrollToBottom": {
+                      "description": "Whether users must scroll to the bottom of the form content before agreeing",
+                      "type": "boolean",
+                    },
+                    "required": {
+                      "description": "Whether users must complete this form before accessing the application",
+                      "type": "boolean",
+                    },
+                    "slug": {
+                      "description": "URL-safe identifier for this form, combined with version to uniquely identify a form",
+                      "type": "string",
+                    },
+                    "title": {
+                      "description": "Human-readable title of the consent form",
+                      "type": "string",
+                    },
+                    "type": {
+                      "description": "Category of consent form",
+                      "enum": [
+                        "agreement",
+                        "privacy",
+                        "hipaa",
+                        "research",
+                        "terms",
+                        "custom",
+                      ],
+                      "type": "string",
+                    },
+                    "updated": {
+                      "description": "When this document was last updated",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "version": {
+                      "description": "Version number of this form. Incrementing the version requires users to re-consent",
+                      "type": "number",
+                    },
+                    "versionEvent": {
+                      "properties": {
+                        "claimedAt": {
+                          "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
+                          "format": "date-time",
+                          "type": "string",
+                        },
+                        "completedAt": {
+                          "description": "Set when every batch ran, or when a newer version superseded this event",
+                          "format": "date-time",
+                          "type": "string",
+                        },
+                        "notify": {
+                          "description": "Whether built-in notifications are sent to affected users",
+                          "type": "boolean",
+                        },
+                        "status": {
+                          "description": "Dispatch state of the new-version event. Unset on forms created before events existed, which are never dispatched",
+                          "enum": [
+                            "pending",
+                            "processing",
+                            "done",
+                          ],
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
+                    },
+                  },
+                  "required": [
+                    "content",
+                    "order",
+                    "slug",
+                    "title",
+                    "type",
+                    "version",
+                    "_id",
+                    "created",
+                    "updated",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful create",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "consentforms",
+        ],
+      },
+    },
+    "/consent-forms/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful delete",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "consentforms",
+        ],
+      },
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "_id": {
+                      "type": "string",
+                    },
+                    "active": {
+                      "description": "Whether this consent form is currently active and available to users",
+                      "type": "boolean",
+                    },
+                    "agreeButtonText": {
+                      "description": "Label text for the agreement button",
+                      "type": "string",
+                    },
+                    "allowDecline": {
+                      "description": "Whether users are allowed to decline the consent form",
+                      "type": "boolean",
+                    },
+                    "captureSignature": {
+                      "description": "Whether to require a drawn or typed signature when the user agrees",
+                      "type": "boolean",
+                    },
+                    "checkboxes": {
+                      "description": "List of checkboxes the user must interact with before agreeing",
+                      "items": {
+                        "properties": {
+                          "_id": {
+                            "type": "string",
+                          },
+                          "confirmationPrompt": {
+                            "description": "Optional prompt shown when the user checks this checkbox",
+                            "type": "string",
+                          },
+                          "label": {
+                            "description": "Display label for the checkbox",
+                            "type": "string",
+                          },
+                          "required": {
+                            "description": "Whether this checkbox must be checked before the user can agree",
+                            "type": "boolean",
+                          },
+                        },
+                        "required": [
+                          "label",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "content": {
+                      "additionalProperties": {
+                        "type": "string",
+                      },
+                      "description": "Locale-keyed map of Markdown content for this form (e.g. {"en": "# Terms\\n..."})",
+                      "type": "object",
+                    },
+                    "created": {
+                      "description": "When this document was created",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "declineButtonText": {
+                      "description": "Label text for the decline button (only shown when allowDecline is true)",
+                      "type": "string",
+                    },
+                    "defaultLocale": {
+                      "description": "Default locale to use when the requested locale is not available",
+                      "type": "string",
+                    },
+                    "deleted": {
+                      "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                      "type": "boolean",
+                    },
+                    "order": {
+                      "description": "Display order relative to other consent forms (lower numbers appear first)",
+                      "type": "number",
+                    },
+                    "requireScrollToBottom": {
+                      "description": "Whether users must scroll to the bottom of the form content before agreeing",
+                      "type": "boolean",
+                    },
+                    "required": {
+                      "description": "Whether users must complete this form before accessing the application",
+                      "type": "boolean",
+                    },
+                    "slug": {
+                      "description": "URL-safe identifier for this form, combined with version to uniquely identify a form",
+                      "type": "string",
+                    },
+                    "title": {
+                      "description": "Human-readable title of the consent form",
+                      "type": "string",
+                    },
+                    "type": {
+                      "description": "Category of consent form",
+                      "enum": [
+                        "agreement",
+                        "privacy",
+                        "hipaa",
+                        "research",
+                        "terms",
+                        "custom",
+                      ],
+                      "type": "string",
+                    },
+                    "updated": {
+                      "description": "When this document was last updated",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "version": {
+                      "description": "Version number of this form. Incrementing the version requires users to re-consent",
+                      "type": "number",
+                    },
+                    "versionEvent": {
+                      "properties": {
+                        "claimedAt": {
+                          "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
+                          "format": "date-time",
+                          "type": "string",
+                        },
+                        "completedAt": {
+                          "description": "Set when every batch ran, or when a newer version superseded this event",
+                          "format": "date-time",
+                          "type": "string",
+                        },
+                        "notify": {
+                          "description": "Whether built-in notifications are sent to affected users",
+                          "type": "boolean",
+                        },
+                        "status": {
+                          "description": "Dispatch state of the new-version event. Unset on forms created before events existed, which are never dispatched",
+                          "enum": [
+                            "pending",
+                            "processing",
+                            "done",
+                          ],
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
+                    },
+                  },
+                  "required": [
+                    "content",
+                    "order",
+                    "slug",
+                    "title",
+                    "type",
+                    "version",
+                    "_id",
+                    "created",
+                    "updated",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful read",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "consentforms",
+        ],
+      },
+      "patch": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "_id": {
+                    "type": "string",
+                  },
+                  "active": {
+                    "description": "Whether this consent form is currently active and available to users",
+                    "type": "boolean",
+                  },
+                  "agreeButtonText": {
+                    "description": "Label text for the agreement button",
+                    "type": "string",
+                  },
+                  "allowDecline": {
+                    "description": "Whether users are allowed to decline the consent form",
+                    "type": "boolean",
+                  },
+                  "captureSignature": {
+                    "description": "Whether to require a drawn or typed signature when the user agrees",
+                    "type": "boolean",
+                  },
+                  "checkboxes": {
+                    "description": "List of checkboxes the user must interact with before agreeing",
+                    "items": {
+                      "properties": {
+                        "_id": {
+                          "type": "string",
+                        },
+                        "confirmationPrompt": {
+                          "description": "Optional prompt shown when the user checks this checkbox",
+                          "type": "string",
+                        },
+                        "label": {
+                          "description": "Display label for the checkbox",
+                          "type": "string",
+                        },
+                        "required": {
+                          "description": "Whether this checkbox must be checked before the user can agree",
+                          "type": "boolean",
+                        },
+                      },
+                      "required": [
+                        "label",
+                      ],
+                      "type": "object",
+                    },
+                    "type": "array",
+                  },
+                  "content": {
+                    "additionalProperties": {
+                      "type": "string",
+                    },
+                    "description": "Locale-keyed map of Markdown content for this form (e.g. {"en": "# Terms\\n..."})",
+                    "type": "object",
+                  },
+                  "created": {
+                    "description": "When this document was created",
+                    "format": "date-time",
+                    "type": "string",
+                  },
+                  "declineButtonText": {
+                    "description": "Label text for the decline button (only shown when allowDecline is true)",
+                    "type": "string",
+                  },
+                  "defaultLocale": {
+                    "description": "Default locale to use when the requested locale is not available",
+                    "type": "string",
+                  },
+                  "deleted": {
+                    "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                    "type": "boolean",
+                  },
+                  "order": {
+                    "description": "Display order relative to other consent forms (lower numbers appear first)",
+                    "type": "number",
+                  },
+                  "requireScrollToBottom": {
+                    "description": "Whether users must scroll to the bottom of the form content before agreeing",
+                    "type": "boolean",
+                  },
+                  "required": {
+                    "description": "Whether users must complete this form before accessing the application",
+                    "type": "boolean",
+                  },
+                  "slug": {
+                    "description": "URL-safe identifier for this form, combined with version to uniquely identify a form",
+                    "type": "string",
+                  },
+                  "title": {
+                    "description": "Human-readable title of the consent form",
+                    "type": "string",
+                  },
+                  "type": {
+                    "description": "Category of consent form",
+                    "enum": [
+                      "agreement",
+                      "privacy",
+                      "hipaa",
+                      "research",
+                      "terms",
+                      "custom",
+                    ],
+                    "type": "string",
+                  },
+                  "updated": {
+                    "description": "When this document was last updated",
+                    "format": "date-time",
+                    "type": "string",
+                  },
+                  "version": {
+                    "description": "Version number of this form. Incrementing the version requires users to re-consent",
+                    "type": "number",
+                  },
+                },
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "_id": {
+                      "type": "string",
+                    },
+                    "active": {
+                      "description": "Whether this consent form is currently active and available to users",
+                      "type": "boolean",
+                    },
+                    "agreeButtonText": {
+                      "description": "Label text for the agreement button",
+                      "type": "string",
+                    },
+                    "allowDecline": {
+                      "description": "Whether users are allowed to decline the consent form",
+                      "type": "boolean",
+                    },
+                    "captureSignature": {
+                      "description": "Whether to require a drawn or typed signature when the user agrees",
+                      "type": "boolean",
+                    },
+                    "checkboxes": {
+                      "description": "List of checkboxes the user must interact with before agreeing",
+                      "items": {
+                        "properties": {
+                          "_id": {
+                            "type": "string",
+                          },
+                          "confirmationPrompt": {
+                            "description": "Optional prompt shown when the user checks this checkbox",
+                            "type": "string",
+                          },
+                          "label": {
+                            "description": "Display label for the checkbox",
+                            "type": "string",
+                          },
+                          "required": {
+                            "description": "Whether this checkbox must be checked before the user can agree",
+                            "type": "boolean",
+                          },
+                        },
+                        "required": [
+                          "label",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "content": {
+                      "additionalProperties": {
+                        "type": "string",
+                      },
+                      "description": "Locale-keyed map of Markdown content for this form (e.g. {"en": "# Terms\\n..."})",
+                      "type": "object",
+                    },
+                    "created": {
+                      "description": "When this document was created",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "declineButtonText": {
+                      "description": "Label text for the decline button (only shown when allowDecline is true)",
+                      "type": "string",
+                    },
+                    "defaultLocale": {
+                      "description": "Default locale to use when the requested locale is not available",
+                      "type": "string",
+                    },
+                    "deleted": {
+                      "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                      "type": "boolean",
+                    },
+                    "order": {
+                      "description": "Display order relative to other consent forms (lower numbers appear first)",
+                      "type": "number",
+                    },
+                    "requireScrollToBottom": {
+                      "description": "Whether users must scroll to the bottom of the form content before agreeing",
+                      "type": "boolean",
+                    },
+                    "required": {
+                      "description": "Whether users must complete this form before accessing the application",
+                      "type": "boolean",
+                    },
+                    "slug": {
+                      "description": "URL-safe identifier for this form, combined with version to uniquely identify a form",
+                      "type": "string",
+                    },
+                    "title": {
+                      "description": "Human-readable title of the consent form",
+                      "type": "string",
+                    },
+                    "type": {
+                      "description": "Category of consent form",
+                      "enum": [
+                        "agreement",
+                        "privacy",
+                        "hipaa",
+                        "research",
+                        "terms",
+                        "custom",
+                      ],
+                      "type": "string",
+                    },
+                    "updated": {
+                      "description": "When this document was last updated",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "version": {
+                      "description": "Version number of this form. Incrementing the version requires users to re-consent",
+                      "type": "number",
+                    },
+                    "versionEvent": {
+                      "properties": {
+                        "claimedAt": {
+                          "description": "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
+                          "format": "date-time",
+                          "type": "string",
+                        },
+                        "completedAt": {
+                          "description": "Set when every batch ran, or when a newer version superseded this event",
+                          "format": "date-time",
+                          "type": "string",
+                        },
+                        "notify": {
+                          "description": "Whether built-in notifications are sent to affected users",
+                          "type": "boolean",
+                        },
+                        "status": {
+                          "description": "Dispatch state of the new-version event. Unset on forms created before events existed, which are never dispatched",
+                          "enum": [
+                            "pending",
+                            "processing",
+                            "done",
+                          ],
+                          "type": "string",
+                        },
+                      },
+                      "type": "object",
+                    },
+                  },
+                  "required": [
+                    "content",
+                    "order",
+                    "slug",
+                    "title",
+                    "type",
+                    "version",
+                    "_id",
+                    "created",
+                    "updated",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful update",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "consentforms",
+        ],
+      },
+    },
+    "/consent-forms/{id}/publish": {
+      "post": {
+        "operationId": "consentforms_publish",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "notify": {
+                    "description": "Send built-in notifications to users who owe this new version. Default false",
+                    "type": "boolean",
+                  },
+                },
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful response",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "Publish a new version of a consent form",
+        "tags": [
+          "consentforms",
+        ],
+      },
+    },
     "/consent-responses/": {
       "get": {
         "parameters": [
@@ -25641,6 +27244,62 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           "order": {
                             "description": "Display order relative to other consent forms (lower numbers appear first)",
                             "type": "number",
+                          },
+                          "previousVersion": {
+                            "description": "The user's latest own answer to an earlier version of this form. Absent for first-time users and when the app sets showChanges: false.",
+                            "properties": {
+                              "agreed": {
+                                "description": "Whether the user agreed to that version",
+                                "type": "boolean",
+                              },
+                              "checkboxes": {
+                                "description": "Checkboxes of that version",
+                                "items": {
+                                  "properties": {
+                                    "label": {
+                                      "type": "string",
+                                    },
+                                    "required": {
+                                      "type": "boolean",
+                                    },
+                                  },
+                                  "required": [
+                                    "label",
+                                    "required",
+                                  ],
+                                  "type": "object",
+                                },
+                                "type": "array",
+                              },
+                              "content": {
+                                "additionalProperties": {
+                                  "type": "string",
+                                },
+                                "description": "Locale to Markdown of that version; the user's snapshot replaces the served locale",
+                                "type": "object",
+                              },
+                              "defaultLocale": {
+                                "description": "Default locale of that version",
+                                "type": "string",
+                              },
+                              "respondedAt": {
+                                "description": "When the user answered, ISO date",
+                                "type": "string",
+                              },
+                              "version": {
+                                "description": "Version the user last answered",
+                                "type": "number",
+                              },
+                            },
+                            "required": [
+                              "agreed",
+                              "checkboxes",
+                              "content",
+                              "defaultLocale",
+                              "respondedAt",
+                              "version",
+                            ],
+                            "type": "object",
                           },
                           "requireScrollToBottom": {
                             "description": "Whether users must scroll to the bottom of the form content before agreeing",
@@ -28538,11 +30197,6 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                   "updated": {
                     "description": "When this document was last updated",
                     "format": "date-time",
-                    "type": "string",
-                  },
-                  "userId": {
-                    "description": "The user who owns this conversation history",
-                    "format": "objectid",
                     "type": "string",
                   },
                 },
@@ -38541,11 +40195,6 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
                     "type": "boolean",
                   },
-                  "ownerId": {
-                    "description": "The user who owns this todo",
-                    "format": "objectid",
-                    "type": "string",
-                  },
                   "priority": {
                     "description": "Priority level of the todo",
                     "enum": [
@@ -39628,11 +41277,6 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                   "deleted": {
                     "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
                     "type": "boolean",
-                  },
-                  "ownerId": {
-                    "description": "The user who owns this todo",
-                    "format": "objectid",
-                    "type": "string",
                   },
                   "priority": {
                     "description": "Priority level of the todo",

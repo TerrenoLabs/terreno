@@ -1143,6 +1143,15 @@
       "story": "Empty"
     },
     {
+      "component": "ConsentChangesPanel",
+      "flow": "ConsentChangesPanel/text-and-checkbox-changes.yaml",
+      "golden": "ConsentChangesPanel/text-and-checkbox-changes.png",
+      "id": "ConsentChangesPanel / Text and checkbox changes",
+      "roleChecks": [],
+      "roleWarnings": [],
+      "story": "Text and checkbox changes"
+    },
+    {
       "component": "Custom Select Field",
       "flow": "Custom Select Field/with-title.yaml",
       "golden": "Custom Select Field/with-title.png",

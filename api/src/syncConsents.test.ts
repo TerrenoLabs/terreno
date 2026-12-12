@@ -266,4 +266,54 @@ describe("syncConsents", () => {
     const privacy = await ConsentForm.findOne({slug: "privacy"});
     expect(privacy?.active).toBe(true); // Still active
   });
+
+  describe("versionEvent", () => {
+    it("records a pending event with the definition's notify on the first version", async () => {
+      await syncConsents({terms: {...baseDef, notify: true}});
+
+      const v1 = await ConsentForm.findOne({slug: "terms", version: 1});
+      expect(v1?.versionEvent?.status).toBe("pending");
+      expect(v1?.versionEvent?.notify).toBe(true);
+      expect(v1?.versionEvent?.claimedAt).toBeUndefined();
+    });
+
+    it("defaults notify to false on a later version when the definition omits it", async () => {
+      await syncConsents({terms: {...baseDef, notify: true}});
+      await syncConsents({terms: {...baseDef, content: {en: "# Changed"}}});
+
+      const v2 = await ConsentForm.findOne({slug: "terms", version: 2});
+      expect(v2?.versionEvent?.status).toBe("pending");
+      expect(v2?.versionEvent?.notify).toBe(false);
+      const v1 = await ConsentForm.findOne({slug: "terms", version: 1});
+      expect(v1?.versionEvent?.notify).toBe(true);
+    });
+
+    it("treats a notify-only change as unchanged and creates no version", async () => {
+      await syncConsents({terms: baseDef});
+      const result = await syncConsents({terms: {...baseDef, notify: true}});
+
+      expect(result.unchanged).toEqual(["terms"]);
+      expect(await ConsentForm.countDocuments({slug: "terms"})).toBe(1);
+      const v1 = await ConsentForm.findOne({slug: "terms", version: 1});
+      expect(v1?.versionEvent?.status).toBe("pending");
+      expect(v1?.versionEvent?.notify).toBe(false);
+    });
+
+    it("defaults notify to false when the definition omits it", async () => {
+      await syncConsents({terms: baseDef});
+
+      const v1 = await ConsentForm.findOne({slug: "terms", version: 1});
+      expect(v1?.versionEvent?.status).toBe("pending");
+      expect(v1?.versionEvent?.notify).toBe(false);
+    });
+
+    it("writes nothing in dry run", async () => {
+      await syncConsents({terms: {...baseDef, notify: true}}, {dryRun: true});
+
+      expect(await ConsentForm.countDocuments({slug: "terms"})).toBe(0);
+      await syncConsents({terms: {...baseDef, notify: true}});
+      const v1 = await ConsentForm.findOne({slug: "terms", version: 1});
+      expect(v1?.versionEvent?.status).toBe("pending");
+    });
+  });
 });

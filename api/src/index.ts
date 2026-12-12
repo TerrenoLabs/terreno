@@ -69,6 +69,7 @@ export {
   getConsentStatuses,
   type ResolveConsentForms,
 } from "./consentStatus";
+export * from "./consentVersionDispatch";
 export * from "./envConfigurationPlugin";
 export * from "./errors";
 export {type ErrorTrackingOptions, initErrorTracking, redactSensitiveEvent} from "./errorTracking";

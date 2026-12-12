@@ -8,7 +8,7 @@
 
 import {type Application, type RequestHandler, Router} from "express";
 import {DateTime} from "luxon";
-import type mongoose from "mongoose";
+import mongoose from "mongoose";
 import type {CollectionActionConfig} from "./actions";
 import type {AdminContribution} from "./adminTypes";
 import {asyncHandler, modelRouter, type OpenApiMiddleware} from "./api";
@@ -16,6 +16,7 @@ import type {AuditEventOperation, AuditEventVerb} from "./audit/auditEventModel"
 import {isAuditRecorderInstalled, recordAuditEvent} from "./audit/record";
 import type {User} from "./auth";
 import {authenticateMiddleware} from "./auth";
+import {type ConsentPreviousVersion, findPreviousVersions} from "./consentPreviousVersion";
 import {
   getConsentStatuses,
   loadConsentTargetUser,
@@ -23,6 +24,11 @@ import {
   type ResolveConsentForms,
   resolveFormsForUser,
 } from "./consentStatus";
+import {
+  type ConsentNotificationsOptions,
+  type ConsentVersionPublishedEvent,
+  dispatchPendingConsentVersions,
+} from "./consentVersionDispatch";
 import {APIError} from "./errors";
 import {logger} from "./logger";
 import {ConsentForm} from "./models/consentForm";
@@ -31,6 +37,7 @@ import {createOpenApiBuilder, type OpenApiSchemaProperty} from "./openApiBuilder
 import {type PermissionMethod, Permissions} from "./permissions";
 import {getOpenApiSpecForModel, type PopulatePath} from "./populate";
 import type {AnyTerrenoAccess} from "./rbac/types";
+import type {TerrenoApp} from "./terrenoApp";
 import type {TerrenoPlugin} from "./terrenoPlugin";
 import type {ConsentFormDocument} from "./types/consentForm";
 import type {ConsentResponseDocument} from "./types/consentResponse";
@@ -53,6 +60,15 @@ export const consentResponsePopulatePaths: PopulatePath[] = [
   },
 ];
 
+/** Whether Mongoose stores this raw `active` value as true; an uncastable value is not active. */
+const willStoreAsActive = (value: unknown): boolean => {
+  try {
+    return ConsentForm.schema.path("active").cast(value) === true;
+  } catch {
+    return false;
+  }
+};
+
 /** A consent document as `toJSON` serializes it: model fields plus the `id` virtual. */
 const consentDocumentOpenApiSchema = (model: mongoose.Model<unknown>): OpenApiSchemaProperty => {
   const {properties, required} = getOpenApiSpecForModel(model);
@@ -66,6 +82,36 @@ const consentDocumentOpenApiSchema = (model: mongoose.Model<unknown>): OpenApiSc
   };
 };
 
+/** OpenAPI shape of `previousVersion`, the user's last answer to an earlier version of a form. */
+const previousVersionOpenApiSchema: OpenApiSchemaProperty = {
+  description:
+    "The user's latest own answer to an earlier version of this form. Absent for first-time " +
+    "users and when the app sets showChanges: false.",
+  properties: {
+    agreed: {description: "Whether the user agreed to that version", type: "boolean"},
+    checkboxes: {
+      description: "Checkboxes of that version",
+      items: {
+        properties: {label: {type: "string"}, required: {type: "boolean"}},
+        required: ["label", "required"],
+        type: "object",
+      },
+      type: "array",
+    },
+    content: {
+      additionalProperties: {type: "string"},
+      description:
+        "Locale to Markdown of that version; the user's snapshot replaces the served locale",
+      type: "object",
+    },
+    defaultLocale: {description: "Default locale of that version", type: "string"},
+    respondedAt: {description: "When the user answered, ISO date", type: "string"},
+    version: {description: "Version the user last answered", type: "number"},
+  },
+  required: ["agreed", "checkboxes", "content", "defaultLocale", "respondedAt", "version"],
+  type: "object",
+};
+
 /** Documentation only: request validation stays off so the handlers behave as before. */
 const buildConsentOpenApi = (
   openApi: OpenApiMiddleware | undefined
@@ -77,6 +123,17 @@ const buildConsentOpenApi = (
   const consentForm = consentDocumentOpenApiSchema(
     ConsentForm as unknown as mongoose.Model<unknown>
   );
+  const {versionEvent: _dispatchState, ...consentFormProperties} = consentForm.properties as Record<
+    string,
+    OpenApiSchemaProperty
+  >;
+  const pendingConsentForm: OpenApiSchemaProperty = {
+    ...consentForm,
+    properties: {
+      ...consentFormProperties,
+      previousVersion: previousVersionOpenApiSchema,
+    },
+  };
   const consentResponse = consentDocumentOpenApiSchema(
     ConsentResponse as unknown as mongoose.Model<unknown>
   );
@@ -84,7 +141,7 @@ const buildConsentOpenApi = (
     pending: createOpenApiBuilder({openApi})
       .withTags(["consents"])
       .withSummary("List active consent forms the current user still has to answer")
-      .withResponse(200, {data: {items: consentForm, type: "array"}}, {required: ["data"]})
+      .withResponse(200, {data: {items: pendingConsentForm, type: "array"}}, {required: ["data"]})
       .withValidation({enabled: false})
       .build(),
     respond: createOpenApiBuilder({openApi})
@@ -141,6 +198,17 @@ const provisionalSignBody = z
     userId: z.string().min(1, "userId is required"),
   })
   .strict();
+
+const publishBody = z
+  .object({
+    notify: z
+      .boolean()
+      .optional()
+      .describe("Send built-in notifications to users who owe this new version. Default false"),
+  })
+  .strict();
+
+type PublishBody = z.infer<typeof publishBody>;
 
 type ProvisionalSignBody = z.infer<typeof provisionalSignBody>;
 
@@ -249,7 +317,26 @@ export interface ConsentAppOptions {
     }) => Promise<string>;
   };
   resolveConsentForms?: ResolveConsentForms;
+  /**
+   * Whether `GET /consents/pending` carries `previousVersion` (the user's last answer to an
+   * earlier version of the same form) so clients can show what changed. Defaults to true.
+   */
+  showChanges?: boolean;
   supportedLocales?: string[];
+  /**
+   * Called once per audience batch for every new consent version (see `eventId` to dedupe).
+   * It runs for every version, so check `event.notify` before contacting users.
+   */
+  onConsentVersionPublished?: (event: ConsentVersionPublishedEvent) => void | Promise<void>;
+  /** Built-in email and push, sent only when the version event has `notify` set. */
+  notifications?: ConsentNotificationsOptions;
+  /** Users per hook call. Defaults to 500. */
+  audienceBatchSize?: number;
+  /**
+   * Interval of the sweep that dispatches pending or stale version events. Defaults to 60000;
+   * 0 turns the timer off (call `dispatchPendingConsentVersions()` from a cron instead).
+   */
+  dispatchIntervalMs?: number;
 }
 
 const requireAdmin = (user: User | undefined): void => {
@@ -322,6 +409,20 @@ const recordConsentAudit = ({
 export class ConsentApp implements TerrenoPlugin {
   private options: ConsentAppOptions;
 
+  /** Set by register(); lets the admin create hook trigger a sweep. */
+  private dispatchSoon?: () => void;
+
+  /** Timer of the periodic sweep; cleared by stopDispatch. */
+  private sweepTimer?: ReturnType<typeof setInterval>;
+
+  /** Stops the periodic dispatch sweep. Call it on shutdown, and in tests that start one. */
+  stopDispatch(): void {
+    if (this.sweepTimer) {
+      clearInterval(this.sweepTimer);
+      this.sweepTimer = undefined;
+    }
+  }
+
   constructor(options: ConsentAppOptions = {}) {
     this.options = options;
   }
@@ -331,8 +432,21 @@ export class ConsentApp implements TerrenoPlugin {
       models: [
         {
           admin: {
+            // An active form created in admin is announced like a published version; the cast of
+            // the stripped body decides, never the raw input.
+            afterCreate: (doc) => {
+              if ((doc as ConsentFormDocument).versionEvent?.status === "pending") {
+                this.dispatchSoon?.();
+              }
+            },
+            beforeCreate: (body) =>
+              willStoreAsActive(body.active)
+                ? {...body, versionEvent: {notify: false, status: "pending"}}
+                : body,
             defaultSort: "order",
             displayName: "Consent Forms",
+            // versionEvent is server-owned dispatch state: never shown or written through admin.
+            excludeFields: ["versionEvent"],
             fieldOrder: [
               "title",
               "slug",
@@ -391,6 +505,7 @@ export class ConsentApp implements TerrenoPlugin {
               },
             ],
             group: "Compliance",
+            hiddenFields: ["versionEvent"],
             listDisplay: ["title", "type", "version", "active", "order"],
             listFields: ["title", "type", "version", "active", "order"],
             searchFields: ["title", "slug"],
@@ -426,8 +541,46 @@ export class ConsentApp implements TerrenoPlugin {
     };
   }
 
-  register(app: Application, openApi?: unknown): void {
-    const {accessControl, auditTrail, resolveConsentForms, aiConfig} = this.options;
+  register(app: Application, openApi?: unknown, terrenoApp?: TerrenoApp): void {
+    const {
+      accessControl,
+      auditTrail,
+      resolveConsentForms,
+      aiConfig,
+      showChanges = true,
+      onConsentVersionPublished,
+      notifications,
+      audienceBatchSize,
+      dispatchIntervalMs = 60000,
+    } = this.options;
+    const sweepVersionEvents = (): void => {
+      // The user model is resolved inside the guarded path so a missing default model is a failed
+      // sweep, never an uncaught exception from a timer.
+      Promise.resolve()
+        .then(() =>
+          dispatchPendingConsentVersions({
+            audienceBatchSize,
+            notifications,
+            onConsentVersionPublished,
+            resolveConsentForms,
+            userModel: terrenoApp?.getUserModel() ?? mongoose.model("User"),
+          })
+        )
+        .catch(() => {
+          logger.error("Consent version sweep failed", {reason: "sweep_failed"});
+        });
+    };
+    // Dispatch runs after the response so publish and create never wait on the audience.
+    const dispatchSoon = (): void => {
+      setImmediate(sweepVersionEvents);
+    };
+    this.dispatchSoon = dispatchSoon;
+    dispatchSoon();
+    this.stopDispatch();
+    if (dispatchIntervalMs > 0) {
+      this.sweepTimer = setInterval(sweepVersionEvents, dispatchIntervalMs);
+      this.sweepTimer.unref();
+    }
     const consentOpenApi = buildConsentOpenApi(openApi as OpenApiMiddleware | undefined);
 
     if (!accessControl) {
@@ -504,10 +657,13 @@ export class ConsentApp implements TerrenoPlugin {
     app.use(
       "/consent-forms",
       modelRouter(ConsentForm, {
+        // Documented in OpenAPI so client SDKs get the publish body.
+        ...(openApi ? {openApi: openApi as OpenApiMiddleware} : {}),
         collectionActions,
         instanceActions: {
           publish: {
-            handler: async ({doc, user}) => {
+            body: publishBody.optional(),
+            handler: async ({body, doc, user}) => {
               requireAdmin(user);
               const form = doc as ConsentFormDocument;
 
@@ -527,6 +683,10 @@ export class ConsentApp implements TerrenoPlugin {
                 title: form.title,
                 type: form.type,
                 version: form.version + 1,
+                versionEvent: {
+                  notify: (body as PublishBody | undefined)?.notify ?? false,
+                  status: "pending" as const,
+                },
               };
 
               const newForm = await ConsentForm.create(newFormData);
@@ -540,6 +700,7 @@ export class ConsentApp implements TerrenoPlugin {
                 newVersion: newForm.version,
                 slug: newForm.slug,
               });
+              dispatchSoon();
 
               return newForm;
             },
@@ -555,9 +716,39 @@ export class ConsentApp implements TerrenoPlugin {
           read: [Permissions.IsAdmin],
           update: [Permissions.IsAdmin],
         },
+        postCreate: async (value) => {
+          if ((value as ConsentFormDocument).versionEvent?.status === "pending") {
+            dispatchSoon();
+          }
+        },
+        // versionEvent is server-owned: drop any client value, including dotted paths into it,
+        // then record a pending event for a form that Mongoose will store as active. The cast
+        // decides, so a value such as "true" is announced like true.
+        preCreate: async (value) => {
+          const clean = Object.fromEntries(
+            Object.entries((value ?? {}) as Record<string, unknown>).filter(
+              ([key]) => key !== "versionEvent" && !key.startsWith("versionEvent.")
+            )
+          );
+          if (willStoreAsActive(clean.active)) {
+            return {...clean, versionEvent: {notify: false, status: "pending"}} as never;
+          }
+          return clean as never;
+        },
+        // versionEvent is server-owned on update too: drop the field and any dotted path into it.
+        preUpdate: async (value) => {
+          const clean = Object.fromEntries(
+            Object.entries((value ?? {}) as Record<string, unknown>).filter(
+              ([key]) => key !== "versionEvent" && !key.startsWith("versionEvent.")
+            )
+          );
+          return clean as never;
+        },
         queryFields: ["slug", "type", "active", "version"],
         sort: "order",
         sortFields: CONSENT_FORM_SORT_FIELDS,
+        // versionEvent is server-owned: clients never send it, so write contracts omit it.
+        validation: {excludeFromCreate: ["versionEvent"], excludeFromUpdate: ["versionEvent"]},
       })
     );
 
@@ -803,13 +994,22 @@ export class ConsentApp implements TerrenoPlugin {
         })
           .sort({agreedAt: -1})
           .populate(provisionalSignerPopulate);
+        const previousVersions = showChanges
+          ? await findPreviousVersions({forms: pendingForms, userId: user.id})
+          : new Map<string, ConsentPreviousVersion>();
         const pendingData = pendingForms.map((form) => {
           const latest = provisionalResponses.find(
             (response) =>
               response.consentFormId.toString() === form._id.toString() &&
               response.formVersionSnapshot === form.version
           );
-          const formJson = form.toJSON();
+          const previousVersion = previousVersions.get(form._id.toString());
+          // Dispatch state is for admins; a user never sees it.
+          const {versionEvent: _dispatchState, ...publicForm} = form.toJSON();
+          const formJson = {
+            ...publicForm,
+            ...(previousVersion ? {previousVersion} : {}),
+          };
           if (!latest) {
             return formJson;
           }

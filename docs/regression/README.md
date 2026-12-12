@@ -22,6 +22,7 @@ for how this tier fits with the automated ones.
 | [admin.md](admin.md) | `ADMIN` | Admin edits and announcements seen live on a phone |
 | [syncdb.md](syncdb.md) | `SYNC` | Offline writes, persistence across an app kill, and account switches on a device |
 | [docs.md](docs.md) | `DOCS` | Tutorials followed word for word on a clean machine produce a working app |
+| [consents.md](consents.md) | `CONSENT` | A consent update email and push reaching a real inbox and phone |
 | [ui-native.md](ui-native.md) | `NATIVE` | Notification permission prompts, finger-drawn signatures, and keyboard behavior on iOS and Android |
 
 ## Suite format

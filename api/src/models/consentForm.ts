@@ -115,8 +115,49 @@ const consentFormSchema = new mongoose.Schema<ConsentFormDocument, ConsentFormMo
       required: true,
       type: Number,
     },
+    versionEvent: {
+      claimedAt: {
+        description:
+          "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
+        type: Date,
+      },
+      claimToken: {
+        description:
+          "Random token of the worker that owns the event; refreshes and completion only apply for this token",
+        hideFromOpenApi: true,
+        type: String,
+      },
+      completedAt: {
+        description: "Set when every batch ran, or when a newer version superseded this event",
+        type: Date,
+      },
+      notify: {
+        description: "Whether built-in notifications are sent to affected users",
+        type: Boolean,
+      },
+      status: {
+        description:
+          "Dispatch state of the new-version event. Unset on forms created before events existed, which are never dispatched",
+        enum: ["pending", "processing", "done"],
+        type: String,
+      },
+    },
   },
-  {strict: "throw", toJSON: {virtuals: true}, toObject: {virtuals: true}}
+  {
+    strict: "throw",
+    // The claim token fences dispatch workers, so it never leaves the server.
+    toJSON: {
+      transform: (_doc, ret: Record<string, unknown>) => {
+        const event = ret.versionEvent as Record<string, unknown> | undefined;
+        if (event) {
+          delete event.claimToken;
+        }
+        return ret;
+      },
+      virtuals: true,
+    },
+    toObject: {virtuals: true},
+  }
 );
 
 consentFormSchema.index({slug: 1, version: 1}, {unique: true});

@@ -1,6 +1,6 @@
 // noExplicitAny: test mocks use type-erased admin model API doubles and UNSAFE_root traversal
 // biome-ignore-all lint/suspicious/noExplicitAny: test mock typing
-import {afterEach, beforeEach, describe, expect, it, mock} from "bun:test";
+import {afterEach, beforeEach, describe, expect, it, mock, spyOn} from "bun:test";
 import {act, fireEvent} from "@testing-library/react-native";
 import React from "react";
 import type {ReactTestInstance} from "react-test-renderer";
@@ -19,7 +19,7 @@ interface State {
 const state: State = {formData: null, isFormLoading: false};
 const createCalls: unknown[] = [];
 const updateCalls: unknown[] = [];
-const publishCalls: string[] = [];
+const publishCalls: Array<{id: string; body: unknown}> = [];
 const generateCalls: unknown[] = [];
 const translateCalls: unknown[] = [];
 let createImpl: (body: unknown) => Promise<unknown> = async (b) => ({
@@ -29,7 +29,7 @@ let createImpl: (body: unknown) => Promise<unknown> = async (b) => ({
 let updateImpl: (args: unknown) => Promise<unknown> = async (a) => ({
   _id: (a as Record<string, unknown>).id,
 });
-let publishImpl: (id: string) => Promise<unknown> = async () => ({});
+let publishImpl: (call: {id: string; body: unknown}) => Promise<unknown> = async () => ({});
 let generateImpl: (body: unknown) => Promise<unknown> = async () => ({
   data: {content: "generated"},
 });
@@ -70,7 +70,7 @@ const installFetch = (): void => {
     }
     const publish = /^\/consent-forms\/([^/]+)\/publish$/.exec(String(url));
     if (publish) {
-      return respond(publishImpl, publishCalls, publish[1] as string);
+      return respond(publishImpl, publishCalls, {body, id: publish[1] as string});
     }
     return jsonResponse({title: "not found"}, 404);
   }) as typeof fetch;
@@ -93,6 +93,10 @@ const press = async (el: ReactTestInstance): Promise<void> => {
     await new Promise((r) => setTimeout(r, 150));
   });
 };
+
+const PUBLISH_MODAL = "consent-form-publish-modal";
+const PUBLISH_CONFIRM = `${PUBLISH_MODAL}-primary`;
+const PUBLISH_CANCEL = `${PUBLISH_MODAL}-secondary`;
 
 describe("ConsentFormEditor", () => {
   beforeEach(() => {
@@ -283,21 +287,109 @@ describe("ConsentFormEditor", () => {
     ).toBe("Privacy");
   });
 
-  it("publishes a form on publish press", async () => {
+  it("opens a publish confirm modal with the notify checkbox on publish press", async () => {
+    state.formData = {slug: "s", title: "T"};
+    const {getByTestId, queryByTestId} = renderWithTheme(<Editor baseUrl="/admin" id="f1" />);
+    expect(queryByTestId(PUBLISH_MODAL)).toBeNull();
+    await press(getByTestId("consent-form-publish-button"));
+    expect(getByTestId(PUBLISH_MODAL)).toBeDefined();
+    expect(getByTestId("consent-form-publish-notify-checkbox-clickable")).toBeDefined();
+    expect(publishCalls.length).toBe(0);
+  });
+
+  it("publishes with notify false by default and toasts the plain success message", async () => {
+    const info = spyOn(console, "info");
     state.formData = {slug: "s", title: "T"};
     const {getByTestId} = renderWithTheme(<Editor baseUrl="/admin" id="f1" />);
     await press(getByTestId("consent-form-publish-button"));
-    expect(publishCalls).toEqual(["f1"]);
+    await press(getByTestId(PUBLISH_CONFIRM));
+    expect(publishCalls).toEqual([{body: {notify: false}, id: "f1"}]);
+    expect(info).toHaveBeenCalledWith("New version published");
+    info.mockRestore();
   });
 
-  it("handles publish errors", async () => {
+  it("publishes with notify true after the checkbox is checked", async () => {
+    const info = spyOn(console, "info");
+    state.formData = {slug: "s", title: "T"};
+    const {getByTestId} = renderWithTheme(<Editor baseUrl="/admin" id="f1" />);
+    await press(getByTestId("consent-form-publish-button"));
+    await press(getByTestId("consent-form-publish-notify-checkbox-clickable"));
+    await press(getByTestId(PUBLISH_CONFIRM));
+    expect(publishCalls).toEqual([{body: {notify: true}, id: "f1"}]);
+    expect(info).toHaveBeenCalledWith("New version published. Affected users will be notified.");
+    info.mockRestore();
+  });
+
+  it("toggles the notify checkbox with the Space key", async () => {
+    state.formData = {slug: "s", title: "T"};
+    const {getByTestId} = renderWithTheme(<Editor baseUrl="/admin" id="f1" />);
+    await press(getByTestId("consent-form-publish-button"));
+    const checkbox = getByTestId("consent-form-publish-notify-checkbox-clickable");
+    const preventDefault = mock(() => {});
+    await act(async () => {
+      fireEvent(checkbox, "keyDown", {key: "Enter", preventDefault});
+    });
+    expect(preventDefault).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent(checkbox, "keyDown", {key: " ", preventDefault});
+    });
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    await press(getByTestId(PUBLISH_CONFIRM));
+    expect(publishCalls).toEqual([{body: {notify: true}, id: "f1"}]);
+  });
+
+  it("sends notify false when the checkbox is checked and unchecked again", async () => {
+    state.formData = {slug: "s", title: "T"};
+    const {getByTestId} = renderWithTheme(<Editor baseUrl="/admin" id="f1" />);
+    await press(getByTestId("consent-form-publish-button"));
+    await press(getByTestId("consent-form-publish-notify-checkbox-clickable"));
+    await press(getByTestId("consent-form-publish-notify-checkbox-clickable"));
+    await press(getByTestId(PUBLISH_CONFIRM));
+    expect(publishCalls).toEqual([{body: {notify: false}, id: "f1"}]);
+  });
+
+  it("sends no request when the publish modal is cancelled", async () => {
+    state.formData = {slug: "s", title: "T"};
+    const {getByTestId} = renderWithTheme(<Editor baseUrl="/admin" id="f1" />);
+    await press(getByTestId("consent-form-publish-button"));
+    await press(getByTestId(PUBLISH_CANCEL));
+    expect(publishCalls.length).toBe(0);
+    expect(requests).toEqual([]);
+  });
+
+  it("resets the notify checkbox to unchecked when the modal is reopened", async () => {
+    state.formData = {slug: "s", title: "T"};
+    const {getByTestId} = renderWithTheme(<Editor baseUrl="/admin" id="f1" />);
+    await press(getByTestId("consent-form-publish-button"));
+    await press(getByTestId("consent-form-publish-notify-checkbox-clickable"));
+    await press(getByTestId(PUBLISH_CANCEL));
+    // Button ignores a second press until its 500ms leading-edge debounce timer expires. The
+    // shared test setup freezes Date.now, so move the clock past the window and let the timer fire.
+    const nowSpy = spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 550));
+    });
+    await press(getByTestId("consent-form-publish-button"));
+    nowSpy.mockRestore();
+    await press(getByTestId(PUBLISH_CONFIRM));
+    expect(publishCalls).toEqual([{body: {notify: false}, id: "f1"}]);
+  });
+
+  it("handles publish errors with the failure toast and no success toast", async () => {
+    const info = spyOn(console, "info");
+    const error = spyOn(console, "error");
     state.formData = {slug: "s", title: "T"};
     publishImpl = async () => {
       throw new Error("fail");
     };
     const {getByTestId} = renderWithTheme(<Editor baseUrl="/admin" id="f1" />);
     await press(getByTestId("consent-form-publish-button"));
+    await press(getByTestId(PUBLISH_CONFIRM));
     expect(publishCalls.length).toBe(1);
+    expect(error).toHaveBeenCalled();
+    expect(info).not.toHaveBeenCalledWith("New version published");
+    info.mockRestore();
+    error.mockRestore();
   });
 
   it("opens the AI generate modal in create mode", async () => {
@@ -358,6 +450,7 @@ describe("ConsentFormEditor", () => {
     state.formData = {slug: "s", title: "T"};
     const {getByTestId} = renderWithTheme(<Editor baseUrl="/admin" id="form-id" />);
     await press(getByTestId("consent-form-publish-button"));
+    await press(getByTestId(PUBLISH_CONFIRM));
     expect(requests).toEqual([{method: "POST", url: "/consent-forms/form-id/publish"}]);
   });
 

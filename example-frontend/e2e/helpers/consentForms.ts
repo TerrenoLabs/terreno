@@ -10,7 +10,10 @@ export const createConsentForm = async (
     ) => Promise<{ok: () => boolean; json: () => Promise<Record<string, unknown>>}>;
   },
   token: string,
-  options?: {checkboxes?: Array<{label: string; required: boolean}>}
+  options?: {
+    checkboxes?: Array<{label: string; required: boolean}>;
+    content?: Record<string, string>;
+  }
 ): Promise<string> => {
   const slug = `e2e-test-consent-${Date.now()}`;
   const res = await request.post(`${API_URL}/consent-forms`, {
@@ -19,7 +22,9 @@ export const createConsentForm = async (
       agreeButtonText: "I Agree",
       allowDecline: true,
       captureSignature: false,
-      content: {en: "This is an E2E test consent form. Please agree to continue."},
+      content: options?.content ?? {
+        en: "This is an E2E test consent form. Please agree to continue.",
+      },
       declineButtonText: "I Decline",
       defaultLocale: "en",
       order: 999,
@@ -171,13 +176,51 @@ export const agreeToConsentForm = async (
   request: APIRequestContext,
   token: string,
   consentFormId: string,
-  {apiUrl = API_URL}: {apiUrl?: string} = {}
+  {apiUrl = API_URL, locale = "en-US"}: {apiUrl?: string; locale?: string} = {}
 ): Promise<void> => {
+  // en-US is not a locale of the form, so the audit snapshot must fall back to its default.
   const res = await request.post(`${apiUrl}/consents/respond`, {
-    data: {agreed: true, consentFormId, locale: "en"},
+    data: {agreed: true, consentFormId, locale},
     headers: authHeaders(token),
   });
   if (!res.ok()) {
     throw new Error(`Failed to respond to consent form: ${res.status()} ${await res.text()}`);
   }
+};
+
+/**
+ * Publish a new version of a consent form as an admin and return the new version's id.
+ * `content` replaces the new version's text (the publish action copies the old text).
+ */
+export const publishConsentForm = async (
+  request: APIRequestContext,
+  adminToken: string,
+  id: string,
+  {
+    apiUrl = API_URL,
+    content,
+    notify,
+  }: {apiUrl?: string; content?: Record<string, string>; notify?: boolean} = {}
+): Promise<string> => {
+  const res = await request.post(`${apiUrl}/consent-forms/${id}/publish`, {
+    data: notify === undefined ? {} : {notify},
+    headers: authHeaders(adminToken),
+  });
+  if (!res.ok()) {
+    throw new Error(`Failed to publish consent form: ${res.status()} ${await res.text()}`);
+  }
+  const body = (await res.json()) as {data?: {_id?: string}};
+  const newId = body.data?._id ?? "";
+  if (content) {
+    const patchRes = await request.patch(`${apiUrl}/consent-forms/${newId}`, {
+      data: {content},
+      headers: authHeaders(adminToken),
+    });
+    if (!patchRes.ok()) {
+      throw new Error(
+        `Failed to edit published form: ${patchRes.status()} ${await patchRes.text()}`
+      );
+    }
+  }
+  return newId;
 };

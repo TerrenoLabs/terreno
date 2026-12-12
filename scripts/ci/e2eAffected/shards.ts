@@ -63,6 +63,7 @@ export const E2E_SHARDS: ShardDefinition[] = [
       "login-form",
       "signup",
       "consents",
+      "consentChanges",
       "provisionalConsent",
       "forgot-password",
       "reset-password",
@@ -119,6 +120,7 @@ export const E2E_SHARDS: ShardDefinition[] = [
       "org-admin-security",
       "admin-user-security",
       "admin-ai-configuration",
+      "adminConsentPublishNotify",
     ],
   },
   {

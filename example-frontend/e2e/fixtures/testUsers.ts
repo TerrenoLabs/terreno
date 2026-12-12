@@ -78,6 +78,9 @@ export const PROVISIONAL_OUTSIDER_USER = suiteUser(
   "E2E Provisional Outsider"
 );
 
+/** Owns consentChanges.spec.ts: it agrees to and is re-gated by its own forms. */
+export const CONSENT_CHANGES_USER = suiteUser("consent-changes", "E2E Consent Changes User");
+
 /** Every user auth.setup.ts must create (ADMIN_USER is additionally promoted). */
 export const ALL_E2E_USERS: E2EUser[] = [
   TEST_USER,
@@ -100,4 +103,5 @@ export const ALL_E2E_USERS: E2EUser[] = [
   PROVISIONAL_MEMBER_USER,
   PROVISIONAL_STAFF_USER,
   PROVISIONAL_OUTSIDER_USER,
+  CONSENT_CHANGES_USER,
 ];

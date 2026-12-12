@@ -201,6 +201,19 @@ const unprojectedDownloadsOf = (
       : []
   );
 
+/** Each download once, in first-seen order, keyed by its call and its file. */
+const uniqueDownloads = (downloads: GptChatViewDownload[]): GptChatViewDownload[] => {
+  const seen = new Set<string>();
+  return downloads.filter((download) => {
+    const key = JSON.stringify([download.toolCallId, download.file.id ?? download.file.url]);
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+};
+
 /** The downloads the frames of a finished turn carry, for a view that joins after it ended. */
 const downloadsOfFrames = (frames: ReadonlyArray<object>): GptChatViewDownload[] => {
   let view = reduceGptChatView(createGptChatView(""), {type: "busy"});
@@ -398,8 +411,12 @@ export const createViewTracker = ({
     },
     sendTurnEnd: async ({id} = {}) => {
       await refresh();
+      // A late join's view can hold a reply its terminal frames built after the recorded frames:
+      // the turn's downloads are both, each once.
       view = reduceGptChatView(view, {
-        ...(view.streaming || !recorded ? {} : {downloads: recorded}),
+        ...(recorded
+          ? {downloads: uniqueDownloads([...recorded, ...unprojectedDownloadsOf(view.streaming)])}
+          : {}),
         messages: view.messages,
         type: "turnEnd",
       });

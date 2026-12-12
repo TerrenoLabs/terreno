@@ -278,6 +278,28 @@ describe("createViewTracker", () => {
     ]);
   });
 
+  it("keeps a finished turn's downloads for a late join whose terminal frames built a reply", async () => {
+    const {conversationId, historyId} = await seed();
+    const {frames, write} = capture();
+    const tracker = createViewTracker({conversationId, historyId, write});
+    const download = {filename: "a.csv", mimeType: "text/csv", url: "data:text/csv;base64,YQ=="};
+    tracker.recordDownloads([
+      {toolCall: {toolCallId: "call_a", toolName: "export"}},
+      {file: {...download, toolCallId: "call_a"}},
+      {toolResult: {result: {}, toolCallId: "call_a", toolName: "export"}},
+    ]);
+    await tracker.send();
+    // The finished turn's terminal frames (its reply text, when the deltas expired) reach the
+    // view before the turn's end.
+    tracker.apply({replace: true, text: "Here is the export."});
+
+    await tracker.sendTurnEnd({id: 4});
+
+    const {view} = frames.at(-1) ?? expect.unreachable("No view");
+    expect(view.status).toBe("idle");
+    expect(view.downloads).toEqual([{file: download, toolCallId: "call_a"}]);
+  });
+
   it("ends the turn idle with the reloaded transcript and the pending ask", async () => {
     const {conversationId, historyId} = await seed();
     const {frames, write} = capture();

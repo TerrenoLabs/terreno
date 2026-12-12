@@ -1,6 +1,6 @@
 import {createHmac, randomBytes, randomUUID} from "node:crypto";
 
-import {APIError, logger} from "@terreno/api";
+import {APIError, isAPIError, logger} from "@terreno/api";
 
 /** Keys `fileLogRef` per process, so a logged reference cannot be matched to a guessed key. */
 const FILE_REF_KEY = randomBytes(32);
@@ -242,6 +242,46 @@ export const aiLog = {
   warn: logAt("warn"),
 };
 
+/** The AI SDK's warning kinds, as fixed log text; any other kind logs as `other`. */
+const AI_SDK_WARNING_KINDS = {
+  compatibility: "compatibility",
+  other: "other",
+  unsupported: "unsupported",
+  "unsupported-setting": "unsupported-setting",
+  "unsupported-tool": "unsupported-tool",
+} as const;
+
+/**
+ * Logs the AI SDK's provider warnings by kind and count. The SDK's default writes each warning's
+ * text (a provider's message, which can quote the request) and the model id to `console.warn`,
+ * outside `aiLog`; this logs neither.
+ */
+export const logAiSdkWarnings = ({
+  model,
+  warnings,
+}: {
+  model?: string;
+  provider?: string;
+  warnings: ReadonlyArray<{type?: string}>;
+}): void => {
+  for (const warning of warnings) {
+    const kind =
+      AI_SDK_WARNING_KINDS[(warning.type ?? "other") as keyof typeof AI_SDK_WARNING_KINDS] ??
+      AI_SDK_WARNING_KINDS.other;
+    aiLog.warn("AI SDK provider warning", {kind, model: modelLogToken(model)});
+  }
+};
+
+/**
+ * Routes the AI SDK's warning logging through `logAiSdkWarnings` for every model call this
+ * process makes, unless the host already chose a handler (`AI_SDK_LOG_WARNINGS`). Installed when
+ * this module loads, since every `@terreno/ai` path that calls a model logs through it.
+ */
+const sdkGlobals = globalThis as {AI_SDK_LOG_WARNINGS?: unknown};
+if (sdkGlobals.AI_SDK_LOG_WARNINGS === undefined) {
+  sdkGlobals.AI_SDK_LOG_WARNINGS = logAiSdkWarnings;
+}
+
 /**
  * Logs a failure whose text may carry provider or storage diagnostics (an object name, a
  * filename, a quoted request): the log gets `message`, the error's kind and a new opaque
@@ -293,6 +333,50 @@ export const signedUrlOrStored = async ({
 
 /** The fixed error a `/gpt/prompt` request sends for a failure that is not an `APIError`. */
 export const PROMPT_FAILED_ERROR = "prompt-failed";
+
+/**
+ * The error a chat-owned step (a history hook's migration, link or close, the headless turn)
+ * hands to `@terreno/api`, whose error middleware and sync executor log an error's detail and
+ * its cause's stack and send it to error tracking. An `APIError` built here without a cause has
+ * fixed text and passes as is; one with a cause keeps its status, code, title and detail but not
+ * the cause; any other failure (a provider's or Mongo's, which can quote the chat) becomes a
+ * fixed 500. Each of the last two is logged here by an opaque ref, which the error carries.
+ */
+export const publicChatFailure = <C extends object = Record<never, never>>({
+  context,
+  error,
+  message,
+}: {
+  context?: C & SafeLogContext<C>;
+  error: unknown;
+  message: string;
+}): APIError => {
+  if (isAPIError(error) && error.cause === undefined) {
+    return error;
+  }
+  const errorRef = logFailureRef({
+    context,
+    error,
+    level: isAPIError(error) && error.status < 500 ? "warn" : "error",
+    message,
+  });
+  if (isAPIError(error)) {
+    return new APIError({
+      ...(error.code ? {code: error.code} : {}),
+      ...(error.detail ? {detail: error.detail} : {}),
+      ...(error.disableExternalErrorTracking ? {disableExternalErrorTracking: true} : {}),
+      meta: {...error.meta, errorRef},
+      status: error.status,
+      title: error.title,
+    });
+  }
+  return new APIError({
+    detail: PROMPT_FAILED_ERROR,
+    meta: {errorRef},
+    status: 500,
+    title: "The chat request failed",
+  });
+};
 
 /** The fixed error a resumed stream sends for a failure it cannot describe safely. */
 export const RESUME_FAILED_ERROR = "resume-failed";

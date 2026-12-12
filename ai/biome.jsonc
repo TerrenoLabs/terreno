@@ -30,6 +30,8 @@
               "options": {
                 "paths": {
                   "@opentelemetry/api": "Write spans through observability/spanContent.ts, which redacts a sensitive call's content (D77).",
+                  "@sentry/bun": "Report failures with logFailureRef from service/safeLog.ts; error tracking gets fixed text and an opaque ref only.",
+                  "@sentry/node": "Report failures with logFailureRef from service/safeLog.ts; error tracking gets fixed text and an opaque ref only.",
                   "@terreno/api": {
                     "importNames": ["logger"],
                     "message": "Log through aiLog or logFailureRef from service/safeLog.ts, which accept no error or content (D72)."
@@ -52,6 +54,12 @@
         "!src/tests/**"
       ],
       "plugins": ["./biome/span-content.grit", "./biome/telemetry-settings.grit"]
+    },
+    {
+      // An error handed to `@terreno/api` (its log, its error tracking) carries no cause and no
+      // error text in its detail. safeLog.ts builds the one cause-free translation.
+      "includes": ["src/**/*.ts", "!src/service/safeLog.ts", "!src/**/*.test.ts", "!src/tests/**"],
+      "plugins": ["./biome/error-content.grit"]
     }
   ],
   "root": true

@@ -1455,7 +1455,7 @@ describe("Extensions, hooks, wraps, and memos", () => {
       await phaseReturned;
       expect(errors).toEqual([
         "memo requires a non-empty key",
-        'memo "big": value is not JSON-serializable (JSON.stringify cannot serialize BigInt.)',
+        'memo "big": value is not JSON-serializable',
         'memo "fn": value is not JSON-serializable',
         'test.memoMisuse@1: rt.memo called after the phase "decide" committed or started waiting',
       ]);

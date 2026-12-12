@@ -105,8 +105,14 @@ const readUpload = (req: express.Request, res: express.Response): Promise<Expres
         return;
       }
       if (error) {
+        // The parser's error can name the uploaded file: it is logged by ref, never handed on.
+        const errorRef = logFailureRef({
+          error,
+          level: "warn",
+          message: "Could not read an uploaded skill package",
+        });
         reject(
-          new APIError({cause: error, status: 400, title: "Could not read the uploaded file"})
+          new APIError({meta: {errorRef}, status: 400, title: "Could not read the uploaded file"})
         );
         return;
       }

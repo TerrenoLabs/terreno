@@ -1,16 +1,18 @@
 import {describe, expect, it, spyOn} from "bun:test";
 
-import {APIError, logger} from "@terreno/api";
-import {APICallError, RetryError} from "ai";
+import {APIError, logAndCaptureAPIError, logger} from "@terreno/api";
+import {APICallError, generateText, RetryError} from "ai";
 
 import {AIService} from "./aiService";
 import {
   aiLog,
   clientIdToken,
   fileLogRef,
+  logAiSdkWarnings,
   logFailureRef,
   logToken,
   modelLogToken,
+  publicChatFailure,
   trustModelIdsForLogs,
 } from "./safeLog";
 
@@ -142,6 +144,90 @@ describe("modelLogToken", () => {
       await service.generateJsonValue({prompt: "hi"}).catch(() => undefined);
       const lines = JSON.stringify([...logged.mock.calls, ...warned.mock.calls]);
       expect(lines).not.toContain(ID_SHAPED_PHI);
+    } finally {
+      logged.mockRestore();
+      warned.mockRestore();
+    }
+  });
+
+  it("logs a provider's warnings by kind, never their text or an unconfigured model id", async () => {
+    expect((globalThis as {AI_SDK_LOG_WARNINGS?: unknown}).AI_SDK_LOG_WARNINGS).toBe(
+      logAiSdkWarnings
+    );
+    const warningModel = {
+      doGenerate: async () => ({
+        content: [{text: "ok", type: "text"}],
+        finishReason: {raw: "stop", unified: "stop"},
+        usage: {
+          inputTokens: {cacheRead: 0, cacheWrite: 0, noCache: 1, total: 1},
+          outputTokens: {reasoning: 0, text: 1, total: 1},
+        },
+        warnings: [
+          {message: `request quoted ${ID_SHAPED_PHI}`, type: "other"},
+          {details: ID_SHAPED_PHI, feature: "topK", type: "unsupported"},
+        ],
+      }),
+      modelId: ID_SHAPED_PHI,
+      provider: "mock-provider",
+      specificationVersion: "v3",
+      supportedUrls: {},
+    };
+    const consoled = spyOn(console, "warn").mockImplementation((() => undefined) as never);
+    const warned = spyOn(logger, "warn").mockImplementation((() => undefined) as never);
+    try {
+      await generateText({model: warningModel as never, prompt: "hi"});
+      expect(consoled).not.toHaveBeenCalled();
+      expect(warned.mock.calls.map(([message]) => message)).toEqual([
+        "AI SDK provider warning",
+        "AI SDK provider warning",
+      ]);
+      expect(warned.mock.calls.map(([, context]) => (context as {kind: string}).kind)).toEqual([
+        "other",
+        "unsupported",
+      ]);
+      expect(JSON.stringify(warned.mock.calls)).not.toContain(ID_SHAPED_PHI);
+    } finally {
+      consoled.mockRestore();
+      warned.mockRestore();
+    }
+  });
+
+  it("hands the framework's log and error tracking a chat failure with no content", () => {
+    const logged = spyOn(logger, "error").mockImplementation((() => undefined) as never);
+    const warned = spyOn(logger, "warn").mockImplementation((() => undefined) as never);
+    try {
+      const plain = publicChatFailure({
+        error: new Error(`provider quoted ${ID_SHAPED_PHI}`),
+        message: "probe",
+      });
+      const wrapped = publicChatFailure({
+        error: new APIError({
+          cause: new Error(ID_SHAPED_PHI),
+          code: "probe-code",
+          status: 409,
+          title: "Probe conflict",
+        }),
+        message: "probe",
+      });
+      const fixed = new APIError({status: 404, title: "Probe not found"});
+      expect(publicChatFailure({error: fixed, message: "probe"})).toBe(fixed);
+      expect([plain.cause, plain.status, plain.title]).toEqual([
+        undefined,
+        500,
+        "The chat request failed",
+      ]);
+      expect(plain.meta?.errorRef).toEqual(expect.any(String));
+      expect([wrapped.cause, wrapped.code, wrapped.status]).toEqual([undefined, "probe-code", 409]);
+      expect(wrapped.meta?.errorRef).toEqual(expect.any(String));
+      logAndCaptureAPIError(plain);
+      logAndCaptureAPIError(wrapped);
+      const sent = JSON.stringify([
+        logged.mock.calls,
+        warned.mock.calls,
+        // What error tracking captures: the error itself, its stack, detail and cause.
+        [plain, wrapped].map((error) => [error.stack, error.detail, String(error.cause)]),
+      ]);
+      expect(sent).not.toContain(ID_SHAPED_PHI);
     } finally {
       logged.mockRestore();
       warned.mockRestore();

@@ -153,7 +153,6 @@ export const addHarnessTaskRoutes = (
         throw error;
       }
       throw harnessError({
-        cause: error,
         detail: `Task ${String(doc._id)} is already ${current.status}`,
         kind: "taskTerminal",
       });
@@ -180,7 +179,6 @@ export const addHarnessTaskRoutes = (
         throw error;
       }
       throw harnessError({
-        cause: error,
         detail: `Task ${String(doc._id)} is ${current.status}, not interrupted`,
         kind: "taskNotInterrupted",
       });

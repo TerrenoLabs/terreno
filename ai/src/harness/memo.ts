@@ -4,7 +4,7 @@ import type mongoose from "mongoose";
 import type {HarnessLeaseSettings, HarnessMemo} from "../types/harness";
 import {HARNESS_TASK_STATUSES} from "../types/harness";
 import {HarnessCommitConflictError, type HarnessModels, isDuplicateKeyError} from "./commit";
-import {errorMessage, harnessError} from "./errors";
+import {harnessError} from "./errors";
 import {inTransaction} from "./transaction";
 
 /** The run allowed to write: its task, phase, and lease token. */
@@ -19,10 +19,9 @@ const toMemoValue = (key: string, value: unknown): unknown => {
   let serialized: string | undefined;
   try {
     serialized = JSON.stringify(value);
-  } catch (error: unknown) {
+  } catch {
     throw harnessError({
-      cause: error,
-      detail: `memo "${key}": value is not JSON-serializable (${errorMessage(error)})`,
+      detail: `memo "${key}": value is not JSON-serializable`,
       kind: "invalidRequest",
     });
   }

@@ -84,9 +84,10 @@ export const searchConversationHistory = async ({
   const checked = searchArguments.safeParse({...options, query});
   if (!checked.success) {
     throw harnessError({
-      detail: `searchHistory: ${checked.error.issues
-        .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
-        .join("; ")}`,
+      // The paths only: an issue's message can quote the value the model sent.
+      detail: `searchHistory: invalid ${checked.error.issues
+        .map((issue) => issue.path.join(".") || "(root)")
+        .join(", ")}`,
       kind: "invalidRequest",
     });
   }

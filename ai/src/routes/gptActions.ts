@@ -60,8 +60,10 @@ const assertReturnedBlocks = (blocks: unknown): void => {
   try {
     validated = validateBlocks(blocks as BlocksDocument);
   } catch (error) {
+    // The validator's text can quote the document, which an action builds from chat content.
+    const errorRef = logFailureRef({error, message: "Action returned an invalid document"});
     throw new APIError({
-      detail: error instanceof Error ? error.message : String(error),
+      meta: {errorRef},
       status: 500,
       title: "Action returned an invalid document",
     });

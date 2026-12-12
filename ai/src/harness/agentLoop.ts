@@ -2114,7 +2114,6 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         : overflowed
           ? errorMessage(
               harnessError({
-                cause: error,
                 detail:
                   "The conversation is too long for the model even after compaction, so the turn was stopped",
                 kind: "contextOverflow",

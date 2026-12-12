@@ -1,0 +1,25 @@
+engine biome(1.0)
+language js(typescript)
+
+// An `APIError` that reaches `@terreno/api` is logged with its detail and its cause's stack and
+// sent to error tracking. A failure's own text can quote a prompt, a provider's request or a
+// file, so an error built in `@terreno/ai` carries no cause and no error text in its detail: log
+// the failure with `logFailureRef` and hand on fixed text (`publicChatFailure` in safeLog.ts).
+JsPropertyObjectMember() as $member where {
+    or {
+        and {
+            $member <: `cause: $value`,
+            not $value <: `undefined`
+        },
+        and {
+            $member <: `detail: $value`,
+            $value <: contains or { `errorMessage($...)`, `$e.message`, `$e.stack` }
+        }
+    },
+    $member <: within or { `new $class($...)`, `harnessError($...)` },
+    register_diagnostic(
+        span = $member,
+        message = "An error built here carries no cause and no error text in its detail: log the failure with logFailureRef and hand on fixed text (publicChatFailure).",
+        severity = "error"
+    )
+}

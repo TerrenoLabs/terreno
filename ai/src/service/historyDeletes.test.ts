@@ -1,4 +1,4 @@
-import {beforeEach, describe, expect, it} from "bun:test";
+import {beforeEach, describe, expect, it, spyOn} from "bun:test";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
 
@@ -160,6 +160,29 @@ describe("finishAbandonedChatDeletes", () => {
     expect(state.deletesInFlight).toEqual([]);
     const stored = await registerHarnessConversation().collection.findOne({_id: conversationId});
     expect(stored?.queued).toEqual([]);
+    expect(await registerHarnessAttachmentPiece().countDocuments({conversationId})).toBe(0);
+  });
+
+  it("keeps a delete whose file bytes could not be dropped for the next sweep to finish", async () => {
+    const historyId = await historyWith(true);
+    const conversationId = await closedConversation({historyId, tokens: [tokenOf(30)]});
+    await keepAttachmentInPieces({bytes: new Uint8Array([1, 2, 3]), conversationId});
+    // The process stops (or storage fails) between the chat's tombstone and its bytes.
+    const pieces = registerHarnessAttachmentPiece();
+    const failing = spyOn(pieces, "deleteMany").mockImplementationOnce((() => {
+      throw new Error("storage unavailable");
+    }) as never);
+    try {
+      expect(await finishAbandonedChatDeletes({chat: undefined, force: true})).toBe(0);
+    } finally {
+      failing.mockRestore();
+    }
+    // Nothing marks the delete done before its bytes are gone, so the next sweep still finds it.
+    expect((await stateOf(conversationId)).deleted).toBe(false);
+
+    expect(await finishAbandonedChatDeletes({chat: undefined, force: true})).toBe(1);
+
+    expect((await stateOf(conversationId)).deleted).toBe(true);
     expect(await registerHarnessAttachmentPiece().countDocuments({conversationId})).toBe(0);
   });
 

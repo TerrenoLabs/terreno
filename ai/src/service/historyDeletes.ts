@@ -242,9 +242,10 @@ export interface ChatDeleteOptions {
 
 /**
  * Everything a history delete does after its soft delete: stops what the chat still runs (on any
- * instance), marks the conversation deleted and drops its queue, forgets the keys its requests
- * brought to this process, and deletes the file bytes kept for it. Each step is idempotent, so a
- * sweep can run it again for a delete whose process exited part way.
+ * instance), drops its queue, forgets the keys its requests
+ * brought to this process, and deletes the file bytes kept for it, then marks the conversation
+ * deleted. Each step is idempotent, and the mark comes last, so a sweep runs it again for a delete
+ * whose process exited or failed part way.
  */
 export const finishChatDelete = async ({
   chat,
@@ -271,16 +272,16 @@ export const finishChatDelete = async ({
     });
   }
   // A prompt that queued while the stop ran is dropped with the chat.
-  await registerHarnessConversation().updateOne(
-    {_id: conversationId},
-    {$set: {deleted: true, queued: []}}
-  );
+  await registerHarnessConversation().updateOne({_id: conversationId}, {$set: {queued: []}});
   // A deleted chat's per-request key (and every key a request of it brought) goes with it.
   if (chat) {
     chatCredentialsOf(chat).remove(String(conversationId));
   }
   // So do the file bytes kept for it (a tool's file kept in pieces without file storage).
   await dropConversationAttachmentPieces(conversationId);
+  // The tombstone is the delete's last write: until it lands the abandoned-delete sweep still
+  // finds the chat, so a process that exits or a step that fails before it leaves nothing behind.
+  await registerHarnessConversation().updateOne({_id: conversationId}, {$set: {deleted: true}});
 };
 
 /** When this process may next look for abandoned deletes, per set of chat routes. */

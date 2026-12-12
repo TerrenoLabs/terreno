@@ -14,6 +14,7 @@ import {createFakeTransport} from "@terreno/syncdb/testing";
 import {waitUntil} from "@terreno/test";
 import type {LanguageModel} from "ai";
 import type express from "express";
+import {DateTime} from "luxon";
 import mongoose from "mongoose";
 import supertest from "supertest";
 
@@ -500,6 +501,50 @@ describe("/gpt/histories routes on a harness-backed history", () => {
       });
       expect(conversation?.deleted).toBe(true);
       await agent.post("/gpt/prompt").send({historyId, prompt: "still there?"}).expect(404);
+    });
+
+    /** A chat a delete closed, as a process that exited before the soft delete leaves it. */
+    const closeAsAbandonedDelete = async (
+      token: string
+    ): Promise<{
+      conversationId: string;
+      historyId: string;
+    }> => {
+      const created = await createMigrated();
+      await ConversationModel.collection.updateOne(
+        {_id: new mongoose.Types.ObjectId(created.conversationId)},
+        {$set: {closed: true, deletesInFlight: [token], queued: []}}
+      );
+      return created;
+    };
+
+    it("reopens a live chat whose delete was abandoned long ago when its next prompt arrives", async () => {
+      const minted = DateTime.now().minus({hours: 1}).toMillis();
+      const {conversationId, historyId} = await closeAsAbandonedDelete(`${minted}:a1`);
+
+      const res = await agent.post("/gpt/prompt").send({historyId, prompt: "Hello again"});
+
+      expect(res.status).toBe(200);
+      const conversation = await ConversationModel.collection.findOne({
+        _id: new mongoose.Types.ObjectId(conversationId),
+      });
+      expect(conversation?.closed).toBe(false);
+      expect(conversation?.deletesInFlight ?? []).toEqual([]);
+      expect(res.text).toContain("headless reply");
+    });
+
+    it("keeps a chat closed while its delete is recent, so a delete in flight is never undone", async () => {
+      const {conversationId, historyId} = await closeAsAbandonedDelete(
+        `${DateTime.now().toMillis()}:a2`
+      );
+
+      await agent.post("/gpt/prompt").send({historyId, prompt: "Hello again"});
+
+      const conversation = await ConversationModel.collection.findOne({
+        _id: new mongoose.Types.ObjectId(conversationId),
+      });
+      expect(conversation?.closed).toBe(true);
+      expect(conversation?.deletesInFlight).toHaveLength(1);
     });
 
     it("closes the chat and drops its queue before a host postDelete that fails runs (R16)", async () => {

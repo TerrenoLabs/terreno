@@ -1,5 +1,3 @@
-import {randomUUID} from "node:crypto";
-
 import {
   APIError,
   defaultResponseHandler,
@@ -38,6 +36,7 @@ import {chatCredentialsOf} from "../service/conversationCredentials";
 import {linkHistory, migrateOnDemand, runHarnessChatTurn} from "../service/harnessChat";
 import {idleConversationError, interruptConversation} from "../service/harnessChatControl";
 import {conversationBelongsTo} from "../service/harnessChatRequests";
+import {newDeleteToken, releaseDeleteTokens} from "../service/historyDeletes";
 import {aiLog, clientIdToken, logFailureRef, logToken} from "../service/safeLog";
 import type {
   GptHistoryDocument,
@@ -735,65 +734,6 @@ const closeLinkedConversation = async ({
   return {conversationId};
 };
 
-/**
- * Takes a failed delete's token off the conversation it closed and, in the same single write,
- * reopens the chat (still listed, so it takes prompts again) when that leaves no token (D78).
- * Removing the token and deciding to reopen in one write means the last failed delete to finish
- * reopens it, whatever order overlapping deletes fail in, and a delete that failed cannot reopen
- * a chat another delete closed and is about to tombstone (that delete still holds its token). A
- * history some other delete did soft delete, or a conversation already marked deleted, stays
- * closed. Never throws: the delete's own error is what the caller sees.
- */
-const reopenAfterFailedDelete = async ({
-  conversationId,
-  deleteToken,
-  historyId,
-}: {
-  conversationId: mongoose.Types.ObjectId;
-  deleteToken: string;
-  historyId: mongoose.Types.ObjectId;
-}): Promise<void> => {
-  try {
-    // A raw read: isDeletedPlugin hides a soft-deleted history from every model query.
-    const deleted = await GptHistory.collection.countDocuments(
-      {_id: historyId, deleted: true},
-      {limit: 1}
-    );
-    const remaining = {$setDifference: [{$ifNull: ["$deletesInFlight", []]}, [deleteToken]]};
-    // A raw write: the conversation model's update hook adds a `$set`, which a pipeline cannot take.
-    await registerHarnessConversation().collection.updateOne(
-      {_id: conversationId, deletesInFlight: deleteToken},
-      [
-        {
-          $set: {
-            closed: {
-              $cond: [
-                {
-                  $and: [
-                    {$eq: [{$size: remaining}, 0]},
-                    {$ne: ["$deleted", true]},
-                    {$literal: deleted === 0},
-                  ],
-                },
-                false,
-                "$closed",
-              ],
-            },
-            deletesInFlight: remaining,
-            updated: "$$NOW",
-          },
-        },
-      ]
-    );
-  } catch (error: unknown) {
-    logFailureRef({
-      context: {historyId: logToken(String(historyId))},
-      error,
-      message: "Could not reopen a chat whose delete failed after closing it",
-    });
-  }
-};
-
 export const addGptHistoryRoutes = (
   router: express.Router,
   options?: HistoryRouterOptions & GptHistoryRouteOptions
@@ -919,7 +859,7 @@ export const addGptHistoryRoutes = (
       // the soft delete can leave a deleted chat whose conversation still takes or starts
       // prompts. A database failure here is retryable, and its text stays out of the response.
       let closed: Awaited<ReturnType<typeof closeLinkedConversation>>;
-      const deleteToken = randomUUID();
+      const deleteToken = newDeleteToken();
       try {
         closed = await closeLinkedConversation({
           conversationId: conversationIdOf(history),
@@ -944,7 +884,7 @@ export const addGptHistoryRoutes = (
       if (closed) {
         const {conversationId} = closed;
         setFailedSoftDeleteUndo(history, () =>
-          reopenAfterFailedDelete({conversationId, deleteToken, historyId: history._id})
+          releaseDeleteTokens({conversationId, deleteTokens: [deleteToken], historyId: history._id})
         );
       }
       return kept;

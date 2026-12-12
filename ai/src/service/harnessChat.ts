@@ -99,6 +99,7 @@ import {
   type TurnFrameState,
   turnTaskIdOfEvent,
 } from "./harnessTurnFrames";
+import {reopenAfterAbandonedDeletes} from "./historyDeletes";
 import {createKeyedModel, redactCredential} from "./keyedModel";
 import {type LogToken, logFailureRef, logToken} from "./safeLog";
 import {sanitizeBlocksText} from "./sanitizeHtml";
@@ -282,6 +283,11 @@ const resolveChat = async ({
       conversationId: existingConversationId,
       historyId: existing._id,
       userId,
+    });
+    // A delete whose process exited mid-way leaves the chat closed; it is reopened here.
+    await reopenAfterAbandonedDeletes({
+      conversationId: existingConversationId,
+      historyId: existing._id,
     });
     await adoptRegistryAgent({conversationId: existingConversationId, harness});
     await adoptUiBlocks({conversationId: existingConversationId, options});

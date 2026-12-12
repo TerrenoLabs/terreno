@@ -753,7 +753,7 @@ Errors raised before the stream starts return JSON with `status`, `title`, and `
 | 400 | `Invalid askResponse` | The answer fails `validateAskResponse`. `fields` lists the errors. |
 | 403 | `Not authorized to access this history` | The history belongs to another user |
 | 404 | `History not found` | No history has that id |
-| 409 | `This ask is no longer pending` | `toolCallId` is not the ask the history waits on: it was answered, cancelled, or never asked. Only answers get 409; a `prompt` is never rejected this way. |
+| 409 | `This ask is no longer pending` | `toolCallId` is not the ask the history waits on: it was answered, cancelled, or never asked. Only answers get 409; a `prompt` is never rejected this way. The detail is the fixed "The answered tool call is not the ask this conversation is waiting on." and never repeats the id. |
 
 An invalid answer:
 
@@ -832,7 +832,7 @@ caller, even when the app validates request bodies.
 | 403 | `Access denied` | `action-access-denied` | The history belongs to another user |
 | 403 | `Not authorized to access this history` | | An admin sent a turn to another user's history |
 | 404 | `Document not found` | `document-not-found` | No history has that id |
-| 409 | `This ask is no longer pending` | | `toolCallId` is not the ask the history waits on: it was answered, cancelled, or never asked, or `turnTaskId` names another turn's ask. A `prompt` never gets 409. |
+| 409 | `This ask is no longer pending` | | `toolCallId` is not the ask the history waits on: it was answered, cancelled, or never asked, or `turnTaskId` names another turn's ask. A `prompt` never gets 409 this way; on the durable engine a prompt dropped from a deleted chat's queue gets 409 `prompt-dropped`, and a turn that ended without `{done}` gets 409 `turn-incomplete`. |
 
 A small client asks and answers with the button's id:
 

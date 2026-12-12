@@ -153,24 +153,52 @@ const isSameFile = (
 ): boolean => (file.id !== undefined ? part.id === file.id : part.url === file.url);
 
 /**
+ * Whether `messages[index]` starts a turn's rows: a user message, or an answered ask's result (the
+ * answer runs as a turn of its own), the boundary `useGptConversation` counts ask occurrences by.
+ */
+const isTurnBoundary = (messages: GptConversationMessage[], index: number): boolean => {
+  const row = messages[index];
+  if (row?.type === "user") {
+    return true;
+  }
+  if (row?.type !== "tool-result") {
+    return false;
+  }
+  const call = messages
+    .slice(0, index)
+    .findLast((earlier) => earlier.type === "tool-call" && earlier.toolCallId === row.toolCallId);
+  const ask = call?.ask as {status?: string} | undefined;
+  return ask !== undefined && ask.status !== "pending";
+};
+
+/** The index of the last turn boundary before `before`, or -1. */
+const lastBoundaryBefore = (messages: GptConversationMessage[], before: number): number => {
+  for (let index = before - 1; index >= 0; index -= 1) {
+    if (isTurnBoundary(messages, index)) {
+      return index;
+    }
+  }
+  return -1;
+};
+
+/**
  * Where the rows of the turn the view's downloads came from start and end. On an idle view that
- * turn is the last one, after the last user message. While a later turn runs, the view still
- * carries the finished turn's downloads: that turn ends at the running turn's user message and
- * starts after the one before it. A running turn with no user message of its own (an answered
- * ask) leaves no rows, so a download is left out rather than put on the running turn's rows.
+ * turn is the last one, after the last boundary (a user message or an answered ask's result).
+ * While a later turn runs, the view still carries the finished turn's downloads: that turn ends at
+ * the running turn's boundary and starts after the one before it. A running turn whose boundary
+ * is not saved yet leaves the finished turn's own rows out, so a download is left out rather than
+ * put on another turn's rows.
  */
 const finishedTurnRange = (
   messages: GptConversationMessage[],
   isTurnRunning: boolean
 ): {end: number; start: number} => {
-  const lastUser = messages.findLastIndex((row) => row.type === "user");
+  const last = lastBoundaryBefore(messages, messages.length);
   if (!isTurnRunning) {
-    return {end: messages.length, start: lastUser + 1};
+    return {end: messages.length, start: last + 1};
   }
-  const previousUser = messages.slice(0, Math.max(lastUser, 0)).findLastIndex((row) => {
-    return row.type === "user";
-  });
-  return {end: Math.max(lastUser, 0), start: previousUser + 1};
+  const end = Math.max(last, 0);
+  return {end, start: lastBoundaryBefore(messages, end) + 1};
 };
 
 /**

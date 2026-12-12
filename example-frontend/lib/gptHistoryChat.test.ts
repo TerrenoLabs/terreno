@@ -500,6 +500,40 @@ describe("mapViewToChat", () => {
     expect(idle[2]?.contentParts).toBeUndefined();
   });
 
+  it("never puts a download on an earlier turn's result while a turn an answered ask started runs", () => {
+    const messages = mapViewToChat({
+      downloads: [
+        {file: {filename: "a.csv", id: "piece-a", url: "data:text/csv,a"}, toolCallId: "c1"},
+      ],
+      messages: [
+        {text: "first", type: "user"},
+        {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
+        {result: {ok: 1}, toolCallId: "c1", toolName: "export", type: "tool-result"},
+        // The finished turn: its call reused c1, sent the file, then asked.
+        {text: "second", type: "user"},
+        {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
+        {result: {ok: 2}, toolCallId: "c1", toolName: "export", type: "tool-result"},
+        {
+          args: {},
+          ask: {kind: "confirm", status: "answered"},
+          toolCallId: "ask1",
+          toolName: "ask_confirm",
+          type: "tool-call",
+        },
+        // The answer starts the running turn.
+        {
+          result: {action: "accept"},
+          toolCallId: "ask1",
+          toolName: "ask_confirm",
+          type: "tool-result",
+        },
+      ],
+      status: "busy",
+    });
+    expect(messages[2]?.contentParts).toBeUndefined();
+    expect(messages[5]?.contentParts).toHaveLength(1);
+  });
+
   it("keeps a pending ask's input and card from the view's pendingAsk", () => {
     const messages = mapViewToChat({
       messages: [

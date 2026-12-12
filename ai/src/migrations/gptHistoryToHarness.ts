@@ -137,6 +137,14 @@ const messagesFor = (prompts: ReadonlyArray<GptHistoryPrompt>): MessageDraft[] =
   return drafts;
 };
 
+/**
+ * Whether a legacy transcript holds anything the migration converts into messages (a history of
+ * only system rows or blank rows does not). The real run and the dry run both ask this, so the
+ * preview counts exactly the histories a run moves.
+ */
+const hasConvertibleTranscript = (prompts: ReadonlyArray<GptHistoryPrompt>): boolean =>
+  messagesFor(prompts).length > 0;
+
 interface LegacyPendingAsk {
   approvalId?: string;
   origin?: string;
@@ -262,6 +270,30 @@ const pendingToolCallFor = ({
 };
 
 /**
+ * Whether some turn of the legacy chat (its rows from one user prompt to the next) produced rows
+ * (a tool call, a result, an ask) but no assistant reply row, whose trace alone tells a turn's
+ * sensitivity. A turn of only the user's prompt ran no model call.
+ */
+const hasTurnWithoutReply = (prompts: ReadonlyArray<GptHistoryPrompt>): boolean => {
+  let hasOutput = false;
+  let hasReply = false;
+  for (const row of [...prompts, {text: "", type: "user" as const}]) {
+    if (row.type === "user") {
+      if (hasOutput && !hasReply) {
+        return true;
+      }
+      hasOutput = false;
+      hasReply = false;
+    } else if (row.type === "assistant") {
+      hasReply = true;
+    } else if (row.type !== "system") {
+      hasOutput = true;
+    }
+  }
+  return false;
+};
+
+/**
  * Whether the legacy chat may hold sensitive turns (D35, D56). A legacy history keeps no flag of
  * its own: a reply's sensitivity is known only from its trace in the local trace store. So a
  * chat counts as sensitive when any reply's local trace is, and also when that cannot be known
@@ -275,6 +307,12 @@ const hasSensitiveLegacyTurn = async ({
   prompts: ReadonlyArray<GptHistoryPrompt>;
   session: mongoose.ClientSession;
 }): Promise<boolean> => {
+  // Every turn that produced output must say through a reply's trace: a turn the legacy engine
+  // saved with only tool or ask rows (no text, so no reply row) tells nothing, and neither does
+  // another turn's trace.
+  if (hasTurnWithoutReply(prompts)) {
+    return true;
+  }
   const traceIds = prompts.filter((row) => row.type === "assistant").map((row) => row.traceId);
   if (traceIds.length === 0) {
     return false;
@@ -325,10 +363,10 @@ export const migrateGptHistory = async ({
   if (history.conversationId) {
     return {conversationId: history.conversationId, isMigrated: false};
   }
-  const drafts = messagesFor(history.prompts ?? []);
-  if (drafts.length === 0) {
+  if (!hasConvertibleTranscript(history.prompts ?? [])) {
     return {isMigrated: false};
   }
+  const drafts = messagesFor(history.prompts ?? []);
   const modelId = lastModelOf(history.prompts);
   // Before the conversation is made: an approval can add its call to `drafts`.
   const pendingToolCall = pendingToolCallFor({
@@ -435,7 +473,10 @@ export const migrateGptHistoriesToHarness = async ({
         "prompts.0": {$exists: true},
         ...(after ? {_id: {$gt: after}} : {}),
       })
-      .project<{_id: mongoose.Types.ObjectId}>({_id: 1})
+      // A dry run reads each transcript, to count only what the real run would convert.
+      .project<{_id: mongoose.Types.ObjectId; prompts?: GptHistoryPrompt[]}>(
+        dryRun ? {_id: 1, prompts: 1} : {_id: 1}
+      )
       .sort({_id: 1})
       .limit(batchSize)
       .toArray();
@@ -443,9 +484,9 @@ export const migrateGptHistoriesToHarness = async ({
       return result;
     }
     after = batch[batch.length - 1]._id;
-    for (const {_id} of batch) {
+    for (const {_id, prompts} of batch) {
       if (dryRun) {
-        result.migrated += 1;
+        result.migrated += hasConvertibleTranscript(prompts ?? []) ? 1 : 0;
         continue;
       }
       try {

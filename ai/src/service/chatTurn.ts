@@ -26,7 +26,7 @@ import {redactModelFailure, streamErrorReadByCaller} from "../harness/modelCall"
 import {historyToolRefsOf, pairToolParts} from "../harness/toolModelOutput";
 import {AIRequest} from "../models/aiRequest";
 import {FileAttachment} from "../models/fileAttachment";
-import {GptHistory} from "../models/gptHistory";
+import {GptHistory, LINKED_HISTORY} from "../models/gptHistory";
 import {getProjectModel} from "../models/project";
 import {getObservabilityApp} from "../observability/observabilityAppRegistry";
 import type {PromptVersionRef, SpanRecord} from "../observability/types";
@@ -899,7 +899,7 @@ export const appendTurnRows = async ({
       {returnDocument: "after"}
     );
     if (!appended) {
-      throw (await GptHistory.exists({_id: history._id, conversationId: {$ne: null}}))
+      throw (await GptHistory.exists({_id: history._id, ...LINKED_HISTORY}))
         ? durableEngineError()
         : new APIError({status: 403, title: "Not authorized to access this history"});
     }

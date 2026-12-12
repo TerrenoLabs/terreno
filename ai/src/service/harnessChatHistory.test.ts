@@ -505,7 +505,8 @@ describe("/gpt/histories routes on a harness-backed history", () => {
 
     /** A chat a delete closed, as a process that exited before the soft delete leaves it. */
     const closeAsAbandonedDelete = async (
-      token: string
+      token: string,
+      closedAt: DateTime = DateTime.now()
     ): Promise<{
       conversationId: string;
       historyId: string;
@@ -513,7 +514,7 @@ describe("/gpt/histories routes on a harness-backed history", () => {
       const created = await createMigrated();
       await ConversationModel.collection.updateOne(
         {_id: new mongoose.Types.ObjectId(created.conversationId)},
-        {$set: {closed: true, deletesInFlight: [token], queued: []}}
+        {$set: {closed: true, deletesInFlight: [token], queued: [], updated: closedAt.toJSDate()}}
       );
       return created;
     };
@@ -533,9 +534,10 @@ describe("/gpt/histories routes on a harness-backed history", () => {
       expect(res.text).toContain("headless reply");
     });
 
-    it("treats a delete token from before tokens carried their time as abandoned", async () => {
+    it("treats a delete token from before tokens carried their time as abandoned once its close is old", async () => {
       const {conversationId, historyId} = await closeAsAbandonedDelete(
-        "3f1c2a9e-5b7d-4e8f-9a0b-1c2d3e4f5a6b"
+        "3f1c2a9e-5b7d-4e8f-9a0b-1c2d3e4f5a6b",
+        DateTime.now().minus({hours: 1})
       );
 
       const res = await agent.post("/gpt/prompt").send({historyId, prompt: "Hello again"});
@@ -1007,6 +1009,40 @@ describe("/gpt/histories routes on a harness-backed history", () => {
 
       expect(pushed.status).toBe(200);
       expect(await rowsOf(historyId)).toEqual(TWO_PROMPTS);
+    });
+
+    it("keeps PATCH and sync push writes to a legacy history whose link is an explicit null", async () => {
+      const created = await legacyAgent
+        .post("/gpt/histories")
+        .send({prompts: TWO_PROMPTS})
+        .expect(201);
+      const historyId = String(created.body.data._id);
+      await GptHistory.collection.updateOne(
+        {_id: new mongoose.Types.ObjectId(historyId)},
+        {$set: {conversationId: null}}
+      );
+      const patched = [{text: "rewritten", type: "user"}, TWO_PROMPTS[1]];
+
+      await legacyAgent.patch(`/gpt/histories/${historyId}`).send({prompts: patched}).expect(200);
+      expect((await rowsOf(historyId))[0]).toMatchObject({text: "rewritten"});
+      const userId = String((await GptHistory.findById(historyId))?.userId);
+      const snapshot = await legacyAgent
+        .get(`/sync/snapshot?stream=${encodeURIComponent(`gpt/histories|owner:${userId}`)}`)
+        .expect(200);
+      const baseSeq = (snapshot.body.entities as Array<{id: string; seq: number}>).find(
+        (entity) => entity.id === historyId
+      )?.seq as number;
+      const pushed = await legacyAgent.post("/sync/mutate").send({
+        baseVersion: baseSeq,
+        collection: "gpt/histories",
+        data: {prompts: [{text: "client edit", type: "user"}, TWO_PROMPTS[1]]},
+        id: historyId,
+        mutationId: `legacy-null-link-${historyId}`,
+        operation: "update",
+      });
+
+      expect(pushed.status).toBe(200);
+      expect((await rowsOf(historyId))[0]).toMatchObject({text: "client edit"});
     });
 
     it("DELETE marks the linked conversation deleted too", async () => {

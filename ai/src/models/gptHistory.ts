@@ -270,6 +270,16 @@ export const UNLINKED_LIVE_HISTORY: Readonly<Record<string, unknown>> = Object.f
 });
 
 /**
+ * A history a conversation owns: a `conversationId` that is set (missing and `null` are both
+ * unlinked, as `UNLINKED_LIVE_HISTORY` and `onLegacyEngine` read it). Every check of whether a
+ * chat runs on the durable engine (transcript write protection, the legacy engine's refusal)
+ * reads this one filter.
+ */
+export const LINKED_HISTORY: Readonly<Record<string, unknown>> = Object.freeze({
+  conversationId: {$ne: null},
+});
+
+/**
  * The filter every write that links a history to a conversation uses: the history, while it is
  * not deleted and has no link. A soft delete is a write on the same document, so a delete and a
  * link are ordered: a link after the delete fails, and a delete after the link sees it (D58).

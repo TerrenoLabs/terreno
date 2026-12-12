@@ -682,6 +682,8 @@ describe("GptHistory to harness migration", () => {
         {_id: new mongoose.Types.ObjectId(nullLinked)},
         {$set: {conversationId: null}}
       );
+      // Nothing in a history of only system rows converts to a message, so neither run moves it.
+      await createHistory([{text: "You are a helpful assistant.", type: "system"}]);
       const options = {batchSize: 10, db: mongoose.connection.db as never};
 
       const dry = await migrateGptHistoriesToHarness({...options, dryRun: true});
@@ -946,6 +948,32 @@ describe("GptHistory to harness migration", () => {
       expect(
         await migratesSensitive([{traceId: new mongoose.Types.ObjectId().toHexString()}])
       ).toBe(true);
+    });
+
+    it("marks a chat sensitive when a later turn saved only its ask, whatever an earlier reply's trace says", async () => {
+      const historyId = await createHistory([
+        {text: "Hello", type: "user"},
+        {
+          model: "old-model",
+          status: "complete",
+          text: "Hi.",
+          traceId: await localTrace(false),
+          type: "assistant",
+        },
+        {text: "Which plan?", type: "user"},
+        {
+          args: {question: "Pick one"},
+          text: "Asked which plan",
+          toolCallId: "call_plan",
+          toolName: "ask_choice",
+          type: "tool-call",
+        },
+      ]);
+      await migrateInTransaction(historyId);
+      const conversation = await ConversationModel.findById(
+        await conversationIdOf(historyId)
+      ).lean();
+      expect(conversation?.migratedSensitive).toBe(true);
     });
 
     it("leaves a chat unflagged when every reply's local trace says it was not sensitive", async () => {

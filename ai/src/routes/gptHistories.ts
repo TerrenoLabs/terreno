@@ -23,7 +23,7 @@ import {DateTime} from "luxon";
 import type mongoose from "mongoose";
 import {dropConversationAttachmentPieces} from "../harness/attachmentPieces";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
-import {GptHistory, setFailedSoftDeleteUndo} from "../models/gptHistory";
+import {GptHistory, LINKED_HISTORY, setFailedSoftDeleteUndo} from "../models/gptHistory";
 import {askIdentityFrame, askIdentityOf, isSameAsk} from "../service/askIdentity";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
 import {
@@ -315,7 +315,7 @@ const withCallerUserId = (
 
 const isHarnessBacked = async (historyId: unknown): Promise<boolean> =>
   typeof historyId === "string" &&
-  Boolean(await GptHistory.exists({_id: historyId, conversationId: {$exists: true}}));
+  Boolean(await GptHistory.exists({_id: historyId, ...LINKED_HISTORY}));
 
 const userIdOf = (req: express.Request): mongoose.Types.ObjectId | undefined =>
   (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;

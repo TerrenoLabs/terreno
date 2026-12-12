@@ -145,7 +145,8 @@ test.describe("AI chat on the durable engine", () => {
 
   test("user chats on the durable engine", async ({page}) => {
     await send(page, "Say hello");
-    await expect(page.getByText(HELLO)).toBeVisible();
+    // The first durable turn starts the harness runner, so give it the same room as the other first replies.
+    await expect(page.getByText(HELLO)).toBeVisible({timeout: 30_000});
     await expect(page.getByTestId("gpt-submit")).toHaveAccessibleName("Send");
 
     // A rating on the saved reply sticks (message 0 is the user row, 1 the reply).

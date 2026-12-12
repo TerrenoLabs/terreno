@@ -50,7 +50,40 @@ interface ResumeParams {
 }
 
 /** One thing a stream sends for an event: a frame, or (for a view client) the view's turn end. */
-type OutgoingItem = {frame: object} | {turnEnd: true};
+/**
+ * One thing a resume sends for an event: a frame (numbered with the event's id, unless
+ * `isUnnumbered`), or a view client's turn end.
+ */
+type OutgoingItem = {frame: object; isUnnumbered?: true} | {turnEnd: true};
+
+/** Whether `frame` is a reply text frame (appended or replacing), not an ask, error or status. */
+const isReplyTextFrame = (frame: object): frame is {replace?: unknown; text: string} =>
+  typeof (frame as {text?: unknown}).text === "string" && !("ask" in frame);
+
+/**
+ * A held reply's terminal frames for a client that shows a placeholder of unknown text: the
+ * reply arrives as one whole `{replace: true}`. The frames keep the positions, and so the ids,
+ * every other resume gives them: the replace takes the reply text frame's place, and when the
+ * turn's frames have none (an empty reply, or one the client already has), it goes first,
+ * unnumbered, so a cursor resume and an offset resume number the same terminal frames alike.
+ */
+const replacingShown = ({
+  items,
+  sentText,
+}: {
+  items: OutgoingItem[];
+  sentText: string;
+}): OutgoingItem[] => {
+  const textAt = items.findIndex((item) => "frame" in item && isReplyTextFrame(item.frame));
+  if (textAt === -1) {
+    return [{frame: {replace: true, text: sentText}, isUnnumbered: true}, ...items];
+  }
+  const {frame} = items[textAt] as {frame: {replace?: unknown; text: string}};
+  const whole = frame.replace === undefined ? sentText + frame.text : frame.text;
+  return items.map((item, index) =>
+    index === textAt ? {frame: {replace: true, text: whole}} : item
+  );
+};
 
 const writeFrame = (res: express.Response, payload: object, id?: string): void => {
   res.write(`${id === undefined ? "" : `id: ${id}\n`}data: ${JSON.stringify(payload)}\n\n`);
@@ -300,15 +333,21 @@ export const streamHarnessResume = async ({
       if (event.type !== HARNESS_EVENT_TYPES.turnFinished) {
         return {isLast: false, items};
       }
+      /** The turn's ending frames, as a placeholder-showing client gets them when it does. */
+      const endingOf = (frames: object[]): OutgoingItem[] => {
+        const ending: OutgoingItem[] = frames.map((frame) => ({frame}));
+        return isReplacingShown
+          ? replacingShown({items: ending, sentText: state.sentText})
+          : ending;
+      };
       if (payload.status === "aborted") {
         const ending = await interruptedTurnFrames({
           conversationId,
-          isReplacingShown,
           sentText: state.sentText,
           turnTaskId: followed,
         });
         items.push(
-          ...ending.map((frame) => ({frame})),
+          ...endingOf(ending),
           {turnEnd: true},
           {frame: {done: true, historyId: historyIdText}}
         );
@@ -318,7 +357,6 @@ export const streamHarnessResume = async ({
         conversationId,
         historyId,
         isHoldingText,
-        isReplacingShown,
         options,
         payload,
         sentText: state.sentText,
@@ -326,7 +364,7 @@ export const streamHarnessResume = async ({
       });
       const {pendingAsk, title} = finished;
       items.push(
-        ...finished.frames.map((frame) => ({frame})),
+        ...endingOf(finished.frames),
         {turnEnd: true},
         {
           frame: {
@@ -378,6 +416,11 @@ export const streamHarnessResume = async ({
       for (const item of items) {
         if ("turnEnd" in item) {
           await tracker?.sendTurnEnd({id: seq});
+          continue;
+        }
+        if (item.isUnnumbered) {
+          // Outside the event's numbered frames: it takes no id, so the ones after it keep theirs.
+          writeFrame(res, item.frame);
           continue;
         }
         tracker?.apply(item.frame);

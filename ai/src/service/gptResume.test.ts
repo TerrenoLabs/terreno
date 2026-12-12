@@ -1409,6 +1409,36 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     expect(resumed.frames.at(-1)?.data.done).toBe(true);
   });
 
+  it("numbers an offset resume's held-reply ending as a cursor resume does, so a cut after the replacement loses nothing", async () => {
+    const {historyId, owner} = await stopHeldReply();
+    const stream = (): supertest.Test => owner.get(`/gpt/histories/${historyId}/stream`);
+
+    const byOffset = await read(stream().query({offset: 5}));
+    // A client that saw every delta resumes from the last one's cursor.
+    const conversationId = (await GptHistory.findById(historyId))?.conversationId;
+    const [lastDelta] = await registerHarnessEvent()
+      .find({streamId: conversationId, type: HARNESS_EVENT_TYPES.delta})
+      .sort({seq: -1})
+      .limit(1)
+      .lean();
+    const byCursor = await read(stream().set("Last-Event-ID", String(lastDelta?.seq)));
+    const replacement = byOffset.frames.find((frame) => "text" in frame.data);
+    expect(replacement?.data).toEqual({replace: true, text: ""});
+    // The cut lands right after the replacement: a cursor resume from there still ends the turn.
+    const afterCut = replacement?.id
+      ? await read(stream().set("Last-Event-ID", replacement.id))
+      : byOffset;
+
+    const endingOf = (frames: Frame[]): Array<[string | undefined, string]> =>
+      frames
+        .filter((frame) => "interrupted" in frame.data || "done" in frame.data)
+        .map((frame) => [frame.id, Object.keys(frame.data)[0] as string]);
+    expect(endingOf(byCursor.frames).map(([, key]) => key)).toEqual(["interrupted", "done"]);
+    expect(endingOf(byOffset.frames)).toEqual(endingOf(byCursor.frames));
+    expect(hasKey(afterCut.frames, "interrupted")).toBe(true);
+    expect(afterCut.frames.at(-1)?.data.done).toBe(true);
+  });
+
   it("replaces a stale placeholder with the stopped held reply for a cursor whose event expired", async () => {
     const {historyId, owner} = await stopHeldReply();
     const conversationId = (await GptHistory.findById(historyId))?.conversationId;

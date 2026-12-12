@@ -178,13 +178,10 @@ const interruptedReplyKey = (turnTaskId: string): string => `interrupted:${turnT
  */
 export const interruptedTurnFrames = async ({
   conversationId,
-  isReplacingShown = false,
   sentText,
   turnTaskId,
 }: {
   conversationId: mongoose.Types.ObjectId;
-  /** The client shows a placeholder over a held reply (see `finishedTurnFrames`). */
-  isReplacingShown?: boolean;
   sentText: string;
   turnTaskId: string;
 }): Promise<ChatTurnEvent[]> => {
@@ -199,9 +196,6 @@ export const interruptedTurnFrames = async ({
         uiBlocks: await conversationUiBlocksOf({conversationId}),
       })
     : "";
-  if (isReplacingShown) {
-    return [{replace: true, text: saved}, {interrupted: true}];
-  }
   if (saved === "" || saved === sentText) {
     return [{interrupted: true}];
   }

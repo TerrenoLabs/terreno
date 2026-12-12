@@ -1901,7 +1901,6 @@ export const finishedTurnFrames = async ({
   conversationId,
   historyId,
   isHoldingText,
-  isReplacingShown = false,
   options,
   payload,
   sentText,
@@ -1910,11 +1909,6 @@ export const finishedTurnFrames = async ({
   conversationId: mongoose.Types.ObjectId;
   historyId: mongoose.Types.ObjectId;
   isHoldingText: boolean;
-  /**
-   * The client shows a placeholder of unknown text (a resume with `offset > 0`): a held reply is
-   * sent as `{replace: true, text}`, even when empty, as the legacy route does (D8).
-   */
-  isReplacingShown?: boolean;
   options: GptRouteOptions;
   payload: TurnEventPayload;
   sentText: string;
@@ -1934,9 +1928,7 @@ export const finishedTurnFrames = async ({
   // The reply is stored trimmed; text that only differs by its surrounding whitespace needs no
   // frame.
   const isSentAlready = shown === sentText || (!isHoldingText && shown === sentText.trim());
-  if (isHoldingText && isReplacingShown) {
-    frames.push({replace: true, text: shown});
-  } else if (!isSentAlready && (shown || !isHoldingText)) {
+  if (!isSentAlready && (shown || !isHoldingText)) {
     if (isHoldingText) {
       frames.push({text: shown});
     } else if (shown.startsWith(sentText)) {

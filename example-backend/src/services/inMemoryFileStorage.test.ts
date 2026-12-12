@@ -32,6 +32,28 @@ describe("InMemoryFileStorageService", () => {
     await storage.delete(gcsKey);
     await expect(storage.download(gcsKey)).rejects.toThrow("File not found");
   });
+
+  it("refuses to sign a key it never stored", async () => {
+    const storage = new InMemoryFileStorageService();
+    await expect(storage.getSignedUrl("artifacts/missing.png")).rejects.toThrow("File not found");
+  });
+
+  it("uploads under the owner's folder and returns the file's metadata and data URL", async () => {
+    const storage = new InMemoryFileStorageService();
+    const result = await storage.upload({
+      buffer: Buffer.from("png"),
+      filename: "poster.png",
+      keyPrefix: "artifacts",
+      mimeType: "image/png",
+      userId: "64b7f0c2a1d3e4f5a6b7c8d9",
+    });
+    expect(result.gcsKey).toMatch(/^artifacts\/64b7f0c2a1d3e4f5a6b7c8d9\/\d+-poster\.png$/);
+    expect(result.filename).toBe("poster.png");
+    expect(result.mimeType).toBe("image/png");
+    expect(result.size).toBe(3);
+    expect(result.id).toMatch(/^[0-9a-f]{24}$/);
+    expect(result.url).toBe(`data:image/png;base64,${Buffer.from("png").toString("base64")}`);
+  });
 });
 
 describe("e2eInMemoryFileStorage", () => {

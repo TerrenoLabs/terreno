@@ -33365,9 +33365,24 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "type": "boolean",
                           },
                           "deletesInFlight": {
-                            "description": "Tokens of the history deletes that closed this conversation and have not finished; a delete whose soft delete fails removes its token and reopens the conversation when no token is left",
+                            "description": "The history deletes that closed this conversation and have not finished; a delete whose soft delete fails removes its own and reopens the conversation when none is left",
                             "items": {
-                              "type": "string",
+                              "properties": {
+                                "at": {
+                                  "description": "When the delete closed the conversation, by the database's clock",
+                                  "format": "date-time",
+                                  "type": "string",
+                                },
+                                "id": {
+                                  "description": "The delete's own id",
+                                  "type": "string",
+                                },
+                              },
+                              "required": [
+                                "at",
+                                "id",
+                              ],
+                              "type": "object",
                             },
                             "type": "array",
                           },
@@ -33761,9 +33776,24 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                       "type": "boolean",
                     },
                     "deletesInFlight": {
-                      "description": "Tokens of the history deletes that closed this conversation and have not finished; a delete whose soft delete fails removes its token and reopens the conversation when no token is left",
+                      "description": "The history deletes that closed this conversation and have not finished; a delete whose soft delete fails removes its own and reopens the conversation when none is left",
                       "items": {
-                        "type": "string",
+                        "properties": {
+                          "at": {
+                            "description": "When the delete closed the conversation, by the database's clock",
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                          "id": {
+                            "description": "The delete's own id",
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "at",
+                          "id",
+                        ],
+                        "type": "object",
                       },
                       "type": "array",
                     },

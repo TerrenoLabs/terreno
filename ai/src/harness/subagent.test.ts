@@ -16,6 +16,7 @@ import {registerObsSpan} from "../observability/local/models/obsSpan";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
 import {generateToStream, withGenerateStreaming} from "../tests/generateStream";
 import {harnessErrorMatching} from "../tests/harnessErrors";
+import {lapseLeasesOf} from "../tests/harnessLeases";
 import type {
   HarnessAgentDefinition,
   HarnessPromptInstructions,
@@ -43,8 +44,9 @@ import {subagentResult} from "./subagent";
 // makes Bun kill mongod, so leave room for a loaded machine.
 setDefaultTimeout(20_000);
 
-/** Short leases only where a test kills a process; elsewhere a loaded machine must not expire one. */
-const CRASH_LEASE_MS = 300;
+// Long enough that no event-loop stall under suite load lapses a live process's lease: a lapsed
+// lease re-runs a phase and consumes a scripted model step twice. A crash is simulated by
+// `lapseLeasesOf` expiring the dead process's leases instead of waiting them out.
 const LEASE_MS = 5000;
 const HEARTBEAT_MS = 50;
 
@@ -802,7 +804,7 @@ describe("rt.runAgent (subagents)", () => {
       const agent = summarizerWith();
       const parent = parentTask({agent});
       let parentId = "";
-      let hasCrashed = false;
+      const crashed = gate();
       // Process 1 may claim the turn before it dies; that request then hangs forever.
       const deadHang = gate();
       hungGates.push(deadHang);
@@ -811,32 +813,28 @@ describe("rt.runAgent (subagents)", () => {
         // The caller's `waiting` commit follows the child's creation: crash right there.
         beforeCommitEnd: ({die, phase, taskId}) => {
           if (phase === "summarize" && taskId === parentId) {
-            hasCrashed = true;
             die();
+            crashed.release();
             throw new Error("process died mid-commit");
           }
         },
-        leaseMs: CRASH_LEASE_MS,
         model: deadModel.model,
         registry: [agent, parent],
       });
       const created = await first.harness.createTask(parent, {});
       parentId = String(created._id);
-      for (let i = 0; i < 1000 && !hasCrashed; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      expect(hasCrashed).toBe(true);
+      await crashed.promise;
       expect(await TaskModel.countDocuments({name: AGENT_TURN_TASK_NAME})).toBe(1);
       // The waiting commit rolled back: the caller is still running at its checkpoint.
       expect((await TaskModel.findExactlyOne({_id: created._id})).status).toBe("running");
 
       const live = scriptedModel([{text: "Summary after the crash."}]);
       const second = await openProcess({
-        leaseMs: CRASH_LEASE_MS,
         model: live.model,
         ownerId: "process-2",
         registry: [agent, parent],
       });
+      await lapseLeasesOf("process-1");
       const done = await second.harness.waitForTask(created._id, {timeout: {seconds: 15}});
 
       expect(done.status).toBe("completed");
@@ -871,22 +869,18 @@ describe("rt.runAgent (subagents)", () => {
       const agent = summarizerWith({tools: [lookup]});
       const parent = parentTask({agent});
       const firstModel = scriptedModel([{toolCall: {id: "c1", input: {}, name: "lookup"}}]);
-      const first = await openProcess({
-        leaseMs: CRASH_LEASE_MS,
-        model: firstModel.model,
-        registry: [agent, parent],
-      });
+      const first = await openProcess({model: firstModel.model, registry: [agent, parent]});
       const created = await first.harness.createTask(parent, {});
       await toolStarted.promise;
       first.die();
 
       const secondModel = scriptedModel([{text: "Done after the crash."}]);
       const second = await openProcess({
-        leaseMs: CRASH_LEASE_MS,
         model: secondModel.model,
         ownerId: "process-2",
         registry: [agent, parent],
       });
+      await lapseLeasesOf("process-1");
       const done = await second.harness.waitForTask(created._id, {timeout: {seconds: 15}});
 
       expect(done.status).toBe("completed");

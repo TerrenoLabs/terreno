@@ -60,7 +60,6 @@ import {TERRENO_UI_BLOCKS_SYSTEM_PROMPT} from "./prompts";
 setDefaultTimeout(30_000);
 
 const MODEL_REF = {modelId: "scripted-model", provider: "mock-provider"};
-const LEASE_MS = 300;
 const LONG_LEASE_MS = 5000;
 const HEARTBEAT_MS = 50;
 const HOUR_MS = 3_600_000;
@@ -1862,7 +1861,7 @@ describe("/gpt/prompt per-request API key on the harness engine", () => {
 
   it("ends a resumed turn with per-request-api-key-missing on an instance without the key, and the next prompt with the key works", async () => {
     const first = createScriptedModel({steps: [toolCallStep(PLAN_ASK_CALL)]});
-    const processOne = await openProcess({leaseMs: LEASE_MS, model: first, ownerId: "process-1"});
+    const processOne = await openProcess({model: first, ownerId: "process-1"});
     const owner = await authAsUser(
       keyOnlyApp({createModelFn: modelFactory(first), harness: processOne.harness, model: first}),
       "notAdmin"
@@ -1876,7 +1875,7 @@ describe("/gpt/prompt per-request API key on the harness engine", () => {
     const second = createScriptedModel({
       steps: [textStep("Setting up."), textStep("Fresh reply.")],
     });
-    const processTwo = await openProcess({leaseMs: LEASE_MS, model: second, ownerId: "process-2"});
+    const processTwo = await openProcess({model: second, ownerId: "process-2"});
     const createModelFn = modelFactory(second);
     const restarted = await authAsUser(
       keyOnlyApp({createModelFn, harness: processTwo.harness, model: second}),

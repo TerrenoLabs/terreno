@@ -42,6 +42,7 @@ import {
   textThenFailureStep,
   toolCallStep,
 } from "../tests/chatHarness";
+import {lapseLeasesOf} from "../tests/harnessLeases";
 import {
   authAsUser,
   ensureTestUsers,
@@ -57,8 +58,8 @@ import {finalizeInterruptedTurn} from "./harnessChatControl";
 setDefaultTimeout(30_000);
 
 const MODEL_REF = {modelId: "scripted-model", provider: "mock-provider"};
-const LEASE_MS = 300;
-// Single-process tests use a long lease so a loaded machine cannot expire it mid-turn.
+// Long enough that no event-loop stall under suite load lapses a live process's lease. A test
+// that kills a process lapses its leases with `lapseLeasesOf` instead of waiting them out.
 const LONG_LEASE_MS = 5000;
 const HEARTBEAT_MS = 50;
 
@@ -931,7 +932,7 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
 
   it("resumes the turn when the answer arrives after the serving process is gone", async () => {
     const first = createScriptedModel({steps: [toolCallStep(PLAN_ASK_CALL)]});
-    const processOne = await openProcess({leaseMs: LEASE_MS, model: first, ownerId: "process-1"});
+    const processOne = await openProcess({model: first, ownerId: "process-1"});
     const owner = await authAsUser(
       buildApp({asks: true, harness: processOne.harness, model: first}),
       "notAdmin"
@@ -943,7 +944,7 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
     processes.splice(processes.indexOf(processOne), 1);
 
     const second = createScriptedModel({steps: [textStep("Setting up the Team plan.")]});
-    const processTwo = await openProcess({leaseMs: LEASE_MS, model: second, ownerId: "process-2"});
+    const processTwo = await openProcess({model: second, ownerId: "process-2"});
     const restarted = await authAsUser(
       buildApp({asks: true, harness: processTwo.harness, model: second}),
       "notAdmin"
@@ -1057,7 +1058,7 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
         holds: {1: {arrived, release: release.promise}},
         steps: [toolCallStep(FILES_CALL)],
       });
-      const processA = await openProcess({leaseMs: 300, model: modelA});
+      const processA = await openProcess({model: modelA});
       const agentA = await authAsUser(
         buildApp({asks: true, harness: processA.harness, model: modelA}),
         "notAdmin"
@@ -1070,16 +1071,14 @@ describe("/gpt/prompt on the harness engine (asks and approvals)", () => {
       });
       await arrived.promise;
       processA.die();
-      // A spare step: under load the 300ms lease can lapse mid-step, and the recovering runner
-      // re-runs that step, so the "Thanks" turn is found by its prompt rather than its index.
-      const modelB = createScriptedModel({
-        steps: [textStep("Read it."), textStep("Welcome."), textStep("Welcome.")],
-      });
-      const processB = await openProcess({leaseMs: 300, model: modelB, ownerId: "process-2"});
+      const modelB = createScriptedModel({steps: [textStep("Read it."), textStep("Welcome.")]});
+      const processB = await openProcess({model: modelB, ownerId: "process-2"});
       const agentB = await authAsUser(
         buildApp({asks: true, harness: processB.harness, model: modelB}),
         "notAdmin"
       );
+      // Only after the app registers its model-input loader on process B, which loads the files.
+      await lapseLeasesOf("process-1");
 
       await answering;
       expect(asJson(modelCall(modelB, 0).prompt)).toContain("widgets,7");

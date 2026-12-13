@@ -717,10 +717,10 @@ describe("a chat turn finalizes itself inside the durable turn", () => {
     const task = await aborted.submit({content: "hi", requestId: "aborted"});
     await reached.promise;
     const abort = harness.abort(String(task._id), {reason: "user pressed stop"});
+    // Wait for the abort to revoke the turn's lease, not only to record its request: a turn
+    // released before the revoke can commit its outcome first.
     for (let i = 0; i < 100; i++) {
-      if (
-        await registerHarnessTask().exists({_id: task._id, "abortRequested.at": {$exists: true}})
-      ) {
+      if (await registerHarnessTask().exists({_id: task._id, "lease.token": /^abort:/})) {
         break;
       }
       await new Promise((resolve) => setTimeout(resolve, 20));

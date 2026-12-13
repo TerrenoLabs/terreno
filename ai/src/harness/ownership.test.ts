@@ -872,8 +872,13 @@ describe("Harness ownership tree", () => {
       const childGate = new Promise<void>((resolve) => {
         childHandler.release = resolve;
       });
+      const childHandlerStarted = {release: () => {}};
+      const childHandlerRunning = new Promise<void>((resolve) => {
+        childHandlerStarted.release = resolve;
+      });
       const stuckChild = defineTask<unknown, unknown, unknown>({
         abort: async () => {
+          childHandlerStarted.release();
           await childGate;
         },
         initial: () => ({phase: "work"}),
@@ -909,11 +914,9 @@ describe("Harness ownership tree", () => {
         harnessErrorMatching("invalidRequest", "has no abort in flight")
       );
       const aborting = harness.abort(created._id, {reason: "Visit cancelled"});
-      await waitUntil(
-        async () => (await findTask(created._id)).abortRequested !== undefined,
-        "abort requested"
-      );
-      await pause(100);
+      // The tree fences the parent before any descendant's handler runs, so once the child's
+      // handler is running the abort holds the parent and cannot lose its fence to the force.
+      await childHandlerRunning;
 
       const forced = await harness.forceAbort(created._id, {reason: "Visit cancelled"});
       expect(forced?.status).toBe("aborted");

@@ -1,4 +1,6 @@
 import {describe, expect, it} from "bun:test";
+import type {GptConversationDownload} from "@terreno/syncdb/react";
+import type {GPTChatMessage} from "@terreno/ui";
 
 import type {GptHistory} from "@/types/gptHistory";
 
@@ -9,6 +11,13 @@ import {
   mapHistoryToChat,
   mapViewToChat,
 } from "./gptHistoryChat";
+
+/** The urls of a message's file and image parts. */
+const urlsOf = (message: GPTChatMessage | undefined): string[] =>
+  (message?.contentParts ?? []).flatMap((part) => {
+    const url = (part as {url?: unknown}).url;
+    return typeof url === "string" ? [url] : [];
+  });
 
 const historyWith = (prompts: GptHistory["prompts"]): GptHistory =>
   ({
@@ -511,38 +520,81 @@ describe("mapViewToChat", () => {
     ).not.toContain("data:text/csv,c");
   });
 
-  it("counts a reused call id's occurrences by call, not by result", () => {
+  it("counts a reused call id's occurrences by call as the server does, not by result", () => {
+    const file = (name: string): {file: GptConversationDownload["file"]; toolCallId: string} => ({
+      file: {filename: `${name}.csv`, id: `piece-${name}`, url: `data:text/csv,${name}`},
+      toolCallId: "c1",
+    });
     const messages = mapViewToChat({
       downloads: [
-        {
-          file: {filename: "b.csv", id: "piece-b", mimeType: "text/csv", url: "data:text/csv,b"},
-          toolCallId: "c1",
-          toolCallOccurrence: 2,
-        },
-        {
-          file: {filename: "c.csv", id: "piece-c", mimeType: "text/csv", url: "data:text/csv,c"},
-          toolCallId: "c1",
-          toolCallOccurrence: 3,
-        },
+        {...file("a"), toolCallOccurrence: 1},
+        {...file("b"), toolCallOccurrence: 2},
+        {...file("c"), toolCallOccurrence: 3},
       ],
       messages: [
         {text: "export three times", type: "user"},
-        // The first call saved no result.
+        // A call row while the call with its id waits on its result is that call again.
         {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
         {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
+        {result: {ok: 1}, toolCallId: "c1", toolName: "export", type: "tool-result"},
+        // A result with no open call adds no occurrence.
         {result: {ok: 2}, toolCallId: "c1", toolName: "export", type: "tool-result"},
-        // A result-only call has no call row.
+        {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
         {result: {ok: 3}, toolCallId: "c1", toolName: "export", type: "tool-result"},
         {status: "complete", text: "Done.", type: "assistant"},
       ],
       status: "idle",
     });
-    expect(messages[3]?.contentParts).toEqual([
-      {filename: "b.csv", mimeType: "text/csv", type: "file", url: "data:text/csv,b"},
-    ]);
-    expect(messages[4]?.contentParts).toEqual([
-      {filename: "c.csv", mimeType: "text/csv", type: "file", url: "data:text/csv,c"},
-    ]);
+    expect(urlsOf(messages[3])).toEqual(["data:text/csv,a"]);
+    expect(urlsOf(messages[4])).toEqual([]);
+    expect(urlsOf(messages[6])).toEqual(["data:text/csv,b"]);
+    expect(messages.flatMap((message) => urlsOf(message))).not.toContain("data:text/csv,c");
+  });
+
+  it("puts a new call's file on its own result, not on an earlier turn's call's result-only row", () => {
+    const messages = mapViewToChat({
+      downloads: [
+        {
+          file: {filename: "a.csv", id: "piece-a", url: "data:text/csv,a"},
+          toolCallId: "x",
+          toolCallOccurrence: 1,
+        },
+      ],
+      messages: [
+        {text: "archive it", type: "user"},
+        {args: {}, toolCallId: "x", toolName: "archive", type: "tool-call"},
+        {text: "yes", type: "user"},
+        // The earlier turn's gated call runs now: its result has no call row in this turn.
+        {result: {approved: true}, toolCallId: "x", toolName: "archive", type: "tool-result"},
+        {args: {}, toolCallId: "x", toolName: "export", type: "tool-call"},
+        {result: {ok: 1}, toolCallId: "x", toolName: "export", type: "tool-result"},
+        {status: "complete", text: "Done.", type: "assistant"},
+      ],
+      status: "idle",
+    });
+    expect(urlsOf(messages[3])).toEqual([]);
+    expect(urlsOf(messages[5])).toEqual(["data:text/csv,a"]);
+  });
+
+  it("puts a file a result-only call sent on its result when the turn has no call with its id", () => {
+    const messages = mapViewToChat({
+      downloads: [
+        {
+          file: {filename: "a.csv", id: "piece-a", url: "data:text/csv,a"},
+          toolCallId: "x",
+          toolCallOccurrence: 1,
+        },
+      ],
+      messages: [
+        {text: "archive it", type: "user"},
+        {args: {}, toolCallId: "x", toolName: "archive", type: "tool-call"},
+        {text: "yes", type: "user"},
+        {result: {approved: true}, toolCallId: "x", toolName: "archive", type: "tool-result"},
+        {status: "complete", text: "Done.", type: "assistant"},
+      ],
+      status: "idle",
+    });
+    expect(urlsOf(messages[3])).toEqual(["data:text/csv,a"]);
   });
 
   it("never puts the finished turn's download on a later turn's result that reuses its call id", () => {
@@ -565,6 +617,10 @@ describe("mapViewToChat", () => {
         {result: {ok: 2}, toolCallId: "c1", toolName: "export", type: "tool-result"},
       ],
       status: "busy",
+      streaming: {
+        text: "",
+        toolCalls: [{args: {}, result: {ok: 2}, toolCallId: "c1", toolName: "export"}],
+      },
     });
     expect(running[5]?.contentParts).toBeUndefined();
     expect(running[2]?.contentParts).toHaveLength(1);
@@ -610,6 +666,47 @@ describe("mapViewToChat", () => {
     });
     expect(messages[2]?.contentParts).toBeUndefined();
     expect(messages[5]?.contentParts).toHaveLength(1);
+  });
+
+  it("leaves a busy view's download out while the running turn's prompt is not saved yet", () => {
+    const messages = mapViewToChat({
+      downloads: [
+        {file: {filename: "a.csv", id: "piece-a", url: "data:text/csv,a"}, toolCallId: "c1"},
+      ],
+      // The last boundary is the finished turn's own prompt: the running turn's is not saved.
+      messages: [
+        {text: "first", type: "user"},
+        {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
+        {result: {ok: 1}, toolCallId: "c1", toolName: "export", type: "tool-result"},
+        {text: "second", type: "user"},
+        {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
+        {result: {ok: 2}, toolCallId: "c1", toolName: "export", type: "tool-result"},
+        {status: "complete", text: "Exported.", type: "assistant"},
+      ],
+      status: "busy",
+      streaming: {text: "Working", toolCalls: []},
+    });
+    expect(messages.flatMap((message) => urlsOf(message))).toEqual([]);
+  });
+
+  it("keeps a busy view's download on the finished turn once the running turn's prompt is saved", () => {
+    const messages = mapViewToChat({
+      downloads: [
+        {file: {filename: "a.csv", id: "piece-a", url: "data:text/csv,a"}, toolCallId: "c1"},
+      ],
+      messages: [
+        {text: "first", type: "user"},
+        {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
+        {result: {ok: 1}, toolCallId: "c1", toolName: "export", type: "tool-result"},
+        {status: "complete", text: "Exported.", type: "assistant"},
+        {text: "second", type: "user"},
+        // The running reply's row keeps its place; a busy view leaves its text out.
+        {content: [{type: "image", url: "https://x/i.png"}], text: "", type: "assistant"},
+      ],
+      status: "busy",
+      streaming: {text: "Working", toolCalls: []},
+    });
+    expect(urlsOf(messages[2])).toEqual(["data:text/csv,a"]);
   });
 
   it("keeps a pending ask's input and card from the view's pendingAsk", () => {

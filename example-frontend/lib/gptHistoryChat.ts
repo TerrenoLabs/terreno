@@ -181,31 +181,63 @@ const lastBoundaryBefore = (messages: GptConversationMessage[], before: number):
   return -1;
 };
 
+/** The call ids of the reply in flight: its tool calls and results, as frames or as rows. */
+const replyInFlightCallIds = (view: GptConversationView): Set<string> =>
+  new Set(
+    [...(view.streaming?.toolCalls ?? []), ...(view.streaming?.rows ?? [])].flatMap((item) =>
+      typeof item.toolCallId === "string" ? [item.toolCallId] : []
+    )
+  );
+
+/**
+ * Whether every row after `boundary` belongs to the reply in flight: a call or result the reply
+ * in flight shows, or its reply row, whose text a busy view leaves out. A row of any other kind
+ * (a finished reply's text, a call the running turn has not made) shows the boundary is the
+ * finished turn's, not the running turn's.
+ */
+const isRunningTurnBoundary = (
+  messages: GptConversationMessage[],
+  boundary: number,
+  callIds: Set<string>
+): boolean =>
+  messages.slice(boundary + 1).every((row) => {
+    if (row.type === "tool-call" || row.type === "tool-result") {
+      return typeof row.toolCallId === "string" && callIds.has(row.toolCallId);
+    }
+    return row.type === "assistant" && !row.text;
+  });
+
 /**
  * Where the rows of the turn the view's downloads came from start and end. On an idle view that
  * turn is the last one, after the last boundary (a user message or an answered ask's result).
  * While a later turn runs, the view still carries the finished turn's downloads: that turn ends at
  * the running turn's boundary and starts after the one before it. A running turn whose boundary
- * is not saved yet leaves the finished turn's own rows out, so a download is left out rather than
- * put on another turn's rows.
+ * is not saved yet (rows after the last boundary that the reply in flight does not show) leaves
+ * the range empty, so a download is left out rather than put on another turn's rows.
  */
 const finishedTurnRange = (
   messages: GptConversationMessage[],
-  isTurnRunning: boolean
+  view: GptConversationView
 ): {end: number; start: number} => {
   const last = lastBoundaryBefore(messages, messages.length);
-  if (!isTurnRunning) {
+  if (view.status !== "busy") {
     return {end: messages.length, start: last + 1};
   }
-  const end = Math.max(last, 0);
-  return {end, start: lastBoundaryBefore(messages, end) + 1};
+  if (last < 0 || !isRunningTurnBoundary(messages, last, replyInFlightCallIds(view))) {
+    return {end: 0, start: 0};
+  }
+  return {end: last, start: lastBoundaryBefore(messages, last) + 1};
 };
 
 /**
- * The index of the result row a download belongs to within `[start, end)`: the result of the
- * `toolCallOccurrence`-th call with the call id, counted from 1 in call order as the server counts
- * (a `tool-call` row, or a result with no open call before it, which is a result-only call), or
- * the latest result with the id when no occurrence is named. A call with no result has none.
+ * The index of the result row a download belongs to within `[start, end)`, counting call
+ * occurrences as the server's view does (`reduceGptChatView` in `@terreno/ai`): only a `tool-call`
+ * row adds an occurrence, counted from 1 in call order, and a call row while a call with the id
+ * waits on its result is that call again. A result answers the open call with the id. A result
+ * with no open call (its call came in an earlier turn) adds none: the server names a file it sent
+ * by the calls with the id so far, at least 1, so that result stands in for that occurrence only
+ * when the occurrence's own call has no result. With no occurrence named, the
+ * latest result with the id. A call with no result has none.
  */
 const resultIndexOf = ({
   end,
@@ -221,6 +253,7 @@ const resultIndexOf = ({
   toolCallOccurrence?: number;
 }): number | undefined => {
   const resultByOccurrence = new Map<number, number>();
+  const resultOnlyByOccurrence = new Map<number, number>();
   let occurrence = 0;
   let isCallOpen = false;
   let latest: number | undefined;
@@ -230,24 +263,33 @@ const resultIndexOf = ({
       continue;
     }
     if (row.type === "tool-call") {
-      occurrence += 1;
+      // A call row while a call with the id waits on its result is that call again.
+      if (!isCallOpen) {
+        occurrence += 1;
+      }
       isCallOpen = true;
       continue;
     }
     if (row.type !== "tool-result") {
       continue;
     }
-    if (!isCallOpen) {
-      occurrence += 1;
-    }
-    isCallOpen = false;
-    resultByOccurrence.set(occurrence, index);
     latest = index;
+    if (isCallOpen) {
+      isCallOpen = false;
+      resultByOccurrence.set(occurrence, index);
+      continue;
+    }
+    const named = Math.max(1, occurrence);
+    if (!resultOnlyByOccurrence.has(named)) {
+      resultOnlyByOccurrence.set(named, index);
+    }
   }
   if (toolCallOccurrence === undefined) {
     return latest;
   }
-  return resultByOccurrence.get(toolCallOccurrence);
+  return (
+    resultByOccurrence.get(toolCallOccurrence) ?? resultOnlyByOccurrence.get(toolCallOccurrence)
+  );
 };
 
 /**
@@ -258,16 +300,13 @@ const resultIndexOf = ({
  * added or moved, so rating indexes still name the saved rows. A download whose call has no
  * result row in its turn is left out.
  */
-const withDownloads = (
-  messages: GptConversationMessage[],
-  downloads: GptConversationDownload[] | undefined,
-  isTurnRunning: boolean
-): GptConversationMessage[] => {
+const withDownloads = (view: GptConversationView): GptConversationMessage[] => {
+  const {downloads, messages} = view;
   if (!downloads?.length) {
     return messages;
   }
   const rows = [...messages];
-  const {end, start} = finishedTurnRange(messages, isTurnRunning);
+  const {end, start} = finishedTurnRange(messages, view);
   for (const {file, toolCallId, toolCallOccurrence} of downloads) {
     const index = resultIndexOf({end, messages: rows, start, toolCallId, toolCallOccurrence});
     const row = index === undefined ? undefined : rows[index];
@@ -302,10 +341,7 @@ const withDownloads = (
  */
 export const mapViewToChat = (view: GptConversationView): GPTChatMessage[] => {
   const pendingAsk = view.pendingAsk as unknown as GptHistory["pendingAsk"];
-  const rows = [
-    ...withDownloads(view.messages, view.downloads, view.status === "busy"),
-    ...streamingRows(view),
-  ] as unknown as HistoryPrompt[];
+  const rows = [...withDownloads(view), ...streamingRows(view)] as unknown as HistoryPrompt[];
   // Rows past the saved watermark (and the reply in flight) are not saved yet.
   const savedCount = view.savedCount ?? view.messages.length;
   return rows.map((prompt, index) => {

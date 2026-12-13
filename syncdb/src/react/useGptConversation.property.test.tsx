@@ -2503,7 +2503,9 @@ interface LegacyOffScreenScript {
   isNumbered: boolean;
   /**
    * What follows the error: the turn's `{done}`, the server ending the body, or the connection
-   * failing (the send's answer is then unknown, and it goes out again under its request id).
+   * failing or stalling. After an unnumbered error the answer is then unknown, and the send counts
+   * as delivered: the legacy engine does not join a repeat of a turn that failed before its first
+   * part, so posting it again would run the prompt twice.
    */
   end: "done" | "eof" | "cut" | "stall";
 }
@@ -2552,13 +2554,10 @@ const runLegacyOffScreenScenario = async (seed: number): Promise<void> => {
       return hang(signal);
     }
     if (request.body?.prompt === "probe" && probePosts > 0) {
-      // A legacy server answers a repeat of a delivered send with its saved turn.
+      // A turn that failed before its first part saved no reply row naming the request id, so
+      // the legacy engine runs a repeat as a new turn.
       probePosts += 1;
-      const requestId = request.headers["x-request-id"];
-      return finishedBody([
-        sse({historyId: "h1", resumed: true, streamId: requestId}),
-        sse({done: true, historyId: "h1"}),
-      ]);
+      return finishedBody([sse({text: "ran-again"}), sse({done: true, historyId: "h1"})]);
     }
     if (request.body?.prompt !== "probe") {
       const requestId = request.headers["x-request-id"];
@@ -2617,9 +2616,9 @@ const runLegacyOffScreenScenario = async (seed: number): Promise<void> => {
     }
     await settle(30);
     const posts = requests.filter((request) => request.body?.prompt === "probe");
-    // A cut after an unnumbered error leaves the answer unknown: the send goes out once more.
-    const isUnknown = !script.isNumbered && (script.end === "cut" || script.end === "stall");
-    if (posts.length !== (isUnknown ? 2 : 1)) {
+    // Whatever follows the error, the send goes out once: a cut or stall after an unnumbered
+    // error leaves the answer unknown, and a repeat would run the legacy turn again.
+    if (posts.length !== 1) {
       failures.push(`the send was posted ${posts.length} times`);
     }
     if (new Set(posts.map((request) => request.headers["x-request-id"])).size !== 1) {

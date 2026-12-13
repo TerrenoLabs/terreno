@@ -26,6 +26,8 @@ interface FetchCall {
 
 interface StreamHandle {
   close: () => void;
+  /** Fails the body mid-read, as a dropped connection does. */
+  cut: () => void;
   isCancelled: () => boolean;
   push: (chunk: string) => void;
 }
@@ -74,6 +76,13 @@ const openStream = (): FakeResponse => {
     close: () => {
       try {
         controller?.close();
+      } catch {
+        // already closed
+      }
+    },
+    cut: () => {
+      try {
+        controller?.error(new TypeError("network error"));
       } catch {
         // already closed
       }
@@ -2954,6 +2963,58 @@ describe("useGptConversation", () => {
       expect((rejection as Error)?.message).toBe("prompt-failed");
       expect(isShownInChat(rejection)).toBe(false);
       expect(result.current.error).toBeUndefined();
+    });
+
+    it("resolves a let-go legacy send cut between its unmarked error and done, and never posts it again", async () => {
+      const {result} = renderConversation();
+      const stream = openStream();
+      responses.push(stream);
+      // A repeat would run again: the legacy engine saved no reply row naming the request id.
+      responses.push(fixedStream([frame({text: "ran-again"}), frame({done: true})]));
+      let rejection: unknown;
+      let sending: Promise<void> | undefined;
+      await act(async () => {
+        sending = result.current.send({prompt: "first"}).catch((caught: unknown) => {
+          rejection = caught;
+        });
+      });
+      await waitFor(() => expect(calls).toHaveLength(1));
+      await act(async () => {
+        result.current.reset("h2");
+      });
+      await act(async () => {
+        stream.handle?.push(frame({error: "prompt-failed"}));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        stream.handle?.cut();
+        await sending;
+      });
+      expect(rejection).toBeUndefined();
+      expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+    });
+
+    it("resolves a detached legacy send cut between its unmarked error and done, and never posts it again", async () => {
+      const stream = openStream();
+      responses.push(stream);
+      responses.push(fixedStream([frame({text: "ran-again"}), frame({done: true})]));
+      const {result} = renderConversation();
+      let failure: unknown;
+      let sending: Promise<void> | undefined;
+      await act(async () => {
+        sending = result.current
+          .sendDetached({historyId: "h9", prompt: "hi"})
+          .catch((caught: unknown) => {
+            failure = caught;
+          });
+      });
+      await waitFor(() => expect(calls).toHaveLength(1));
+      await act(async () => {
+        stream.handle?.push(frame({error: "prompt-failed"}));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        stream.handle?.cut();
+        await sending;
+      });
+      expect(failure).toBeUndefined();
+      expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
     });
 
     it("resolves a detached send whose error before its turn started says refused: false", async () => {

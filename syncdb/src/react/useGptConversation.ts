@@ -1678,7 +1678,9 @@ class AcceptTimeoutError extends GptConversationError {
  * frame echoes `requestId`, the proof the server accepted this send. A `{queued}` frame echoing it
  * (the prompt waits behind the running turn) and a legacy `{resumed}` frame whose stream id is
  * `requestId` prove it too. Rejects with the message of an `{error}` frame that comes first, and
- * with `AcceptTimeoutError` when no such frame arrives within `timeoutMs`.
+ * with `AcceptTimeoutError` when no such frame arrives within `timeoutMs`. A legacy unmarked error
+ * followed by a cut or stall instead of `{done}` counts as delivered (`true`): that engine would
+ * run a repeat of the failed turn again.
  */
 const isStartedFor = async (
   response: Response,
@@ -1755,13 +1757,15 @@ const isStartedFor = async (
     },
     signal: controller.signal,
   });
+  let isCut = false;
   try {
     await reading;
   } catch (readError) {
     // A read that fails after the first answer changes nothing; before it, the caller retries.
-    if (!isDecided) {
+    if (!isDecided && refusedUnlessDone === undefined) {
       throw readError;
     }
+    isCut = true;
   } finally {
     clearTimeout(timer);
     signal.removeEventListener("abort", stop);
@@ -1769,12 +1773,18 @@ const isStartedFor = async (
   if (signal.aborted && !isDecided) {
     throw new NoRetryError({message: "The message was stopped before the server started it"});
   }
-  if (isExpired && !isDecided) {
-    throw new AcceptTimeoutError();
-  }
   if (!isDecided && refusedUnlessDone !== undefined) {
+    if (isExpired || isCut) {
+      // Cut or stalled between the legacy engine's error and the `{done}` that would show its
+      // failed turn: the answer is unknown, and that engine runs a repeat of a turn that failed
+      // before its first part again, so the send counts as delivered and is not posted again.
+      return true;
+    }
     // The server ended the body after the error, with no `{done}`: it refused the send.
     failure = refusedUnlessDone;
+  }
+  if (isExpired && !isDecided) {
+    throw new AcceptTimeoutError();
   }
   if (failure !== undefined) {
     throw new GptConversationError({message: failure});
@@ -2759,14 +2769,16 @@ export const useGptConversation = (
       let failure: Error | undefined;
       /**
        * A let-go send whose read was cut or stalled between an error that refuses it unless a
-       * `{done}` follows and that `{done}`: the server's answer is not known, so the send stands
-       * unanswered and is delivered again under its request id, as `deliverSend` does. On screen
-       * the run resumes the chat's stream instead.
+       * `{done}` follows and that `{done}`: the server's answer is not known. Such an error has no
+       * `refused` field, so it is the legacy engine's, and that engine runs a repeat of a turn that
+       * failed before its first part again (no saved reply names the request id). The send counts
+       * as delivered and is not posted again, as `deliverSend` treats it and as the on-screen run
+       * resumes the chat's stream rather than sending again. A durable send's unknown answer
+       * never reaches here: its errors state `refused`.
        */
       const forgetUnknownAnswer = (): void => {
         if (isAwaitingDone(state)) {
           state.refusedWith = undefined;
-          state.phase = "sendPending";
         }
       };
       /**

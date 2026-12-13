@@ -473,6 +473,8 @@ const runHarnessHeadlessTurn = async ({
       throw new APIError({
         code: "UNKNOWN_BUTTON",
         detail: publicDetail("The button is not on the pending ask's simple card. See fields."),
+        // The field message quotes the client's button id: never tracked.
+        disableExternalErrorTracking: true,
         meta: {fields: errors},
         status: 400,
         title: "Unknown buttonId",
@@ -592,6 +594,8 @@ const runHeadlessTurn = async ({
     throw new APIError({
       code: "UNKNOWN_BUTTON",
       detail: publicDetail("The button is not on the pending ask's simple card. See fields."),
+      // The field message quotes the client's button id: never tracked.
+      disableExternalErrorTracking: true,
       meta: {fields: errors},
       status: 400,
       title: "Unknown buttonId",

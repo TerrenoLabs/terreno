@@ -274,6 +274,43 @@ describe("modelLogToken", () => {
     }
   });
 
+  it("keeps an APIError's fields, which can quote a client's value, out of error tracking", () => {
+    const warned = spyOn(logger, "warn").mockImplementation((() => undefined) as never);
+    try {
+      const fields = [{message: `"${ID_SHAPED_PHI}.pdf" is not accepted.`, path: "content"}];
+      // Public in every other way: a fixed code, a marked detail, no cause.
+      const quoting = new APIError({
+        code: "UNKNOWN_BUTTON",
+        meta: {fields},
+        status: 400,
+        title: "Probe invalid",
+      });
+      const passed = publicChatFailure({error: quoting, message: "probe"});
+      // Rebuilt for another reason (a quoting detail): the fields stay with the client only.
+      const rebuilt = publicChatFailure({
+        error: new APIError({
+          detail: `quoted ${ID_SHAPED_PHI}`,
+          meta: {fields},
+          status: 400,
+          title: "Probe invalid",
+        }),
+        message: "probe",
+      });
+      for (const error of [passed, rebuilt]) {
+        expect(error.disableExternalErrorTracking).toBe(true);
+        expect(error.meta?.fields).toEqual(fields);
+        expect(error.status).toBe(400);
+      }
+      expect(passed.code).toBe("UNKNOWN_BUTTON");
+      // Without fields, a public error passes as is and stays tracked.
+      const plain = new APIError({status: 404, title: "Probe not found"});
+      expect(publicChatFailure({error: plain, message: "probe"})).toBe(plain);
+      expect(plain.disableExternalErrorTracking).toBeUndefined();
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
   it("hands the framework's log and error tracking a chat failure with no content", () => {
     const logged = spyOn(logger, "error").mockImplementation((() => undefined) as never);
     const warned = spyOn(logger, "warn").mockImplementation((() => undefined) as never);

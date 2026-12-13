@@ -496,9 +496,11 @@ describe("/gpt/histories headless turns", () => {
       });
 
       expect(res.status).toBe(400);
+      // The fields quote the client's button id, so error tracking never receives them (D84).
       expect(res.body).toEqual({
         code: "UNKNOWN_BUTTON",
         detail: "The button is not on the pending ask's simple card. See fields.",
+        disableExternalErrorTracking: true,
         meta: {
           fields: [
             {
@@ -595,8 +597,10 @@ describe("/gpt/histories headless turns", () => {
       });
 
       expect(res.status).toBe(400);
+      // The fields quote the client's answer, so error tracking never receives them (D84).
       expect(res.body).toEqual({
         detail: "The answer does not match the ask. See fields.",
+        disableExternalErrorTracking: true,
         meta: {
           fields: [
             {

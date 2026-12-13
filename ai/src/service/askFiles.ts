@@ -45,6 +45,8 @@ const OBJECT_ID_PATTERN = /^[0-9a-f]{24}$/i;
 export const invalidAskResponseError = (fields: AskValidationError[]): APIError =>
   new APIError({
     detail: publicDetail("The answer does not match the ask. See fields."),
+    // The field messages quote the client's answer (a filename, an option id): never tracked.
+    disableExternalErrorTracking: true,
     meta: {fields},
     status: 400,
     title: "Invalid askResponse",

@@ -392,7 +392,9 @@ const publicDetailOf = (text: unknown): string | undefined =>
  * `APIError` (this package, a host callback), only its status, its title, its `meta.fields`, and
  * its code when it is a fixed code (`prompt-failed`) and its detail when it is one or a sentence
  * `publicDetail` marked pass: never a cause, never a detail with other text, never any other meta. An `APIError` that already has only those passes
- * as is; any other is rebuilt and logged here by an opaque ref, which it carries. Any other
+ * as is; any other is rebuilt and logged here by an opaque ref, which it carries. An error with
+ * `meta.fields` always leaves with `disableExternalErrorTracking`, since field messages can quote
+ * the client's own values: the client still receives them, error tracking never does. Any other
  * failure (a provider's or Mongo's, which can quote the chat) becomes a fixed 500.
  */
 export const publicChatFailure = <C extends object = Record<never, never>>({
@@ -426,8 +428,21 @@ export const publicChatFailure = <C extends object = Record<never, never>>({
     code === error.code &&
     fixedDetail === error.detail &&
     metaKeys.length === 0;
-  if (isPublic) {
+  // Field messages can quote what the client sent (a filename, an answer, a button id), so an
+  // error that carries them reaches the client only, never error tracking (D84).
+  const isUntracked = fields === undefined || error.disableExternalErrorTracking === true;
+  if (isPublic && isUntracked) {
     return error;
+  }
+  if (isPublic) {
+    return new APIError({
+      ...(code ? {code} : {}),
+      ...(fixedDetail ? {detail: fixedDetail} : {}),
+      disableExternalErrorTracking: true,
+      meta: error.meta,
+      status: error.status,
+      title: error.title,
+    });
   }
   const errorRef =
     priorRef ??
@@ -440,7 +455,9 @@ export const publicChatFailure = <C extends object = Record<never, never>>({
   return new APIError({
     ...(code ? {code} : {}),
     ...(fixedDetail ? {detail: fixedDetail} : {}),
-    ...(error.disableExternalErrorTracking ? {disableExternalErrorTracking: true} : {}),
+    ...(error.disableExternalErrorTracking || fields !== undefined
+      ? {disableExternalErrorTracking: true}
+      : {}),
     meta: {...(fields === undefined ? {} : {fields}), errorRef},
     status: error.status,
     title: error.title,

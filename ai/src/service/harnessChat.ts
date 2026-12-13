@@ -1862,6 +1862,9 @@ const runClaimedChatTurn = async ({
         // The client learns at once that its prompt is accepted and waiting, so a later Send
         // now is not held behind it (D6).
         onQueued: () => {
+          // Told it is queued, the client counts the prompt accepted, so a later failure (the
+          // wait for its turn) says refused false and keeps the claim, as the retry path does.
+          claim.isAccepted = true;
           sink.emit({historyId: String(historyId), queued: true, requestId});
         },
         // Send now: the prompt takes the head of the queue, then the running turn stops

@@ -1979,6 +1979,49 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       }
     });
 
+    it("keeps a prompt it said was queued accepted when its wait then fails (D84)", async () => {
+      const {agent, arrived, release} = await setup();
+      const {first, historyId} = await startTurnA(agent, arrived);
+      const conversationId = (await GptHistory.findById(historyId).lean())
+        ?.conversationId as mongoose.Types.ObjectId;
+      const requestId = "queued-then-fails";
+      const conversations = registerHarnessConversation();
+      const original = conversations.exists.bind(conversations);
+      let hasFailed = false;
+      // The wait for the queued turn throws once, after a delete already emptied the queue, so
+      // nothing in the conversation still records the prompt the client was told was queued.
+      const spy = spyOn(conversations, "exists").mockImplementation(((
+        query: Record<string, unknown>
+      ) => {
+        if (!hasFailed && query["queued.requestId"] === requestId) {
+          hasFailed = true;
+          return conversations.collection
+            .updateOne({_id: conversationId}, {$pull: {queued: {requestId}}} as never)
+            .then(() => {
+              throw new Error("probe wait failed");
+            });
+        }
+        return original(query as never);
+      }) as never);
+      try {
+        const queued = await readFrames(
+          agent
+            .post("/gpt/prompt")
+            .set("x-request-id", requestId)
+            .send({historyId, prompt: SECOND_PROMPT})
+        );
+        expect(hasFailed).toBe(true);
+        expect(queued.frames).toContainEqual(expect.objectContaining({queued: true, requestId}));
+        expect(queued.frames.at(-1)).toMatchObject({error: expect.any(String), refused: false});
+        // Accepted, the request keeps its claim: a retry joins instead of running again.
+        expect(await GptRequestClaim.exists({key: {$regex: requestId}})).toBeTruthy();
+      } finally {
+        spy.mockRestore();
+        release.resolve();
+        await first;
+      }
+    });
+
     it("refuses a headless prompt that waited in the queue when its chat is deleted", async () => {
       const {agent, arrived, release} = await setup({asks: true});
       const {first, historyId} = await startTurnA(agent, arrived);

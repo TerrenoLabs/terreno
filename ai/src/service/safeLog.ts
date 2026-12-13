@@ -420,8 +420,41 @@ export const publicErrorKinds = <const M extends Record<string, {code?: string; 
  * loader's 404, a write's validation failure). Their details quote the request and never pass.
  */
 publicErrorKinds({
+  actionAccessDenied: {code: "action-access-denied", title: "Access denied"},
+  actionBodyValidationFailed: {code: "action-body-validation-failed", title: "Validation failed"},
+  actionQueryValidationFailed: {
+    code: "action-query-validation-failed",
+    title: "Validation failed",
+  },
+  arrayItemNotFound: {code: "array-item-not-found", title: "Array item not found"},
+  arrayOperationFieldNotArray: {
+    code: "array-operation-field-not-array",
+    title: "Array operation field is not an array",
+  },
+  arrayUpdateNotAllowed: {code: "array-update-not-allowed", title: "Access denied"},
+  cursorWithPage: {
+    code: "cursor-with-page",
+    title: "page cannot be combined with cursor pagination",
+  },
   deleteConflict: {code: "delete-conflict", title: "Delete conflict"},
   documentNotFound: {code: "document-not-found", title: "Document not found"},
+  invalidArrayOperation: {code: "invalid-array-operation", title: "Invalid array operation"},
+  invalidCursor: {code: "invalid-cursor", title: "Invalid cursor"},
+  invalidDateQueryParameter: {
+    code: "invalid-date-query-parameter",
+    title: "Invalid date query parameter",
+  },
+  invalidPage: {code: "invalid-page", title: "Invalid page"},
+  invalidSort: {code: "invalid-sort", title: "Invalid sort"},
+  invalidTotalMode: {code: "invalid-total-mode", title: "Invalid totalMode"},
+  malformedArrayOperationBody: {
+    code: "malformed-array-operation-body",
+    title: "Malformed array operation body",
+  },
+  putNotSupported: {code: "put-not-supported", title: "PUT is not supported."},
+  queryParamNotAllowed: {code: "query-param-not-allowed", title: "Query parameter not allowed"},
+  sortFieldNotAllowed: {code: "sort-field-not-allowed", title: "Sort field not allowed"},
+  updateNotAllowed: {code: "update-not-allowed", title: "Update not allowed"},
   validationFailed: {title: "Validation failed"},
 });
 
@@ -499,10 +532,9 @@ const statusTitleOf = (status: number, fallback: string): string =>
  */
 export const publicTextOf = (
   error: APIError,
-  fallbackTitle = "The request failed",
-  isFrameworkRaised = false
+  fallbackTitle = "The request failed"
 ): {code?: string; detail?: string; title: string} => {
-  const isAuthored = isFrameworkRaised || AUTHORED_ERRORS.has(error);
+  const isAuthored = AUTHORED_ERRORS.has(error);
   const code =
     error.code !== undefined && (isAuthored || PUBLIC_CODES.has(error.code))
       ? error.code
@@ -533,17 +565,10 @@ export const publicChatFailure = <C extends object = Record<never, never>>({
   context,
   detail = PROMPT_FAILED_ERROR,
   error,
-  isFrameworkRaised = false,
   message,
   title = "The chat request failed",
 }: {
   context?: C & SafeLogContext<C>;
-  /**
-   * The error was raised by `@terreno/api`'s own router (its loader, permission check, action
-   * validation or write executor), never by a host callback, whose failures this package rebuilds
-   * before they get there: its title and code are the framework's fixed text, and pass.
-   */
-  isFrameworkRaised?: boolean;
   /** The fixed code a failure that is not an `APIError` answers with. */
   detail?: string;
   error: unknown;
@@ -555,11 +580,7 @@ export const publicChatFailure = <C extends object = Record<never, never>>({
     const errorRef = logFailureRef({context, error, message});
     return authoredError({detail, meta: {errorRef}, status: 500, title});
   }
-  const {
-    code,
-    detail: fixedDetail,
-    title: fixedTitle,
-  } = publicTextOf(error, title, isFrameworkRaised);
+  const {code, detail: fixedDetail, title: fixedTitle} = publicTextOf(error, title);
   const fields = error.meta?.fields;
   const priorRef = typeof error.meta?.errorRef === "string" ? error.meta.errorRef : undefined;
   const metaKeys = Object.keys(error.meta ?? {}).filter(

@@ -856,19 +856,21 @@ const withPublicCallbackFailures = <O extends HistoryRouterOptions>(options: O):
  * values and its cause carries a stack) are made public before `@terreno/api` logs and captures
  * them (R1). Status, title and the reviewed field errors survive.
  */
-const publicHistoryRouteError = (error: Error, isFrameworkRaised: boolean): Error => {
-  const apiError = isAPIError(error) ? error : mongooseErrorToAPIError(error);
-  // Anything else (the authentication middleware's 401) is left to the app's own handlers, as
-  // the router's error middleware leaves it.
-  if (!apiError) {
+const publicHistoryRouteError = (error: Error): Error => {
+  // The authentication middleware's bare `Error("Unauthorized")`, which the app's
+  // `apiUnauthorizedMiddleware` answers with a fixed 401 and never logs; any other error goes
+  // through the rule below, so nothing reaches the fallthrough logger with its own text.
+  if (
+    !isAPIError(error) &&
+    error.message === "Unauthorized" &&
+    Object.getPrototypeOf(error) === Error.prototype
+  ) {
     return error;
   }
-  // A host callback's failure was already rebuilt by `withPublicCallbackFailures`, so what is
-  // left was raised by `@terreno/api` itself (unless the host's own rewrite replaced it): its
-  // title and code are the framework's fixed text. Its detail still passes only when marked.
+  // `@terreno/api`'s own titles and codes pass because they are registered kinds (safeLog.ts),
+  // never because the router raised them: a host's own `endpoints` route raises here too.
   return publicChatFailure({
-    error: apiError,
-    isFrameworkRaised,
+    error: mongooseErrorToAPIError(error) ?? error,
     message: "A history request failed",
   });
 };
@@ -1011,11 +1013,8 @@ export const addGptHistoryRoutes = (
       },
       // After the host's options: a host's own rewrite runs first, and whatever it returns is
       // still made public before the framework logs and captures it.
-      transformError: (error: Error): Error => {
-        const hostError = routerOptions.transformError?.(error) ?? error;
-        // An error the host's own rewrite built is the host's text, not the framework's.
-        return publicHistoryRouteError(hostError, hostError === error);
-      },
+      transformError: (error: Error): Error =>
+        publicHistoryRouteError(routerOptions.transformError?.(error) ?? error),
       ...(routerOptions.postUpdate ? {postUpdate: routerOptions.postUpdate} : {}),
       preCreate: async (body, req): Promise<GptHistoryDocument> => {
         const kept = await chatOwned({

@@ -572,6 +572,8 @@ describe("/gpt/histories headless turns", () => {
         code: "action-access-denied",
         title: "Access denied",
       });
+      // The framework's detail quotes the caller's id, so it never leaves (D85).
+      expect(fromOtherUser.body.detail).toBeUndefined();
       expect(fromAdmin.status).toBe(403);
       expect(fromAdmin.body.title).toBe("Not authorized to access this history");
       expect(model.doStream).toHaveBeenCalledTimes(1);
@@ -890,6 +892,38 @@ describe("/gpt/histories headless turns", () => {
         } finally {
           errored.mockRestore();
           warned.mockRestore();
+        }
+      }
+    });
+
+    it("keeps a host route's own error text out of the log, error tracking and the body", async () => {
+      const phi = "jane-doe_dob-1990-01-02_mdd";
+      const app = historyApp(undefined, {
+        endpoints: (router): void => {
+          router.get("/plain", () => {
+            throw new Error(`database quoted ${phi}`);
+          });
+          router.get("/coded", () => {
+            throw new APIError({code: phi, status: 422, title: `Missing ${phi}`});
+          });
+        },
+      });
+      const agent = await authAsUser(app, "notAdmin");
+      const logged = [spyOn(logger, "error"), spyOn(logger, "warn")];
+      try {
+        const plain = await agent.get("/gpt/histories/plain");
+        const coded = await agent.get("/gpt/histories/coded");
+        expect(plain.status).toBe(500);
+        expect([coded.status, coded.body.title, coded.body.code]).toEqual([
+          422,
+          "Unprocessable entity",
+          undefined,
+        ]);
+        const sent = JSON.stringify([logged.map((spy) => spy.mock.calls), plain.body, coded.body]);
+        expect(sent).not.toContain(phi);
+      } finally {
+        for (const spy of logged) {
+          spy.mockRestore();
         }
       }
     });

@@ -202,12 +202,61 @@ const finishedTurnRange = (
 };
 
 /**
+ * The index of the result row a download belongs to within `[start, end)`: the result of the
+ * `toolCallOccurrence`-th call with the call id, counted from 1 in call order as the server counts
+ * (a `tool-call` row, or a result with no open call before it, which is a result-only call), or
+ * the latest result with the id when no occurrence is named. A call with no result has none.
+ */
+const resultIndexOf = ({
+  end,
+  messages,
+  start,
+  toolCallId,
+  toolCallOccurrence,
+}: {
+  end: number;
+  messages: GptConversationMessage[];
+  start: number;
+  toolCallId: string;
+  toolCallOccurrence?: number;
+}): number | undefined => {
+  const resultByOccurrence = new Map<number, number>();
+  let occurrence = 0;
+  let isCallOpen = false;
+  let latest: number | undefined;
+  for (let index = start; index < end; index += 1) {
+    const row = messages[index];
+    if (row?.toolCallId !== toolCallId) {
+      continue;
+    }
+    if (row.type === "tool-call") {
+      occurrence += 1;
+      isCallOpen = true;
+      continue;
+    }
+    if (row.type !== "tool-result") {
+      continue;
+    }
+    if (!isCallOpen) {
+      occurrence += 1;
+    }
+    isCallOpen = false;
+    resultByOccurrence.set(occurrence, index);
+    latest = index;
+  }
+  if (toolCallOccurrence === undefined) {
+    return latest;
+  }
+  return resultByOccurrence.get(toolCallOccurrence);
+};
+
+/**
  * The saved rows with each finished turn's download on the result row of the call that sent it
- * (the latest result with that call id in that turn), so a file the transcript cannot hold stays
+ * (the result of the turn's `toolCallOccurrence`-th call with that id, or the latest result with
+ * that id when the server names no occurrence), so a file the transcript cannot hold stays
  * downloadable once the reply settles and for a client that opens the finished chat. No row is
  * added or moved, so rating indexes still name the saved rows. A download whose call has no
- * result row in its turn is left out. A call id reused within one turn cannot be told apart: the
- * download names the call only.
+ * result row in its turn is left out.
  */
 const withDownloads = (
   messages: GptConversationMessage[],
@@ -219,16 +268,10 @@ const withDownloads = (
   }
   const rows = [...messages];
   const {end, start} = finishedTurnRange(messages, isTurnRunning);
-  for (const {file, toolCallId} of downloads) {
-    let index = end - 1;
-    while (
-      index >= start &&
-      !(rows[index]?.type === "tool-result" && rows[index]?.toolCallId === toolCallId)
-    ) {
-      index -= 1;
-    }
-    const row = index >= start ? rows[index] : undefined;
-    if (!row) {
+  for (const {file, toolCallId, toolCallOccurrence} of downloads) {
+    const index = resultIndexOf({end, messages: rows, start, toolCallId, toolCallOccurrence});
+    const row = index === undefined ? undefined : rows[index];
+    if (index === undefined || !row) {
       continue;
     }
     const content = Array.isArray(row.content)

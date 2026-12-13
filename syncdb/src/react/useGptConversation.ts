@@ -54,6 +54,12 @@ export type GptConversationViewMedia =
 export interface GptConversationDownload {
   file: {expired?: boolean; filename?: string; id?: string; mimeType?: string; url: string};
   toolCallId: string;
+  /**
+   * Which of the turn's calls with `toolCallId` sent the file, from 1 in call order (as
+   * `askOccurrenceAt` counts), so a turn that reused a call id still names one result. Missing
+   * from a server that predates it.
+   */
+  toolCallOccurrence?: number;
 }
 
 /** The chat a screen renders; mirrors the server's `{view}` frame. */

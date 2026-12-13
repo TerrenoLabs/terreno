@@ -467,6 +467,84 @@ describe("mapViewToChat", () => {
     expect(messages[5]?.contentParts).toHaveLength(1);
   });
 
+  it("puts each download on the result of the call that sent it when one turn reuses a call id", () => {
+    const rows = [
+      {text: "export twice", type: "user"},
+      {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
+      {result: {ok: 1}, toolCallId: "c1", toolName: "export", type: "tool-result"},
+      {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
+      {result: {ok: 2}, toolCallId: "c1", toolName: "export", type: "tool-result"},
+      {status: "complete", text: "Both exports are ready.", type: "assistant"},
+    ];
+    const messages = mapViewToChat({
+      downloads: [
+        {
+          file: {filename: "a.csv", id: "piece-a", mimeType: "text/csv", url: "data:text/csv,a"},
+          toolCallId: "c1",
+          toolCallOccurrence: 1,
+        },
+        {
+          file: {filename: "b.csv", id: "piece-b", mimeType: "text/csv", url: "data:text/csv,b"},
+          toolCallId: "c1",
+          toolCallOccurrence: 2,
+        },
+        // An occurrence the turn has no result for has nowhere to show its file.
+        {
+          file: {filename: "c.csv", id: "piece-c", mimeType: "text/csv", url: "data:text/csv,c"},
+          toolCallId: "c1",
+          toolCallOccurrence: 3,
+        },
+      ],
+      messages: rows,
+      status: "idle",
+    });
+    expect(messages[2]?.contentParts).toEqual([
+      {filename: "a.csv", mimeType: "text/csv", type: "file", url: "data:text/csv,a"},
+    ]);
+    expect(messages[4]?.contentParts).toEqual([
+      {filename: "b.csv", mimeType: "text/csv", type: "file", url: "data:text/csv,b"},
+    ]);
+    expect(
+      messages
+        .flatMap((message) => message.contentParts ?? [])
+        .map((part) => (part as {url?: string}).url)
+    ).not.toContain("data:text/csv,c");
+  });
+
+  it("counts a reused call id's occurrences by call, not by result", () => {
+    const messages = mapViewToChat({
+      downloads: [
+        {
+          file: {filename: "b.csv", id: "piece-b", mimeType: "text/csv", url: "data:text/csv,b"},
+          toolCallId: "c1",
+          toolCallOccurrence: 2,
+        },
+        {
+          file: {filename: "c.csv", id: "piece-c", mimeType: "text/csv", url: "data:text/csv,c"},
+          toolCallId: "c1",
+          toolCallOccurrence: 3,
+        },
+      ],
+      messages: [
+        {text: "export three times", type: "user"},
+        // The first call saved no result.
+        {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
+        {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
+        {result: {ok: 2}, toolCallId: "c1", toolName: "export", type: "tool-result"},
+        // A result-only call has no call row.
+        {result: {ok: 3}, toolCallId: "c1", toolName: "export", type: "tool-result"},
+        {status: "complete", text: "Done.", type: "assistant"},
+      ],
+      status: "idle",
+    });
+    expect(messages[3]?.contentParts).toEqual([
+      {filename: "b.csv", mimeType: "text/csv", type: "file", url: "data:text/csv,b"},
+    ]);
+    expect(messages[4]?.contentParts).toEqual([
+      {filename: "c.csv", mimeType: "text/csv", type: "file", url: "data:text/csv,c"},
+    ]);
+  });
+
   it("never puts the finished turn's download on a later turn's result that reuses its call id", () => {
     const download = {
       file: {filename: "a.csv", id: "piece-a", mimeType: "text/csv", url: "data:text/csv,a"},

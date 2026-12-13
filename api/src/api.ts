@@ -467,6 +467,12 @@ export interface ModelRouterOptions<T> {
     options: ModelRouterOptions<T>
   ) => Promise<JSONValue>;
   /**
+   * Rewrites an error this router raised (a permission or loader failure, a write's validation
+   * failure) just before the router's error middleware logs, captures and answers it. Use it to
+   * keep request content out of the log and error tracking. Return the error to answer with.
+   */
+  transformError?: (error: Error) => Error;
+  /**
    * The OpenAPI generator for this server. This is used to generate the OpenAPI documentation.
    */
   openApi?: OpenApiMiddleware;
@@ -1824,7 +1830,10 @@ const _buildModelRouter = <T>(
       asyncHandler(arrayDelete)
     );
   }
-  router.use(apiErrorMiddleware);
+  router.use(
+    (err: Error, req: express.Request, res: express.Response, next: express.NextFunction) =>
+      apiErrorMiddleware(options.transformError ? options.transformError(err) : err, req, res, next)
+  );
 
   return router;
 };

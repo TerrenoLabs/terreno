@@ -10,6 +10,7 @@ import type TestAgent from "supertest/lib/agent";
 import {type JSONValue, type ModelRouterOptions, modelRouter} from "./api";
 import {addAuthRoutes, setupAuth} from "./auth";
 import {ConflictError} from "./errors";
+import {logger} from "./logger";
 import {Permissions} from "./permissions";
 import {type Food, FoodModel, getBaseServer, RequiredModel, setupDb, UserModel} from "./tests";
 
@@ -525,5 +526,49 @@ describe("modelRouter APIError passthrough", () => {
       assert.equal(res.body.title, "preUpdate hook error");
       assert.include(res.body.detail, "array preUpdate exploded");
     });
+  });
+});
+
+describe("modelRouter transformError", () => {
+  let app: express.Application;
+
+  beforeEach(async () => {
+    await setupDb();
+    app = getBaseServer();
+    setupAuth(app, authUserModel);
+    addAuthRoutes(app, authUserModel);
+  });
+
+  it("rewrites a loader's error before the router logs and answers it", async () => {
+    const secretId = "jane-doe_dob-1990-01-02";
+    const seen: Error[] = [];
+    app.use(
+      "/food",
+      modelRouter(FoodModel, {
+        allowAnonymous: true,
+        permissions: anyPermissions,
+        transformError: (error: Error): Error => {
+          seen.push(error);
+          return new ConflictError({title: "Rewritten"});
+        },
+      })
+    );
+    const warned = spyOn(logger, "warn");
+    try {
+      const res = await supertest(app).get(`/food/${secretId}`).expect(409);
+      assert.equal(res.body.title, "Rewritten");
+      assert.notInclude(JSON.stringify(res.body), secretId);
+      assert.notInclude(JSON.stringify(warned.mock.calls), secretId);
+      assert.equal(seen.length, 1);
+      assert.include(String((seen[0] as {detail?: string}).detail), secretId);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it("answers as before without a transformError", async () => {
+    app.use("/food", modelRouter(FoodModel, {allowAnonymous: true, permissions: anyPermissions}));
+    const res = await supertest(app).get("/food/not-an-id").expect(404);
+    assert.equal(res.body.title, "Document not found");
   });
 });

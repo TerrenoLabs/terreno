@@ -189,15 +189,18 @@ describe("recordTraceFeedback", () => {
     expect(await liveScores()).toHaveLength(2);
   });
 
-  it("an unknown signal is rejected with 400 and the title lists the allowed signals", async () => {
+  it("an unknown signal is rejected with 400 and its fields list the allowed signals", async () => {
     const error = await recordTraceFeedback({
       input: {signal: "liked"} as never,
       traceId,
       user: {id: ownerId},
-    }).catch((caught: unknown) => caught as {status?: number; title?: string});
-    expect(error).toMatchObject({status: 400});
+    }).then(
+      () => undefined,
+      (caught: unknown) => caught as {meta?: {fields?: {signal?: string}}; status?: number}
+    );
+    expect(error).toMatchObject({status: 400, title: "Invalid signal"});
     for (const signal of FEEDBACK_SIGNALS) {
-      expect((error as {title?: string}).title).toContain(signal);
+      expect(error?.meta?.fields?.signal).toContain(signal);
     }
     expect(await liveScores()).toHaveLength(0);
   });

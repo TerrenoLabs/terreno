@@ -1,7 +1,7 @@
-import {APIError, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
+import {authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
 import type expressTypes from "express";
 import express from "express";
-import {safeHandler} from "../../service/safeLog";
+import {chatError, safeHandler} from "../../service/safeLog";
 import {type LocalDatasetStore, throwOnDatasetImportErrors} from "../local/datasetStore";
 import {
   type ObservabilityRouteAccessOptions,
@@ -209,7 +209,7 @@ export const addObservabilityDatasetRoutes = (
       const body = req.body as {content?: string; format?: string; rows?: unknown};
       if (body.format === "csv") {
         if (!body.content) {
-          throw new APIError({status: 400, title: "CSV import requires content"});
+          throw chatError({status: 400, title: "CSV import requires content"});
         }
         const data = await options.store.importCsv(req.params.id, body.content);
         throwOnDatasetImportErrors(data);
@@ -236,11 +236,11 @@ export const addObservabilityDatasetRoutes = (
     safeHandler(async (req, res) => {
       const body = req.body as {datasetId?: string; traceId?: string; traceIds?: string[]};
       if (!body.datasetId) {
-        throw new APIError({status: 400, title: "datasetId is required"});
+        throw chatError({status: 400, title: "datasetId is required"});
       }
       const traceIds = body.traceIds ?? (body.traceId ? [body.traceId] : []);
       if (traceIds.length === 0) {
-        throw new APIError({status: 400, title: "traceId or traceIds is required"});
+        throw chatError({status: 400, title: "traceId or traceIds is required"});
       }
       const data = await options.store.addTracesToDataset({
         datasetId: body.datasetId,

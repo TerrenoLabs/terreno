@@ -10,7 +10,15 @@ import {
 describe("datasetImport", () => {
   it("rejects malformed JSON payloads and rows", () => {
     assert.throws(() => parseDatasetJsonImport({rows: []}), /array/);
-    assert.throws(() => parseDatasetJsonImport([null]), /row 1/);
+    let rowError: unknown;
+    try {
+      parseDatasetJsonImport([null]);
+    } catch (error) {
+      rowError = error;
+    }
+    assert.deepEqual((rowError as {meta?: {fields?: unknown}}).meta?.fields, {
+      "rows.0": "must be an object",
+    });
     assert.throws(
       () => parseDatasetJsonImport([{input: undefined}]),
       /structured import row requires input/

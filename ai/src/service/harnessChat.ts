@@ -1,5 +1,5 @@
 import {randomUUID} from "node:crypto";
-import {APIError, isAPIError} from "@terreno/api";
+import {type APIError, isAPIError} from "@terreno/api";
 import {
   type AskKind,
   type AskResponse,
@@ -102,7 +102,14 @@ import {
 } from "./harnessTurnFrames";
 import {reopenAfterAbandonedDeletes} from "./historyDeletes";
 import {createKeyedModel, redactCredential} from "./keyedModel";
-import {fileLogRef, type LogToken, logFailureRef, logToken, publicDetail} from "./safeLog";
+import {
+  chatError,
+  fileLogRef,
+  type LogToken,
+  logFailureRef,
+  logToken,
+  publicDetail,
+} from "./safeLog";
 import {sanitizeBlocksText} from "./sanitizeHtml";
 import {resolveTurnSkills} from "./skills";
 
@@ -166,7 +173,7 @@ const assertConversationBelongsTo = async (params: {
   userId: mongoose.Types.ObjectId | undefined;
 }): Promise<void> => {
   if (!(await conversationBelongsTo(params))) {
-    throw new APIError({status: 404, title: "Conversation not found"});
+    throw chatError({status: 404, title: "Conversation not found"});
   }
 };
 
@@ -263,7 +270,7 @@ const resolveChat = async ({
 }): Promise<ChatConversation> => {
   const harness = options.harness;
   if (!harness) {
-    throw new APIError({status: 500, title: "No harness is configured"});
+    throw chatError({status: 500, title: "No harness is configured"});
   }
   const loaded = body.historyId
     ? await loadHistory({
@@ -313,7 +320,7 @@ const resolveChat = async ({
   }
   const agent = harness.agent(GPT_CHAT_AGENT_NAME);
   if (!agent) {
-    throw new APIError({
+    throw chatError({
       detail: `The harness registry must list the "${GPT_CHAT_AGENT_NAME}" agent.`,
       status: 500,
       title: "harness-agent-missing",
@@ -382,10 +389,10 @@ const assertSupportedBody = ({
   options: GptRouteOptions;
 }): SupportedBody => {
   if (body.askResponse !== undefined && hasAttachments(body)) {
-    throw new APIError({status: 400, title: "attachments cannot be sent with askResponse"});
+    throw chatError({status: 400, title: "attachments cannot be sent with askResponse"});
   }
   if (body.interrupt !== undefined && typeof body.interrupt !== "boolean") {
-    throw new APIError({status: 400, title: "interrupt must be a boolean"});
+    throw chatError({status: 400, title: "interrupt must be a boolean"});
   }
   const hasPrompt = typeof body.prompt === "string" && body.prompt.trim().length > 0;
   const isAnswer =
@@ -394,16 +401,16 @@ const assertSupportedBody = ({
     body.askResponse !== null;
   if (!isAnswer) {
     if (!hasPrompt) {
-      throw new APIError({status: 400, title: "prompt is required"});
+      throw chatError({status: 400, title: "prompt is required"});
     }
     return {prompt: body.prompt as string};
   }
   const answer = parseAskAnswer(body.askResponse);
   if (typeof body.prompt === "string" && body.prompt.length > 0) {
-    throw new APIError({status: 400, title: "Send either prompt or askResponse, not both"});
+    throw chatError({status: 400, title: "Send either prompt or askResponse, not both"});
   }
   if (!body.historyId) {
-    throw new APIError({status: 400, title: "historyId is required with askResponse"});
+    throw chatError({status: 400, title: "historyId is required with askResponse"});
   }
   return {answer};
 };
@@ -552,7 +559,7 @@ const parseTurnSettings = ({
   const promptLabel = typeof body.promptLabel === "string" ? body.promptLabel : undefined;
   const isAdmin = (req.user as {admin?: boolean} | undefined)?.admin === true;
   if ((promptName || promptLabel) && !isAdmin) {
-    throw new APIError({status: 403, title: "Prompt registry selection requires admin access"});
+    throw chatError({status: 403, title: "Prompt registry selection requires admin access"});
   }
   return {
     promptLabel,
@@ -1611,7 +1618,7 @@ const assertModelAvailable = ({
     return;
   }
   const refuse = (detail: string): never => {
-    throw new APIError({detail, status: 400, title: MODEL_NOT_AVAILABLE});
+    throw chatError({detail, status: 400, title: MODEL_NOT_AVAILABLE});
   };
   if (typeof body.model !== "string") {
     refuse(publicDetail("model must be a string"));
@@ -1778,7 +1785,7 @@ const runClaimedChatTurn = async ({
   // place, so this one leaves no key and no uploaded file behind.
   if (claimed?.kind === "first" && !(await claimed.isHeld())) {
     await discardUploads({attachments, options});
-    throw new APIError({
+    throw chatError({
       code: "request-taken-over",
       status: 409,
       title: "A retry of this request took it over",
@@ -1920,7 +1927,7 @@ const runClaimedChatTurn = async ({
 
 /** The refusal a queued prompt gets when its chat is deleted before it starts. */
 const promptDroppedError = (): APIError =>
-  new APIError({
+  chatError({
     code: "prompt-dropped",
     detail: publicDetail(
       "The chat was deleted while the prompt waited in its queue, so it never started."

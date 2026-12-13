@@ -90,6 +90,6 @@ describe("ObservabilityApp config", () => {
         },
         plugins: [createLocalPlugin()],
       });
-    }).toThrow(/prompts primary "remote" has no plugin/);
+    }).toThrow(/prompts primary has no plugin/);
   });
 });

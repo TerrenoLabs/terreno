@@ -8,11 +8,13 @@ import type {
   HarnessApprovalDocument,
   HarnessApprovalOptions,
   HarnessApprovalResult,
+  HarnessApprovalStatus,
   HarnessApprover,
   HarnessDecideApprovalOptions,
   HarnessExtensionDefinition,
   HarnessTaskDefinition,
   HarnessTaskDocument,
+  HarnessTaskStatus,
 } from "../types/harness";
 import {
   HARNESS_APPROVAL_STATUSES,
@@ -45,6 +47,13 @@ const APPROVAL_EVENT_PREFIX = `${HARNESS_RESERVED_EVENT_PREFIX}approval`;
 export const HARNESS_DEFAULT_APPROVERS: ReadonlyArray<HarnessApprover> = Object.freeze([
   Permissions.IsAdmin as HarnessApprover,
 ]);
+
+/** Why an approval can no longer be decided, as its conflict's detail names it (no ids). */
+type NotDecidableReason =
+  | `is already ${HarnessApprovalStatus}`
+  | "has expired"
+  | `belongs to a task that is already ${HarnessTaskStatus}`
+  | "is no longer pending";
 
 /** The approval can no longer be decided: already decided, expired, or its task ended. */
 export class HarnessApprovalConflictError extends APIError {
@@ -523,10 +532,8 @@ export const decideApprovalRecords = async ({
   const approval = await models.approval.findExactlyOne({_id: approvalId});
   const now = DateTime.now();
   // The detail reaches logs and error tracking, so it names the state, not the approval's id.
-  const notDecidable = <W extends string>(
-    why: string extends W ? never : W
-  ): HarnessApprovalConflictError =>
-    new HarnessApprovalConflictError(publicDetail(`This approval ${why}` as `This approval ${W}`));
+  const notDecidable = (why: NotDecidableReason): HarnessApprovalConflictError =>
+    new HarnessApprovalConflictError(publicDetail(`This approval ${why}` as const));
   if (approval.status !== HARNESS_APPROVAL_STATUSES.pending) {
     throw notDecidable(`is already ${approval.status}`);
   }

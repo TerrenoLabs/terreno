@@ -1,7 +1,6 @@
-import {APIError} from "@terreno/api";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
-
+import {chatError} from "../../service/safeLog";
 import type {ObsDatasetAnnotatedBy, ObsDatasetItemDocument} from "../../types/observability";
 import {
   flattenValidationPath,
@@ -90,9 +89,10 @@ export const throwOnDatasetImportErrors = (result: DatasetImportResult): void =>
   if (!first) {
     return;
   }
-  throw new APIError({
+  throw chatError({
+    fields: {[`rows.${first.row}${first.path ? `.${first.path}` : ""}`]: first.message},
     status: 400,
-    title: `Import failed on row ${first.row}: ${first.path ?? ""} ${first.message}`.trim(),
+    title: "Import failed",
   });
 };
 
@@ -237,7 +237,7 @@ export class LocalDatasetStore {
 
   async create(input: DatasetWriteInput): Promise<DatasetView> {
     if (!input.name) {
-      throw new APIError({status: 400, title: "dataset name is required"});
+      throw chatError({status: 400, title: "dataset name is required"});
     }
     try {
       const created = await registerObsDataset().create({
@@ -255,7 +255,7 @@ export class LocalDatasetStore {
         "code" in error &&
         (error as {code?: number}).code === 11000
       ) {
-        throw new APIError({status: 409, title: `Dataset "${input.name}" already exists`});
+        throw chatError({status: 409, title: "Dataset already exists"});
       }
       throw error;
     }
@@ -274,7 +274,7 @@ export class LocalDatasetStore {
   async get(id: string): Promise<DatasetView> {
     const doc = await registerObsDataset().findOneOrNone({_id: id});
     if (!doc) {
-      throw new APIError({status: 404, title: `Unknown dataset "${id}"`});
+      throw chatError({status: 404, title: "Unknown dataset"});
     }
     return toDatasetView(doc);
   }
@@ -282,7 +282,7 @@ export class LocalDatasetStore {
   async update(id: string, input: Partial<DatasetWriteInput>): Promise<DatasetView> {
     const doc = await registerObsDataset().findOneOrNone({_id: id});
     if (!doc) {
-      throw new APIError({status: 404, title: `Unknown dataset "${id}"`});
+      throw chatError({status: 404, title: "Unknown dataset"});
     }
     if (input.description !== undefined) {
       doc.description = input.description ?? undefined;
@@ -302,7 +302,7 @@ export class LocalDatasetStore {
   async remove(id: string): Promise<void> {
     const doc = await registerObsDataset().findOneOrNone({_id: id});
     if (!doc) {
-      throw new APIError({status: 404, title: `Unknown dataset "${id}"`});
+      throw chatError({status: 404, title: "Unknown dataset"});
     }
     doc.deleted = true;
     await doc.save();
@@ -320,7 +320,7 @@ export class LocalDatasetStore {
   async createItem(datasetId: string, input: DatasetItemWriteInput): Promise<DatasetItemView> {
     const dataset = await registerObsDataset().findOneOrNone({_id: datasetId});
     if (!dataset) {
-      throw new APIError({status: 404, title: `Unknown dataset "${datasetId}"`});
+      throw chatError({status: 404, title: "Unknown dataset"});
     }
     await this.validateItemInput(dataset, input.input, 1);
     const created = await registerObsDatasetItem().create({
@@ -344,12 +344,12 @@ export class LocalDatasetStore {
   ): Promise<DatasetItemView> {
     const doc = await registerObsDatasetItem().findOneOrNone({_id: itemId, datasetId});
     if (!doc) {
-      throw new APIError({status: 404, title: `Unknown dataset item "${itemId}"`});
+      throw chatError({status: 404, title: "Unknown dataset item"});
     }
     if (input.input !== undefined) {
       const dataset = await registerObsDataset().findOneOrNone({_id: datasetId});
       if (!dataset) {
-        throw new APIError({status: 404, title: `Unknown dataset "${datasetId}"`});
+        throw chatError({status: 404, title: "Unknown dataset"});
       }
       await this.validateItemInput(dataset, input.input, 1);
       doc.input = input.input;
@@ -374,7 +374,7 @@ export class LocalDatasetStore {
   async removeItem(datasetId: string, itemId: string): Promise<void> {
     const doc = await registerObsDatasetItem().findOneOrNone({_id: itemId, datasetId});
     if (!doc) {
-      throw new APIError({status: 404, title: `Unknown dataset item "${itemId}"`});
+      throw chatError({status: 404, title: "Unknown dataset item"});
     }
     doc.deleted = true;
     await doc.save();
@@ -387,7 +387,7 @@ export class LocalDatasetStore {
   ): Promise<DatasetImportResult> {
     const dataset = await registerObsDataset().findOneOrNone({_id: datasetId});
     if (!dataset) {
-      throw new APIError({status: 404, title: `Unknown dataset "${datasetId}"`});
+      throw chatError({status: 404, title: "Unknown dataset"});
     }
     const errors: DatasetImportResult["errors"] = [];
     const validRows: ParsedDatasetImportRow[] = [];
@@ -439,7 +439,7 @@ export class LocalDatasetStore {
     });
     const first = result[0];
     if (!first) {
-      throw new APIError({status: 404, title: `Unknown trace "${params.traceId}"`});
+      throw chatError({status: 404, title: "Unknown trace"});
     }
     return first;
   }
@@ -450,13 +450,13 @@ export class LocalDatasetStore {
   }): Promise<DatasetItemView[]> {
     const dataset = await registerObsDataset().findOneOrNone({_id: params.datasetId});
     if (!dataset) {
-      throw new APIError({status: 404, title: `Unknown dataset "${params.datasetId}"`});
+      throw chatError({status: 404, title: "Unknown dataset"});
     }
     const created: DatasetItemView[] = [];
     for (const traceId of params.traceIds) {
       const trace = await registerObsTrace().findOneOrNone({_id: traceId});
       if (!trace) {
-        throw new APIError({status: 404, title: `Unknown trace "${traceId}"`});
+        throw chatError({status: 404, title: "Unknown trace"});
       }
       const input = trace.input ?? {};
       await this.validateItemInput(dataset, input, 1);
@@ -483,7 +483,7 @@ export class LocalDatasetStore {
   ): Promise<DatasetItemView[]> {
     // Estimate passes the request body through, so reject operator objects before querying.
     if (typeof datasetId !== "string" || !mongoose.Types.ObjectId.isValid(datasetId)) {
-      throw new APIError({status: 400, title: "datasetId must be an object id"});
+      throw chatError({status: 400, title: "datasetId must be an object id"});
     }
     const filter: Record<string, unknown> = {
       datasetId: new mongoose.Types.ObjectId(datasetId),
@@ -522,9 +522,10 @@ export class LocalDatasetStore {
     });
     if (errors.length > 0 && throwOnError) {
       const first = errors[0];
-      throw new APIError({
+      throw chatError({
+        fields: {[`rows.${first.row}.${first.path}`]: first.message},
         status: 400,
-        title: `Row ${first.row} failed input schema at ${first.path}: ${first.message}`,
+        title: "Row failed the input schema",
       });
     }
     return errors;

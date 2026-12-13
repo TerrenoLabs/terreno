@@ -1,6 +1,5 @@
-import {APIError} from "@terreno/api";
 import type express from "express";
-
+import {chatError} from "../../service/safeLog";
 import type {ObservabilityGenerateClient, ObservabilityRequestAiServiceFactory} from "../types";
 
 const MISSING_AI_SERVICE_TITLE =
@@ -30,7 +29,7 @@ export const resolveRequestAiService = ({
       modelId,
     });
   if (!resolved) {
-    throw new APIError({status: 503, title: MISSING_AI_SERVICE_TITLE});
+    throw chatError({status: 503, title: MISSING_AI_SERVICE_TITLE});
   }
   return resolved;
 };

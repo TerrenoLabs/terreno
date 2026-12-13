@@ -50,9 +50,11 @@ import {
   terrenoUserModel,
 } from "../tests/helpers";
 import type {GptRouteOptions} from "../types";
+import {HARNESS_TERMINAL_STATUSES} from "../types/harness";
 import {AIService} from "./aiService";
 import {projectGptHistory} from "./gptProjection";
 import {migrateOnDemand} from "./harnessChat";
+import {finishAbandonedChatDeletes, reopenAfterAbandonedDeletes} from "./historyDeletes";
 
 setDefaultTimeout(30_000);
 
@@ -150,6 +152,23 @@ const rowsOf = async (historyId: string): Promise<Row[]> => {
 /** Whether a raw conversation update is a delete's close (`closeForDelete`'s pipeline). */
 const isDeleteClose = (update: unknown): boolean =>
   Array.isArray(update) && (update[0] as {$set?: {closed?: unknown}})?.$set?.closed === true;
+
+/** Ages every delete token on `conversationId` past the abandoned-delete age. */
+const ageDeleteTokens = async (conversationId: mongoose.Types.ObjectId): Promise<void> => {
+  await registerHarnessConversation().collection.updateOne({_id: conversationId}, [
+    {
+      $set: {
+        deletesInFlight: {
+          $map: {
+            as: "token",
+            in: {at: DateTime.now().minus({minutes: 11}).toJSDate(), id: "$$token.id"},
+            input: {$ifNull: ["$deletesInFlight", []]},
+          },
+        },
+      },
+    },
+  ]);
+};
 
 describe("/gpt/histories routes on a harness-backed history", () => {
   const MessageModel = registerHarnessMessage();
@@ -984,6 +1003,101 @@ describe("/gpt/histories routes on a harness-backed history", () => {
     });
   });
 
+  describe("a stale delete (R23 codex R4)", () => {
+    it("deletes nothing when a later prompt reopened the chat after the delete closed it", async () => {
+      const {conversationId, historyId} = await createMigrated();
+      const conversationObjectId = new mongoose.Types.ObjectId(conversationId);
+      const original = GptHistory.prototype.save;
+      let isReopened = false;
+      // The delete stalls between its close and its soft delete for longer than any delete takes,
+      // and a prompt to the still-listed history reopens the chat meanwhile.
+      const spy = spyOn(GptHistory.prototype, "save").mockImplementation(async function (
+        this: InstanceType<typeof GptHistory>,
+        ...args: unknown[]
+      ) {
+        if (!isReopened && this.get("deleted") === true) {
+          isReopened = true;
+          await ageDeleteTokens(conversationObjectId);
+          await reopenAfterAbandonedDeletes({
+            conversationId: conversationObjectId,
+            historyId: new mongoose.Types.ObjectId(historyId),
+          });
+        }
+        return (original as (...rest: unknown[]) => unknown).apply(this, args);
+      } as never);
+      let status: number;
+      try {
+        status = (await agent.delete(`/gpt/histories/${historyId}`)).status;
+      } finally {
+        spy.mockRestore();
+      }
+
+      expect(isReopened).toBe(true);
+      expect(status).toBe(409);
+      const history = await GptHistory.collection.findOne({
+        _id: new mongoose.Types.ObjectId(historyId),
+      });
+      expect(history?.deleted).not.toBe(true);
+      const conversation = await ConversationModel.collection.findOne({_id: conversationObjectId});
+      expect(conversation?.deleted).not.toBe(true);
+      expect(conversation?.closed).toBe(false);
+      // The chat still takes prompts, and a retried delete deletes it.
+      await agent.delete(`/gpt/histories/${historyId}`).expect(204);
+    });
+
+    it("leaves a token on a conversation it closed after its soft delete, for a sweep", async () => {
+      const historyId = String(
+        (await agent.post("/gpt/histories").send({}).expect(201)).body.data._id
+      );
+      const stored = await GptHistory.collection.findOne({
+        _id: new mongoose.Types.ObjectId(historyId),
+      });
+      const conversation = await openHarnesses[0].createConversation({
+        agent: CHAT_AGENT,
+        historyId: new mongoose.Types.ObjectId(historyId),
+        userId: stored?.userId as mongoose.Types.ObjectId,
+      });
+      const conversationId = conversation.document._id as mongoose.Types.ObjectId;
+      const originalSave = GptHistory.prototype.save;
+      let isLinked = false;
+      // A first send links the empty history between the delete's read and its soft delete.
+      const saveSpy = spyOn(GptHistory.prototype, "save").mockImplementation(async function (
+        this: InstanceType<typeof GptHistory>,
+        ...args: unknown[]
+      ) {
+        if (!isLinked && this.get("deleted") === true) {
+          isLinked = true;
+          await GptHistory.collection.updateOne(
+            {_id: new mongoose.Types.ObjectId(historyId)},
+            {$set: {conversationId}}
+          );
+        }
+        return (originalSave as (...rest: unknown[]) => unknown).apply(this, args);
+      } as never);
+      // The process is lost after the delete closed that conversation and before its cleanup.
+      const dropSpy = spyOn(ConversationModel, "updateOne").mockImplementation((() => {
+        throw new Error("process lost");
+      }) as never);
+      try {
+        await agent.delete(`/gpt/histories/${historyId}`);
+      } finally {
+        saveSpy.mockRestore();
+        dropSpy.mockRestore();
+      }
+
+      expect(isLinked).toBe(true);
+      const closed = await ConversationModel.collection.findOne({_id: conversationId});
+      expect(closed?.closed).toBe(true);
+      expect(closed?.deleted).not.toBe(true);
+      expect(closed?.deletesInFlight?.length).toBe(1);
+      await ageDeleteTokens(conversationId);
+      expect(await finishAbandonedChatDeletes({chat: undefined, force: true})).toBe(1);
+      expect((await ConversationModel.collection.findOne({_id: conversationId}))?.deleted).toBe(
+        true
+      );
+    });
+  });
+
   describe("a delete racing a send's migration of a non-empty history", () => {
     /** A history with a transcript and no conversation, as the legacy engine left it. */
     const createLegacy = async (): Promise<string> => {
@@ -1155,6 +1269,55 @@ describe("/gpt/histories routes on a harness-backed history", () => {
         _id: new mongoose.Types.ObjectId(conversationId),
       });
       expect(conversation?.deleted).toBe(true);
+    });
+
+    it("leaves a chat another instance still runs closed and recoverable, never tombstoned (R23 codex R3)", async () => {
+      await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
+      await served.close();
+      const hang = deferred();
+      model = createScriptedModel({steps: []});
+      model.doStream.mockImplementation((async () => {
+        await hang.promise;
+        throw new Error("abandoned");
+      }) as never);
+      const harness = await openHarness(model);
+      served = await serveApp(buildApp({harness, model}));
+      agent = await authAsUser(served.url, "notAdmin");
+      const {conversationId, historyId} = await createMigrated();
+      const conversationObjectId = new mongoose.Types.ObjectId(conversationId);
+      const isRunning = async (): Promise<boolean> =>
+        (await TaskModel.countDocuments({
+          "ownership.id": conversationObjectId,
+          status: {$nin: [...HARNESS_TERMINAL_STATUSES]},
+        })) > 0;
+      // The harness instance runs a turn; the delete lands on the legacy instance.
+      const turn = agent
+        .post(`/gpt/histories/${historyId}/turn`)
+        .send({prompt: "more"})
+        .then(
+          () => undefined,
+          () => undefined
+        );
+      await waitUntil(isRunning, {label: "running turn"});
+      try {
+        await legacyAgent.delete(`/gpt/histories/${historyId}`).expect(204);
+        const conversation = await ConversationModel.collection.findOne({
+          _id: conversationObjectId,
+        });
+        expect(conversation?.closed).toBe(true);
+        expect(conversation?.deleted).not.toBe(true);
+        expect(conversation?.deletesInFlight?.length).toBe(1);
+      } finally {
+        hang.resolve();
+        await turn;
+      }
+      // Once nothing runs, a sweep on any instance (the legacy one too) finishes the delete.
+      await waitUntil(async () => !(await isRunning()), {label: "turn ended"});
+      await ageDeleteTokens(conversationObjectId);
+      expect(await finishAbandonedChatDeletes({chat: undefined, force: true})).toBe(1);
+      expect(
+        (await ConversationModel.collection.findOne({_id: conversationObjectId}))?.deleted
+      ).toBe(true);
     });
   });
 

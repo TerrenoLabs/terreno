@@ -1,6 +1,6 @@
-import {APIError, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
+import {authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
 import type express from "express";
-import {safeHandler} from "../../service/safeLog";
+import {chatError, safeHandler} from "../../service/safeLog";
 import type {LocalReviewStore, ReviewStatus} from "../local/reviewStore";
 import {getObservabilityApp} from "../observabilityAppRegistry";
 import {
@@ -38,7 +38,7 @@ export const addObservabilityReviewRoutes = (
     safeHandler(async (req, res) => {
       const body = req.body as {evaluatorId?: string; reason?: "manual"; traceIds?: string[]};
       if (!body.evaluatorId || !body.traceIds) {
-        throw new APIError({status: 400, title: "evaluatorId and traceIds are required"});
+        throw chatError({status: 400, title: "evaluatorId and traceIds are required"});
       }
       const data = await options.store.enqueue({
         evaluatorId: body.evaluatorId,
@@ -115,11 +115,11 @@ export const addObservabilityReviewRoutes = (
         await options.store.skip(req.params.id);
       } else if (body.action === "assign") {
         if (!body.assigneeId) {
-          throw new APIError({status: 400, title: "assigneeId is required"});
+          throw chatError({status: 400, title: "assigneeId is required"});
         }
         await options.store.assign(req.params.id, body.assigneeId);
       } else {
-        throw new APIError({status: 400, title: "action must be submit, skip, or assign"});
+        throw chatError({status: 400, title: "action must be submit, skip, or assign"});
       }
       return res.json({data: await options.store.getDetail(req.params.id)});
     })

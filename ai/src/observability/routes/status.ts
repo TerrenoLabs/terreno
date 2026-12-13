@@ -1,6 +1,6 @@
-import {APIError, createOpenApiBuilder} from "@terreno/api";
+import {createOpenApiBuilder} from "@terreno/api";
 import type express from "express";
-import {safeHandler} from "../../service/safeLog";
+import {chatError, safeHandler} from "../../service/safeLog";
 import {getObservabilityApp} from "../observabilityAppRegistry";
 import {resolveObservabilityPermissions} from "../permissions";
 import {buildObservabilityStatus} from "../status";
@@ -36,7 +36,7 @@ export const addObservabilityStatusRoutes = (
     safeHandler(async (req, res) => {
       const app = getObservabilityApp();
       if (!app) {
-        throw new APIError({status: 503, title: "ObservabilityApp is not registered"});
+        throw chatError({status: 503, title: "ObservabilityApp is not registered"});
       }
       const permissions = await resolveObservabilityPermissions({
         accessControl: options.accessControl,

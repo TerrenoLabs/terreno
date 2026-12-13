@@ -1,7 +1,6 @@
-import {APIError} from "@terreno/api";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
-
+import {chatError} from "../../service/safeLog";
 import type {
   ObsDatasetHumanAnswer,
   ObsDatasetItemDocument,
@@ -50,7 +49,7 @@ export interface CurrentHumanAnswers {
 
 const toObjectId = (value: string | mongoose.Types.ObjectId, label: string) => {
   if (!mongoose.Types.ObjectId.isValid(String(value))) {
-    throw new APIError({status: 400, title: `${label} must be an object id`});
+    throw chatError({fields: {[label]: "must be an object id"}, status: 400, title: "Invalid id"});
   }
   return new mongoose.Types.ObjectId(String(value));
 };
@@ -137,7 +136,7 @@ export const loadCurrentHumanAnswers = async (params: {
     _id: toObjectId(params.questionSetId, "questionSetId"),
   });
   if (!questionSet) {
-    throw new APIError({status: 404, title: "Unknown question set"});
+    throw chatError({status: 404, title: "Unknown question set"});
   }
   const fingerprint = questionSetFingerprint(questionSet.dimensions);
   const key = String(questionSet._id);

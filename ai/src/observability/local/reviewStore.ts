@@ -1,7 +1,6 @@
-import {APIError} from "@terreno/api";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
-
+import {chatError} from "../../service/safeLog";
 import type {EvaluatorDimension} from "../../types/observability";
 import {buildReviewPanels, type ReviewPanels} from "../reviewPanels";
 import type {ScoreRecord, ScoreSink} from "../types";
@@ -41,7 +40,7 @@ const DATASET_ITEM_NAME = "Dataset item";
 
 const objectId = (value: string, label: string): mongoose.Types.ObjectId => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
-    throw new APIError({status: 400, title: `${label} must be an object id`});
+    throw chatError({fields: {[label]: "must be an object id"}, status: 400, title: "Invalid id"});
   }
   return new mongoose.Types.ObjectId(value);
 };
@@ -59,16 +58,16 @@ export class LocalReviewStore {
     traceIds: string[];
   }): Promise<ReviewListItem[]> {
     if (params.traceIds.length === 0) {
-      throw new APIError({status: 400, title: "traceIds are required"});
+      throw chatError({status: 400, title: "traceIds are required"});
     }
     const evaluator = await registerObsEvaluator().findOneOrNone({
       _id: objectId(params.evaluatorId, "evaluatorId"),
     });
     if (!evaluator) {
-      throw new APIError({status: 404, title: "Unknown evaluator"});
+      throw chatError({status: 404, title: "Unknown evaluator"});
     }
     if (evaluator.type !== "human") {
-      throw new APIError({
+      throw chatError({
         status: 400,
         title: "Human review requires a human evaluator",
       });
@@ -77,7 +76,7 @@ export class LocalReviewStore {
     for (const traceId of params.traceIds) {
       const trace = await registerObsTrace().findOneOrNone({_id: objectId(traceId, "traceId")});
       if (!trace) {
-        throw new APIError({status: 404, title: `Unknown trace "${traceId}"`});
+        throw chatError({status: 404, title: "Unknown trace"});
       }
       const item = await registerObsReviewItem().create({
         enqueuedAt: DateTime.utc().toJSDate(),
@@ -145,7 +144,7 @@ export class LocalReviewStore {
   }> {
     // The route forwards the raw query value, so only the four known statuses reach the filter.
     if (status !== undefined && !REVIEW_STATUSES.includes(status)) {
-      throw new APIError({
+      throw chatError({
         status: 400,
         title: "status must be done, in_progress, pending, or skipped",
       });
@@ -191,11 +190,11 @@ export class LocalReviewStore {
   }> {
     const item = await registerObsReviewItem().findOneOrNone({_id: objectId(id, "id")});
     if (!item) {
-      throw new APIError({status: 404, title: `Unknown review item "${id}"`});
+      throw chatError({status: 404, title: "Unknown review item"});
     }
     const evaluator = await registerObsEvaluator().findOneOrNone({_id: item.evaluatorId});
     if (!evaluator) {
-      throw new APIError({status: 404, title: "Unknown evaluator"});
+      throw chatError({status: 404, title: "Unknown evaluator"});
     }
     const trace = item.traceId
       ? await registerObsTrace().findOneOrNone({_id: item.traceId})
@@ -281,13 +280,17 @@ export class LocalReviewStore {
     const item = await this.requireItem(params.id);
     const evaluator = await registerObsEvaluator().findOneOrNone({_id: item.evaluatorId});
     if (!evaluator) {
-      throw new APIError({status: 404, title: "Unknown evaluator"});
+      throw chatError({status: 404, title: "Unknown evaluator"});
     }
     const missing = evaluator.dimensions.find((dimension) => {
       return dimension.required && params.scores[dimension.key] === undefined;
     });
     if (missing) {
-      throw new APIError({status: 400, title: `Score "${missing.key}" is required`});
+      throw chatError({
+        fields: {[`scores.${missing.key}`]: "is required"},
+        status: 400,
+        title: "Score is required",
+      });
     }
     const records: ScoreRecord[] = [];
     const traceId = item.traceId;
@@ -354,7 +357,7 @@ export class LocalReviewStore {
   private async requireItem(id: string) {
     const item = await registerObsReviewItem().findOneOrNone({_id: objectId(id, "id")});
     if (!item) {
-      throw new APIError({status: 404, title: `Unknown review item "${id}"`});
+      throw chatError({status: 404, title: "Unknown review item"});
     }
     return item;
   }

@@ -1,4 +1,4 @@
-import {APIError, isAPIError} from "@terreno/api";
+import {type APIError, isAPIError} from "@terreno/api";
 import {DateTime, Duration} from "luxon";
 import mongoose from "mongoose";
 import {AGENT_TURN_TASK_NAME} from "../harness/agentTaskNames";
@@ -24,6 +24,7 @@ import {
 import {conversationUiBlocksOf, isHeldReplyText, publicReplyText} from "./blockDrafts";
 import type {ChatTurnEvent} from "./chatTurn";
 import {askIdOf, clearPendingAsk, loadPendingCall} from "./harnessChatAsks";
+import {chatError} from "./safeLog";
 import {INTERRUPTED_TOOL_RESULT} from "./turnInterrupts";
 
 type Harness = NonNullable<GptRouteOptions["harness"]>;
@@ -575,7 +576,7 @@ export const interruptConversation = async ({
 
 /** 409 for an abort with nothing to stop. */
 export const idleConversationError = (): APIError =>
-  new APIError({
+  chatError({
     code: CONVERSATION_IDLE_ERROR,
     status: 409,
     title: "The conversation has no running turn to abort",

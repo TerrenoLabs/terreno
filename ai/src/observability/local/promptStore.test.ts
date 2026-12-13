@@ -344,7 +344,7 @@ describe("LocalPromptStore", () => {
       await store.moveLabel("versioned", {label: "production", version: 99});
       expect.unreachable();
     } catch (error) {
-      expect(String(error)).toMatch(/Unknown version 99/);
+      expect(String(error)).toMatch(/Unknown prompt version/);
     }
 
     await store.create({

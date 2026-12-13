@@ -1,8 +1,9 @@
-import {APIError, z} from "@terreno/api";
+import {z} from "@terreno/api";
 import {isStepperValueAllowed, scaleStepperBlock} from "@terreno/blocks";
 
 import type {HostAction, HostActionResult} from "../types";
 import {blocksDocument, findAgentBlock} from "./agentBlocks";
+import {chatError} from "./safeLog";
 
 /**
  * Opt-in `stepper` host action. Register it as `uiBlocks.hostActions.scaleStepper`. It reads the
@@ -15,7 +16,7 @@ export const scaleStepperHostAction: HostAction = {
     const {value} = payload as {value: number};
     const stepper = findAgentBlock({blockId, history, messageId, type: "stepper"});
     if (!isStepperValueAllowed(stepper, value)) {
-      throw new APIError({
+      throw chatError({
         detail: `value must be between ${stepper.min} and ${stepper.max} in steps of ${stepper.step ?? 1} from ${stepper.value}.`,
         status: 400,
         title: "Invalid stepper value",

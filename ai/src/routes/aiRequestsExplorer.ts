@@ -1,9 +1,9 @@
-import {APIError, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
+import {authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
 import type express from "express";
 import {DateTime} from "luxon";
 
 import {AIRequest} from "../models/aiRequest";
-import {safeHandler} from "../service/safeLog";
+import {chatError, safeHandler} from "../service/safeLog";
 import type {AiRequestsExplorerRouteOptions} from "../types";
 
 const parseRequestTypes = (raw: unknown): string[] => {
@@ -74,14 +74,14 @@ export const addAiRequestsExplorerRoutes = (
           match.aiModel = {$eq: model};
         }
       } else if (model !== undefined) {
-        throw new APIError({status: 400, title: "model must be a string"});
+        throw chatError({status: 400, title: "model must be a string"});
       }
       if (req.query.startDate || req.query.endDate) {
         match.created = {};
         if (req.query.startDate) {
           const startDt = DateTime.fromISO(req.query.startDate as string, {zone: "utc"});
           if (!startDt.isValid) {
-            throw new APIError({
+            throw chatError({
               status: 400,
               title: "Invalid startDate format (expected ISO 8601)",
             });
@@ -91,7 +91,7 @@ export const addAiRequestsExplorerRoutes = (
         if (req.query.endDate) {
           const endDt = DateTime.fromISO(req.query.endDate as string, {zone: "utc"});
           if (!endDt.isValid) {
-            throw new APIError({status: 400, title: "Invalid endDate format (expected ISO 8601)"});
+            throw chatError({status: 400, title: "Invalid endDate format (expected ISO 8601)"});
           }
           match.created.$lte = endDt.toJSDate();
         }

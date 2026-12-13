@@ -1,5 +1,4 @@
 import {randomUUID} from "node:crypto";
-import {APIError} from "@terreno/api";
 import {type BlocksDocument, blocksJsonSchema, validateBlocks} from "@terreno/blocks";
 import type {
   DataContent,
@@ -49,7 +48,7 @@ import {
   TERRENO_UI_BLOCKS_SYSTEM_PROMPT,
   TRANSLATION_PROMPT,
 } from "./prompts";
-import {aiLog, logFailureRef, logToken, modelLogToken} from "./safeLog";
+import {aiLog, chatError, logFailureRef, logToken, modelLogToken} from "./safeLog";
 
 export const TemperaturePresets = {
   BALANCED: 0.7,
@@ -299,7 +298,7 @@ export class AIService {
     options: GenerateObservabilityOptions & {systemPrompt?: string}
   ): Promise<ResolvedObservability> {
     if (options.traceId !== undefined && !TRACE_ID_PATTERN.test(options.traceId)) {
-      throw new APIError({status: 400, title: "traceId must be an object id"});
+      throw chatError({status: 400, title: "traceId must be an object id"});
     }
     let promptRef: PromptVersionRef | undefined;
     let systemPrompt = options.systemPrompt;
@@ -308,14 +307,14 @@ export class AIService {
     if (options.promptName) {
       const registry = getObservabilityApp()?.promptRegistry;
       if (!registry) {
-        throw new APIError({status: 400, title: "Prompt registry is not configured"});
+        throw chatError({status: 400, title: "Prompt registry is not configured"});
       }
       const label = options.promptLabel ?? "production";
       const version = await registry.get({label, name: options.promptName});
       if (!version) {
-        throw new APIError({
+        throw chatError({
           status: 400,
-          title: `Unknown prompt "${options.promptName}" with label "${label}"`,
+          title: "Unknown prompt label",
         });
       }
       promptRef = version;
@@ -666,7 +665,7 @@ export class AIService {
     const first = await requestDocument(prompt);
     if (!first.document) {
       await finish({error: first.error ?? "Block generation failed"});
-      throw new APIError({status: 502, title: "Block generation failed"});
+      throw chatError({status: 502, title: "Block generation failed"});
     }
     const firstCheck = validateBlocks(first.document);
     if (first.document && firstCheck?.ok) {
@@ -687,7 +686,7 @@ export class AIService {
         error: firstDetail ?? "Block document failed validation",
         errorCodes: firstCodes,
       });
-      throw new APIError({
+      throw chatError({
         meta: {fields: Object.fromEntries(firstCodes.map((code) => [code, code]))},
         status: 422,
         title: "Block document failed validation",
@@ -699,7 +698,7 @@ export class AIService {
     );
     if (!second.document) {
       await finish({error: second.error ?? "Block generation failed"});
-      throw new APIError({status: 502, title: "Block generation failed"});
+      throw chatError({status: 502, title: "Block generation failed"});
     }
     const secondCheck = validateBlocks(second.document);
     if (second.document && secondCheck?.ok) {
@@ -712,7 +711,7 @@ export class AIService {
       error: "Block document failed validation",
       errorCodes,
     });
-    throw new APIError({
+    throw chatError({
       meta: {
         fields: Object.fromEntries(
           (errorCodes.length > 0 ? errorCodes : ["invalid"]).map((code) => [code, code])

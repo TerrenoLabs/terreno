@@ -1,5 +1,5 @@
 import {randomUUID} from "node:crypto";
-import {APIError} from "@terreno/api";
+import type {APIError} from "@terreno/api";
 import {
   ASK_CANCEL_REASONS,
   ASK_SURFACES,
@@ -82,6 +82,7 @@ import {
 } from "./prompts";
 import {
   aiLog,
+  chatError,
   clientIdToken,
   fileLogRef,
   logFailureRef,
@@ -490,14 +491,14 @@ export const generateTitle = async (
 
 export const parseAskAnswer = (value: unknown): AskAnswer => {
   if (!isRecord(value)) {
-    throw new APIError({status: 400, title: "askResponse must be an object"});
+    throw chatError({status: 400, title: "askResponse must be an object"});
   }
   const {toolCallId, turnTaskId, ...response} = value;
   if (typeof toolCallId !== "string" || toolCallId.length === 0) {
-    throw new APIError({status: 400, title: "askResponse.toolCallId is required"});
+    throw chatError({status: 400, title: "askResponse.toolCallId is required"});
   }
   if (turnTaskId !== undefined && (typeof turnTaskId !== "string" || turnTaskId.length === 0)) {
-    throw new APIError({status: 400, title: "askResponse.turnTaskId must be a non-empty string"});
+    throw chatError({status: 400, title: "askResponse.turnTaskId must be a non-empty string"});
   }
   return {response, toolCallId, ...(turnTaskId ? {turnTaskId} : {})};
 };
@@ -518,18 +519,18 @@ const parseTurnBody = ({
       : undefined;
   if (!askAnswer) {
     if (!hasPrompt) {
-      throw new APIError({status: 400, title: "prompt is required"});
+      throw chatError({status: 400, title: "prompt is required"});
     }
     return undefined;
   }
   if (hasPrompt) {
-    throw new APIError({status: 400, title: "Send either prompt or askResponse, not both"});
+    throw chatError({status: 400, title: "Send either prompt or askResponse, not both"});
   }
   if (Array.isArray(attachments) && attachments.length > 0) {
-    throw new APIError({status: 400, title: "attachments cannot be sent with askResponse"});
+    throw chatError({status: 400, title: "attachments cannot be sent with askResponse"});
   }
   if (!historyId) {
-    throw new APIError({status: 400, title: "historyId is required with askResponse"});
+    throw chatError({status: 400, title: "historyId is required with askResponse"});
   }
   return askAnswer;
 };
@@ -541,8 +542,9 @@ export const parseSurface = (surface: unknown): AskSurface => {
   }
   const knownSurface = ASK_SURFACES.find((candidate) => candidate === surface);
   if (!knownSurface) {
-    throw new APIError({
-      detail: `Send one of: ${ASK_SURFACES.join(", ")}.`,
+    throw chatError({
+      // Fixed text, so it reaches the client (D85); it lists ASK_SURFACES.
+      detail: publicDetail("Send one of: full, compact."),
       status: 400,
       title: "surface is not a known surface",
     });
@@ -572,14 +574,14 @@ export const loadHistory = async ({
   // The id arrives as the ObjectId's hex string. An object here would be read as a query
   // operator, and any other string would surface as a CastError 500.
   if (typeof historyId !== "string" || !/^[0-9a-fA-F]{24}$/.test(historyId)) {
-    throw new APIError({status: 400, title: "historyId is not valid"});
+    throw chatError({status: 400, title: "historyId is not valid"});
   }
   const history = await GptHistory.findById(historyId);
   if (!history) {
     const isSoftDeleted =
       createIfMissing && (await GptHistory.exists({_id: historyId, deleted: true}));
     if (!createIfMissing || isSoftDeleted) {
-      throw new APIError({status: 404, title: "History not found"});
+      throw chatError({status: 404, title: "History not found"});
     }
     return new GptHistory({
       _id: historyId,
@@ -589,7 +591,7 @@ export const loadHistory = async ({
     });
   }
   if (history.userId.toString() !== userId?.toString()) {
-    throw new APIError({status: 403, title: "Not authorized to access this history"});
+    throw chatError({status: 403, title: "Not authorized to access this history"});
   }
   return history;
 };
@@ -631,7 +633,7 @@ export const isDuplicateKeyError = (error: unknown): boolean =>
  * error tracking.
  */
 export const staleAskError = (): APIError =>
-  new APIError({
+  chatError({
     detail: publicDetail("The answered tool call is not the ask this conversation is waiting on."),
     status: 409,
     title: "This ask is no longer pending",
@@ -865,7 +867,7 @@ const cancelPendingAsk = async (
     }
     const reloaded = await GptHistory.findById(history._id);
     if (!reloaded) {
-      throw new APIError({status: 404, title: "History not found"});
+      throw chatError({status: 404, title: "History not found"});
     }
     history = reloaded;
   }
@@ -916,7 +918,7 @@ export const appendTurnRows = async ({
     if (!appended) {
       throw (await GptHistory.exists({_id: history._id, ...LINKED_HISTORY}))
         ? durableEngineError()
-        : new APIError({status: 403, title: "Not authorized to access this history"});
+        : chatError({status: 403, title: "Not authorized to access this history"});
     }
     return {firstRowIndex: appended.prompts.length - rows.length, history: appended};
   }
@@ -936,7 +938,7 @@ export const appendTurnRows = async ({
   if (!saved) {
     throw (await GptHistory.exists({_id: history._id}))
       ? durableEngineError()
-      : new APIError({status: 404, title: "History not found"});
+      : chatError({status: 404, title: "History not found"});
   }
   return {firstRowIndex: saved.prompts.length - rows.length, history: saved};
 };
@@ -1031,7 +1033,7 @@ export const validateAttachments = (attachments: unknown): ChatAttachment[] => {
     return [];
   }
   if (!Array.isArray(attachments)) {
-    throw new APIError({status: 400, title: "attachments must be an array"});
+    throw chatError({status: 400, title: "attachments must be an array"});
   }
   for (const attachment of attachments as ChatAttachment[]) {
     if (attachment?.type !== "image" && attachment?.type !== "file") {
@@ -1040,7 +1042,7 @@ export const validateAttachments = (attachments: unknown): ChatAttachment[] => {
     if (typeof attachment.url !== "string" || !DURABLE_URL_PATTERN.test(attachment.url)) {
       const scheme =
         typeof attachment.url === "string" ? (attachment.url.split(":")[0] ?? "") : "missing";
-      throw new APIError({
+      throw chatError({
         detail:
           `Attachment "${attachment.filename ?? attachment.type}" uses a "${scheme}" URL. ` +
           "Upload the file first (POST /files/upload) or send it as a data: URL.",
@@ -2165,7 +2167,7 @@ const runRegisteredTurn = async ({
   const promptLabel = typeof body.promptLabel === "string" ? body.promptLabel : undefined;
   const isAdmin = (req.user as {admin?: boolean} | undefined)?.admin === true;
   if ((promptName || promptLabel) && !isAdmin) {
-    throw new APIError({status: 403, title: "Prompt registry selection requires admin access"});
+    throw chatError({status: 403, title: "Prompt registry selection requires admin access"});
   }
   const sessionId =
     (typeof body.sessionId === "string" ? body.sessionId : undefined) ??

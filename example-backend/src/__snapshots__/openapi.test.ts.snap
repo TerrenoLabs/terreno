@@ -30187,6 +30187,7 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                 "additionalProperties": false,
                 "properties": {
                   "reason": {
+                    "description": "Accepted for compatibility and ignored: every Stop records the fixed reason interrupted, so no free text is stored with the task or its trace.",
                     "type": "string",
                   },
                   "scope": {

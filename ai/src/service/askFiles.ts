@@ -1,4 +1,4 @@
-import {APIError} from "@terreno/api";
+import type {APIError} from "@terreno/api";
 import {
   ASK_LIMITS,
   type AskFileRef,
@@ -15,7 +15,7 @@ import type mongoose from "mongoose";
 import {FileAttachment} from "../models/fileAttachment";
 import type {AskFileDownloader} from "../types";
 import {askFileHeading, truncatedAskFileNote, unloadedAskUploadsNote} from "./prompts";
-import {clientIdToken, logFailureRef, publicDetail} from "./safeLog";
+import {chatError, clientIdToken, logFailureRef, publicDetail} from "./safeLog";
 
 type ToolResultOutput = ToolResultPart["output"];
 
@@ -43,7 +43,7 @@ const OBJECT_ID_PATTERN = /^[0-9a-f]{24}$/i;
 
 /** The 400 the answer path returns when an answer does not fit its ask. */
 export const invalidAskResponseError = (fields: AskValidationError[]): APIError =>
-  new APIError({
+  chatError({
     detail: publicDetail("The answer does not match the ask. See fields."),
     // The field messages quote the client's answer (a filename, an option id): never tracked.
     disableExternalErrorTracking: true,

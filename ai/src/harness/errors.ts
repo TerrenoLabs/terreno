@@ -1,4 +1,5 @@
-import {APIError, errorDetail, isAPIError} from "@terreno/api";
+import {type APIError, errorDetail, isAPIError} from "@terreno/api";
+import {chatError, publicErrorKinds} from "../service/safeLog";
 
 /**
  * Harness error vocabulary. Each kind is one stable problem type: `code` and `title` never
@@ -10,7 +11,7 @@ export interface HarnessErrorKind {
   title: string;
 }
 
-export const HARNESS_ERRORS = {
+export const HARNESS_ERRORS = publicErrorKinds({
   /** `start` called twice on a harness or runner. */
   alreadyStarted: {code: "harness-already-started", status: 409, title: "Already started"},
   /** Two writers raced on an approval; the loser can no longer decide it. */
@@ -137,7 +138,7 @@ export const HARNESS_ERRORS = {
     status: 504,
     title: "Timed out waiting for task",
   },
-} as const satisfies Record<string, HarnessErrorKind>;
+} as const satisfies Record<string, HarnessErrorKind>);
 
 export type HarnessErrorKindName = keyof typeof HARNESS_ERRORS;
 
@@ -149,7 +150,7 @@ export const harnessError = ({
   detail: string;
   kind: HarnessErrorKindName;
 }): APIError => {
-  return new APIError({...HARNESS_ERRORS[kind], detail});
+  return chatError({...HARNESS_ERRORS[kind], detail});
 };
 
 /**

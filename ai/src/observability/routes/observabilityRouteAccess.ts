@@ -2,12 +2,10 @@ import {
   ADMIN_PAGE_ACTION,
   type AnyTerrenoAccess,
   authenticateMiddleware,
-  ForbiddenError,
   Permissions,
-  UnauthorizedError,
 } from "@terreno/api";
 import type {NextFunction, Request, RequestHandler, Response} from "express";
-import {safeHandler} from "../../service/safeLog";
+import {chatError, safeHandler} from "../../service/safeLog";
 
 export interface ObservabilityRoutePermission {
   action: string;
@@ -30,12 +28,12 @@ const assertObservabilityRouteAccess = async (
 ): Promise<void> => {
   const user = req.user;
   if (!user) {
-    throw new UnauthorizedError("Authentication required");
+    throw chatError({status: 401, title: "Authentication required"});
   }
 
   if (!accessControl) {
     if (!isLegacyAdmin(user)) {
-      throw new ForbiddenError("Admin access required");
+      throw chatError({status: 403, title: "Admin access required"});
     }
     return;
   }
@@ -49,10 +47,7 @@ const assertObservabilityRouteAccess = async (
     user: user as Parameters<AnyTerrenoAccess["can"]>[0]["user"],
   });
   if (!shell.allowed) {
-    throw new ForbiddenError({
-      detail: shell.reason,
-      title: "Admin access required",
-    });
+    throw chatError({detail: shell.reason, status: 403, title: "Admin access required"});
   }
 
   if (!permission) {
@@ -64,10 +59,7 @@ const assertObservabilityRouteAccess = async (
     user: user as Parameters<AnyTerrenoAccess["can"]>[0]["user"],
   });
   if (!result.allowed) {
-    throw new ForbiddenError({
-      detail: result.reason,
-      title: "Observability access denied",
-    });
+    throw chatError({detail: result.reason, status: 403, title: "Observability access denied"});
   }
 };
 

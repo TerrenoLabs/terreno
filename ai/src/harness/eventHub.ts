@@ -1,6 +1,5 @@
-import {APIError} from "@terreno/api";
 import mongoose from "mongoose";
-import {logFailureRef, publicDetail} from "../service/safeLog";
+import {chatError, logFailureRef, publicDetail} from "../service/safeLog";
 
 import type {HarnessEventDocument} from "../types/harness";
 import {harnessError} from "./errors";
@@ -90,7 +89,7 @@ export class HarnessEventHub {
     const startAtOperationTime = ping?.operationTime;
     // Without a start time the tail could miss events committed during a replay.
     if (!startAtOperationTime) {
-      throw new APIError({status: 503, title: "Event stream unavailable: no cluster time"});
+      throw chatError({status: 503, title: "Event stream unavailable: no cluster time"});
     }
     // Every subscriber left while the cluster time was read.
     if (this.subscribers.size === 0) {

@@ -1,5 +1,5 @@
-import {APIError} from "@terreno/api";
 import type express from "express";
+import {chatError} from "./safeLog";
 
 /** Static switch, or a per-request check (for example a feature flag). */
 export type FileUploadsEnabled = boolean | ((req: express.Request) => boolean | Promise<boolean>);
@@ -13,7 +13,7 @@ export const assertFileUploadsEnabled = async (
   fileUploadsEnabled: FileUploadsEnabled | undefined
 ): Promise<void> => {
   if (!(await isFileUploadsEnabled(req, fileUploadsEnabled))) {
-    throw new APIError({status: 403, title: "File uploads are disabled"});
+    throw chatError({status: 403, title: "File uploads are disabled"});
   }
 };
 

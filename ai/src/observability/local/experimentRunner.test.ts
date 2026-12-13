@@ -307,7 +307,7 @@ describe("LocalExperimentRunner", () => {
       await runner.promote(experiment.id, 1);
       assert.fail("expected v1 promote to be blocked");
     } catch (error) {
-      assert.match(String(error), /v1/);
+      assert.match(JSON.stringify((error as {meta?: unknown}).meta), /v1/);
     }
 
     const promoted = await runner.promote(experiment.id, 2);

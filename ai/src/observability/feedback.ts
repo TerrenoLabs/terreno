@@ -1,5 +1,12 @@
-import {APIError} from "@terreno/api";
-import {aiLog, clientIdToken, logFailureRef, logToken} from "../service/safeLog";
+import type {APIError} from "@terreno/api";
+import {
+  aiLog,
+  chatError,
+  clientIdToken,
+  type FixedText,
+  logFailureRef,
+  logToken,
+} from "../service/safeLog";
 import {LocalEvaluatorStore} from "./local/evaluatorStore";
 import {registerObsReviewItem} from "./local/models/obsReviewItem";
 import {registerObsTrace} from "./local/models/obsTrace";
@@ -53,8 +60,11 @@ interface ParsedFeedback {
   thumbs?: "down" | "up" | null;
 }
 
-const badRequest = (title: string): APIError => {
-  return new APIError({status: 400, title});
+const badRequest = <T extends string>(
+  title: FixedText<T>,
+  fields?: Record<string, string>
+): APIError => {
+  return chatError({...(fields ? {fields} : {}), status: 400, title});
 };
 
 /** Validates the request body; the comment comes back trimmed. */
@@ -69,7 +79,7 @@ const parseInput = (input: unknown): ParsedFeedback => {
   }
   const unknownKey = keys.find((key) => !KNOWN_FIELDS.has(key));
   if (unknownKey) {
-    throw badRequest(`Unknown feedback field "${unknownKey}"`);
+    throw badRequest("Unknown feedback field", {[unknownKey]: "is not a feedback field"});
   }
 
   const {flagDataset, outcome, signal, thumbs} = body;
@@ -77,10 +87,10 @@ const parseInput = (input: unknown): ParsedFeedback => {
     throw badRequest("thumbs must be 'up', 'down', or null");
   }
   if (outcome !== undefined && !(OUTCOMES as readonly unknown[]).includes(outcome)) {
-    throw badRequest(`outcome must be one of ${OUTCOMES.join(", ")}`);
+    throw badRequest("Invalid outcome", {outcome: `must be one of ${OUTCOMES.join(", ")}`});
   }
   if (signal !== undefined && !(FEEDBACK_SIGNALS as readonly unknown[]).includes(signal)) {
-    throw badRequest(`signal must be one of ${FEEDBACK_SIGNALS.join(", ")}`);
+    throw badRequest("Invalid signal", {signal: `must be one of ${FEEDBACK_SIGNALS.join(", ")}`});
   }
   if (flagDataset !== undefined && typeof flagDataset !== "boolean") {
     throw badRequest("flagDataset must be a boolean");
@@ -103,7 +113,9 @@ const parseInput = (input: unknown): ParsedFeedback => {
     throw badRequest("comment must not be empty");
   }
   if (comment.length > FEEDBACK_COMMENT_MAX_LENGTH) {
-    throw badRequest(`comment must be at most ${FEEDBACK_COMMENT_MAX_LENGTH} characters`);
+    throw badRequest("comment is too long", {
+      comment: `must be at most ${FEEDBACK_COMMENT_MAX_LENGTH} characters`,
+    });
   }
   if (thumbs !== "up" && thumbs !== "down" && parsed.outcome === undefined) {
     throw badRequest("comment needs thumbs or outcome");
@@ -204,10 +216,10 @@ export const recordTraceFeedback = async (args: {
   const input = parseInput(args.input);
   const trace = await registerObsTrace().findOneOrNone({_id: args.traceId});
   if (!trace) {
-    throw new APIError({status: 404, title: "Trace not found"});
+    throw chatError({status: 404, title: "Trace not found"});
   }
   if (!trace.userId || String(trace.userId) !== args.user.id) {
-    throw new APIError({status: 403, title: "Only the trace's user can give feedback on it"});
+    throw chatError({status: 403, title: "Only the trace's user can give feedback on it"});
   }
 
   const store = new LocalTraceStore();

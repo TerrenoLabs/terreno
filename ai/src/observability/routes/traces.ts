@@ -1,6 +1,6 @@
-import {APIError, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
+import {authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
 import type express from "express";
-import {safeHandler} from "../../service/safeLog";
+import {chatError, safeHandler} from "../../service/safeLog";
 import {FEEDBACK_SIGNALS, recordTraceFeedback, type TraceFeedbackInput} from "../feedback";
 import {
   DEFAULT_TRACE_LIST_SORT,
@@ -31,7 +31,11 @@ const parseBound = (value: unknown, label: string): number | undefined => {
   }
   const parsed = typeof value === "string" ? Number(value) : Number.NaN;
   if (!Number.isFinite(parsed) || parsed < 0) {
-    throw new APIError({status: 400, title: `${label} must be a non-negative number`});
+    throw chatError({
+      fields: {[label]: "must be a non-negative number"},
+      status: 400,
+      title: "Invalid number",
+    });
   }
   return parsed;
 };
@@ -64,7 +68,7 @@ const parseBoolean = (value: unknown): boolean | undefined => {
   if (value === false || value === "false") {
     return false;
   }
-  throw new APIError({status: 400, title: "boolean query must be true or false"});
+  throw chatError({status: 400, title: "boolean query must be true or false"});
 };
 
 const parsePromptVersion = (value: unknown, prompt?: string | string[]): number | undefined => {
@@ -73,10 +77,10 @@ const parsePromptVersion = (value: unknown, prompt?: string | string[]): number 
   }
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed < 1) {
-    throw new APIError({status: 400, title: "promptVersion must be a positive integer"});
+    throw chatError({status: 400, title: "promptVersion must be a positive integer"});
   }
   if (!prompt || prompt.length === 0) {
-    throw new APIError({status: 400, title: "prompt is required when promptVersion is set"});
+    throw chatError({status: 400, title: "prompt is required when promptVersion is set"});
   }
   return parsed;
 };
@@ -91,7 +95,7 @@ const parsePrompt = (value: unknown): string | string[] | undefined => {
   if (value === undefined) {
     return undefined;
   }
-  throw new APIError({status: 400, title: "prompt must be a string or a list of strings"});
+  throw chatError({status: 400, title: "prompt must be a string or a list of strings"});
 };
 
 const parseSort = (value: unknown): string | undefined => {
@@ -99,7 +103,7 @@ const parseSort = (value: unknown): string | undefined => {
     return undefined;
   }
   if (typeof value !== "string") {
-    throw new APIError({status: 400, title: "Unknown trace sort key"});
+    throw chatError({status: 400, title: "Unknown trace sort key"});
   }
   // Validate here so a bad key fails before the store runs any query.
   parseTraceListSort(value);
@@ -113,7 +117,7 @@ const parseThumbs = (value: unknown): "down" | "up" | undefined => {
   if (value === "up" || value === "down") {
     return value;
   }
-  throw new APIError({status: 400, title: "thumbs must be up or down"});
+  throw chatError({status: 400, title: "thumbs must be up or down"});
 };
 
 const parseSignal = (value: unknown): string | undefined => {
@@ -123,9 +127,10 @@ const parseSignal = (value: unknown): string | undefined => {
   if (typeof value === "string" && (FEEDBACK_SIGNALS as readonly string[]).includes(value)) {
     return value;
   }
-  throw new APIError({
+  throw chatError({
+    fields: {signal: `must be one of ${FEEDBACK_SIGNALS.join(", ")}`},
     status: 400,
-    title: `signal must be one of ${FEEDBACK_SIGNALS.join(", ")}`,
+    title: "Invalid signal",
   });
 };
 
@@ -135,7 +140,7 @@ const parsePositiveInt = (value: unknown, fallback: number): number => {
   }
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed < 1) {
-    throw new APIError({status: 400, title: "page and limit must be positive integers"});
+    throw chatError({status: 400, title: "page and limit must be positive integers"});
   }
   return parsed;
 };
@@ -311,7 +316,7 @@ export const addObservabilityTraceRoutes = (
       await options.store.getDetail(req.params.id);
       const body = req.body as Partial<ScoreRecord>;
       if (!body.name || body.value === undefined || !body.dataType || !body.source) {
-        throw new APIError({
+        throw chatError({
           status: 400,
           title: "name, value, dataType, and source are required",
         });

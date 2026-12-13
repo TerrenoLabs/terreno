@@ -526,7 +526,7 @@ describe("LocalEvaluatorStore phase 2", () => {
       });
       assert.fail("expected schema mismatch");
     } catch (error) {
-      assert.match(String(error), /grounded/);
+      assert.match(JSON.stringify((error as {meta?: unknown}).meta), /grounded/);
     }
   });
 

@@ -6,12 +6,14 @@ import {APICallError, generateText, RetryError} from "ai";
 import {AIService} from "./aiService";
 import {
   aiLog,
+  chatError,
   clientIdToken,
   fileLogRef,
   logFailureRef,
   logToken,
   modelLogToken,
   publicChatFailure,
+  publicDetail,
   safeAction,
   safeHandler,
   trustModelIdsForLogs,
@@ -223,14 +225,14 @@ describe("modelLogToken", () => {
     }
   });
 
-  it("hands the framework only an APIError's status, code, title, code-shaped detail and fields", () => {
+  it("hands the framework only an APIError's status, its own code and title, a marked detail and fields", () => {
     const logged = spyOn(logger, "error").mockImplementation((() => undefined) as never);
     const warned = spyOn(logger, "warn").mockImplementation((() => undefined) as never);
     try {
       // A cause-free APIError whose text quotes content: a host callback's, or one of ours that
       // interpolates a client's value. Neither its detail nor its meta reaches the framework.
       const quoting = publicChatFailure({
-        error: new APIError({
+        error: chatError({
           code: "probe-code",
           detail: `Patient ${ID_SHAPED_PHI} has no chart`,
           meta: {fields: {chart: "required"}, note: ID_SHAPED_PHI},
@@ -249,7 +251,11 @@ describe("modelLogToken", () => {
         }),
         message: "probe",
       });
-      const coded = new APIError({detail: "probe-failed", status: 409, title: "Probe conflict"});
+      const coded = chatError({
+        detail: publicDetail("probe-failed"),
+        status: 409,
+        title: "Probe conflict",
+      });
       expect([quoting.status, quoting.code, quoting.title, quoting.detail]).toEqual([
         422,
         "probe-code",
@@ -258,7 +264,7 @@ describe("modelLogToken", () => {
       ]);
       expect(quoting.meta).toEqual({errorRef: expect.any(String), fields: {chart: "required"}});
       expect([caused.status, caused.code, caused.detail]).toEqual([400, undefined, undefined]);
-      // A fixed code passes as is.
+      // A marked detail on this package's error passes as is.
       expect(publicChatFailure({error: coded, message: "probe"})).toBe(coded);
       logAndCaptureAPIError(quoting);
       logAndCaptureAPIError(caused);
@@ -279,7 +285,7 @@ describe("modelLogToken", () => {
     try {
       const fields = [{message: `"${ID_SHAPED_PHI}.pdf" is not accepted.`, path: "content"}];
       // Public in every other way: a fixed code, a marked detail, no cause.
-      const quoting = new APIError({
+      const quoting = chatError({
         code: "UNKNOWN_BUTTON",
         meta: {fields},
         status: 400,
@@ -303,10 +309,63 @@ describe("modelLogToken", () => {
       }
       expect(passed.code).toBe("UNKNOWN_BUTTON");
       // Without fields, a public error passes as is and stays tracked.
-      const plain = new APIError({status: 404, title: "Probe not found"});
+      const plain = chatError({status: 404, title: "Probe not found"});
       expect(publicChatFailure({error: plain, message: "probe"})).toBe(plain);
       expect(plain.disableExternalErrorTracking).toBeUndefined();
     } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it("passes a host APIError's text by provenance, never by its shape (R23 claude R1, R2)", () => {
+    const logged = spyOn(logger, "error").mockImplementation((() => undefined) as never);
+    const warned = spyOn(logger, "warn").mockImplementation((() => undefined) as never);
+    try {
+      // A host hook's error: a one-word client value in its detail and code, and its title quoting
+      // a chat. Each is a fixed code by shape, and none is text this package wrote.
+      const hostError = new APIError({
+        code: "jsmith",
+        detail: "jsmith",
+        status: 403,
+        title: `Chart of ${ID_SHAPED_PHI} is locked`,
+      });
+      const failure = publicChatFailure({error: hostError, message: "probe"});
+      expect(failure).not.toBe(hostError);
+      expect([failure.status, failure.code, failure.detail]).toEqual([403, undefined, undefined]);
+      expect(failure.title).toBe("Forbidden");
+      expect(failure.meta?.errorRef).toEqual(expect.any(String));
+      // Text built at run time is refused where this package builds an error.
+      const clientValue: string = "jsmith";
+      // @ts-expect-error A title built at run time is not this package's fixed text.
+      chatError({status: 400, title: clientValue});
+      // @ts-expect-error Nor is a code.
+      chatError({code: clientValue, status: 400, title: "Probe"});
+      // @ts-expect-error Nor a detail marked public.
+      publicDetail(clientValue);
+      // Code-shaped, and still the host's.
+      const coded = publicChatFailure({
+        error: new APIError({code: "john_doe", detail: "john_doe", status: 409, title: "Busy"}),
+        message: "probe",
+      });
+      expect([coded.code, coded.detail, coded.title]).toEqual([undefined, undefined, "Conflict"]);
+      logAndCaptureAPIError(failure);
+      const sent = JSON.stringify([
+        logged.mock.calls,
+        warned.mock.calls,
+        [failure, coded].map((error) => [
+          error.stack,
+          error.message,
+          error.title,
+          error.detail,
+          error.code,
+          error.meta,
+        ]),
+      ]);
+      expect(sent).not.toContain(ID_SHAPED_PHI);
+      expect(sent).not.toContain("jsmith");
+      expect(sent).not.toContain("john_doe");
+    } finally {
+      logged.mockRestore();
       warned.mockRestore();
     }
   });
@@ -320,7 +379,7 @@ describe("modelLogToken", () => {
         message: "probe",
       });
       const wrapped = publicChatFailure({
-        error: new APIError({
+        error: chatError({
           cause: new Error(ID_SHAPED_PHI),
           code: "probe-code",
           status: 409,
@@ -328,7 +387,7 @@ describe("modelLogToken", () => {
         }),
         message: "probe",
       });
-      const fixed = new APIError({status: 404, title: "Probe not found"});
+      const fixed = chatError({status: 404, title: "Probe not found"});
       expect(publicChatFailure({error: fixed, message: "probe"})).toBe(fixed);
       expect([plain.cause, plain.status, plain.title]).toEqual([
         undefined,

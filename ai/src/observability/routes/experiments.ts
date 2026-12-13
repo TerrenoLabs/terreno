@@ -1,6 +1,6 @@
-import {APIError, createOpenApiBuilder} from "@terreno/api";
+import {createOpenApiBuilder} from "@terreno/api";
 import type express from "express";
-import {safeHandler} from "../../service/safeLog";
+import {chatError, safeHandler} from "../../service/safeLog";
 import {EXPERIMENT_LIST_DEFAULT_LIMIT, type LocalExperimentRunner} from "../local/experimentRunner";
 import {
   type ObservabilityRouteAccessOptions,
@@ -32,7 +32,7 @@ const parseKind = (value: unknown): "judge" | "prompt" | undefined => {
     return undefined;
   }
   if (value !== "judge" && value !== "prompt") {
-    throw new APIError({status: 400, title: "kind must be prompt or judge"});
+    throw chatError({status: 400, title: "kind must be prompt or judge"});
   }
   return value;
 };
@@ -43,7 +43,7 @@ const parsePositiveInt = (value: unknown, fallback: number): number => {
   }
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed < 1) {
-    throw new APIError({status: 400, title: "page and limit must be positive integers"});
+    throw chatError({status: 400, title: "page and limit must be positive integers"});
   }
   return parsed;
 };

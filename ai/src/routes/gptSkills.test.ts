@@ -366,7 +366,7 @@ describe("skills in chat turns", () => {
       const agent = await authAsUser(buildApp({model, skills: true} as never), "notAdmin");
       await seedGlobal("house-style");
       const res = await agent.post("/gpt/prompt").send({prompt: "/nope hi"});
-      expectAPIError(res, {status: 400, title: "Unknown skill: nope"});
+      expectAPIError(res, {status: 400, title: "Unknown skill"});
       expect(model.doStream).not.toHaveBeenCalled();
       expect(await GptHistory.countDocuments({})).toBe(0);
     });
@@ -376,7 +376,7 @@ describe("skills in chat turns", () => {
       const model = createScriptedModel({steps: [textStep("ok")]});
       const agent = await authAsUser(buildApp({model, skills: true} as never), "notAdmin");
       const res = await agent.post("/gpt/prompt").send({prompt: "/secret-skill hi"});
-      expectAPIError(res, {status: 400, title: "Unknown skill: secret-skill"});
+      expectAPIError(res, {status: 400, title: "Unknown skill"});
     });
 
     it("resolves only the first three of four leading tokens", async () => {

@@ -1,9 +1,9 @@
-import {APIError, createOpenApiBuilder} from "@terreno/api";
+import {createOpenApiBuilder} from "@terreno/api";
 import type express from "express";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
 import {AIRequest} from "../../models/aiRequest";
-import {safeHandler} from "../../service/safeLog";
+import {chatError, safeHandler} from "../../service/safeLog";
 import type {
   LocalPromptStore,
   PlaygroundGenerator,
@@ -43,7 +43,7 @@ const parsePromptVersionQuery = (value: unknown): number | undefined => {
   }
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed < 1) {
-    throw new APIError({status: 400, title: "promptVersion must be a positive integer"});
+    throw chatError({status: 400, title: "promptVersion must be a positive integer"});
   }
   return parsed;
 };
@@ -213,7 +213,7 @@ export const addObservabilityPromptRoutes = (
     safeHandler(async (req, res) => {
       const body = req.body as {label?: string; version?: number};
       if (!body.label || body.version === undefined) {
-        throw new APIError({status: 400, title: "label and version are required"});
+        throw chatError({status: 400, title: "label and version are required"});
       }
       const data = await options.store.moveLabel(req.params.name, {
         label: body.label,

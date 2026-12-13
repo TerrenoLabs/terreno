@@ -1,5 +1,5 @@
-import {APIError} from "@terreno/api";
-
+import type {APIError} from "@terreno/api";
+import {chatError} from "../../service/safeLog";
 import type {ObsPromptRef} from "../../types/observability";
 
 /**
@@ -43,7 +43,7 @@ export const promptIncludeKey = (ref: ObsPromptRef): string => {
 };
 
 const invalidReference = (tag: string, detail: string): APIError => {
-  return new APIError({
+  return chatError({
     detail: `${tag}: ${detail}`,
     status: 400,
     title: "Invalid prompt reference",
@@ -110,14 +110,14 @@ export const resolvePromptReferences = async (params: {
     const replacements = new Map<string, string>();
     for (const reference of references) {
       if (ancestors.includes(reference.name)) {
-        throw new APIError({
+        throw chatError({
           detail: [...ancestors, reference.name].join(" → "),
           status: 400,
           title: "Prompt reference cycle",
         });
       }
       if (ancestors.length > MAX_PROMPT_REFERENCE_DEPTH) {
-        throw new APIError({
+        throw chatError({
           detail: `${ancestors.join(" → ")} exceeds ${MAX_PROMPT_REFERENCE_DEPTH} levels`,
           status: 400,
           title: "Prompt references nested too deeply",

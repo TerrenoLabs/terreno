@@ -1,7 +1,6 @@
-import {APIError} from "@terreno/api";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
-
+import {chatError} from "../../service/safeLog";
 import type {ObsPromptRef, ObsPromptVariable} from "../../types/observability";
 import {compileTemplate} from "../compileTemplate";
 import type {ModelPrice, PromptRegistry, PromptVersionRef} from "../types";
@@ -190,12 +189,12 @@ const computeCostUsd = (params: {
 export class LocalPromptStore implements PromptRegistry {
   async create(input: CreatePromptInput): Promise<{name: string; version: number}> {
     if (!input.folder || !input.name) {
-      throw new APIError({status: 400, title: "folder and name are required"});
+      throw chatError({status: 400, title: "folder and name are required"});
     }
     const ObsPrompt = registerObsPrompt();
     const existing = await ObsPrompt.findOneOrNone({name: input.name});
     if (existing) {
-      throw new APIError({status: 409, title: `Prompt "${input.name}" already exists`});
+      throw chatError({status: 409, title: "Prompt already exists"});
     }
     await this.validateReferences(input.name, input);
     try {
@@ -210,7 +209,7 @@ export class LocalPromptStore implements PromptRegistry {
       return {name: prompt.name, version: 1};
     } catch (error) {
       if (this.isDuplicateKey(error)) {
-        throw new APIError({status: 409, title: `Prompt "${input.name}" already exists`});
+        throw chatError({status: 409, title: "Prompt already exists"});
       }
       throw error;
     }
@@ -243,7 +242,7 @@ export class LocalPromptStore implements PromptRegistry {
     params: {label: string; version: number}
   ): Promise<MoveLabelResult> {
     if (params.label !== "production" && params.label !== "staging") {
-      throw new APIError({status: 400, title: "label must be production or staging"});
+      throw chatError({status: 400, title: "label must be production or staging"});
     }
     const prompt = await this.requirePrompt(name);
     const ObsPromptVersion = registerObsPromptVersion();
@@ -252,9 +251,9 @@ export class LocalPromptStore implements PromptRegistry {
       version: params.version,
     });
     if (!versionDoc) {
-      throw new APIError({
+      throw chatError({
         status: 404,
-        title: `Unknown version ${params.version} for prompt "${name}"`,
+        title: "Unknown prompt version",
       });
     }
     await this.validateReferences(prompt.name, versionDoc);
@@ -490,7 +489,7 @@ export class LocalPromptStore implements PromptRegistry {
     if (version !== undefined) {
       const match = await ObsPromptVersion.findOneOrNone({promptId, version});
       if (!match) {
-        throw new APIError({status: 404, title: `Unknown version ${version}`});
+        throw chatError({status: 404, title: "Unknown prompt version"});
       }
       return match;
     }
@@ -506,7 +505,7 @@ export class LocalPromptStore implements PromptRegistry {
     }
     const latestDocs = await ObsPromptVersion.find({promptId}).sort({version: -1}).limit(1);
     if (!latestDocs[0]) {
-      throw new APIError({status: 404, title: "Prompt has no versions"});
+      throw chatError({status: 404, title: "Prompt has no versions"});
     }
     return latestDocs[0];
   }
@@ -862,7 +861,7 @@ export class LocalPromptStore implements PromptRegistry {
   }> {
     const prompt = await registerObsPrompt().findOneOrNone({name});
     if (!prompt) {
-      throw new APIError({status: 404, title: `Unknown prompt "${name}"`});
+      throw chatError({status: 404, title: "Unknown prompt"});
     }
     return prompt;
   }

@@ -767,10 +767,16 @@ describe("Harness ownership tree", () => {
       expect(aborted.status).toBe("aborted");
       const span = await SpanModel.findExactlyOne({name: "abort", traceId: created.traceId});
       expect(span.status).toBe("error");
-      expect(span.error).toBe("Abort handler failed: EHR delete failed");
+      // The handler's text can quote a chat: the span keeps the opaque ref its log line has (R23
+      // codex R2).
+      const ref = /^abort-handler-failed \(ref [0-9a-f-]{36}\)$/;
+      expect(span.error).toMatch(
+        /^Abort handler failed: abort-handler-failed \(ref [0-9a-f-]{36}\)$/
+      );
       expect(span.output).toMatchObject({
-        abortHandler: {error: "EHR delete failed", status: "error"},
+        abortHandler: {error: expect.stringMatching(ref), status: "error"},
       });
+      expect(JSON.stringify(span.toObject())).not.toContain("EHR delete failed");
     });
 
     it("runs each handler once when two aborts of the same tree overlap", async () => {

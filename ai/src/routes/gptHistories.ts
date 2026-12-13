@@ -1,11 +1,12 @@
 import {
-  APIError,
   defaultResponseHandler,
   forceSyncSeqOnUpdate,
   getOpenApiSpecForModel,
+  isAPIError,
   type JSONValue,
   type ModelRouterOptions,
   modelRouter,
+  mongooseErrorToAPIError,
   Permissions,
   z,
 } from "@terreno/api";
@@ -22,7 +23,12 @@ import {
 import type express from "express";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
-import {GptHistory, LINKED_HISTORY, setFailedSoftDeleteUndo} from "../models/gptHistory";
+import {
+  GptHistory,
+  LINKED_HISTORY,
+  setFailedSoftDeleteUndo,
+  setSoftDeleteFence,
+} from "../models/gptHistory";
 import {askIdentityFrame, askIdentityOf, isSameAsk} from "../service/askIdentity";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
 import {
@@ -41,9 +47,11 @@ import {
   finishChatDelete,
   newDeleteToken,
   releaseDeleteTokens,
+  renewDeleteToken,
 } from "../service/historyDeletes";
 import {
   aiLog,
+  chatError,
   clientIdToken,
   logFailureRef,
   logToken,
@@ -362,7 +370,7 @@ const withoutTranscriptWrites = (
 const listPendingAsks = async (req: express.Request): Promise<PendingAskListItem[]> => {
   const userId = userIdOf(req);
   if (!userId) {
-    throw new APIError({status: 401, title: "Authentication required"});
+    throw chatError({status: 401, title: "Authentication required"});
   }
   const histories = await GptHistory.find({pendingAsk: {$ne: null}, userId})
     .select({
@@ -470,7 +478,7 @@ const runHarnessHeadlessTurn = async ({
     const pendingAsk = pressedAskOf({history, toolCallId, turnTaskId});
     const {errors, response} = resolveButtonAnswer({buttonId, card: pendingAsk.simple});
     if (!response) {
-      throw new APIError({
+      throw chatError({
         code: "UNKNOWN_BUTTON",
         detail: publicDetail("The button is not on the pending ask's simple card. See fields."),
         // The field message quotes the client's button id: never tracked.
@@ -545,7 +553,7 @@ const runHarnessHeadlessTurn = async ({
     });
   }
   if (!result || (!isDone && isPastDeadline())) {
-    throw new APIError({
+    throw chatError({
       detail: publicDetail(
         "The turn keeps running; read its reply from GET /gpt/histories/{id} or resume it with GET /gpt/histories/{id}/stream."
       ),
@@ -573,7 +581,7 @@ const runHeadlessTurn = async ({
 }): Promise<TurnResult> => {
   // Admins pass IsOwner, but a turn speaks as the conversation's owner.
   if (history.userId.toString() !== userIdOf(req)?.toString()) {
-    throw new APIError({status: 403, title: "Not authorized to access this history"});
+    throw chatError({status: 403, title: "Not authorized to access this history"});
   }
   const {askResponse, buttonId, prompt, surface, toolCallId} = body;
   const historyId = history._id.toString();
@@ -591,7 +599,7 @@ const runHeadlessTurn = async ({
   const pendingAsk = pressedAskOf({history, toolCallId, turnTaskId: body.turnTaskId});
   const {errors, response} = resolveButtonAnswer({buttonId, card: pendingAsk.simple});
   if (!response) {
-    throw new APIError({
+    throw chatError({
       code: "UNKNOWN_BUTTON",
       detail: publicDetail("The button is not on the pending ask's simple card. See fields."),
       // The field message quotes the client's button id: never tracked.
@@ -655,7 +663,12 @@ const headlessActions = ({
 
 const abortRequestSchema = z
   .object({
-    reason: z.string().optional(),
+    reason: z
+      .string()
+      .optional()
+      .describe(
+        "Accepted for compatibility and ignored: every Stop records the fixed reason interrupted, so no free text is stored with the task or its trace."
+      ),
     scope: z.enum(["foreground", "all"]).optional(),
   })
   .strict();
@@ -688,7 +701,10 @@ const abortActions = ({
             if (!harness || !conversationId) {
               throw idleConversationError();
             }
-            const {reason, scope} = body as z.infer<typeof abortRequestSchema>;
+            // The request's free-form `reason` is accepted for compatibility and dropped: it would
+            // be stored in the task's outcome and its span, where a trace without the sensitive
+            // flag keeps it. Every Stop records the fixed interrupt reason.
+            const {scope} = body as z.infer<typeof abortRequestSchema>;
             // An inconsistent link must never stop, or project onto this history, another chat's turn.
             // The conversation is compared with the history's owner, so an admin may stop it too.
             if (
@@ -698,13 +714,12 @@ const abortActions = ({
                 userId: doc.get("userId") as mongoose.Types.ObjectId | undefined,
               }))
             ) {
-              throw new APIError({status: 404, title: "Conversation not found"});
+              throw chatError({status: 404, title: "Conversation not found"});
             }
             const result = await interruptConversation({
               conversationId,
               harness,
               historyId: doc._id,
-              reason: reason?.trim() || undefined,
               scope,
               userId: userIdOf(req),
               waitMs: chat.interruptWaitMs,
@@ -724,6 +739,9 @@ const abortActions = ({
     },
   },
 });
+
+/** The `$locals` key a delete's `preDelete` keeps its token under, for its `postDelete`. */
+const DELETE_TOKEN_LOCAL = "historyDeleteToken";
 
 /**
  * Closes the conversation linked to `history`, if it belongs to that history and its stored
@@ -788,6 +806,8 @@ const HISTORY_CALLBACKS = {
   preUpdate: true,
   queryFilter: true,
   responseHandler: true,
+  // The history router's own error rewrite (`publicHistoryRouteError`), not a chat step.
+  transformError: false,
 } as const satisfies Record<HistoryCallbackKey, boolean>;
 
 /** An action config with its handler's failures handed on as `publicChatFailure` makes them. */
@@ -828,6 +848,29 @@ const withPublicCallbackFailures = <O extends HistoryRouterOptions>(options: O):
       ? {instanceActions: withPublicActionFailures(options.instanceActions)}
       : {}),
   };
+};
+
+/**
+ * The history router's `transformError`: failures the framework raises outside a callback (the
+ * loader's malformed-id 404 quotes the id; a Mongoose validation error's text quotes the written
+ * values and its cause carries a stack) are made public before `@terreno/api` logs and captures
+ * them (R1). Status, title and the reviewed field errors survive.
+ */
+const publicHistoryRouteError = (error: Error, isFrameworkRaised: boolean): Error => {
+  const apiError = isAPIError(error) ? error : mongooseErrorToAPIError(error);
+  // Anything else (the authentication middleware's 401) is left to the app's own handlers, as
+  // the router's error middleware leaves it.
+  if (!apiError) {
+    return error;
+  }
+  // A host callback's failure was already rebuilt by `withPublicCallbackFailures`, so what is
+  // left was raised by `@terreno/api` itself (unless the host's own rewrite replaced it): its
+  // title and code are the framework's fixed text. Its detail still passes only when marked.
+  return publicChatFailure({
+    error: apiError,
+    isFrameworkRaised,
+    message: "A history request failed",
+  });
 };
 
 const chatOwned = async <T>({
@@ -934,11 +977,13 @@ export const addGptHistoryRoutes = (
               {_id: history._id},
               {projection: {conversationId: 1}}
             );
+            const deleteToken = history.$locals?.[DELETE_TOKEN_LOCAL];
             const conversationId = (
               await closeLinkedConversation({
                 conversationId:
                   (stored?.conversationId as mongoose.Types.ObjectId | undefined) ??
                   conversationIdOf(history),
+                deleteToken: typeof deleteToken === "string" ? deleteToken : newDeleteToken(),
                 history,
               })
             )?.conversationId;
@@ -963,6 +1008,13 @@ export const addGptHistoryRoutes = (
         });
         // The host's hook runs once the chat is closed, so its failure cannot leave it open.
         await routerOptions.postDelete?.(req, history);
+      },
+      // After the host's options: a host's own rewrite runs first, and whatever it returns is
+      // still made public before the framework logs and captures it.
+      transformError: (error: Error): Error => {
+        const hostError = routerOptions.transformError?.(error) ?? error;
+        // An error the host's own rewrite built is the host's text, not the framework's.
+        return publicHistoryRouteError(hostError, hostError === error);
       },
       ...(routerOptions.postUpdate ? {postUpdate: routerOptions.postUpdate} : {}),
       preCreate: async (body, req): Promise<GptHistoryDocument> => {
@@ -998,7 +1050,7 @@ export const addGptHistoryRoutes = (
             error,
             message: "Could not close a chat's conversation before deleting its history",
           });
-          throw new APIError({
+          throw chatError({
             code: "delete-close-failed",
             status: 503,
             title: "The chat could not be deleted right now; try again",
@@ -1007,6 +1059,9 @@ export const addGptHistoryRoutes = (
         // A soft delete that then fails (a 409, a write error) takes its token back, and reopens
         // the chat when no other delete is in flight. Its queued prompts stay dropped; their
         // streams already ended.
+        // postDelete closes the chat again under the same token, so whatever it closes is
+        // found by the abandoned-delete sweep if the process is lost before the cleanup ends.
+        history.$locals[DELETE_TOKEN_LOCAL] = deleteToken;
         if (closed) {
           const {conversationId} = closed;
           setFailedSoftDeleteUndo(history, () =>
@@ -1016,6 +1071,17 @@ export const addGptHistoryRoutes = (
               historyId: history._id,
             })
           );
+          // A delete stalled past any delete's age may have had its token released by a prompt
+          // that reopened the chat: it then deletes nothing, rather than tombstone a chat in use.
+          setSoftDeleteFence(history, async () => {
+            if (!(await renewDeleteToken({conversationId, deleteToken}))) {
+              throw chatError({
+                code: "delete-superseded",
+                status: 409,
+                title: "The chat was reopened while it was being deleted; try again",
+              });
+            }
+          });
         }
         return kept;
       },

@@ -5,7 +5,9 @@ import mongoose from "mongoose";
 import {dropConversationAttachmentPieces} from "../harness/attachmentPieces";
 import type {Harness} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
+import {registerHarnessTask} from "../harness/models/harnessTask";
 import {GptHistory} from "../models/gptHistory";
+import {HARNESS_TERMINAL_STATUSES} from "../types/harness";
 import type {ConversationCredentials} from "./conversationCredentials";
 import {chatCredentialsOf} from "./conversationCredentials";
 import {interruptConversation} from "./harnessChatControl";
@@ -63,10 +65,17 @@ export const closeForDelete = async ({
         closed: true,
         ...(deleteToken
           ? {
+              // A delete that closes the chat again (its postDelete) keeps the one token it holds.
               deletesInFlight: {
-                $concatArrays: [
-                  {$ifNull: ["$deletesInFlight", []]},
-                  [{at: "$$NOW", id: {$literal: deleteToken}}],
+                $cond: [
+                  {$in: [{$literal: deleteToken}, {$ifNull: ["$deletesInFlight.id", []]}]},
+                  "$deletesInFlight",
+                  {
+                    $concatArrays: [
+                      {$ifNull: ["$deletesInFlight", []]},
+                      [{at: "$$NOW", id: {$literal: deleteToken}}],
+                    ],
+                  },
                 ],
               },
             }
@@ -77,6 +86,60 @@ export const closeForDelete = async ({
     },
   ]);
 };
+
+/**
+ * Whether the delete `deleteToken` still holds `conversationId`, restamping its token with the
+ * database's time in the same single write. Its soft delete runs this just before it writes: a
+ * delete that stalled past `ABANDONED_DELETE_AGE` may have had its token released by a prompt
+ * that reopened the chat, and must then delete nothing; a delete that still holds it is fresh
+ * again, so no reopen can release it between this write and the soft delete (R23 codex R4).
+ */
+export const renewDeleteToken = async ({
+  conversationId,
+  deleteToken,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  deleteToken: string;
+}): Promise<boolean> => {
+  // A raw write: the conversation model's update hook adds a `$set`, which a pipeline cannot take.
+  const renewed = await registerHarnessConversation().collection.updateOne(
+    {_id: conversationId, "deletesInFlight.id": deleteToken},
+    [
+      {
+        $set: {
+          deletesInFlight: {
+            $map: {
+              as: "token",
+              in: {
+                $cond: [
+                  {$eq: ["$$token.id", {$literal: deleteToken}]},
+                  {at: "$$NOW", id: "$$token.id"},
+                  "$$token",
+                ],
+              },
+              input: "$deletesInFlight",
+            },
+          },
+        },
+      },
+    ]
+  );
+  return renewed.matchedCount > 0;
+};
+
+/**
+ * Whether a task the conversation owns (its turn, a background task) has not ended, on whichever
+ * instance runs it.
+ */
+const hasRunningTasks = async (conversationId: mongoose.Types.ObjectId): Promise<boolean> =>
+  (await registerHarnessTask().countDocuments(
+    {
+      "ownership.id": conversationId,
+      "ownership.kind": "conversation",
+      status: {$nin: [...HARNESS_TERMINAL_STATUSES]},
+    },
+    {limit: 1}
+  )) > 0;
 
 /**
  * Takes delete tokens off the conversation they closed and, in the same single write, reopens the
@@ -245,7 +308,10 @@ export interface ChatDeleteOptions {
  * instance), drops its queue, forgets the keys its requests
  * brought to this process, and deletes the file bytes kept for it, then marks the conversation
  * deleted. Each step is idempotent, and the mark comes last, so a sweep runs it again for a delete
- * whose process exited or failed part way.
+ * whose process exited or failed part way. An instance without a harness cannot stop a task
+ * another instance runs: while one runs, it leaves the conversation closed, its files and its
+ * delete token in place, so a later sweep finishes it once nothing runs (R23 codex R3). Returns
+ * whether it finished.
  */
 export const finishChatDelete = async ({
   chat,
@@ -257,7 +323,10 @@ export const finishChatDelete = async ({
   conversationId: mongoose.Types.ObjectId;
   historyId: mongoose.Types.ObjectId;
   userId: mongoose.Types.ObjectId | undefined;
-}): Promise<void> => {
+}): Promise<boolean> => {
+  if (!chat?.harness && (await hasRunningTasks(conversationId))) {
+    return false;
+  }
   // A turn still running stops before its chat is deleted, so it writes nothing more for a chat
   // the user removed; nothing running is not an error here.
   if (chat?.harness) {
@@ -282,6 +351,7 @@ export const finishChatDelete = async ({
   // The tombstone is the delete's last write: until it lands the abandoned-delete sweep still
   // finds the chat, so a process that exits or a step that fails before it leaves nothing behind.
   await registerHarnessConversation().updateOne({_id: conversationId}, {$set: {deleted: true}});
+  return true;
 };
 
 /** When this process may next look for abandoned deletes, per set of chat routes. */
@@ -343,7 +413,12 @@ export const finishAbandonedChatDeletes = async ({
             {limit: 1}
           )) > 0;
         if (isHistoryDeleted) {
-          await finishChatDelete({chat, conversationId, historyId, userId: candidate.userId});
+          // A delete this instance cannot finish yet keeps its tokens, for a later sweep.
+          if (
+            !(await finishChatDelete({chat, conversationId, historyId, userId: candidate.userId}))
+          ) {
+            continue;
+          }
           finished += 1;
         }
         await releaseDeleteTokens({

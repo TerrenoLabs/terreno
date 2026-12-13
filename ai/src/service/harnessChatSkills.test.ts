@@ -322,7 +322,7 @@ describe("durable /gpt/prompt: skills, generate_image and image models", () => {
       const minted = new mongoose.Types.ObjectId().toString();
       const streamed = await post(agent, {historyId: minted, prompt: "/nope hi"});
       expect(streamed.status).toBe(400);
-      expect(streamed.body).toContain("Unknown skill: nope");
+      expect(streamed.body).toContain("Unknown skill");
       expect(await GptHistory.countDocuments({})).toBe(0);
       expect(await registerHarnessConversation().countDocuments({})).toBe(0);
       expect(model.doStream).not.toHaveBeenCalled();

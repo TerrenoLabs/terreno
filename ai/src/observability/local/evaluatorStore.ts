@@ -1,5 +1,4 @@
-import {APIError} from "@terreno/api";
-
+import {chatError} from "../../service/safeLog";
 import type {
   EvaluatorDimension,
   EvaluatorRunModes,
@@ -68,7 +67,7 @@ const defaultRunModes = (partial?: Partial<EvaluatorRunModes>): EvaluatorRunMode
 
 const rejectHumanLiveSampling = (type: string, liveSampleRate: number): void => {
   if (type === "human" && liveSampleRate > 0) {
-    throw new APIError({
+    throw chatError({
       status: 400,
       title: "human evaluators cannot set liveSampleRate above 0",
     });
@@ -80,29 +79,30 @@ const validateEvaluatorShape = async (
   promptStore: LocalPromptStore
 ): Promise<void> => {
   if (!input.name || input.dimensions.length === 0) {
-    throw new APIError({status: 400, title: "name and dimensions are required"});
+    throw chatError({status: 400, title: "name and dimensions are required"});
   }
   if (input.type === "llm-judge") {
     if (!input.judgePromptName) {
-      throw new APIError({status: 400, title: "llm-judge evaluators require judgePromptName"});
+      throw chatError({status: 400, title: "llm-judge evaluators require judgePromptName"});
     }
     const judgeVersion = await promptStore.getVersionByLabel(input.judgePromptName, "production");
     if (!judgeVersion) {
-      throw new APIError({
+      throw chatError({
         status: 400,
-        title: `Unknown judge prompt "${input.judgePromptName}"`,
+        title: "Unknown judge prompt",
       });
     }
     const missing = judgeSchemaMissingDimensions(input.dimensions, judgeVersion.outputSchema);
     if (missing.length > 0) {
-      throw new APIError({
+      throw chatError({
+        fields: {[`dimensions.${missing[0]}`]: "missing from the judge prompt output schema"},
         status: 400,
-        title: `Judge prompt output schema missing required dimension "${missing[0]}"`,
+        title: "Judge prompt output schema missing a required dimension",
       });
     }
   }
   if (input.type === "json-assert" && input.name !== "schema-assert" && !input.assertion?.path) {
-    throw new APIError({
+    throw chatError({
       status: 400,
       title: "json-assert evaluators require assertion.path unless using schema-assert mode",
     });
@@ -153,7 +153,7 @@ export class LocalEvaluatorStore {
         "code" in error &&
         (error as {code?: number}).code === 11000
       ) {
-        throw new APIError({status: 409, title: `Evaluator "${input.name}" already exists`});
+        throw chatError({status: 409, title: "Evaluator already exists"});
       }
       throw error;
     }
@@ -170,7 +170,7 @@ export class LocalEvaluatorStore {
   async get(id: string): Promise<EvaluatorView> {
     const doc = await registerObsEvaluator().findOneOrNone({_id: id});
     if (!doc) {
-      throw new APIError({status: 404, title: `Unknown evaluator "${id}"`});
+      throw chatError({status: 404, title: "Unknown evaluator"});
     }
     const calibrations = await this.loadCalibrations([doc]);
     return {...toView(doc), calibration: calibrations.get(String(doc._id))};
@@ -258,7 +258,7 @@ export class LocalEvaluatorStore {
   async update(id: string, input: Partial<EvaluatorWriteInput>): Promise<EvaluatorView> {
     const doc = await registerObsEvaluator().findOneOrNone({_id: id});
     if (!doc) {
-      throw new APIError({status: 404, title: `Unknown evaluator "${id}"`});
+      throw chatError({status: 404, title: "Unknown evaluator"});
     }
     const runModes = defaultRunModes({...doc.runModes, ...input.runModes});
     const merged = {
@@ -292,7 +292,7 @@ export class LocalEvaluatorStore {
   async remove(id: string): Promise<void> {
     const doc = await registerObsEvaluator().findOneOrNone({_id: id});
     if (!doc) {
-      throw new APIError({status: 404, title: `Unknown evaluator "${id}"`});
+      throw chatError({status: 404, title: "Unknown evaluator"});
     }
     doc.deleted = true;
     await doc.save();
@@ -301,7 +301,7 @@ export class LocalEvaluatorStore {
   async installTemplate(name: string): Promise<EvaluatorView> {
     const template = getEvaluatorTemplate(name);
     if (!template) {
-      throw new APIError({status: 404, title: `Unknown evaluator template "${name}"`});
+      throw chatError({status: 404, title: "Unknown evaluator template"});
     }
     return this.create({
       assertion: template.assertion,

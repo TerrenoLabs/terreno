@@ -1,11 +1,17 @@
-import {APIError, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
+import {type APIError, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
 import {type BlocksDocument, validateBlocks} from "@terreno/blocks";
 import type express from "express";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
 import {AIRequest} from "../models/aiRequest";
 import {GptHistory} from "../models/gptHistory";
-import {logFailureRef, logToken, publicChatFailure, safeHandler} from "../service/safeLog";
+import {
+  chatError,
+  logFailureRef,
+  logToken,
+  publicChatFailure,
+  safeHandler,
+} from "../service/safeLog";
 import type {GptRouteOptions, HostActionResult} from "../types";
 
 /**
@@ -47,7 +53,7 @@ const withTimeout = async <T>(work: Promise<T>, timeoutMs: number): Promise<T> =
       work,
       new Promise<T>((_resolve, reject) => {
         timer = setTimeout(() => {
-          const timedOut = new APIError({status: 504, title: "Action timed out"});
+          const timedOut = chatError({status: 504, title: "Action timed out"});
           timeouts.add(timedOut);
           reject(timedOut);
         }, timeoutMs);
@@ -67,14 +73,14 @@ const assertReturnedBlocks = (blocks: unknown): void => {
   } catch (error) {
     // The validator's text can quote the document, which an action builds from chat content.
     const errorRef = logFailureRef({error, message: "Action returned an invalid document"});
-    throw new APIError({
+    throw chatError({
       meta: {errorRef},
       status: 500,
       title: "Action returned an invalid document",
     });
   }
   if (!validated.ok) {
-    throw new APIError({
+    throw chatError({
       meta: {
         fields: Object.fromEntries(
           validated.errors.map((error) => [error.path, `${error.code} ${error.message}`])
@@ -159,34 +165,34 @@ export const addGptActionRoutes = (router: express.Router, options: GptRouteOpti
         !requiredString(elementId) ||
         !requiredString(name)
       ) {
-        throw new APIError({
+        throw chatError({
           status: 400,
           title: "historyId, messageId, blockId, elementId, and name are required",
         });
       }
 
       if (!mongoose.Types.ObjectId.isValid(historyId)) {
-        throw new APIError({status: 400, title: "historyId is not valid"});
+        throw chatError({status: 400, title: "historyId is not valid"});
       }
       const userId = requestUserId(req);
       const history = await GptHistory.findOneOrNone({_id: historyId, deleted: false});
       if (!history) {
-        throw new APIError({status: 404, title: "History not found"});
+        throw chatError({status: 404, title: "History not found"});
       }
       if (history.userId.toString() !== userId?.toString()) {
-        throw new APIError({status: 403, title: "Not authorized to access this history"});
+        throw chatError({status: 403, title: "Not authorized to access this history"});
       }
 
       const action = uiBlocks.hostActions?.[name];
       if (!action?.handler) {
-        throw new APIError({status: 404, title: "Unknown action"});
+        throw chatError({status: 404, title: "Unknown action"});
       }
 
       let parsedPayload: unknown = payload ?? {};
       if (action.payload) {
         const parsed = action.payload.safeParse(parsedPayload);
         if (!parsed.success) {
-          throw new APIError({
+          throw chatError({
             meta: {fields: payloadFields(parsed.error.issues)},
             status: 400,
             title: "Invalid payload",
@@ -256,7 +262,7 @@ export const addGptActionRoutes = (router: express.Router, options: GptRouteOpti
           responseTime: DateTime.now().toMillis() - started.toMillis(),
           userId,
         });
-        throw new APIError({status: 500, title: "Action returned an unknown replace value"});
+        throw chatError({status: 500, title: "Action returned an unknown replace value"});
       }
       if (result?.blocks !== undefined) {
         try {

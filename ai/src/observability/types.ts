@@ -1,5 +1,5 @@
-import {type AnyTerrenoAccess, APIError} from "@terreno/api";
-import {aiLog} from "../service/safeLog";
+import type {AnyTerrenoAccess} from "@terreno/api";
+import {aiLog, chatError, type FixedText} from "../service/safeLog";
 
 export type ObservabilityCapability =
   | "datasets"
@@ -234,9 +234,9 @@ export const resolveObservabilityControl = (
 export const validateObservabilityConfig = (
   options: ObservabilityAppOptions
 ): ObservabilityControlConfig => {
-  const fail = (message: string): never => {
+  const fail = <T extends string>(message: FixedText<T>): never => {
     aiLog.error(message);
-    throw new APIError({status: 500, title: message});
+    throw chatError({status: 500, title: message});
   };
 
   if (options.control?.reviewQueue && options.control.reviewQueue !== "local") {
@@ -270,7 +270,7 @@ export const validateObservabilityConfig = (
       );
     });
     if (!plugin) {
-      return fail(`Observability ${key} primary "${primaryId}" has no plugin`);
+      return fail(`Observability ${key} primary has no plugin`);
     }
   }
 

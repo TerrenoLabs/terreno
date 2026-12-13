@@ -1,4 +1,3 @@
-import {APIError} from "@terreno/api";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
 
@@ -6,7 +5,7 @@ import {historyToolRefsOf, unansweredCalls} from "../harness/toolModelOutput";
 import {GptHistory} from "../models/gptHistory";
 import type {GptHistoryPrompt} from "../types";
 import {onLegacyEngine} from "./legacyEngine";
-import {aiLog, clientIdToken, logToken} from "./safeLog";
+import {aiLog, chatError, clientIdToken, logToken} from "./safeLog";
 
 /** The reason stored on the tool result of a call a stopped turn left unanswered. */
 export const INTERRUPTED_TOOL_RESULT = {cancelled: true, reason: "interrupted"} as const;
@@ -155,7 +154,7 @@ export const interruptRunningTurn = async ({
     return;
   }
   if (history.userId.toString() !== userId?.toString()) {
-    throw new APIError({status: 403, title: "Not authorized to access this history"});
+    throw chatError({status: 403, title: "Not authorized to access this history"});
   }
   // The durable engine owns a migrated chat; its migration already stopped any legacy reply.
   if (history.conversationId) {

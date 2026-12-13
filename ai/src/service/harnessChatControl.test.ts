@@ -1722,6 +1722,28 @@ describe("/gpt/prompt interrupt, queueing and abort on the harness engine", () =
       expect(next.frames.at(-1)).toMatchObject({done: true, historyId});
     });
 
+    it("never stores the request's free-form reason in the aborted task or its span (R23 codex R2)", async () => {
+      const {agent, arrived, release} = await setup();
+      const {first, historyId} = await startTurnA(agent, arrived);
+
+      const aborted = await agent
+        .post(`/gpt/histories/${historyId}/abort`)
+        .send({reason: "patient Jane Doe asked to stop", scope: "foreground"});
+      release.resolve();
+      await first;
+
+      expect(aborted.status).toBe(200);
+      const turns = await registerHarnessTask().find({status: "aborted"}).lean();
+      expect(turns.length).toBeGreaterThan(0);
+      expect(JSON.stringify(turns)).not.toContain("Jane Doe");
+      // Nor in the abort's span, which an unflagged trace keeps with its output.
+      const spans = await registerObsSpan()
+        .find({traceId: {$in: turns.map((turn) => turn.traceId)}})
+        .lean();
+      expect(spans.some((span) => span.name === "abort")).toBe(true);
+      expect(JSON.stringify(spans)).not.toContain("Jane Doe");
+    });
+
     it("refuses a history whose stored link points at another chat's conversation", async () => {
       const {agent, arrived, release} = await setup();
       const {first, historyId} = await startTurnA(agent, arrived);

@@ -50,7 +50,7 @@ describe("LocalDatasetStore", () => {
       await store.createItem(dataset.id, {input: {text: 123}});
       assert.fail("expected schema failure");
     } catch (error) {
-      assert.match(String(error), /\/text/);
+      assert.match(JSON.stringify((error as {meta?: unknown}).meta), /\/text/);
     }
   });
 
@@ -210,7 +210,7 @@ describe("LocalDatasetStore", () => {
       throwOnDatasetImportErrors(failed);
       assert.fail("expected import validation throw");
     } catch (error) {
-      assert.match(String(error), /Import failed on row/);
+      assert.match(String(error), /Import failed/);
     }
 
     const trace = await registerObsTrace().create({

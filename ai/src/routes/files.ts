@@ -1,4 +1,4 @@
-import {APIError, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
+import {authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
 import type express from "express";
 import type mongoose from "mongoose";
 import multer from "multer";
@@ -6,7 +6,7 @@ import multer from "multer";
 import {FileAttachment} from "../models/fileAttachment";
 import type {FileStorageService} from "../service/fileStorage";
 import {assertFileUploadsEnabled} from "../service/fileUploadsGate";
-import {safeHandler, uploadToStorage} from "../service/safeLog";
+import {chatError, safeHandler, uploadToStorage} from "../service/safeLog";
 import type {FileRouteOptions} from "../types";
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -41,7 +41,7 @@ export type FileStorageServiceSource = FileStorageService | (() => FileStorageSe
 const resolveFileStorageService = (source: FileStorageServiceSource): FileStorageService => {
   const service = typeof source === "function" ? source() : source;
   if (!service) {
-    throw new APIError({status: 503, title: "File storage is not configured"});
+    throw chatError({status: 503, title: "File storage is not configured"});
   }
   return service;
 };
@@ -126,7 +126,7 @@ export const addFileRoutes = (
       const userId = requestUserId(req);
 
       if (!file) {
-        throw new APIError({status: 400, title: "No file provided"});
+        throw chatError({status: 400, title: "No file provided"});
       }
 
       const result = await uploadToStorage({
@@ -175,7 +175,7 @@ export const addFileRoutes = (
         userId: requestUserId(req),
       });
       if (!attachment) {
-        throw new APIError({status: 404, title: "File not found"});
+        throw chatError({status: 404, title: "File not found"});
       }
 
       const url = await storage.getSignedUrl(gcsKey);
@@ -211,11 +211,11 @@ export const addFileRoutes = (
 
       const attachment = await FileAttachment.findOneOrNone({deleted: false, gcsKey});
       if (!attachment) {
-        throw new APIError({status: 404, title: "File not found"});
+        throw chatError({status: 404, title: "File not found"});
       }
 
       if (attachment.userId.toString() !== userId.toString()) {
-        throw new APIError({status: 403, title: "Not authorized to delete this file"});
+        throw chatError({status: 403, title: "Not authorized to delete this file"});
       }
 
       await storage.delete(gcsKey);

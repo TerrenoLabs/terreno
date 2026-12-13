@@ -560,7 +560,7 @@ describe("POST /ai/observability/traces/:id/feedback", () => {
     const res = await agent.post(feedbackPath(traceId)).send({signal: "liked"});
     expectAPIError(res, {status: 400});
     for (const signal of ["accepted", "dismissed", "copied", "edited", "regenerated"]) {
-      expect(res.body.title).toContain(signal);
+      expect(res.body.meta.fields.signal).toContain(signal);
     }
     expect(await liveScores(traceId)).toHaveLength(0);
   });

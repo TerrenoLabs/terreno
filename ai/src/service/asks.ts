@@ -1,4 +1,4 @@
-import {APIError, type z} from "@terreno/api";
+import type {z} from "@terreno/api";
 import {
   ASK_CANCEL_REASONS,
   ASK_KINDS,
@@ -41,7 +41,7 @@ import {
   TERRENO_ASKS_SYSTEM_PROMPT,
   UNANSWERED_TOOL_CALL_RESULT,
 } from "./prompts";
-import {aiLog, logFailureRef, logToken} from "./safeLog";
+import {aiLog, chatError, logFailureRef, logToken} from "./safeLog";
 
 /** Prefix of every ask tool name; host tools may not use it. */
 export const ASK_TOOL_PREFIX = "ask_";
@@ -77,7 +77,7 @@ export const resolveAskKinds = (asks: boolean | AsksOptions | undefined): AskKin
   const kinds = asks === true ? ASK_KINDS : (asks.kinds ?? ASK_KINDS);
   const unknownKinds = kinds.filter((kind) => !ASK_KINDS.includes(kind));
   if (unknownKinds.length > 0) {
-    throw new APIError({
+    throw chatError({
       detail: `Unknown ask kinds: ${unknownKinds.join(", ")}. Known kinds: ${ASK_KINDS.join(", ")}.`,
       status: 500,
       title: "The asks option lists unknown ask kinds",
@@ -130,7 +130,7 @@ const reservedToolNames = (tools: Record<string, Tool>): string[] =>
 export const assertNoReservedToolNames = (tools: Record<string, Tool> | undefined): void => {
   const reserved = reservedToolNames(tools ?? {});
   if (reserved.length > 0) {
-    throw new APIError({
+    throw chatError({
       detail: `Tool names starting with "${ASK_TOOL_PREFIX}" are reserved for asks: ${reserved.join(", ")}.`,
       status: 500,
       title: "Host tool names use the prefix reserved for asks",

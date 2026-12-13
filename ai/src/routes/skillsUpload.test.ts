@@ -313,7 +313,7 @@ describe("POST /gpt/skills/upload", () => {
         contentType: "application/zip",
         filename: "s.zip",
       });
-    expectAPIError(res, {status: 400, title: "Unsupported file type: x.exe"});
+    expectAPIError(res, {status: 400, title: "Unsupported file type"});
     expect(upload).not.toHaveBeenCalled();
   });
 

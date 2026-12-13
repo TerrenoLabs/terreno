@@ -1,4 +1,3 @@
-import {APIError} from "@terreno/api";
 import {jsonSchema, type Tool, tool} from "ai";
 import type mongoose from "mongoose";
 
@@ -10,6 +9,7 @@ import {
   LOAD_SKILL_TOOL_DESCRIPTION,
   SKILLS_CATALOG_SYSTEM_PROMPT,
 } from "./prompts";
+import {chatError} from "./safeLog";
 
 const SKILL_CATALOG_LIMIT = 50;
 const MAX_SKILL_COMMANDS = 3;
@@ -121,7 +121,7 @@ const resolveSkillCommands = async ({
   for (const name of [...new Set(parseSkillCommands(prompt))]) {
     const skill = await findVisibleSkill({name, userId});
     if (!skill) {
-      throw new APIError({status: 400, title: `Unknown skill: ${name}`});
+      throw chatError({fields: {skill: name}, status: 400, title: "Unknown skill"});
     }
     resolved.push(toLoadedSkill(skill));
   }

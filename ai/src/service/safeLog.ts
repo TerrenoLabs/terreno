@@ -1,6 +1,6 @@
 import {createHmac, randomBytes, randomUUID} from "node:crypto";
 
-import {APIError, asyncHandler, isAPIError, logger} from "@terreno/api";
+import {APIError, type APIErrorOptions, asyncHandler, isAPIError, logger} from "@terreno/api";
 import type express from "express";
 
 /** Keys `fileLogRef` per process, so a logged reference cannot be matched to a guessed key. */
@@ -351,48 +351,180 @@ export const signedUrlOrStored = async ({
   }
 };
 
-/** The fixed error a `/gpt/prompt` request sends for a failure that is not an `APIError`. */
-export const PROMPT_FAILED_ERROR = "prompt-failed";
+/**
+ * A string literal type. A `string` (text built at run time: a template that interpolates a
+ * client's id, a filename, a host's or a provider's text) is refused at compile time (D84, D85).
+ */
+export type FixedText<T extends string> = IsFixedText<T> extends true ? T : never;
 
 /**
- * A fixed code: lowercase words joined by `-` or `_` (`prompt-failed`), or uppercase words joined
- * by `_` (`UNKNOWN_BUTTON`). Only a detail or
- * a code of this shape reaches the framework, since anything else can be text a host, a client
- * or a provider chose.
+ * Whether `T` is a finite set of literals. `string` and a template type with a `string` hole
+ * (`Skill ${string} exists`) are open: a record keyed by one is an index signature, which `{}`
+ * satisfies; a record keyed by finite literals has required keys, which `{}` lacks.
  */
-const FIXED_CODE_PATTERN = /^(?:[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*)$/;
+type IsFixedText<T extends string> = [T] extends [never]
+  ? false
+  : Record<never, never> extends Record<T, 1>
+    ? false
+    : true;
 
-/** `text` when it is a fixed code, else undefined. */
-const fixedCodeOf = (text: unknown): string | undefined =>
-  typeof text === "string" && FIXED_CODE_PATTERN.test(text) ? text : undefined;
-
-/** The details `publicDetail` marked: fixed sentences this package wrote. */
+/** The details `publicDetail` marked: fixed sentences and codes this package wrote. */
 const PUBLIC_DETAILS = new Set<string>();
 
 /**
  * `detail` marked as fixed text this package wrote, which `publicChatFailure` passes to the
  * framework's log, error tracking and the client. Only a string whose type is a literal
- * type-checks: a template that interpolates a string (a client's id, a filename, a host's text)
- * is a `string` and is refused at compile time (D84). Any other detail reaches the framework only
- * when it is a fixed code.
+ * type-checks (D84). No other detail reaches the framework, whatever its shape (D85).
  */
-export const publicDetail = <D extends string>(detail: string extends D ? never : D): D => {
+export const publicDetail = <D extends string>(detail: FixedText<D>): D => {
   PUBLIC_DETAILS.add(detail);
   return detail;
 };
 
-/** `text` when it is a fixed code or a detail `publicDetail` marked, else undefined. */
-const publicDetailOf = (text: unknown): string | undefined =>
-  typeof text === "string" && PUBLIC_DETAILS.has(text) ? text : fixedCodeOf(text);
+/** Titles and codes of error kinds this package or the framework fixed (`publicErrorKinds`). */
+const PUBLIC_TITLES = new Set<string>();
+const PUBLIC_CODES = new Set<string>();
+
+/** An error kind whose title and code are literal types. */
+type FixedKinds<M> = {
+  [K in keyof M]: M[K] extends {code: infer C extends string; title: infer T extends string}
+    ? IsFixedText<C | T> extends true
+      ? M[K]
+      : never
+    : M[K] extends {title: infer T extends string}
+      ? IsFixedText<T> extends true
+        ? M[K]
+        : never
+      : never;
+};
+
+/**
+ * Marks a map of error kinds (`{code, title}` written as literals) as fixed text, so an error of
+ * one of these kinds keeps its title and code at `publicChatFailure` even when it was not built by
+ * `chatError` (a harness error class, a framework error). Returns `kinds`.
+ */
+export const publicErrorKinds = <const M extends Record<string, {code?: string; title: string}>>(
+  kinds: M & FixedKinds<M>
+): M => {
+  for (const kind of Object.values(kinds as Record<string, {code?: string; title: string}>)) {
+    PUBLIC_TITLES.add(kind.title);
+    if (kind.code) {
+      PUBLIC_CODES.add(kind.code);
+    }
+  }
+  return kinds;
+};
+
+/**
+ * `@terreno/api`'s own fixed error kinds the history routes raise before a chat step runs (the
+ * loader's 404, a write's validation failure). Their details quote the request and never pass.
+ */
+publicErrorKinds({
+  deleteConflict: {code: "delete-conflict", title: "Delete conflict"},
+  documentNotFound: {code: "document-not-found", title: "Document not found"},
+  validationFailed: {title: "Validation failed"},
+});
+
+/** `@terreno/api`'s fixed details for an action's rejected body or query, which quote nothing. */
+publicDetail("The request body did not match the action's schema");
+publicDetail("The query parameters did not match the action's schema");
+
+/** The errors `chatError` built: their title and code are literals this package wrote. */
+const AUTHORED_ERRORS = new WeakSet<APIError>();
+
+/** `APIError`'s options with a literal title and code. */
+export type ChatErrorOptions<T extends string, C extends string> = Omit<
+  APIErrorOptions,
+  "code" | "title"
+> & {
+  code?: FixedText<C>;
+  title: FixedText<T>;
+};
+
+/**
+ * Builds an `APIError` in `@terreno/ai` (lint bans `new APIError` anywhere else in the package):
+ * its title and code are literal types, so `publicChatFailure` knows by provenance, not by shape,
+ * that they are this package's fixed text and passes them on. Its detail still passes only when
+ * `publicDetail` marked it (D85).
+ */
+export const chatError = <T extends string, C extends string = never>(
+  options: ChatErrorOptions<T, C>
+): APIError => {
+  const error = new APIError(options as APIErrorOptions);
+  AUTHORED_ERRORS.add(error);
+  return error;
+};
+
+/**
+ * An `APIError` this module builds from its own callers' fixed text (a route's fallback title, an
+ * upload's), marked as `chatError` marks one, so passing it on again keeps it as it is.
+ */
+const authoredError = (options: APIErrorOptions): APIError => {
+  const error = new APIError(options);
+  AUTHORED_ERRORS.add(error);
+  return error;
+};
+
+/** The fixed error a `/gpt/prompt` request sends for a failure that is not an `APIError`. */
+export const PROMPT_FAILED_ERROR = publicDetail("prompt-failed");
+
+/** The fixed title an error whose own title is not fixed text answers with, by status. */
+const STATUS_TITLES: Readonly<Record<number, string>> = {
+  400: "Bad request",
+  401: "Unauthorized",
+  403: "Forbidden",
+  404: "Not found",
+  405: "Method not allowed",
+  409: "Conflict",
+  410: "Gone",
+  413: "Payload too large",
+  415: "Unsupported media type",
+  422: "Unprocessable entity",
+  429: "Too many requests",
+  502: "Bad gateway",
+  503: "Service unavailable",
+  504: "Gateway timeout",
+};
+
+/** `status`'s fixed title, or `fallback` for a status with none. */
+const statusTitleOf = (status: number, fallback: string): string =>
+  STATUS_TITLES[status] ?? (status < 500 ? "The request was refused" : fallback);
+
+/**
+ * The text of `error` that may leave this package, by provenance, never by its shape (D85): its
+ * title and code when this package built it (`chatError`) or they are a fixed kind's
+ * (`publicErrorKinds`), else the status's fixed title (`fallbackTitle` for a 5xx with none) and no
+ * code; its detail only when `publicDetail` marked it. A host's or the framework's text in any
+ * of them can quote the request.
+ */
+export const publicTextOf = (
+  error: APIError,
+  fallbackTitle = "The request failed",
+  isFrameworkRaised = false
+): {code?: string; detail?: string; title: string} => {
+  const isAuthored = isFrameworkRaised || AUTHORED_ERRORS.has(error);
+  const code =
+    error.code !== undefined && (isAuthored || PUBLIC_CODES.has(error.code))
+      ? error.code
+      : undefined;
+  const detail =
+    typeof error.detail === "string" && PUBLIC_DETAILS.has(error.detail) ? error.detail : undefined;
+  const title =
+    isAuthored || PUBLIC_TITLES.has(error.title)
+      ? error.title
+      : statusTitleOf(error.status, fallbackTitle);
+  return {code, detail, title};
+};
 
 /**
  * The error a chat-owned step (a route, an action, a history hook, the headless turn) hands to
  * `@terreno/api`, whose error middleware and sync executor log an error's title and detail and
- * its cause's stack and send the error, its meta included, to error tracking. Whoever built an
- * `APIError` (this package, a host callback), only its status, its title, its `meta.fields`, and
- * its code when it is a fixed code (`prompt-failed`) and its detail when it is one or a sentence
- * `publicDetail` marked pass: never a cause, never a detail with other text, never any other meta. An `APIError` that already has only those passes
- * as is; any other is rebuilt and logged here by an opaque ref, which it carries. An error with
+ * its cause's stack and send the error, its meta included, to error tracking. What passes is
+ * decided by provenance, never by the text's shape (D85): a title and a code only when this
+ * package built the error (`chatError`) or they are a fixed kind's (`publicErrorKinds`), else the
+ * status's fixed title and no code; a detail only when `publicDetail` marked it; `meta.fields`
+ * always; never a cause or any other meta. An `APIError` that already has only those passes as
+ * is; any other is rebuilt and logged here by an opaque ref, which it carries. An error with
  * `meta.fields` always leaves with `disableExternalErrorTracking`, since field messages can quote
  * the client's own values: the client still receives them, error tracking never does. Any other
  * failure (a provider's or Mongo's, which can quote the chat) becomes a fixed 500.
@@ -401,10 +533,17 @@ export const publicChatFailure = <C extends object = Record<never, never>>({
   context,
   detail = PROMPT_FAILED_ERROR,
   error,
+  isFrameworkRaised = false,
   message,
   title = "The chat request failed",
 }: {
   context?: C & SafeLogContext<C>;
+  /**
+   * The error was raised by `@terreno/api`'s own router (its loader, permission check, action
+   * validation or write executor), never by a host callback, whose failures this package rebuilds
+   * before they get there: its title and code are the framework's fixed text, and pass.
+   */
+  isFrameworkRaised?: boolean;
   /** The fixed code a failure that is not an `APIError` answers with. */
   detail?: string;
   error: unknown;
@@ -414,10 +553,13 @@ export const publicChatFailure = <C extends object = Record<never, never>>({
 }): APIError => {
   if (!isAPIError(error)) {
     const errorRef = logFailureRef({context, error, message});
-    return new APIError({detail, meta: {errorRef}, status: 500, title});
+    return authoredError({detail, meta: {errorRef}, status: 500, title});
   }
-  const code = fixedCodeOf(error.code);
-  const fixedDetail = publicDetailOf(error.detail);
+  const {
+    code,
+    detail: fixedDetail,
+    title: fixedTitle,
+  } = publicTextOf(error, title, isFrameworkRaised);
   const fields = error.meta?.fields;
   const priorRef = typeof error.meta?.errorRef === "string" ? error.meta.errorRef : undefined;
   const metaKeys = Object.keys(error.meta ?? {}).filter(
@@ -426,6 +568,7 @@ export const publicChatFailure = <C extends object = Record<never, never>>({
   const isPublic =
     error.cause === undefined &&
     code === error.code &&
+    fixedTitle === error.title &&
     fixedDetail === error.detail &&
     metaKeys.length === 0;
   // Field messages can quote what the client sent (a filename, an answer, a button id), so an
@@ -434,14 +577,16 @@ export const publicChatFailure = <C extends object = Record<never, never>>({
   if (isPublic && isUntracked) {
     return error;
   }
+  // A rebuilt error keeps only fixed text, so it counts as built here.
+  const rebuilt = authoredError;
   if (isPublic) {
-    return new APIError({
+    return rebuilt({
       ...(code ? {code} : {}),
       ...(fixedDetail ? {detail: fixedDetail} : {}),
       disableExternalErrorTracking: true,
       meta: error.meta,
       status: error.status,
-      title: error.title,
+      title: fixedTitle,
     });
   }
   const errorRef =
@@ -452,7 +597,7 @@ export const publicChatFailure = <C extends object = Record<never, never>>({
       level: error.status < 500 ? "warn" : "error",
       message,
     });
-  return new APIError({
+  return rebuilt({
     ...(code ? {code} : {}),
     ...(fixedDetail ? {detail: fixedDetail} : {}),
     ...(error.disableExternalErrorTracking || fields !== undefined
@@ -460,12 +605,12 @@ export const publicChatFailure = <C extends object = Record<never, never>>({
       : {}),
     meta: {...(fields === undefined ? {} : {fields}), errorRef},
     status: error.status,
-    title: error.title,
+    title: fixedTitle,
   });
 };
 
 /** The fixed code a route failure that is not an `APIError` answers with. */
-const REQUEST_FAILED_ERROR = "request-failed";
+const REQUEST_FAILED_ERROR = publicDetail("request-failed");
 
 /**
  * `asyncHandler` for every route in `@terreno/ai` (lint bans `@terreno/api`'s own here): whatever
@@ -518,10 +663,10 @@ export const withPublicFailures =
   };
 
 /** The fixed error a resumed stream sends for a failure it cannot describe safely. */
-export const RESUME_FAILED_ERROR = "resume-failed";
+export const RESUME_FAILED_ERROR = publicDetail("resume-failed");
 
 /** The fixed detail a failed upload to file storage answers with. */
-const UPLOAD_FAILED_ERROR = "upload-failed";
+const UPLOAD_FAILED_ERROR = publicDetail("upload-failed");
 
 /**
  * Runs one upload to file storage: every upload (a prompt's attachment, an ask's files answer, a
@@ -545,7 +690,7 @@ export const uploadToStorage = async <T, C extends object = Record<never, never>
     return await upload();
   } catch (error: unknown) {
     const errorRef = logFailureRef({context, error, message: "File upload failed"});
-    throw new APIError({
+    throw authoredError({
       detail: UPLOAD_FAILED_ERROR,
       meta: {errorRef},
       status,

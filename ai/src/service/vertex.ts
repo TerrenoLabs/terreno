@@ -1,6 +1,5 @@
-import {APIError} from "@terreno/api";
 import type {ImageModel, LanguageModel} from "ai";
-import {aiLog, logFailureRef} from "./safeLog";
+import {aiLog, chatError, logFailureRef} from "./safeLog";
 
 /**
  * Helper for Google's Vertex AI provider, now part of the "Gemini Enterprise Agent Platform"
@@ -217,7 +216,7 @@ export const createVertexProvider = (
     if (canonical && isVertexModelAllowed(canonical, allowedModels)) {
       return canonical;
     }
-    throw new APIError({
+    throw chatError({
       detail: canonical
         ? `Model "${modelId}" is not in the configured Vertex model allow-list (${(
             allowedModels ?? []
@@ -356,7 +355,7 @@ export const assertVertexModelsEnabled = async (
 ): Promise<VertexModelAvailability> => {
   const result = await verifyVertexModelsEnabled(options);
   if (result.checked && result.unavailable.length > 0) {
-    throw new APIError({
+    throw chatError({
       detail: `The following models are not enabled/available on the Gemini Enterprise Agent Platform (Vertex AI) for this project: ${result.unavailable.join(
         ", "
       )}.`,

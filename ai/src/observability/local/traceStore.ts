@@ -1,7 +1,6 @@
-import {APIError} from "@terreno/api";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
-import {logFailureRef} from "../../service/safeLog";
+import {chatError, logFailureRef} from "../../service/safeLog";
 import {createSpans, createTrace} from "../spanContent";
 
 import type {ScoreRecord, ScoreSink, TraceRecord, TraceSink} from "../types";
@@ -153,7 +152,7 @@ const parseDate = (value?: string): Date | undefined => {
   }
   const parsed = DateTime.fromISO(value, {zone: "utc"});
   if (!parsed.isValid) {
-    throw new APIError({status: 400, title: `Invalid datetime "${value}"`});
+    throw chatError({status: 400, title: "Invalid datetime"});
   }
   return parsed.toJSDate();
 };
@@ -194,7 +193,11 @@ const numberBound = (value: unknown, label: string): number | undefined => {
     return undefined;
   }
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
-    throw new APIError({status: 400, title: `${label} must be a non-negative number`});
+    throw chatError({
+      fields: {[label]: "must be a non-negative number"},
+      status: 400,
+      title: "Invalid number",
+    });
   }
   return value;
 };
@@ -261,7 +264,7 @@ export const parseTraceListSort = (value?: string): TraceListSort => {
   const descending = raw.startsWith("-");
   const key = descending ? raw.slice(1) : raw;
   if (!isTraceListSortKey(key)) {
-    throw new APIError({
+    throw chatError({
       detail: `Use one of ${TRACE_LIST_SORT_KEYS.join(", ")}, optionally prefixed with "-".`,
       status: 400,
       title: "Unknown trace sort key",
@@ -276,7 +279,7 @@ const optionalString = (value: unknown, label: string): string | undefined => {
     return undefined;
   }
   if (typeof value !== "string") {
-    throw new APIError({status: 400, title: `${label} must be a string`});
+    throw chatError({fields: {[label]: "must be a string"}, status: 400, title: "Invalid string"});
   }
   return value;
 };
@@ -286,7 +289,7 @@ const promptNames = (prompt?: string | string[]): string[] => {
   const names: string[] = [];
   for (const entry of values) {
     if (typeof entry !== "string") {
-      throw new APIError({status: 400, title: "prompt must be a string or a list of strings"});
+      throw chatError({status: 400, title: "prompt must be a string or a list of strings"});
     }
     const trimmed = entry.trim();
     if (trimmed !== "") {
@@ -508,7 +511,7 @@ export class LocalTraceStore {
   async exportScore(score: ScoreRecord): Promise<void> {
     const traceId = objectIdOrUndefined(score.traceId);
     if (!traceId) {
-      throw new APIError({status: 400, title: "score.traceId must be a trace id"});
+      throw chatError({status: 400, title: "score.traceId must be a trace id"});
     }
     const spanId = objectIdOrUndefined(score.spanId);
     const evaluatorId = objectIdOrUndefined(score.evaluatorId);
@@ -616,13 +619,13 @@ export class LocalTraceStore {
       query.promptVersion !== undefined &&
       (typeof query.promptVersion !== "number" || !Number.isInteger(query.promptVersion))
     ) {
-      throw new APIError({status: 400, title: "promptVersion must be an integer"});
+      throw chatError({status: 400, title: "promptVersion must be an integer"});
     }
     if (query.promptVersion !== undefined && prompts.length === 0) {
-      throw new APIError({status: 400, title: "prompt is required when promptVersion is set"});
+      throw chatError({status: 400, title: "prompt is required when promptVersion is set"});
     }
     if (query.promptVersion !== undefined && prompts.length > 1) {
-      throw new APIError({status: 400, title: "promptVersion needs exactly one prompt"});
+      throw chatError({status: 400, title: "promptVersion needs exactly one prompt"});
     }
     if (prompts.length === 1 && query.promptVersion !== undefined) {
       filter.prompts = {
@@ -642,7 +645,7 @@ export class LocalTraceStore {
     const userId = objectIdOrUndefined(query.userId);
     if (query.userId) {
       if (!userId) {
-        throw new APIError({status: 400, title: "userId must be an object id"});
+        throw chatError({status: 400, title: "userId must be an object id"});
       }
       filter.userId = userId;
     }
@@ -720,11 +723,11 @@ export class LocalTraceStore {
   async getDetail(id: string): Promise<TraceDetail> {
     const objectId = objectIdOrUndefined(id);
     if (!objectId) {
-      throw new APIError({status: 404, title: `Unknown trace "${id}"`});
+      throw chatError({status: 404, title: "Unknown trace"});
     }
     const trace = await registerObsTrace().findOneOrNone({_id: objectId});
     if (!trace) {
-      throw new APIError({status: 404, title: `Unknown trace "${id}"`});
+      throw chatError({status: 404, title: "Unknown trace"});
     }
     const spans = await registerObsSpan().find({traceId: trace._id}).sort({startOffsetMs: 1});
     const scores = await registerObsScore().find({traceId: trace._id}).sort({created: 1});

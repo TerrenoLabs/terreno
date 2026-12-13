@@ -34,7 +34,7 @@ import {
 import {startNextQueuedTurn} from "./conversation";
 import {taskDefinitionKey} from "./defineTask";
 import type {HarnessDocRegistry} from "./documents";
-import {errorMessage, harnessError} from "./errors";
+import {harnessError} from "./errors";
 import type {ExecutionEnv} from "./executionEnv";
 import {markUnansweredToolCallsAborted} from "./turnAbort";
 
@@ -205,11 +205,12 @@ const runAbortHandler = async ({
     await definition.abort(toTaskView(task), {reason, taskId: String(task._id), userId});
     return {status: "ok"};
   } catch (error: unknown) {
-    logFailureRef({
+    // The handler's text can quote a chat; the span carries only the opaque ref the log shares.
+    const errorRef = logFailureRef({
       error,
       message: `Harness abort handler for task ${task._id} (${definition.key}) failed; aborting anyway`,
     });
-    return {error: errorMessage(error), status: "error"};
+    return {error: `abort-handler-failed (ref ${errorRef})`, status: "error"};
   }
 };
 

@@ -1,11 +1,11 @@
-import {APIError, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
+import {authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
 import {DATASET_GRAINS} from "@terreno/blocks";
 import type express from "express";
 import mongoose from "mongoose";
 
 import {AIDataset} from "../models/aiDataset";
 import {type DatasetGrain, readDatasetRows} from "../service/aiDatasets";
-import {safeHandler} from "../service/safeLog";
+import {chatError, safeHandler} from "../service/safeLog";
 
 const DEFAULT_LIMIT = 500;
 const MAX_LIMIT = 1000;
@@ -18,18 +18,26 @@ const queryValue = (value: unknown): string | undefined => {
     return undefined;
   }
   if (typeof value !== "string") {
-    throw new APIError({status: 400, title: "Query parameters must be single values"});
+    throw chatError({status: 400, title: "Query parameters must be single values"});
   }
   return value;
 };
 
 const parsePositiveInt = (value: string, name: string, max: number): number => {
   if (!/^[1-9]\d*$/.test(value)) {
-    throw new APIError({status: 400, title: `${name} must be a positive integer`});
+    throw chatError({
+      fields: {[name]: "must be a positive integer"},
+      status: 400,
+      title: "Invalid integer",
+    });
   }
   const parsed = Number(value);
   if (parsed > max) {
-    throw new APIError({status: 400, title: `${name} must be at most ${max}`});
+    throw chatError({
+      fields: {[name]: `must be at most ${max}`},
+      status: 400,
+      title: "Integer out of range",
+    });
   }
   return parsed;
 };
@@ -39,7 +47,7 @@ const parseGrain = (value: string | undefined): DatasetGrain | undefined => {
     return undefined;
   }
   if (!(DATASET_GRAINS as readonly string[]).includes(value)) {
-    throw new APIError({status: 400, title: "grain must be hour, day, week, or month"});
+    throw chatError({status: 400, title: "grain must be hour, day, week, or month"});
   }
   return value as DatasetGrain;
 };
@@ -72,7 +80,7 @@ export const addGptDatasetRoutes = (
     safeHandler(async (req: express.Request, res: express.Response) => {
       const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
       if (!id || !mongoose.Types.ObjectId.isValid(id)) {
-        throw new APIError({status: 400, title: "Dataset id is not valid"});
+        throw chatError({status: 400, title: "Dataset id is not valid"});
       }
       const userId = requestUserId(req);
       // Another user's dataset is "not found", so ids cannot be probed.
@@ -82,7 +90,7 @@ export const addGptDatasetRoutes = (
         userId,
       });
       if (!dataset) {
-        throw new APIError({status: 404, title: "Dataset not found"});
+        throw chatError({status: 404, title: "Dataset not found"});
       }
       const grain = parseGrain(queryValue(req.query.grain));
       const limitText = queryValue(req.query.limit);

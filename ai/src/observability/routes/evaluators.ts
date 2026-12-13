@@ -1,6 +1,6 @@
-import {APIError, createOpenApiBuilder} from "@terreno/api";
+import {createOpenApiBuilder} from "@terreno/api";
 import type express from "express";
-import {safeHandler} from "../../service/safeLog";
+import {chatError, safeHandler} from "../../service/safeLog";
 import {EVALUATOR_TEMPLATES} from "../evaluatorTemplates";
 import type {EvaluatorWriteInput, LocalEvaluatorStore} from "../local/evaluatorStore";
 import {
@@ -139,7 +139,7 @@ export const addObservabilityEvaluatorRoutes = (
       ) as EvaluatorWriteInput;
       // TODO: enable generation span and dataset item targets.
       if (input.target !== "full trace") {
-        throw new APIError({
+        throw chatError({
           status: 400,
           title: "Only full trace evaluators are supported",
         });

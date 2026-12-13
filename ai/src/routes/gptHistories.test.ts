@@ -1,5 +1,6 @@
 import {afterEach, beforeAll, describe, expect, it, mock, spyOn} from "bun:test";
 import {
+  APIError,
   configureOpenApiValidator,
   logger,
   type ModelRouterOptions,
@@ -652,6 +653,8 @@ describe("/gpt/histories headless turns", () => {
       expect(res.body).toEqual({
         code: "action-body-validation-failed",
         detail: "The request body did not match the action's schema",
+        // Field messages can quote what the client sent, so error tracking never sees them.
+        disableExternalErrorTracking: true,
         meta: {fields},
         requestId: expect.any(String),
         status: 400,
@@ -817,10 +820,17 @@ describe("/gpt/histories headless turns", () => {
   });
 
   describe("route options", () => {
-    const historyApp = (validation?: ModelRouterOptions<GptHistoryDocument>["validation"]) =>
+    const historyApp = (
+      validation?: ModelRouterOptions<GptHistoryDocument>["validation"],
+      hostOptions: Partial<ModelRouterOptions<GptHistoryDocument>> = {}
+    ) =>
       new TerrenoApp({
         configureApp: (router, options) => {
-          addGptHistoryRoutes(router, {...historyRouterOptions(options), validation});
+          addGptHistoryRoutes(router, {
+            ...historyRouterOptions(options),
+            ...hostOptions,
+            validation,
+          });
         },
         skipListen: true,
         userModel: terrenoUserModel,
@@ -853,6 +863,49 @@ describe("/gpt/histories headless turns", () => {
       } finally {
         exists.mockRestore();
         errored.mockRestore();
+        warned.mockRestore();
+      }
+    });
+
+    it("keeps a malformed id and a rejected write's values out of the framework's log (R23 codex R1)", async () => {
+      const phi = "jane-doe_dob-1990-01-02_mdd";
+      // A host's own transformError runs first and cannot hand the framework the raw error.
+      for (const hostOptions of [{}, {transformError: (error: Error): Error => error}]) {
+        const agent = await authAsUser(historyApp(undefined, hostOptions), "notAdmin");
+        const errored = spyOn(logger, "error");
+        const warned = spyOn(logger, "warn");
+        try {
+          const malformed = await agent.get(`/gpt/histories/${phi}`);
+          expect(malformed.status).toBe(404);
+          expect(malformed.body.title).toBe("Document not found");
+          expect(JSON.stringify(malformed.body)).not.toContain(phi);
+
+          const invalid = await agent
+            .post("/gpt/histories")
+            .send({prompts: [{text: "hi", type: phi}]});
+          expect(invalid.status).toBe(400);
+          expect(invalid.body.title).toBe("Validation failed");
+          expect(invalid.body.disableExternalErrorTracking).toBe(true);
+          expect(JSON.stringify([...errored.mock.calls, ...warned.mock.calls])).not.toContain(phi);
+        } finally {
+          errored.mockRestore();
+          warned.mockRestore();
+        }
+      }
+    });
+
+    it("treats an error the host's own transformError built as the host's text", async () => {
+      const phi = "jane-doe_dob-1990-01-02_mdd";
+      const app = historyApp(undefined, {
+        transformError: (): Error => new APIError({status: 404, title: `Missing ${phi}`}),
+      });
+      const agent = await authAsUser(app, "notAdmin");
+      const warned = spyOn(logger, "warn");
+      try {
+        const res = await agent.get(`/gpt/histories/${phi}`);
+        expect([res.status, res.body.title]).toEqual([404, "Not found"]);
+        expect(JSON.stringify([res.body, warned.mock.calls])).not.toContain(phi);
+      } finally {
         warned.mockRestore();
       }
     });

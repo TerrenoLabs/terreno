@@ -147,7 +147,7 @@ describe("GPT skill routes", () => {
       const agent = await authAsUser(app, "notAdmin");
       await agent.post("/gpt/skills").send(SKILL_BODY).expect(201);
       const res = await agent.post("/gpt/skills").send(SKILL_BODY);
-      expectAPIError(res, {status: 409, title: "Skill brand-voice already exists"});
+      expectAPIError(res, {status: 409, title: "Skill already exists"});
     });
 
     it("rejects a user skill that reuses a global name with 409", async () => {
@@ -156,7 +156,7 @@ describe("GPT skill routes", () => {
       const res = await agent.post("/gpt/skills").send({...SKILL_BODY, name: "house-style"});
       expectAPIError(res, {
         status: 409,
-        title: "A global skill named house-style already exists",
+        title: "A global skill with this name already exists",
       });
     });
 

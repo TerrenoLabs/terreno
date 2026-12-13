@@ -1,10 +1,12 @@
 import {afterEach, beforeAll, beforeEach, describe, expect, it} from "bun:test";
+import type {APIError} from "@terreno/api";
 import {DateTime, Settings} from "luxon";
 import mongoose from "mongoose";
 
 import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
 import {registerObsSpan} from "../observability/local/models/obsSpan";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
+import {publicChatFailure} from "../service/safeLog";
 import {harnessErrorMatching} from "../tests/harnessErrors";
 import type {HarnessTaskDefinition, HarnessTaskDocument, HarnessTestHooks} from "../types/harness";
 import type {ObsSpanModel, ObsTraceModel} from "../types/observability";
@@ -251,9 +253,19 @@ describe("Harness events, waits, and sleep", () => {
     expect(again.payload).toBe(1);
     expect(await InboxModel.countDocuments({taskId: created._id})).toBe(1);
     expect((await findTask(created._id)).eventSeq).toBe(1);
-    await expect(
-      harness.sendEvent(created._id, "rejected", 3, {requestId: "req-1"})
-    ).rejects.toThrow(harnessErrorMatching("requestIdConflict", /already sent event "approved"/));
+    const conflict = await harness.sendEvent(created._id, "rejected", 3, {requestId: "req-1"}).then(
+      () => undefined,
+      (error: unknown) => error as APIError
+    );
+    expect(conflict as unknown).toEqual(
+      harnessErrorMatching("requestIdConflict", "This request id already sent another event")
+    );
+    // The detail names the state, never the caller's request id or event names (R23 claude R3).
+    if (!conflict) {
+      throw new Error("expected a request id conflict");
+    }
+    expect(conflict.detail).not.toMatch(/req-1|approved|rejected/);
+    expect(publicChatFailure({error: conflict, message: "probe"}).detail).toBe(conflict.detail);
 
     // The same key on another task is a different event.
     const other = await harness.createTask(definition, {});

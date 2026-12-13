@@ -1,4 +1,3 @@
-import {APIError} from "@terreno/api";
 import {ASK_CANCEL_REASONS, type AskKind, type AskSurface} from "@terreno/blocks";
 import {
   asSchema,
@@ -38,7 +37,7 @@ import {
   withStoredImage,
 } from "./generateImageTool";
 import {redactCredential} from "./keyedModel";
-import {aiLog, logFailureRef, logToken, publicDetail} from "./safeLog";
+import {aiLog, chatError, logFailureRef, logToken, publicDetail} from "./safeLog";
 import {resolveTurnSkills} from "./skills";
 import {storeToolFileData, withoutStoredFile} from "./toolFiles";
 
@@ -314,7 +313,7 @@ const assertHarnessToolOptions = (options: GptRouteOptions): void => {
     return;
   }
   if (!options.createConversationTools) {
-    throw new APIError({
+    throw chatError({
       code: HARNESS_REQUEST_TOOLS_UNSUPPORTED,
       detail: publicDetail(
         "createRequestTools is built from the HTTP request, which a durable turn cannot rebuild after a crash. Use createConversationTools."

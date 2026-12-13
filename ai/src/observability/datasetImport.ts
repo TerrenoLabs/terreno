@@ -1,6 +1,5 @@
-import {APIError} from "@terreno/api";
 import {parse} from "csv-parse/sync";
-
+import {chatError} from "../service/safeLog";
 import {setValueAtPath} from "./jsonPath";
 
 interface StructuredDatasetImportRow {
@@ -78,7 +77,7 @@ const coerceCellValue = (value: string): unknown => {
 
 const rowFromStructured = (row: StructuredDatasetImportRow): ParsedDatasetImportRow => {
   if (row.input === undefined) {
-    throw new APIError({status: 400, title: "structured import row requires input"});
+    throw chatError({status: 400, title: "structured import row requires input"});
   }
   return {
     expectedOutput: row.expectedOutput,
@@ -186,11 +185,15 @@ const rowFromCsvRecord = (record: Record<string, string>): ParsedDatasetImportRo
 
 export const parseDatasetJsonImport = (payload: unknown): ParsedDatasetImportRow[] => {
   if (!Array.isArray(payload)) {
-    throw new APIError({status: 400, title: "JSON import must be an array"});
+    throw chatError({status: 400, title: "JSON import must be an array"});
   }
   return payload.map((row, index) => {
     if (!row || typeof row !== "object" || Array.isArray(row)) {
-      throw new APIError({status: 400, title: `import row ${index + 1} must be an object`});
+      throw chatError({
+        fields: {[`rows.${index}`]: "must be an object"},
+        status: 400,
+        title: "Invalid import row",
+      });
     }
     const record = row as Record<string, unknown>;
     if ("input" in record) {

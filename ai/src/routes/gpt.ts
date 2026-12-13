@@ -1,5 +1,4 @@
 import {
-  APIError,
   authenticateMiddleware,
   createOpenApiBuilder,
   isAPIError,
@@ -37,10 +36,12 @@ import {createFrameIds, parseEventCursor} from "../service/harnessTurnFrames";
 import {redactCredential} from "../service/keyedModel";
 import {durableEngineError, onLegacyEngine} from "../service/legacyEngine";
 import {
+  chatError,
   clientIdToken,
   logFailureRef,
   logToken,
   PROMPT_FAILED_ERROR,
+  publicTextOf,
   RESUME_FAILED_ERROR,
   safeHandler,
   trustModelIdsForLogs,
@@ -132,7 +133,7 @@ const chatPromptBodyOf = (raw: unknown): Record<string, unknown> => {
     body.historyId !== undefined &&
     (typeof body.historyId !== "string" || !OBJECT_ID_PATTERN.test(body.historyId))
   ) {
-    throw new APIError({status: 400, title: "historyId is not valid"});
+    throw chatError({status: 400, title: "historyId is not valid"});
   }
   // One spelling from here on: every claim, lookup and in-process registry keys on lowercase hex.
   if (typeof body.historyId === "string") {
@@ -448,7 +449,9 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
           });
           return;
         }
-        const message = error.message;
+        // Only text this package wrote reaches the client, as `publicChatFailure` decides it (D85).
+        const shown = publicTextOf(error, "The chat request failed");
+        const message = shown.title;
         const {status} = error;
         // An APIError's title can come from a host callback and its stack quotes it: the log
         // gets the status and an opaque ref, never the text (D63, D65). A failure already
@@ -471,11 +474,11 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         // Haven't started SSE — send a normal JSON error response
         const fields = error.meta?.fields;
         res.status(status).json({
-          detail: error.detail ?? message,
+          detail: shown.detail ?? message,
           ...(errorRef ? {errorRef} : {}),
           ...(fields ? {fields} : {}),
           status,
-          title: error.title,
+          title: shown.title,
         });
       }
     }
@@ -522,16 +525,16 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
 
       const history = await GptHistory.findById(id);
       if (!history) {
-        throw new APIError({status: 404, title: "History not found"});
+        throw chatError({status: 404, title: "History not found"});
       }
       if (history.userId.toString() !== userId?.toString()) {
-        throw new APIError({status: 403, title: "Not authorized to access this history"});
+        throw chatError({status: 403, title: "Not authorized to access this history"});
       }
 
       const conversationId = history.get("conversationId") as mongoose.Types.ObjectId | undefined;
       if (options.harness && conversationId) {
         if (!(await conversationBelongsTo({conversationId, historyId: history._id, userId}))) {
-          throw new APIError({status: 404, title: "Conversation not found"});
+          throw chatError({status: 404, title: "Conversation not found"});
         }
         // The outgoing response closing is the client going away; the request can end first.
         let isHarnessClosed = false;
@@ -595,16 +598,16 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
       const userId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
 
       if (typeof promptIndex !== "number" || !Number.isInteger(promptIndex) || promptIndex < 0) {
-        throw new APIError({status: 400, title: "promptIndex must be a non-negative number"});
+        throw chatError({status: 400, title: "promptIndex must be a non-negative number"});
       }
       if (rating !== null && rating !== "up" && rating !== "down") {
-        throw new APIError({status: 400, title: "rating must be 'up', 'down', or null"});
+        throw chatError({status: 400, title: "rating must be 'up', 'down', or null"});
       }
       if (comment !== undefined && typeof comment !== "string") {
-        throw new APIError({status: 400, title: "comment must be a string"});
+        throw chatError({status: 400, title: "comment must be a string"});
       }
       if (typeof comment === "string" && comment.trim().length > FEEDBACK_COMMENT_MAX_LENGTH) {
-        throw new APIError({
+        throw chatError({
           status: 400,
           title: `comment must be at most ${FEEDBACK_COMMENT_MAX_LENGTH} characters`,
         });
@@ -612,13 +615,13 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
 
       const history = await GptHistory.findById(id);
       if (!history) {
-        throw new APIError({status: 404, title: "History not found"});
+        throw chatError({status: 404, title: "History not found"});
       }
       if (history.userId.toString() !== userId?.toString()) {
-        throw new APIError({status: 403, title: "Not authorized to access this history"});
+        throw chatError({status: 403, title: "Not authorized to access this history"});
       }
       if (promptIndex >= history.prompts.length) {
-        throw new APIError({status: 400, title: "promptIndex out of range"});
+        throw chatError({status: 400, title: "promptIndex out of range"});
       }
 
       // One field update, so rows a running turn appends meanwhile are kept.
@@ -677,10 +680,10 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
       const isAdmin = (req.user as {admin?: boolean} | undefined)?.admin === true;
 
       if (!text || typeof text !== "string") {
-        throw new APIError({status: 400, title: "text is required"});
+        throw chatError({status: 400, title: "text is required"});
       }
       if (hasPromptReference && !isAdmin) {
-        throw new APIError({status: 403, title: "Prompt registry selection requires admin access"});
+        throw chatError({status: 403, title: "Prompt registry selection requires admin access"});
       }
 
       const aiService = resolveAiService(req, options);

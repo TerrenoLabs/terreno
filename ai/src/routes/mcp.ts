@@ -1,6 +1,6 @@
-import {APIError, authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
+import {authenticateMiddleware, createOpenApiBuilder} from "@terreno/api";
 import type express from "express";
-import {safeHandler} from "../service/safeLog";
+import {chatError, safeHandler} from "../service/safeLog";
 import type {McpRouteOptions} from "../types";
 
 export const addMcpRoutes = (router: express.Router, options: McpRouteOptions): void => {
@@ -22,7 +22,7 @@ export const addMcpRoutes = (router: express.Router, options: McpRouteOptions): 
     safeHandler(async (req: express.Request, res: express.Response) => {
       const user = req.user as {admin?: boolean} | undefined;
       if (!user?.admin) {
-        throw new APIError({status: 403, title: "Admin access required"});
+        throw chatError({status: 403, title: "Admin access required"});
       }
 
       const servers = mcpService.getServerStatus();
@@ -64,7 +64,7 @@ export const addMcpRoutes = (router: express.Router, options: McpRouteOptions): 
     safeHandler(async (req: express.Request, res: express.Response) => {
       const user = req.user as {admin?: boolean} | undefined;
       if (!user?.admin) {
-        throw new APIError({status: 403, title: "Admin access required"});
+        throw chatError({status: 403, title: "Admin access required"});
       }
 
       const name = req.params.name as string;

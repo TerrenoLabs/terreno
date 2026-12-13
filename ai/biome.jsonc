@@ -57,9 +57,14 @@
     },
     {
       // An error handed to `@terreno/api` (its log, its error tracking) carries no cause and no
-      // error text in its detail. safeLog.ts builds the one cause-free translation.
+      // error text in its detail, and is built with `chatError` so its title and code pass by
+      // provenance (D85). safeLog.ts builds the one cause-free translation.
       "includes": ["src/**/*.ts", "!src/service/safeLog.ts", "!src/**/*.test.ts", "!src/tests/**"],
-      "plugins": ["./biome/error-content.grit", "./biome/error-cause-shorthand.grit"]
+      "plugins": [
+        "./biome/error-content.grit",
+        "./biome/error-cause-shorthand.grit",
+        "./biome/error-provenance.grit"
+      ]
     }
   ],
   "root": true

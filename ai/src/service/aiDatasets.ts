@@ -1,10 +1,10 @@
-import {APIError} from "@terreno/api";
 import {DATASET_COLUMN_TYPES, type DATASET_GRAINS, type DatasetColumn} from "@terreno/blocks";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
 
 import {AIDataset} from "../models/aiDataset";
 import type {AIDatasetCell, AIDatasetDocument} from "../types";
+import {chatError} from "./safeLog";
 
 const DEFAULT_DATASET_MAX_ROWS = 50_000;
 const DEFAULT_DATASET_TTL_DAYS = 0;
@@ -48,11 +48,11 @@ const columnType = (value: string): value is DatasetColumn["type"] =>
 
 const assertColumns = (columns: DatasetColumn[]): void => {
   if (columns.length < 1 || columns.length > MAX_COLUMNS) {
-    throw new APIError({status: 400, title: "A dataset has between 1 and 12 columns"});
+    throw chatError({status: 400, title: "A dataset has between 1 and 12 columns"});
   }
   for (const column of columns) {
     if (!COLUMN_NAME.test(column.name) || !columnType(column.type)) {
-      throw new APIError({status: 400, title: `Invalid column ${column.name}`});
+      throw chatError({status: 400, title: "Invalid column"});
     }
   }
 };
@@ -74,19 +74,19 @@ const assertCell = (column: DatasetColumn, cell: AIDatasetCell): void => {
   ) {
     return;
   }
-  throw new APIError({status: 400, title: `Column ${column.name} has a value of the wrong type`});
+  throw chatError({status: 400, title: "Column has a value of the wrong type"});
 };
 
 const assertRows = (columns: DatasetColumn[], rows: AIDatasetCell[][]): void => {
   if (rows.length > datasetConfig.datasetMaxRows) {
-    throw new APIError({
+    throw chatError({
       status: 413,
-      title: `Dataset exceeds the row cap of ${datasetConfig.datasetMaxRows}`,
+      title: "Dataset exceeds the row cap",
     });
   }
   for (const row of rows) {
     if (!Array.isArray(row) || row.length !== columns.length) {
-      throw new APIError({status: 400, title: "Each row must have one cell per column"});
+      throw chatError({status: 400, title: "Each row must have one cell per column"});
     }
     columns.forEach((column, index) => {
       assertCell(column, row[index]);
@@ -180,7 +180,7 @@ export const bucketByGrain = (
 ): AIDatasetCell[][] => {
   const dateIndex = columns.findIndex((column) => column.type === "date");
   if (dateIndex < 0) {
-    throw new APIError({status: 400, title: "grain requires a date column"});
+    throw chatError({status: 400, title: "grain requires a date column"});
   }
   const grouped = new Map<string, AIDatasetCell[]>();
   for (const row of rows) {

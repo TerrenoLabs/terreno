@@ -21,7 +21,7 @@ const zipOf = (entries: Record<string, Uint8Array | string>): Buffer =>
 const parseError = async (params: {
   buffer: Buffer;
   filename: string;
-}): Promise<{status?: number; title?: string}> => {
+}): Promise<{meta?: {fields?: Record<string, string>}; status?: number; title?: string}> => {
   try {
     await parseSkillPackage(params);
   } catch (error) {
@@ -144,7 +144,8 @@ describe("parseSkillPackage", () => {
       filename: "s.zip",
     });
     expect(error.status).toBe(400);
-    expect(error.title).toBe("Unsupported file type: x.exe");
+    expect(error.title).toBe("Unsupported file type");
+    expect(error.meta?.fields).toEqual({file: "x.exe"});
   });
 
   it("rejects a path-traversal entry", async () => {
@@ -153,7 +154,8 @@ describe("parseSkillPackage", () => {
       filename: "s.zip",
     });
     expect(error.status).toBe(400);
-    expect(error.title).toBe("Invalid file path: ../evil.png");
+    expect(error.title).toBe("Invalid file path");
+    expect(error.meta?.fields).toEqual({file: "../evil.png"});
   });
 
   it("rejects a SKILL.md entry whose header claims a huge size before inflating it", async () => {
@@ -191,7 +193,8 @@ describe("parseSkillPackage", () => {
       filename: "s.zip",
     });
     expect(error.status).toBe(400);
-    expect(error.title).toBe("Files must sit in the SKILL.md folder: README.txt");
+    expect(error.title).toBe("Files must sit in the SKILL.md folder");
+    expect(error.meta?.fields).toEqual({file: "README.txt"});
   });
 
   it("rejects bytes that are not a zip with 400", async () => {

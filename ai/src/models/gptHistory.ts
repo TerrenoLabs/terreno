@@ -247,6 +247,32 @@ gptHistorySchema.post(
   }
 );
 
+/** The `$locals` key a delete's `preDelete` sets to fence its soft delete on its own token. */
+const SOFT_DELETE_FENCE = "softDeleteFence";
+
+/**
+ * Has this history's soft delete (the save that follows `preDelete`) run `fence` first: the save
+ * goes ahead only when `fence` resolves, and fails with whatever it throws. `fence` checks that
+ * the delete still holds the conversation it closed, so a delete a later request already let go
+ * of cannot tombstone the chat that request reopened (R23 codex R4).
+ */
+export const setSoftDeleteFence = (
+  history: GptHistoryDocument,
+  fence: () => Promise<void>
+): void => {
+  history.$locals[SOFT_DELETE_FENCE] = fence;
+};
+
+// Runs a delete's fence just before its soft delete is written.
+gptHistorySchema.pre("save", async function (this: GptHistoryDocument): Promise<void> {
+  const fence = this.$locals?.[SOFT_DELETE_FENCE];
+  if (typeof fence !== "function" || this.get("deleted") !== true || !this.isModified("deleted")) {
+    return;
+  }
+  delete this.$locals[SOFT_DELETE_FENCE];
+  await (fence as () => Promise<void>)();
+});
+
 // Virtual ownerId alias so Permissions.IsOwner works with userId field
 gptHistorySchema.virtual("ownerId").get(function () {
   return this.userId;

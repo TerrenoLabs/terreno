@@ -1,7 +1,7 @@
 import {DateTime, Duration, type DurationLike} from "luxon";
 import type mongoose from "mongoose";
 import type {ClientSession} from "mongoose";
-
+import {publicDetail} from "../service/safeLog";
 import type {
   HarnessInboxEventDocument,
   HarnessLeaseSettings,
@@ -248,7 +248,8 @@ const assertSameEvent = (
 ): HarnessInboxEventDocument => {
   if (existing.name !== event) {
     throw harnessError({
-      detail: `requestId "${existing.requestId}" already sent event "${existing.name}" to task ${existing.taskId}, not "${event}"`,
+      // The detail names the state, never the caller's request id or event names (D84).
+      detail: publicDetail("This request id already sent another event"),
       kind: "requestIdConflict",
     });
   }

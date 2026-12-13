@@ -3233,7 +3233,7 @@ describe("/gpt/prompt asks", () => {
           .patch(`/gpt/histories/${created.body.data._id}`)
           .send({title: "Plans"});
 
-        expect([res.status, res.body.title]).toEqual([409, "Locked"]);
+        expect([res.status, res.body.title]).toEqual([409, "Conflict"]);
         expect(JSON.stringify([logged.map((spy) => spy.mock.calls), res.body])).not.toContain(phi);
       } finally {
         for (const spy of logged) {

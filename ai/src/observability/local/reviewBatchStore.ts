@@ -1,7 +1,6 @@
-import {APIError} from "@terreno/api";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
-
+import {chatError} from "../../service/safeLog";
 import type {
   EvaluatorDimension,
   ObsEvaluatorDocument,
@@ -100,7 +99,7 @@ export interface ReviewBatchDetail extends ReviewBatchListItem {
 
 const objectId = (value: string, label: string): mongoose.Types.ObjectId => {
   if (!mongoose.Types.ObjectId.isValid(value)) {
-    throw new APIError({status: 400, title: `${label} must be an object id`});
+    throw chatError({fields: {[label]: "must be an object id"}, status: 400, title: "Invalid id"});
   }
   return new mongoose.Types.ObjectId(value);
 };
@@ -133,14 +132,14 @@ export class LocalReviewBatchStore {
       _id: objectId(params.evaluatorId, "evaluatorId"),
     });
     if (!evaluator) {
-      throw new APIError({status: 404, title: "Unknown evaluator"});
+      throw chatError({status: 404, title: "Unknown evaluator"});
     }
     if (evaluator.type !== "human") {
-      throw new APIError({status: 400, title: "Review batches require a human evaluator"});
+      throw chatError({status: 400, title: "Review batches require a human evaluator"});
     }
     if (params.datasetId) {
       if (params.traceIds !== undefined || params.limit !== undefined) {
-        throw new APIError({
+        throw chatError({
           status: 400,
           title: "datasetId cannot be combined with traceIds or limit",
         });
@@ -149,7 +148,7 @@ export class LocalReviewBatchStore {
     }
     const limit = params.limit ?? DEFAULT_REVIEW_BATCH_SIZE;
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_REVIEW_BATCH_SIZE) {
-      throw new APIError({
+      throw chatError({
         status: 400,
         title: `limit must be an integer from 1 to ${MAX_REVIEW_BATCH_SIZE}`,
       });
@@ -162,7 +161,7 @@ export class LocalReviewBatchStore {
           promptName: params.promptName,
         });
     if (traceIds.length === 0) {
-      throw new APIError({
+      throw chatError({
         status: 400,
         title: params.promptName
           ? `No recent "${params.promptName}" traces that are not already in a batch for this question set`
@@ -176,7 +175,7 @@ export class LocalReviewBatchStore {
     const foundIds = new Set(found.map((trace) => String(trace._id)));
     const missing = traceIds.filter((id) => !foundIds.has(id));
     if (missing.length > 0) {
-      throw new APIError({detail: missing.join(", "), status: 404, title: "Unknown trace ids"});
+      throw chatError({detail: missing.join(", "), status: 404, title: "Unknown trace ids"});
     }
     const Batch = registerObsReviewBatch();
     const existingCount = await Batch.countDocuments({evaluatorId: evaluator._id});
@@ -220,7 +219,7 @@ export class LocalReviewBatchStore {
       _id: objectId(params.datasetId, "datasetId"),
     });
     if (!dataset) {
-      throw new APIError({status: 404, title: `Unknown dataset "${params.datasetId}"`});
+      throw chatError({status: 404, title: "Unknown dataset"});
     }
     const fingerprint = questionSetFingerprint(evaluator.dimensions);
     const evaluatorKey = String(evaluator._id);
@@ -231,7 +230,7 @@ export class LocalReviewBatchStore {
       return item.humanAnswers?.[evaluatorKey]?.fingerprint !== fingerprint;
     });
     if (unanswered.length === 0) {
-      throw new APIError({
+      throw chatError({
         detail: datasetItems.length === 0 ? `Dataset "${dataset.name}" has no items.` : undefined,
         status: 400,
         title: "Every item already has current answers",
@@ -247,7 +246,7 @@ export class LocalReviewBatchStore {
     const openIds = new Set(open.map((item) => String(item.datasetItemId)));
     const toJudge = unanswered.filter((item) => !openIds.has(String(item._id)));
     if (toJudge.length === 0) {
-      throw new APIError({
+      throw chatError({
         status: 400,
         title: "Every unanswered item is already waiting in an open review batch",
       });
@@ -325,7 +324,7 @@ export class LocalReviewBatchStore {
   async get(id: string): Promise<ReviewBatchDetail> {
     const batch = await registerObsReviewBatch().findOneOrNone({_id: objectId(id, "id")});
     if (!batch) {
-      throw new APIError({status: 404, title: `Unknown review batch "${id}"`});
+      throw chatError({status: 404, title: "Unknown review batch"});
     }
     const evaluator = await registerObsEvaluator().findOneOrNone({_id: batch.evaluatorId});
     const dimensions = evaluator?.dimensions ?? [];
@@ -398,34 +397,34 @@ export class LocalReviewBatchStore {
       _id: objectId(params.batchId, "batchId"),
     });
     if (!batch) {
-      throw new APIError({status: 404, title: `Unknown review batch "${params.batchId}"`});
+      throw chatError({status: 404, title: "Unknown review batch"});
     }
     const judge = await registerObsEvaluator().findOneOrNone({
       _id: objectId(params.evaluatorId, "evaluatorId"),
     });
     if (!judge) {
-      throw new APIError({status: 404, title: "Unknown evaluator"});
+      throw chatError({status: 404, title: "Unknown evaluator"});
     }
     if (judge.type !== "llm-judge" || !judge.judgePromptName) {
-      throw new APIError({status: 400, title: "Only llm-judge evaluators can be compared"});
+      throw chatError({status: 400, title: "Only llm-judge evaluators can be compared"});
     }
     const questionSet = await registerObsEvaluator().findOneOrNone({_id: batch.evaluatorId});
     const questionKeys = new Set((questionSet?.dimensions ?? []).map((row) => row.key));
     const sharedKeys = judge.dimensions.filter((row) => questionKeys.has(row.key));
     if (sharedKeys.length === 0) {
-      throw new APIError({
+      throw chatError({
         detail: `Batch questions: ${[...questionKeys].join(", ")}. Judge scores: ${judge.dimensions
           .map((row) => row.key)
           .join(", ")}.`,
         status: 400,
-        title: `Judge "${judge.name}" answers none of this batch's questions`,
+        title: "Judge answers none of this batch's questions",
       });
     }
     const judgeVersion = await this.promptStore.getVersionByLabel(judge.judgePromptName);
     if (!judgeVersion?.outputSchema) {
-      throw new APIError({
+      throw chatError({
         status: 400,
-        title: `Judge prompt "${judge.judgePromptName}" has no production output schema`,
+        title: "Judge prompt has no production output schema",
       });
     }
     const reviewItems = await registerObsReviewItem()
@@ -649,7 +648,7 @@ export class LocalReviewBatchStore {
         filter["prompts.name"] = {$eq: promptName};
       }
     } else if (promptName !== undefined) {
-      throw new APIError({status: 400, title: "promptName must be a string"});
+      throw chatError({status: 400, title: "promptName must be a string"});
     }
     const traces = await registerObsTrace()
       .find(filter)

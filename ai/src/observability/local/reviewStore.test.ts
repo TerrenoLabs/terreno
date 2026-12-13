@@ -80,7 +80,11 @@ describe("LocalReviewStore", () => {
         scores: {},
         sinks: [scoreSink],
       })
-    ).rejects.toMatchObject({status: 400, title: 'Score "correct" is required'});
+    ).rejects.toMatchObject({
+      meta: {fields: {"scores.correct": "is required"}},
+      status: 400,
+      title: "Score is required",
+    });
 
     await reviewStore.submit({
       comment: "looks good",

@@ -1,6 +1,7 @@
 import {APIError} from "@terreno/api";
 import {strFromU8, unzipSync} from "fflate";
 import {parse as parseYaml} from "yaml";
+import {chatError} from "./safeLog";
 
 export interface SkillPackageFile {
   data: Uint8Array;
@@ -38,7 +39,7 @@ const MIME_TYPES_BY_EXTENSION: Record<string, string> = {
 const FRONTMATTER_PATTERN = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/;
 
 const frontmatterError = (): APIError =>
-  new APIError({status: 400, title: "SKILL.md frontmatter needs name and description"});
+  chatError({status: 400, title: "SKILL.md frontmatter needs name and description"});
 
 const parseSkillMarkdown = (
   text: string
@@ -62,7 +63,7 @@ const parseSkillMarkdown = (
   }
   const instructions = match[2].trim();
   if (instructions.length > SKILL_MAX_INSTRUCTIONS_LENGTH) {
-    throw new APIError({
+    throw chatError({
       status: 400,
       title: `SKILL.md instructions may be at most ${SKILL_MAX_INSTRUCTIONS_LENGTH} characters`,
     });
@@ -87,7 +88,7 @@ const unzipPackage = (buffer: Buffer): Record<string, Uint8Array> => {
     return unzipSync(new Uint8Array(buffer), {
       filter: (file) => {
         if (isUnsafePath(file.name)) {
-          throw new APIError({status: 400, title: `Invalid file path: ${file.name}`});
+          throw chatError({fields: {file: file.name}, status: 400, title: "Invalid file path"});
         }
         if (isJunkEntry(file.name)) {
           return false;
@@ -99,13 +100,13 @@ const unzipPackage = (buffer: Buffer): Record<string, Uint8Array> => {
           file.name.split("/").pop() === SKILL_FILENAME &&
           file.originalSize > MAX_SKILL_MD_BYTES
         ) {
-          throw new APIError({status: 400, title: "SKILL.md may be at most 1 MB"});
+          throw chatError({status: 400, title: "SKILL.md may be at most 1 MB"});
         }
         if (fileCount > MAX_FILES + 1) {
-          throw new APIError({status: 400, title: `A skill can hold at most ${MAX_FILES} files`});
+          throw chatError({status: 400, title: `A skill can hold at most ${MAX_FILES} files`});
         }
         if (declaredBytes > MAX_FILES_BYTES + MAX_SKILL_MD_BYTES) {
-          throw new APIError({status: 400, title: "A skill's files may total at most 10 MB"});
+          throw chatError({status: 400, title: "A skill's files may total at most 10 MB"});
         }
         return true;
       },
@@ -114,7 +115,7 @@ const unzipPackage = (buffer: Buffer): Record<string, Uint8Array> => {
     if (error instanceof APIError) {
       throw error;
     }
-    throw new APIError({status: 400, title: "The skill package is not a valid zip file"});
+    throw chatError({status: 400, title: "The skill package is not a valid zip file"});
   }
 };
 
@@ -127,7 +128,7 @@ const parseZipPackage = (buffer: Buffer): SkillPackage => {
     .filter((path) => path.split("/").pop() === SKILL_FILENAME && path.split("/").length <= 2)
     .sort((a, b) => a.length - b.length)[0];
   if (!skillPath) {
-    throw new APIError({status: 400, title: "No SKILL.md found in the package"});
+    throw chatError({status: 400, title: "No SKILL.md found in the package"});
   }
   const root = skillPath.slice(0, -SKILL_FILENAME.length);
   const skill = parseSkillMarkdown(strFromU8(entries[skillPath]));
@@ -139,23 +140,27 @@ const parseZipPackage = (buffer: Buffer): SkillPackage => {
       continue;
     }
     if (!path.startsWith(root)) {
-      throw new APIError({status: 400, title: `Files must sit in the SKILL.md folder: ${path}`});
+      throw chatError({
+        fields: {file: path},
+        status: 400,
+        title: "Files must sit in the SKILL.md folder",
+      });
     }
     const filename = path.slice(root.length);
     const extension = filename.includes(".") ? filename.split(".").pop()?.toLowerCase() : "";
     const mimeType = MIME_TYPES_BY_EXTENSION[extension ?? ""];
     if (!mimeType) {
-      throw new APIError({status: 400, title: `Unsupported file type: ${filename}`});
+      throw chatError({fields: {file: filename}, status: 400, title: "Unsupported file type"});
     }
     totalBytes += entries[path].length;
     files.push({data: entries[path], filename, mimeType});
   }
 
   if (files.length > MAX_FILES) {
-    throw new APIError({status: 400, title: `A skill can hold at most ${MAX_FILES} files`});
+    throw chatError({status: 400, title: `A skill can hold at most ${MAX_FILES} files`});
   }
   if (totalBytes > MAX_FILES_BYTES) {
-    throw new APIError({status: 400, title: "A skill's files may total at most 10 MB"});
+    throw chatError({status: 400, title: "A skill's files may total at most 10 MB"});
   }
   return {...skill, files};
 };
@@ -175,5 +180,5 @@ export const parseSkillPackage = async ({
   if (lower.endsWith(".zip")) {
     return parseZipPackage(buffer);
   }
-  throw new APIError({status: 400, title: "Upload a SKILL.md file or a .zip skill package"});
+  throw chatError({status: 400, title: "Upload a SKILL.md file or a .zip skill package"});
 };

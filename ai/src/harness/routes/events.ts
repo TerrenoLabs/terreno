@@ -1,14 +1,8 @@
-import {
-  APIError,
-  authenticateMiddleware,
-  ForbiddenError,
-  NotFoundError,
-  type User,
-} from "@terreno/api";
+import {authenticateMiddleware, type User} from "@terreno/api";
 import type express from "express";
 import {Duration, type DurationLike} from "luxon";
 import mongoose from "mongoose";
-import {logFailureRef, publicDetail, safeHandler} from "../../service/safeLog";
+import {chatError, logFailureRef, publicDetail, safeHandler} from "../../service/safeLog";
 
 import type {HarnessEventDocument} from "../../types/harness";
 import {harnessError} from "../errors";
@@ -43,7 +37,7 @@ const resumeAfter = (req: express.Request): number => {
     return 0;
   }
   if (typeof raw !== "string" || !/^\d+$/.test(raw)) {
-    throw new APIError({
+    throw chatError({
       detail: publicDetail("Last-Event-ID and after must be a non-negative integer event seq"),
       status: 400,
       title: "Invalid event id",
@@ -218,18 +212,21 @@ export const addHarnessEventRoutes = (
   const loadOr404 = async <T extends {userId?: mongoose.Types.ObjectId}>(
     find: (id: string) => Promise<T | null>,
     id: string | undefined,
-    label: string
+    label: "Conversation" | "Task"
   ): Promise<T> => {
     const found = id && mongoose.isValidObjectId(id) ? await find(id) : null;
     if (!found) {
-      throw new NotFoundError(`${label} not found`);
+      throw chatError({status: 404, title: `${label} not found`});
     }
     return found;
   };
 
   const assertCanRead = (req: express.Request, record: {userId?: mongoose.Types.ObjectId}) => {
     if (!isOwnerOrAdmin(req.user as User | undefined, record)) {
-      throw new ForbiddenError("Only the owner or an admin may read this event stream");
+      throw chatError({
+        status: 403,
+        title: "Only the owner or an admin may read this event stream",
+      });
     }
   };
 

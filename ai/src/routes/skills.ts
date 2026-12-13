@@ -1,5 +1,4 @@
 import {
-  APIError,
   isAuditRecorderInstalled,
   type JSONValue,
   modelRouter,
@@ -18,7 +17,13 @@ import {
   type OwnedObjectStorageSource,
   resolveOwnedObjectStorage,
 } from "../service/fileStorage";
-import {fileLogRef, logFailureRef, safeAction, uploadToStorage} from "../service/safeLog";
+import {
+  chatError,
+  fileLogRef,
+  logFailureRef,
+  safeAction,
+  uploadToStorage,
+} from "../service/safeLog";
 import {parseSkillPackage} from "../service/skillPackage";
 import type {GptSkillDocument, GptSkillFile} from "../types/skills";
 
@@ -101,7 +106,7 @@ const readUpload = (req: express.Request, res: express.Response): Promise<Expres
   new Promise((resolve, reject) => {
     uploadMiddleware(req, res, (error: unknown) => {
       if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
-        reject(new APIError({status: 413, title: "A skill package may be at most 10 MB"}));
+        reject(chatError({status: 413, title: "A skill package may be at most 10 MB"}));
         return;
       }
       if (error) {
@@ -112,13 +117,13 @@ const readUpload = (req: express.Request, res: express.Response): Promise<Expres
           message: "Could not read an uploaded skill package",
         });
         reject(
-          new APIError({meta: {errorRef}, status: 400, title: "Could not read the uploaded file"})
+          chatError({meta: {errorRef}, status: 400, title: "Could not read the uploaded file"})
         );
         return;
       }
       const file = (req as express.Request & {file?: Express.Multer.File}).file;
       if (!file) {
-        reject(new APIError({status: 400, title: "No file provided"}));
+        reject(chatError({status: 400, title: "No file provided"}));
         return;
       }
       resolve(file);
@@ -157,13 +162,13 @@ const uploadSkill = async ({
   const user = req.user as SkillUser | undefined;
   const isGlobal = (req.body as {scope?: unknown} | undefined)?.scope === "global";
   if (isGlobal && !user?.admin) {
-    throw new APIError({status: 403, title: "Only admins can create global skills"});
+    throw chatError({status: 403, title: "Only admins can create global skills"});
   }
 
   const parsed = await parseSkillPackage({buffer: upload.buffer, filename: upload.originalname});
   const storage = parsed.files.length ? resolveOwnedObjectStorage(fileStorageService) : undefined;
   if (parsed.files.length && !storage) {
-    throw new APIError({status: 400, title: "File storage is not configured"});
+    throw chatError({status: 400, title: "File storage is not configured"});
   }
 
   const skill = new GptSkill({
@@ -264,7 +269,7 @@ export const addSkillRoutes = (router: express.Router, options?: SkillRouteOptio
         const {description, instructions, name, scope} = body as Partial<GptSkillDocument>;
         if (scope === "global") {
           if (!user?.admin) {
-            throw new APIError({status: 403, title: "Only admins can create global skills"});
+            throw chatError({status: 403, title: "Only admins can create global skills"});
           }
           return {description, instructions, name, scope: "global"} as GptSkillDocument;
         }

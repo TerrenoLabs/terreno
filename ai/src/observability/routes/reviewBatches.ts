@@ -1,6 +1,6 @@
-import {APIError, createOpenApiBuilder} from "@terreno/api";
+import {createOpenApiBuilder} from "@terreno/api";
 import type express from "express";
-import {safeHandler} from "../../service/safeLog";
+import {chatError, safeHandler} from "../../service/safeLog";
 import type {LocalReviewBatchStore} from "../local/reviewBatchStore";
 import type {ObservabilityGenerateClient, ObservabilityRequestAiServiceFactory} from "../types";
 import {
@@ -67,13 +67,13 @@ export const addObservabilityReviewBatchRoutes = (
         traceIds?: string[];
       };
       if (!body.evaluatorId) {
-        throw new APIError({status: 400, title: "evaluatorId is required"});
+        throw chatError({status: 400, title: "evaluatorId is required"});
       }
       if (body.traceIds !== undefined && !Array.isArray(body.traceIds)) {
-        throw new APIError({status: 400, title: "traceIds must be an array"});
+        throw chatError({status: 400, title: "traceIds must be an array"});
       }
       if (body.datasetId !== undefined && typeof body.datasetId !== "string") {
-        throw new APIError({status: 400, title: "datasetId must be a string"});
+        throw chatError({status: 400, title: "datasetId must be a string"});
       }
       const data = await options.store.create({
         datasetId: body.datasetId || undefined,
@@ -120,7 +120,7 @@ export const addObservabilityReviewBatchRoutes = (
     safeHandler(async (req, res) => {
       const body = req.body as {evaluatorId?: string};
       if (!body.evaluatorId) {
-        throw new APIError({status: 400, title: "evaluatorId is required"});
+        throw chatError({status: 400, title: "evaluatorId is required"});
       }
       const ai = resolveRequestAiService({
         aiService: options.aiService,

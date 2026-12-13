@@ -1,15 +1,9 @@
-import {
-  APIError,
-  authenticateMiddleware,
-  createOpenApiBuilder,
-  modelRouter,
-  Permissions,
-} from "@terreno/api";
+import {authenticateMiddleware, createOpenApiBuilder, modelRouter, Permissions} from "@terreno/api";
 import type express from "express";
 import type mongoose from "mongoose";
 
 import {getProjectModel} from "../models/project";
-import {safeHandler} from "../service/safeLog";
+import {chatError, safeHandler} from "../service/safeLog";
 import type {ProjectDocument} from "../types";
 
 export const addProjectRoutes = (
@@ -38,15 +32,15 @@ export const addProjectRoutes = (
       const userId = (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
 
       if (!text || typeof text !== "string") {
-        throw new APIError({status: 400, title: "text is required"});
+        throw chatError({status: 400, title: "text is required"});
       }
 
       const project = await getProjectModel().findById(id);
       if (!project) {
-        throw new APIError({status: 404, title: "Project not found"});
+        throw chatError({status: 404, title: "Project not found"});
       }
       if (project.userId.toString() !== userId?.toString()) {
-        throw new APIError({status: 403, title: "Not authorized"});
+        throw chatError({status: 403, title: "Not authorized"});
       }
 
       project.memories.push({category, source: "user", text});
@@ -75,15 +69,15 @@ export const addProjectRoutes = (
 
       const project = await getProjectModel().findById(id);
       if (!project) {
-        throw new APIError({status: 404, title: "Project not found"});
+        throw chatError({status: 404, title: "Project not found"});
       }
       if (project.userId.toString() !== userId?.toString()) {
-        throw new APIError({status: 403, title: "Not authorized"});
+        throw chatError({status: 403, title: "Not authorized"});
       }
 
       const memoryIndex = project.memories.findIndex((m) => m._id?.toString() === memoryId);
       if (memoryIndex === -1) {
-        throw new APIError({status: 404, title: "Memory not found"});
+        throw chatError({status: 404, title: "Memory not found"});
       }
 
       project.memories.splice(memoryIndex, 1);

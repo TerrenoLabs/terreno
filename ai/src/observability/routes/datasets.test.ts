@@ -122,13 +122,13 @@ describe("observability dataset routes", () => {
       .post(`/ai/observability/datasets/${datasetId}/import`)
       .send([{text: 123}]);
     expect(jsonFail.status).toBe(400);
-    expect(jsonFail.body.title ?? jsonFail.body.message).toMatch(/Import failed on row/);
+    expect(jsonFail.body.title ?? jsonFail.body.message).toMatch(/Import failed/);
 
     const csvFail = await admin
       .post(`/ai/observability/datasets/${datasetId}/import`)
       .send({content: "input.text\n123", format: "csv"});
     expect(csvFail.status).toBe(400);
-    expect(csvFail.body.title ?? csvFail.body.message).toMatch(/Import failed on row/);
+    expect(csvFail.body.title ?? csvFail.body.message).toMatch(/Import failed/);
   });
 
   it("supports dataset CRUD, item routes, and trace copy validation", async () => {

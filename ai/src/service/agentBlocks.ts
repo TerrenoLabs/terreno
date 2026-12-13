@@ -1,7 +1,7 @@
-import {APIError} from "@terreno/api";
 import {type Block, type BlocksDocument, parseBlocks, validateBlocks} from "@terreno/blocks";
 
 import type {GptHistoryDocument, GptHistoryPrompt} from "../types";
+import {chatError} from "./safeLog";
 
 const MESSAGE_INDEX_PATTERN = /^msg-(\d+)$/;
 
@@ -96,7 +96,7 @@ export const findAgentBlock = <T extends Block["type"]>({
     .map((prompt) => blockInPrompt(prompt, type, blockId))
     .filter((block): block is Extract<Block, {type: T}> => block !== undefined);
   if (matches.length > 1) {
-    throw new APIError({
+    throw chatError({
       detail: `${matches.length} replies hold a ${type} with id ${blockId}.`,
       status: 409,
       title: "Block is ambiguous",
@@ -104,7 +104,7 @@ export const findAgentBlock = <T extends Block["type"]>({
   }
   const [only] = matches;
   if (only === undefined) {
-    throw new APIError({
+    throw chatError({
       detail: `No reply holds a ${type} with id ${blockId}.`,
       status: 404,
       title: "Block not found",

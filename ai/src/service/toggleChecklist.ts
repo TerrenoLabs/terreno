@@ -1,4 +1,4 @@
-import {APIError, z} from "@terreno/api";
+import {type APIError, z} from "@terreno/api";
 import {
   applyChecklistState,
   type ChecklistBlock,
@@ -8,9 +8,10 @@ import {
 
 import type {HostAction, HostActionResult} from "../types";
 import {blocksDocument, findAgentBlock} from "./agentBlocks";
+import {chatError} from "./safeLog";
 
 const unknownItemError = (itemIds: string[], checklist: ChecklistBlock): APIError =>
-  new APIError({
+  chatError({
     detail: `${checklist.id} has no item ${itemIds.join(", ")}. Its items are ${checklist.items
       .map((item) => item.id)
       .join(", ")}.`,

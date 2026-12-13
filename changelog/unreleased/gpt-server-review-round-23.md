@@ -1,0 +1,5 @@
+---
+category: Fixed
+---
+
+`@terreno/ai`: an error a chat route, action or history hook hands to `@terreno/api` keeps its title and code only when `@terreno/ai` built it (`chatError`, whose title and code are literal types) and its detail only when it is marked (`publicDetail`); a host's or the framework's text is replaced by the status's fixed title, never passed because it looks like a code. The history routes' own failures (a malformed id, a write's validation error) reach the log and error tracking without the id or the written values. A Stop's free-form `reason` is ignored and a failing abort handler's text is replaced by a ref, so neither is stored with the task or its trace. A delete that stalled while a prompt reopened its chat deletes nothing (`409 delete-superseded`), and an instance without a harness never marks a chat deleted while another instance still runs its tasks. A resumed busy view shows the running turn's reply once, and two calls that return the same bytes keep both downloads.

@@ -1,6 +1,5 @@
 import {randomUUID} from "node:crypto";
 
-import {APIError} from "@terreno/api";
 import {DateTime, Duration} from "luxon";
 import mongoose from "mongoose";
 
@@ -12,6 +11,7 @@ import {GptHistory} from "../models/gptHistory";
 import {GptRequestClaim} from "../models/gptRequestClaim";
 import type {GptHistoryDocument} from "../types";
 import {isDuplicateKeyError} from "./chatTurn";
+import {chatError} from "./safeLog";
 
 /** How long a claim is kept; by then the request's turn (or queue entry) answers a retry. */
 const CLAIM_TTL = Duration.fromObject({days: 1});
@@ -100,7 +100,7 @@ const acceptedRequestOf = async ({
   // The same owner and link checks as a fresh request and the resume GET: a retry never joins,
   // or waits on, a conversation that is not this history's or not the caller's.
   if (!(await conversationBelongsTo({conversationId, historyId, userId}))) {
-    throw new APIError({status: 404, title: "Conversation not found"});
+    throw chatError({status: 404, title: "Conversation not found"});
   }
   const recorded = await recordedRequestOf({conversationId, requestId});
   return {

@@ -1,7 +1,7 @@
-import {APIError, BackgroundTask} from "@terreno/api";
+import {BackgroundTask} from "@terreno/api";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
-
+import {chatError} from "../../service/safeLog";
 import type {
   ExperimentAggregates,
   ExperimentEstimate,
@@ -119,7 +119,7 @@ const versionBody = (version: {system?: string; template?: string}): string => {
 
 const toObjectId = (value: unknown, label: string): mongoose.Types.ObjectId => {
   if (typeof value !== "string" || !mongoose.Types.ObjectId.isValid(value)) {
-    throw new APIError({status: 400, title: `${label} must be an object id`});
+    throw chatError({fields: {[label]: "must be an object id"}, status: 400, title: "Invalid id"});
   }
   return new mongoose.Types.ObjectId(value);
 };
@@ -230,7 +230,7 @@ export class LocalExperimentRunner {
 
   private requireAiDeps(): ExperimentAiDependencies {
     if (!this.aiDeps?.aiService) {
-      throw new APIError({status: 400, title: "experiments require an AI service"});
+      throw chatError({status: 400, title: "experiments require an AI service"});
     }
     return this.aiDeps;
   }
@@ -241,16 +241,16 @@ export class LocalExperimentRunner {
       return aiDeps.aiService;
     }
     if (!aiDeps.aiServiceFactory) {
-      throw new APIError({
+      throw chatError({
         status: 400,
-        title: `modelOverride "${modelOverride}" requires aiServiceFactory on ObservabilityApp`,
+        title: "modelOverride requires aiServiceFactory on ObservabilityApp",
       });
     }
     const client = aiDeps.aiServiceFactory(modelOverride);
     if (!client) {
-      throw new APIError({
+      throw chatError({
         status: 400,
-        title: `Unsupported modelOverride "${modelOverride}"`,
+        title: "Unsupported modelOverride",
       });
     }
     return client;
@@ -307,7 +307,7 @@ export class LocalExperimentRunner {
     for (const id of evaluatorIds) {
       const evaluator = await this.deps.evaluatorStore.get(id);
       if (evaluator.type !== "llm-judge" && evaluator.type !== "json-assert") {
-        throw new APIError({
+        throw chatError({
           status: 400,
           title: "Experiments only accept llm-judge and json-assert evaluators",
         });
@@ -318,16 +318,16 @@ export class LocalExperimentRunner {
   async create(input: ExperimentCreateInput | JudgeExperimentCreateInput): Promise<ExperimentView> {
     const kind: unknown = input.kind ?? "prompt";
     if (kind !== "prompt" && kind !== "judge") {
-      throw new APIError({status: 400, title: "kind must be prompt or judge"});
+      throw chatError({status: 400, title: "kind must be prompt or judge"});
     }
     if (input.kind === "judge") {
       return this.createJudge(input);
     }
     if (!Array.isArray(input.versions) || input.versions.length < 2 || input.versions.length > 3) {
-      throw new APIError({status: 400, title: "experiments must compare 2–3 prompt versions"});
+      throw chatError({status: 400, title: "experiments must compare 2–3 prompt versions"});
     }
     if (input.thresholds?.some((threshold) => threshold.aggregate === "agreement")) {
-      throw new APIError({
+      throw chatError({
         status: 400,
         title: "agreement gates belong to judge experiments (kind: judge)",
       });
@@ -362,7 +362,7 @@ export class LocalExperimentRunner {
 
   private async createJudge(input: JudgeExperimentCreateInput): Promise<ExperimentView> {
     if (!input.name) {
-      throw new APIError({status: 400, title: "name is required"});
+      throw chatError({status: 400, title: "name is required"});
     }
     if (
       !Array.isArray(input.versions) ||
@@ -370,17 +370,17 @@ export class LocalExperimentRunner {
       input.versions.length > 3 ||
       !input.versions.every((version) => Number.isInteger(version))
     ) {
-      throw new APIError({
+      throw chatError({
         status: 400,
         title: "judge experiments must compare 2–3 judge prompt versions",
       });
     }
     if (new Set(input.versions).size !== input.versions.length) {
-      throw new APIError({status: 400, title: "judge prompt versions must be different"});
+      throw chatError({status: 400, title: "judge prompt versions must be different"});
     }
     const targetAgreement = input.targetAgreement ?? DEFAULT_TARGET_AGREEMENT;
     if (typeof targetAgreement !== "number" || targetAgreement <= 0 || targetAgreement > 1) {
-      throw new APIError({
+      throw chatError({
         status: 400,
         title: "targetAgreement must be a number above 0 and at most 1",
       });
@@ -389,26 +389,26 @@ export class LocalExperimentRunner {
       _id: toObjectId(input.questionSetId, "questionSetId"),
     });
     if (!questionSet) {
-      throw new APIError({status: 404, title: "Unknown question set"});
+      throw chatError({status: 404, title: "Unknown question set"});
     }
     if (questionSet.type !== "human") {
-      throw new APIError({status: 400, title: "questionSetId must be a human question set"});
+      throw chatError({status: 400, title: "questionSetId must be a human question set"});
     }
     const judge = await registerObsEvaluator().findOneOrNone({
       _id: toObjectId(input.judgeEvaluatorId, "judgeEvaluatorId"),
     });
     if (!judge) {
-      throw new APIError({status: 404, title: "Unknown judge evaluator"});
+      throw chatError({status: 404, title: "Unknown judge evaluator"});
     }
     if (judge.type !== "llm-judge" || !judge.judgePromptName) {
-      throw new APIError({
+      throw chatError({
         status: 400,
         title: "judgeEvaluatorId must be an llm-judge evaluator with a judge prompt",
       });
     }
     const questionKeys = new Set(questionSet.dimensions.map((row) => row.key));
     if (!judge.dimensions.some((row) => questionKeys.has(row.key))) {
-      throw new APIError({
+      throw chatError({
         detail: `Questions: ${[...questionKeys].join(", ")}. Judge scores: ${judge.dimensions
           .map((row) => row.key)
           .join(", ")}.`,
@@ -424,7 +424,7 @@ export class LocalExperimentRunner {
       questionSetId: String(questionSet._id),
     });
     if (current.items.length === 0) {
-      throw new APIError({
+      throw chatError({
         detail: `Create a review batch from dataset "${dataset.name}" with "${questionSet.name}" and answer it first.`,
         status: 400,
         title: "Dataset has no current human answers for this question set",
@@ -436,14 +436,14 @@ export class LocalExperimentRunner {
         version
       );
       if (!promptVersion) {
-        throw new APIError({
+        throw chatError({
           detail: `Judge prompt "${judge.judgePromptName}" has no version ${version}.`,
           status: 400,
           title: "Unknown judge prompt version",
         });
       }
       if (!promptVersion.outputSchema) {
-        throw new APIError({
+        throw chatError({
           detail: `Judge prompt "${judge.judgePromptName}" v${version} has no output schema.`,
           status: 400,
           title: "Judge prompt version has no output schema",
@@ -538,7 +538,7 @@ export class LocalExperimentRunner {
   async get(id: string): Promise<ExperimentView> {
     const experiment = await registerObsExperiment().findOneOrNone({_id: id});
     if (!experiment) {
-      throw new APIError({status: 404, title: `Unknown experiment "${id}"`});
+      throw chatError({status: 404, title: "Unknown experiment"});
     }
     const items = await registerObsExperimentItem().find({experimentId: experiment._id});
     const sortedItems = items.sort((left, right) => {
@@ -646,21 +646,24 @@ export class LocalExperimentRunner {
   async promote(id: string, version: number): Promise<MoveLabelResult> {
     const experiment = await this.get(id);
     if (!experiment.results) {
-      throw new APIError({status: 409, title: "Experiment has not finished running"});
+      throw chatError({status: 409, title: "Experiment has not finished running"});
     }
     if (!experiment.versions.includes(version)) {
-      throw new APIError({
+      throw chatError({
         status: 400,
-        title: `Version ${version} was not part of experiment ${id}`,
+        title: "Version was not part of the experiment",
       });
     }
     const failingGate = experiment.results.gates.find((gate) => {
       return gate.version === version && !gate.passed;
     });
     if (failingGate) {
-      throw new APIError({
+      throw chatError({
+        fields: {
+          [`gates.${failingGate.evaluatorName}.${failingGate.dimension}`]: `failed for v${version}`,
+        },
         status: 409,
-        title: `Promote blocked: gate failed for v${version} ${failingGate.evaluatorName}.${failingGate.dimension}`,
+        title: "Promote blocked: a gate failed",
       });
     }
     return this.deps.promptStore.moveLabel(experiment.promptName, {
@@ -672,7 +675,7 @@ export class LocalExperimentRunner {
   async executeExperiment(id: string): Promise<void> {
     const experiment = await registerObsExperiment().findOneOrNone({_id: id});
     if (!experiment) {
-      throw new APIError({status: 404, title: `Unknown experiment "${id}"`});
+      throw chatError({status: 404, title: "Unknown experiment"});
     }
     const aiService = this.resolveAiClient(experiment.modelOverride);
     if (experiment.kind === "judge") {
@@ -716,9 +719,9 @@ export class LocalExperimentRunner {
           versionNumber
         );
         if (!promptVersion) {
-          throw new APIError({
+          throw chatError({
             status: 404,
-            title: `Unknown version ${versionNumber} for prompt "${experiment.promptName}"`,
+            title: "Unknown prompt version",
           });
         }
         const variables =
@@ -826,7 +829,7 @@ export class LocalExperimentRunner {
       ? await registerObsEvaluator().findOneOrNone({_id: experiment.judgeEvaluatorId})
       : undefined;
     if (!judge?.judgePromptName || !experiment.questionSetId) {
-      throw new APIError({
+      throw chatError({
         status: 404,
         title: "Judge experiment is missing its judge or question set",
       });
@@ -845,9 +848,9 @@ export class LocalExperimentRunner {
         versionNumber
       );
       if (!version?.outputSchema) {
-        throw new APIError({
+        throw chatError({
           status: 404,
-          title: `Judge prompt "${judgePromptName}" v${versionNumber} is missing or has no output schema`,
+          title: "Judge prompt version is missing or has no output schema",
         });
       }
       versionPrompts.set(versionNumber, {

@@ -1,8 +1,8 @@
-import {APIError, createdUpdatedPlugin, isDeletedPlugin} from "@terreno/api";
+import {createdUpdatedPlugin, isDeletedPlugin} from "@terreno/api";
 import mongoose from "mongoose";
 
 import {type OwnedObjectStorageSource, resolveOwnedObjectStorage} from "../service/fileStorage";
-import {fileLogRef, logFailureRef} from "../service/safeLog";
+import {chatError, fileLogRef, logFailureRef} from "../service/safeLog";
 import {SKILL_MAX_INSTRUCTIONS_LENGTH} from "../service/skillPackage";
 import type {GptSkillDocument, GptSkillFile, GptSkillModel} from "../types/skills";
 
@@ -170,15 +170,15 @@ gptSkillSchema.pre("validate", async function (this: GptSkillDocument) {
     ...(this.scope === "user" ? {userId: this.userId} : {}),
   });
   if (duplicate) {
-    throw new APIError({status: 409, title: `Skill ${this.name} already exists`});
+    throw chatError({status: 409, title: "Skill already exists"});
   }
 
   if (this.scope === "user") {
     const global = await model.exists({_id: {$ne: this._id}, name: this.name, scope: "global"});
     if (global) {
-      throw new APIError({
+      throw chatError({
         status: 409,
-        title: `A global skill named ${this.name} already exists`,
+        title: "A global skill with this name already exists",
       });
     }
   }
@@ -189,7 +189,7 @@ gptSkillSchema.post(
   "save",
   function (this: GptSkillDocument, error: unknown, _doc: unknown, next: (err?: Error) => void) {
     if ((error as {code?: number} | undefined)?.code === 11000) {
-      next(new APIError({status: 409, title: `Skill ${this.name} already exists`}));
+      next(chatError({status: 409, title: "Skill already exists"}));
       return;
     }
     next(error as Error);

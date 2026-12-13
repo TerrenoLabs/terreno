@@ -1,12 +1,6 @@
-import {
-  APIError,
-  createdUpdatedPlugin,
-  findExactlyOne,
-  findOneOrNone,
-  isDeletedPlugin,
-} from "@terreno/api";
+import {createdUpdatedPlugin, findExactlyOne, findOneOrNone, isDeletedPlugin} from "@terreno/api";
 import mongoose from "mongoose";
-
+import {chatError} from "../../../service/safeLog";
 import type {ObsPromptVersionDocument, ObsPromptVersionModel} from "../../../types/observability";
 
 const obsPromptVersionSchema = new mongoose.Schema<ObsPromptVersionDocument, ObsPromptVersionModel>(
@@ -92,7 +86,7 @@ obsPromptVersionSchema.index({promptId: 1, version: 1}, {unique: true});
 
 obsPromptVersionSchema.pre("save", function () {
   if (!this.isNew) {
-    throw new APIError({status: 400, title: "ObsPromptVersion documents are immutable"});
+    throw chatError({status: 400, title: "ObsPromptVersion documents are immutable"});
   }
 });
 

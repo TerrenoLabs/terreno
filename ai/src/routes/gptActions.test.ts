@@ -169,7 +169,8 @@ describe("POST /gpt/actions", () => {
       const coded = await agent.post("/gpt/actions").send(tap("coded"));
       const plain = await agent.post("/gpt/actions").send(tap("plain"));
 
-      expect([coded.status, coded.body.title]).toEqual([422, "No chart"]);
+      // A host title is not this package's fixed text: the status's title replaces it (D85).
+      expect([coded.status, coded.body.title]).toEqual([422, "Unprocessable entity"]);
       expect(plain.status).toBe(500);
       const rows = await AIRequest.find({requestType: "ui_action"}).lean();
       expect(rows).toHaveLength(2);

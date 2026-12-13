@@ -222,15 +222,15 @@ const unprojectedDownloadsOf = (
       : []
   );
 
-/** Each download once, in first-seen order, keyed by its call and its file. */
+/**
+ * Each file once, in first-seen order, keyed by the file alone: a late join's live view counts
+ * call occurrences only from the frames it saw, so the same file can come back under another
+ * occurrence, and the recorded copy (which saw the whole turn) is listed first.
+ */
 const uniqueDownloads = (downloads: GptChatViewDownload[]): GptChatViewDownload[] => {
   const seen = new Set<string>();
   return downloads.filter((download) => {
-    const key = JSON.stringify([
-      download.toolCallId,
-      download.toolCallOccurrence,
-      download.file.id ?? download.file.url,
-    ]);
+    const key = download.file.id ?? download.file.url;
     if (seen.has(key)) {
       return false;
     }
@@ -239,12 +239,24 @@ const uniqueDownloads = (downloads: GptChatViewDownload[]): GptChatViewDownload[
   });
 };
 
+/**
+ * The events that decide which call sent a medium: calls, the results that close them, and the
+ * media. Replaying them through `reduceGptChatView` counts occurrences exactly as the live view
+ * does, so a reused call id and a result from an earlier turn's call name the same occurrence in
+ * both (D84).
+ */
+const CALL_EVENT_TYPES: ReadonlySet<GptChatViewEvent["type"]> = new Set([
+  "media",
+  "toolCall",
+  "toolResult",
+]);
+
 /** The downloads the frames of a finished turn carry, for a view that joins after it ended. */
 const downloadsOfFrames = (frames: ReadonlyArray<object>): GptChatViewDownload[] => {
   let view = reduceGptChatView(createGptChatView(""), {type: "busy"});
   for (const frame of frames) {
     const event = viewEventOfFrame(frame as Record<string, unknown>);
-    if (event?.type === "toolCall" || event?.type === "media") {
+    if (event && CALL_EVENT_TYPES.has(event.type)) {
       view = reduceGptChatView(view, event);
     }
   }
@@ -475,7 +487,7 @@ export const createViewTracker = ({
       runningTurn = undefined;
       await refresh();
       // A late join's view can hold a reply its terminal frames built after the recorded frames:
-      // the turn's downloads are both, each once.
+      // the turn's downloads are both, each file once, named as the recorded frames name it.
       view = reduceGptChatView(view, {
         ...(recorded
           ? {downloads: uniqueDownloads([...recorded, ...unprojectedDownloadsOf(view.streaming)])}

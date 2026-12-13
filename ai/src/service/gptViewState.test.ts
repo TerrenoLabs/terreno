@@ -326,6 +326,95 @@ describe("createViewTracker", () => {
     expect(view.downloads).toEqual([{file: download, toolCallId: "call_a", toolCallOccurrence: 1}]);
   });
 
+  it("names each call a reused id made in a finished turn's recorded frames (D84)", async () => {
+    const {conversationId, historyId} = await seed();
+    const {frames, write} = capture();
+    const tracker = createViewTracker({conversationId, historyId, write});
+    const first = {filename: "a.csv", mimeType: "text/csv", url: "data:text/csv;base64,YQ=="};
+    const second = {filename: "b.csv", mimeType: "text/csv", url: "data:text/csv;base64,Yg=="};
+    tracker.recordDownloads([
+      {toolCall: {toolCallId: "call_a", toolName: "export"}},
+      {file: {...first, toolCallId: "call_a"}},
+      {toolResult: {result: {}, toolCallId: "call_a", toolName: "export"}},
+      // The provider reuses the id for a second call in the same turn.
+      {toolCall: {toolCallId: "call_a", toolName: "export"}},
+      {file: {...second, toolCallId: "call_a"}},
+      {toolResult: {result: {}, toolCallId: "call_a", toolName: "export"}},
+    ]);
+
+    await tracker.sendTurnEnd({id: 4});
+
+    const {view} = frames.at(-1) ?? expect.unreachable("No view");
+    expect(view.downloads).toEqual([
+      {file: first, toolCallId: "call_a", toolCallOccurrence: 1},
+      {file: second, toolCallId: "call_a", toolCallOccurrence: 2},
+    ]);
+  });
+
+  it("names the recorded occurrences the live reducer names for the same frames", async () => {
+    const {conversationId, historyId} = await seed();
+    const {frames, write} = capture();
+    const tracker = createViewTracker({conversationId, historyId, write});
+    const file = (name: string): {filename: string; mimeType: string; url: string} => ({
+      filename: `${name}.csv`,
+      mimeType: "text/csv",
+      url: `data:text/csv;base64,${btoa(name)}`,
+    });
+    const turn = [
+      // A result whose call came in an earlier turn adds no occurrence.
+      {toolResult: {result: {}, toolCallId: "call_a", toolName: "export"}},
+      {file: {...file("early"), toolCallId: "call_a"}},
+      {toolCall: {toolCallId: "call_a", toolName: "export"}},
+      // A call row while its call is open is that call again.
+      {toolCall: {toolCallId: "call_a", toolName: "export"}},
+      {file: {...file("one"), toolCallId: "call_a"}},
+      {toolResult: {result: {}, toolCallId: "call_a", toolName: "export"}},
+      {toolCall: {toolCallId: "call_a", toolName: "export"}},
+      {file: {...file("two"), toolCallId: "call_a"}},
+      {toolResult: {result: {}, toolCallId: "call_a", toolName: "export"}},
+    ];
+    let live = createGptChatView(HISTORY_ID);
+    for (const frame of turn) {
+      live = reduceGptChatView(live, viewEventOfFrame(frame) ?? expect.unreachable("No event"));
+    }
+    live = reduceGptChatView(live, {messages: [], type: "turnEnd"});
+    tracker.recordDownloads(turn);
+
+    await tracker.sendTurnEnd({id: 4});
+
+    const {view} = frames.at(-1) ?? expect.unreachable("No view");
+    expect(view.downloads).toEqual(live.downloads);
+    expect(view.downloads?.map((download) => download.toolCallOccurrence)).toEqual([1, 1, 2]);
+  });
+
+  it("lists a recorded file once when the turn's terminal frames carry it again", async () => {
+    const {conversationId, historyId} = await seed();
+    const {frames, write} = capture();
+    const tracker = createViewTracker({conversationId, historyId, write});
+    const first = {filename: "a.csv", mimeType: "text/csv", url: "data:text/csv;base64,YQ=="};
+    const second = {filename: "b.csv", mimeType: "text/csv", url: "data:text/csv;base64,Yg=="};
+    tracker.recordDownloads([
+      {toolCall: {toolCallId: "call_a", toolName: "export"}},
+      {file: {...first, toolCallId: "call_a"}},
+      {toolResult: {result: {}, toolCallId: "call_a", toolName: "export"}},
+      {toolCall: {toolCallId: "call_a", toolName: "export"}},
+      {file: {...second, toolCallId: "call_a"}},
+      {toolResult: {result: {}, toolCallId: "call_a", toolName: "export"}},
+    ]);
+    await tracker.send();
+    // The live view sees only the terminal frames, so it counts the second call's file as the
+    // first call with the id.
+    tracker.apply({file: {...second, toolCallId: "call_a"}});
+
+    await tracker.sendTurnEnd({id: 4});
+
+    const {view} = frames.at(-1) ?? expect.unreachable("No view");
+    expect(view.downloads).toEqual([
+      {file: first, toolCallId: "call_a", toolCallOccurrence: 1},
+      {file: second, toolCallId: "call_a", toolCallOccurrence: 2},
+    ]);
+  });
+
   it("ends the turn idle with the reloaded transcript and the pending ask", async () => {
     const {conversationId, historyId} = await seed();
     const {frames, write} = capture();

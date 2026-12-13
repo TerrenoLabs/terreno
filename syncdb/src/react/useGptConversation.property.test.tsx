@@ -68,6 +68,8 @@ const sse = (data: object, id?: string): string =>
 
 interface OpenBody {
   close: () => void;
+  /** Fails the body mid-read, as a dropped connection does. */
+  fail: () => void;
   push: (chunk: string) => void;
   response: Response;
 }
@@ -83,6 +85,13 @@ const openBody = (): OpenBody => {
     close: () => {
       try {
         controller?.close();
+      } catch {
+        // already closed or cancelled
+      }
+    },
+    fail: () => {
+      try {
+        controller?.error(new TypeError("network error"));
       } catch {
         // already closed or cancelled
       }
@@ -2190,12 +2199,16 @@ interface PreAcceptErrorScript {
   isRefused: boolean;
   /** Where the user is when the error lands: on the chat, gone, or gone and back. */
   place: "stay" | "leave" | "leaveAndBack";
+  /** How the probe's response ends: the server closes it, or the connection fails. */
+  ending: "close" | "cut";
 }
 
 const makePreAcceptErrorScript = (rng: Rng): PreAcceptErrorScript => {
   const engine = rng.pick(["durable", "legacy"] as const);
   const place = rng.pick(["stay", "leave", "leaveAndBack"] as const);
   return {
+    // Drawn last, so every earlier seed keeps the rest of its script.
+    ending: rng.pick(["close", "cut"] as const),
     engine,
     hasEarlierSend: rng.chance(0.5),
     // A let-go send reads only the first frame of its response, so on the legacy engine (no
@@ -2292,7 +2305,13 @@ const runPreAcceptErrorScenario = async (seed: number): Promise<void> => {
     if (script.isFollowedByDone) {
       probe.push(sse({done: true}));
     }
-    probe.close();
+    if (script.ending === "cut") {
+      // Read what was sent first: a failed body drops the chunks its reader has not taken yet.
+      await settle(20);
+      probe.fail();
+    } else {
+      probe.close();
+    }
     if (!(await waitUntil(() => outcome !== "pending", 3000))) {
       failures.push("the send never settled");
     }
@@ -2308,9 +2327,13 @@ const runPreAcceptErrorScenario = async (seed: number): Promise<void> => {
     if (new Set(posts.map((request) => request.headers["x-request-id"])).size !== 1) {
       failures.push("the send went out again under another request id");
     }
-    // The durable engine's field decides; with none (legacy), an unnumbered error refuses the
-    // send unless a `{done}` follows it on the same response.
-    const isRefused = isDurable ? script.isRefused : !script.isFollowedByDone;
+    // The durable engine's field decides, however the response ends; with none (legacy), an
+    // unnumbered error refuses the send only when the server ends the body with no `{done}`
+    // after it: a cut connection decides nothing (on screen the chat resumes, off screen the
+    // send counts as delivered).
+    const isRefused = isDurable
+      ? script.isRefused
+      : !script.isFollowedByDone && script.ending === "close";
     if (isRefused) {
       if (outcome !== "rejected") {
         failures.push(`the refused send ${outcome}`);
@@ -2804,12 +2827,19 @@ interface AcceptedNoTurnScript {
   isQueued: boolean;
   /** How the send's response ends after the error: a clean close or a failed connection. */
   end: "close" | "fail";
+  /** Whether the send is a chat's first, to an id this client minted, or goes to a saved chat. */
+  chat: "saved" | "new";
+  /** Whether the response sends the `{error}` after its acknowledgement (a queued send may not). */
+  hasError: boolean;
 }
 
-const makeAcceptedNoTurnScript = (rng: Rng): AcceptedNoTurnScript => ({
-  end: rng.pick(["close", "fail"] as const),
-  isQueued: rng.chance(0.5),
-});
+const makeAcceptedNoTurnScript = (rng: Rng): AcceptedNoTurnScript => {
+  const end = rng.pick(["close", "fail"] as const);
+  const isQueued = rng.chance(0.5);
+  // Drawn last, so every earlier seed keeps the rest of its script.
+  const chat = rng.pick(["saved", "new"] as const);
+  return {chat, end, hasError: !isQueued || rng.chance(0.5), isQueued};
+};
 
 /** A response that sends `chunks`, then fails its connection. */
 const failingBody = (chunks: string[]): Response => {
@@ -2830,10 +2860,11 @@ const runAcceptedNoTurnScenario = async (seed: number): Promise<void> => {
   const failures: string[] = [];
   let probeId: string | undefined;
   installRoute((request) => {
-    if (request.method === "GET" && /\/gpt\/histories\/h1\/stream$/.test(request.url)) {
+    const streamOf = /\/gpt\/histories\/([^/?]+)\/stream$/.exec(request.url);
+    if (request.method === "GET" && streamOf) {
       // The chat's latest turn is another one, another tab's: a view client gets its views.
       const busy = {
-        historyId: "h1",
+        historyId: streamOf[1],
         messages: [{text: "other-prompt", type: "user"}],
         status: "busy",
         streaming: {text: "<other>", toolCalls: []},
@@ -2848,31 +2879,42 @@ const runAcceptedNoTurnScenario = async (seed: number): Promise<void> => {
       return new Response("{}", {status: 404});
     }
     const requestId = request.headers["x-request-id"];
+    const historyId = String(request.body?.historyId);
     if (probeId === undefined) {
       probeId = requestId;
       const frames = [
-        ...(script.isQueued ? [sse({historyId: "h1", queued: true, requestId}, "10")] : []),
-        sse({error: "turn-failed", refused: false}, script.isQueued ? "11" : undefined),
+        ...(script.isQueued ? [sse({historyId, queued: true, requestId}, "10")] : []),
+        ...(script.hasError
+          ? [sse({error: "turn-failed", refused: false}, script.isQueued ? "11" : undefined)]
+          : []),
       ];
       return script.end === "close" ? finishedBody(frames) : failingBody(frames);
     }
     // The same request again joins the turn it started (the durable engine's retry).
     return finishedBody([
-      sse({historyId: "h1", requestId, started: true, streamId: "s-probe"}, "12"),
+      sse({historyId, requestId, started: true, streamId: "s-probe"}, "12"),
       sse({error: "turn-failed", refused: false}, "13"),
       sse({done: true}, "14"),
     ]);
   });
+  const isNewChat = script.chat === "new";
   const {result, unmount} = renderHook(() =>
-    useGptConversation({authProvider, baseUrl: BASE_URL, historyId: "h1", sendTimeoutMs: 1000})
+    useGptConversation({
+      authProvider,
+      baseUrl: BASE_URL,
+      historyId: isNewChat ? undefined : "h1",
+      sendTimeoutMs: 1000,
+    })
   );
   let outcome = "pending" as "pending" | "resolved" | "rejected";
   let rejection: unknown;
   try {
     await settle(20);
-    await act(async () => {
-      result.current.reset("h1", {messages: [{text: "earlier", type: "user"}]});
-    });
+    if (!isNewChat) {
+      await act(async () => {
+        result.current.reset("h1", {messages: [{text: "earlier", type: "user"}]});
+      });
+    }
     await act(async () => {
       result.current.send({prompt: "probe"}).then(
         () => {
@@ -3004,7 +3046,7 @@ describe("useGptConversation frame-sequence properties", () => {
   }, 180_000);
 
   it("an error before a send's turn started rejects the send only when the server refused it, and an accepted send's failure resolves, on a chat's first send too", async () => {
-    for (const seed of seedsFor(10_000, 24)) {
+    for (const seed of seedsFor(10_000, 64)) {
       await runPreAcceptErrorScenario(seed);
     }
     expectNoBrokenSeeds();

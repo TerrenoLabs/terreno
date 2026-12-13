@@ -1965,6 +1965,8 @@ export const useGptConversation = (
   const accountEpochRef = useRef(0);
   // False once the screen unmounted: a send still being delivered then reports nothing to it.
   const isMountedRef = useRef(true);
+  // Aborted when the screen unmounts: every read of a response this hook made stops then.
+  const unmountedRef = useRef(new AbortController());
   // Read when a send starts, so a changed key or model applies to the next send.
   const extraRef = useRef({body: options.body, headers: options.headers});
   extraRef.current = {body: options.body, headers: options.headers};
@@ -2299,12 +2301,15 @@ export const useGptConversation = (
     previous?.release();
   }, []);
 
-  // Close the stream and stop reconnecting when the screen unmounts; a send not yet confirmed
-  // is still delivered.
+  // Close every response this screen reads and stop reconnecting when it unmounts; a send not yet
+  // confirmed is still delivered, off screen.
   useEffect(() => {
     isMountedRef.current = true;
+    const unmounted = new AbortController();
+    unmountedRef.current = unmounted;
     return () => {
       isMountedRef.current = false;
+      unmounted.abort();
       releasePrevious();
     };
   }, [releasePrevious]);
@@ -2367,6 +2372,18 @@ export const useGptConversation = (
         armDoneDeadline();
       };
       signal.addEventListener("abort", onAbort, {once: true});
+      // The screen is gone: no read goes on for it, on screen or let go. A read still waiting for
+      // its send's answer ends as a stalled one does, so a send not yet confirmed is delivered
+      // again under its request id, off screen.
+      const unmounted = unmountedRef.current.signal;
+      const onUnmount = (): void => {
+        if (isConfirming()) {
+          state.acceptTimedOut = true;
+        }
+        stopResponse();
+      };
+      // A read never starts after unmount: the run's signal is aborted by then.
+      unmounted.addEventListener("abort", onUnmount, {once: true});
       // How many frames of each tool, media and ask key this response sent, so a later step that
       // reuses a call id is a new item and only a replay of one this run showed is not.
       const responseCounts = new Map<string, number>();
@@ -2591,6 +2608,7 @@ export const useGptConversation = (
         clearTimeout(acceptTimer);
         clearTimeout(doneTimer);
         signal.removeEventListener("abort", onAbort);
+        unmounted.removeEventListener("abort", onUnmount);
       }
       return !state.isForeignResponse && isDone;
     },
@@ -2890,10 +2908,11 @@ export const useGptConversation = (
               }
               return;
             }
-            if (isRefusalStanding(state) && isCleanEnd) {
-              // The server ended the body after refusing the send before accepting it: there is
-              // no turn to resume. A connection that failed after the `{error}` may have cut a
-              // failed turn's `{done}`, so it resumes as before.
+            if (isRefusalStanding(state) && (state.isMarkedRefusal === true || isCleanEnd)) {
+              // The server refused the send before accepting it: there is no turn to resume, and
+              // the send never goes out again. A marked refusal stands however the body ended; an
+              // unmarked one (`refusedUnlessDone`) only when the server ended the body, since a
+              // connection that failed after it may have cut a failed turn's `{done}`.
               return;
             }
             if (state.isForeignResponse) {
@@ -2965,18 +2984,20 @@ export const useGptConversation = (
             if (state.progressed) {
               attempts = 0;
             }
-            // On a chat that already exists, the history stream may show an earlier reply or
-            // another tab's turn, so a send not yet confirmed, or confirmed by a response that
-            // named no turn, goes out again under the same request id until a response names its
-            // turn: the server joins a repeat of a request to the turn that request started. A
-            // new chat resumes by its minted id. After an error only the durable engine (which
-            // marks its errors) joins a repeat; the legacy engine's history stream is resumed.
+            // The history stream may show an earlier reply or another tab's turn, so a send not
+            // yet confirmed goes out again under the same request id, and so does a send confirmed
+            // by a response that named no turn, on a new chat too (its first send can be queued
+            // behind, or followed by, another turn): the server joins a repeat of a request to the
+            // turn that request started. Only a new chat's send not yet confirmed resumes by its
+            // minted id, which names no turn but its own. After an error only the durable engine
+            // (which marks its errors) joins a repeat; the legacy engine's stream is resumed.
+            const isUnanswered = state.droppedFrom === "sendPending";
             if (
               startedWithPost &&
-              !isNewChat &&
-              (state.droppedFrom === "sendPending" ||
-                (state.streamId === undefined &&
-                  (state.droppedFrom !== "errorSeen" || state.isDurableAnswer === true)))
+              (isUnanswered
+                ? !isNewChat
+                : state.streamId === undefined &&
+                  (state.droppedFrom !== "errorSeen" || state.isDurableAnswer === true))
             ) {
               shouldResend = true;
             }

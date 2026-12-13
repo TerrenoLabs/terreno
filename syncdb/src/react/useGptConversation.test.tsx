@@ -1474,11 +1474,11 @@ describe("useGptConversation", () => {
       });
       await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
 
-      // Only the live read of the resumed stream still listens: on the run's signal and on the
-      // read's own.
+      // Only the live read of the resumed stream still listens: on the run's signal, on the
+      // read's own, and on the screen's unmount.
       const listening = (): number[] =>
         [...counts.values()].filter((count) => count !== 0).sort((a, b) => a - b);
-      expect(listening()).toEqual([1, 1]);
+      expect(listening()).toEqual([1, 1, 1]);
       await act(async () => {
         second.handle?.push(frame({done: true}, 3));
         second.handle?.close();
@@ -2851,11 +2851,94 @@ describe("useGptConversation", () => {
       expect(result.current.isStreaming).toBe(false);
     });
 
-    it("resolves a new chat's first send whose error before its turn started says refused: false, and resumes the chat under its minted id", async () => {
+    it("rejects a send on an existing chat whose refused error is followed by a cut connection, and posts it once", async () => {
+      const {result} = renderConversation();
+      const stream = openStream();
+      responses.push(stream);
+      // Taken only if the refused send went out again.
+      responses.push(
+        fixedStream([
+          frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s2"}),
+          frame({text: "Reply to a refused send"}),
+          frame({done: true}),
+        ])
+      );
+      let rejection: unknown;
+      let sending: Promise<void> | undefined;
+      await act(async () => {
+        sending = result.current.send({prompt: "first"}).catch((caught: unknown) => {
+          rejection = caught;
+        });
+      });
+      await waitFor(() => expect(calls).toHaveLength(1));
+      await act(async () => {
+        stream.handle?.push(frame({error: "prompt-failed", refused: true}));
+      });
+      await act(async () => {
+        stream.handle?.cut();
+        await sending;
+      });
+      expect((rejection as Error)?.message).toBe("prompt-failed");
+      expect(calls.map((call) => call.method)).toEqual(["POST"]);
+      expect(result.current.view?.messages.map((row) => row.text)).not.toContain(
+        "Reply to a refused send"
+      );
+    }, 8000);
+
+    it.each([
+      ["a queued acknowledgement", {queued: true, requestId: REQUEST_ID}],
+      ["an error marked refused: false", {error: "prompt-failed", refused: false}],
+    ])(
+      "sends a new chat's first send accepted by %s again under its request id when its response is cut, instead of following the chat's latest turn",
+      async (_label, acknowledgement) => {
+        const {result} = renderConversation(undefined);
+        const stream = openStream();
+        responses.push(stream);
+        let rejection: unknown;
+        let sending: Promise<void> | undefined;
+        await act(async () => {
+          sending = result.current.send({prompt: "first"}).catch((caught: unknown) => {
+            rejection = caught;
+          });
+        });
+        await waitFor(() => expect(calls).toHaveLength(1));
+        const mintedId = calls[0]?.body?.historyId as string;
+        // The chat's latest turn is another tab's: a resume of the chat's stream would follow it.
+        // The same request again joins the turn this send started.
+        responses.push(
+          fixedStream([
+            frame({historyId: mintedId, requestId: REQUEST_ID, started: true, streamId: "s1"}, 5),
+            frame({text: "Own reply"}, 6),
+            frame({done: true}, 7),
+          ])
+        );
+        await act(async () => {
+          stream.handle?.push(frame({historyId: mintedId, ...acknowledgement}));
+        });
+        await act(async () => {
+          stream.handle?.cut();
+          await sending;
+        });
+        expect(rejection).toBeUndefined();
+        expect(calls.map((call) => call.method)).toEqual(["POST", "POST"]);
+        expect(calls[1]?.headers["x-request-id"]).toBe(calls[0]?.headers["x-request-id"]);
+        expect(calls[1]?.body).toEqual(calls[0]?.body);
+        expect(result.current.view?.messages.at(-1)).toMatchObject({text: "Own reply"});
+      },
+      8000
+    );
+
+    it("resolves a new chat's first send whose error before its turn started says refused: false, and joins its turn under its request id", async () => {
       const {result} = renderConversation(undefined);
       // The route's catch-all error frame carries no history id and no event id.
       responses.push(fixedStream([frame({error: "prompt-failed", refused: false})]));
-      responses.push(fixedStream([frame({done: true}, 4)]));
+      responses.push(
+        fixedStream([
+          frame({requestId: REQUEST_ID, started: true, streamId: "s1"}, 2),
+          frame({error: "prompt-failed", refused: false}, 3),
+          frame({done: true}, 4),
+        ])
+      );
       let rejection: unknown;
       await act(async () => {
         await result.current.send({prompt: "first"}).catch((caught: unknown) => {
@@ -2863,10 +2946,8 @@ describe("useGptConversation", () => {
         });
       });
       expect(rejection).toBeUndefined();
-      const mintedId = calls[0]?.body?.historyId;
-      expect(typeof mintedId).toBe("string");
-      expect(calls.map((call) => call.method)).toEqual(["POST", "GET"]);
-      expect(calls[1]?.url).toContain(`/gpt/histories/${mintedId}/stream`);
+      expect(calls.map((call) => call.method)).toEqual(["POST", "POST"]);
+      expect(calls[1]?.headers["x-request-id"]).toBe(calls[0]?.headers["x-request-id"]);
       expect(result.current.error?.message).toBe("prompt-failed");
       expect(result.current.isStreaming).toBe(false);
     });
@@ -4678,26 +4759,77 @@ describe("useGptConversation", () => {
       expect(calls[1].body).toEqual(calls[0].body);
     }, 8000);
 
-    it("keeps its request going out when the screen unmounts before any frame", async () => {
+    it("closes its stalled response when the screen unmounts before any frame, and delivers the send again under its request id", async () => {
       const stream = openStream();
-      responses.push(stream);
-      const {result, unmount} = renderConversation();
+      responses.push(stream, startedReply("Reply"));
+      const {result, unmount} = renderHook(() =>
+        // A deadline far past the test: only the unmount may close the read.
+        useGptConversation({
+          authProvider,
+          baseUrl: BASE_URL,
+          historyId: "h1",
+          sendTimeoutMs: 60_000,
+        })
+      );
+      let outcome: string | undefined;
       await act(async () => {
-        void result.current.send({prompt: "left behind"});
+        result.current.send({prompt: "left behind"}).then(
+          () => {
+            outcome = "resolved";
+          },
+          (caught: unknown) => {
+            outcome = `rejected: ${String(caught)}`;
+          }
+        );
       });
       await waitFor(() => expect(calls).toHaveLength(1));
 
       unmount();
 
+      await waitFor(() => expect(stream.handle?.isCancelled()).toBe(true), {timeout: 500});
       expect(calls[0].signal?.aborted).toBe(false);
-      stream.handle?.push(
-        frame({historyId: "h1", requestId: calls[0].headers["x-request-id"], started: true})
+      await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
+      expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+      expect(calls[1].body).toEqual(calls[0].body);
+      await waitFor(() => expect(outcome).toBe("resolved"));
+    }, 8000);
+
+    it("closes a let-go send's stalled response when the screen unmounts, and delivers the send again under its request id", async () => {
+      const stream = openStream();
+      responses.push(stream, startedReply("Reply"));
+      const {result, unmount} = renderHook(() =>
+        useGptConversation({
+          authProvider,
+          baseUrl: BASE_URL,
+          historyId: "h1",
+          sendTimeoutMs: 60_000,
+        })
       );
+      let outcome: string | undefined;
       await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 50));
+        result.current.send({prompt: "left behind"}).then(
+          () => {
+            outcome = "resolved";
+          },
+          (caught: unknown) => {
+            outcome = `rejected: ${String(caught)}`;
+          }
+        );
       });
-      expect(calls).toHaveLength(1);
-    });
+      await waitFor(() => expect(calls).toHaveLength(1));
+      // The user leaves the chat: the send's own response is still read for its answer.
+      await act(async () => {
+        result.current.reset("h2");
+      });
+      expect(stream.handle?.isCancelled()).toBe(false);
+
+      unmount();
+
+      await waitFor(() => expect(stream.handle?.isCancelled()).toBe(true), {timeout: 500});
+      await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
+      expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+      await waitFor(() => expect(outcome).toBe("resolved"));
+    }, 8000);
 
     it("sends it again when reconnect() follows the chat during its backoff", async () => {
       responses.push(lostRequest(), fixedStream([frame({done: true})]), startedReply("Reply"));

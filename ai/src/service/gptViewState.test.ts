@@ -415,6 +415,57 @@ describe("createViewTracker", () => {
     ]);
   });
 
+  it("keeps the running turn's projected reply text out of a busy view whose replay has no text yet (R23 codex R7)", async () => {
+    const {conversationId, historyId} = await seed();
+    // The reply was projected as a complete row when the model's last step committed; the
+    // resume's prefix (its started frame) holds no text, and its tail sends the deltas.
+    await GptHistory.collection.updateOne({_id: historyId}, {
+      $push: {prompts: {...REPLY_ROW, streamId: "turn-1"}},
+    } as Record<string, unknown>);
+    const {frames, write} = capture();
+    const tracker = createViewTracker({conversationId, historyId, write});
+
+    tracker.markBusy("turn-1");
+    await tracker.send();
+    tracker.apply({text: "Hello world"});
+    await tracker.send();
+
+    for (const {view} of frames) {
+      expect(view.messages.map((row) => row.text)).toEqual(["hi"]);
+    }
+    expect(frames.at(-1)?.view.streaming?.text).toBe("Hello world");
+    await tracker.sendTurnEnd();
+    expect(frames.at(-1)?.view.messages.map((row) => row.text)).toEqual(["hi", "Hello world"]);
+  });
+
+  it("lists each call's file when two calls return the same bytes under different names (R23 codex R8)", async () => {
+    const {conversationId, historyId} = await seed();
+    const {frames, write} = capture();
+    const tracker = createViewTracker({conversationId, historyId, write});
+    const url = "data:text/csv;base64,YQ==";
+    const first = {filename: "a.csv", mimeType: "text/csv", url};
+    const second = {filename: "b.csv", mimeType: "text/csv", url};
+    tracker.recordDownloads([
+      {toolCall: {toolCallId: "call_a", toolName: "export"}},
+      {file: {...first, toolCallId: "call_a"}},
+      {toolResult: {result: {}, toolCallId: "call_a", toolName: "export"}},
+      {toolCall: {toolCallId: "call_b", toolName: "export"}},
+      {file: {...second, toolCallId: "call_b"}},
+      {toolResult: {result: {}, toolCallId: "call_b", toolName: "export"}},
+    ]);
+    await tracker.send();
+    // The terminal frames carry the second call's file again: it is the recorded copy.
+    tracker.apply({file: {...second, toolCallId: "call_b"}});
+
+    await tracker.sendTurnEnd({id: 4});
+
+    const {view} = frames.at(-1) ?? expect.unreachable("No view");
+    expect(view.downloads).toEqual([
+      {file: first, toolCallId: "call_a", toolCallOccurrence: 1},
+      {file: second, toolCallId: "call_b", toolCallOccurrence: 1},
+    ]);
+  });
+
   it("ends the turn idle with the reloaded transcript and the pending ask", async () => {
     const {conversationId, historyId} = await seed();
     const {frames, write} = capture();

@@ -222,21 +222,51 @@ const unprojectedDownloadsOf = (
       : []
   );
 
+/** The file a download names: its kept id, else its link (the client's `isSameFile`). */
+const fileKeyOf = (download: GptChatViewDownload): string =>
+  download.file.id !== undefined ? `id:${download.file.id}` : `url:${download.file.url}`;
+
 /**
- * Each file once, in first-seen order, keyed by the file alone: a late join's live view counts
- * call occurrences only from the frames it saw, so the same file can come back under another
- * occurrence, and the recorded copy (which saw the whole turn) is listed first.
+ * A finished turn's downloads for a late join: every recorded one (each file once per call
+ * occurrence, as the client shows each file once on its result row), then each live one that is
+ * not a replayed copy of a recorded one. A late join's live view counts call occurrences only
+ * from the frames it saw, so a copy is matched to a recorded download of the same call and file,
+ * one for one, whatever occurrence it names; a different call's file with the same bytes, or a
+ * file with another name, is its own download (R23 codex R8).
  */
-const uniqueDownloads = (downloads: GptChatViewDownload[]): GptChatViewDownload[] => {
+const turnDownloads = ({
+  live,
+  recorded,
+}: {
+  live: GptChatViewDownload[];
+  recorded: GptChatViewDownload[];
+}): GptChatViewDownload[] => {
   const seen = new Set<string>();
-  return downloads.filter((download) => {
-    const key = download.file.id ?? download.file.url;
+  const kept = recorded.filter((download) => {
+    const key = `${download.toolCallId}\u0000${download.toolCallOccurrence}\u0000${fileKeyOf(download)}`;
     if (seen.has(key)) {
       return false;
     }
     seen.add(key);
     return true;
   });
+  const copyKeyOf = (download: GptChatViewDownload): string =>
+    `${download.toolCallId}\u0000${fileKeyOf(download)}\u0000${download.file.filename}`;
+  const unmatched = new Map<string, number>();
+  for (const download of kept) {
+    const key = copyKeyOf(download);
+    unmatched.set(key, (unmatched.get(key) ?? 0) + 1);
+  }
+  const added = live.filter((download) => {
+    const key = copyKeyOf(download);
+    const count = unmatched.get(key) ?? 0;
+    if (count > 0) {
+      unmatched.set(key, count - 1);
+      return false;
+    }
+    return true;
+  });
+  return [...kept, ...added];
 };
 
 /**
@@ -378,7 +408,8 @@ const loadQueuedCount = async (conversationId: mongoose.Types.ObjectId): Promise
  * a complete row when the model's last step commits, before the turn ends (its finalizer may
  * still title the chat), and the stream already shows that text as streaming: the row keeps its
  * place and media but not its text until the turn ends, so the reply is shown once and not as a
- * saved row early (D84). A row that only held the text is left out; it is the transcript's last.
+ * saved row early (D84), whether or not the replay holds text yet. A row that only held the text
+ * is left out; it is the transcript's last.
  */
 const withoutReplyInFlight = ({
   messages,
@@ -389,7 +420,9 @@ const withoutReplyInFlight = ({
   turnTaskId: string | undefined;
   view: GptChatViewState;
 }): GptHistoryPrompt[] => {
-  if (!turnTaskId || view.status !== "busy" || !view.streaming?.text) {
+  // Also before the replay has any text (a resume from the turn's start frame): the tail sends
+  // the reply's deltas as streaming, so the projected row never shows it first (R23 codex R7).
+  if (!turnTaskId || view.status !== "busy") {
     return messages;
   }
   return messages.flatMap((row): GptHistoryPrompt[] => {
@@ -490,7 +523,7 @@ export const createViewTracker = ({
       // the turn's downloads are both, each file once, named as the recorded frames name it.
       view = reduceGptChatView(view, {
         ...(recorded
-          ? {downloads: uniqueDownloads([...recorded, ...unprojectedDownloadsOf(view.streaming)])}
+          ? {downloads: turnDownloads({live: unprojectedDownloadsOf(view.streaming), recorded})}
           : {}),
         messages: view.messages,
         type: "turnEnd",

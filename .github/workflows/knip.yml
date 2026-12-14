@@ -3,9 +3,41 @@ name: Knip
 on:
   merge_group:
   pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "changelog/**"
+      - "**/*.md"
+      - "**/*.mdx"
+      - ".rulesync/**"
+      - ".claude/**"
+      - ".cursor/**"
+      - "docs/**/*.png"
+      - "docs/**/*.jpg"
+      - "docs/**/*.jpeg"
+      - "docs/**/*.gif"
+      - "docs/**/*.svg"
+      - "docs/**/*.webp"
+      - "docs/**/*.avif"
+      - "example-frontend/constants/whatsNew.generated.json"
   push:
     branches:
       - master
+    paths-ignore:
+      - "docs/**"
+      - "changelog/**"
+      - "**/*.md"
+      - "**/*.mdx"
+      - ".rulesync/**"
+      - ".claude/**"
+      - ".cursor/**"
+      - "docs/**/*.png"
+      - "docs/**/*.jpg"
+      - "docs/**/*.jpeg"
+      - "docs/**/*.gif"
+      - "docs/**/*.svg"
+      - "docs/**/*.webp"
+      - "docs/**/*.avif"
+      - "example-frontend/constants/whatsNew.generated.json"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}

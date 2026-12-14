@@ -14,10 +14,42 @@ name: "CodeQL"
 on:
   push:
     branches: [ master ]
+    paths-ignore:
+      - "docs/**"
+      - "changelog/**"
+      - "**/*.md"
+      - "**/*.mdx"
+      - ".rulesync/**"
+      - ".claude/**"
+      - ".cursor/**"
+      - "docs/**/*.png"
+      - "docs/**/*.jpg"
+      - "docs/**/*.jpeg"
+      - "docs/**/*.gif"
+      - "docs/**/*.svg"
+      - "docs/**/*.webp"
+      - "docs/**/*.avif"
+      - "example-frontend/constants/whatsNew.generated.json"
   # PR scans show whether a fix clears its alert before merge
   # (fix-code-scanning-alerts skill).
   pull_request:
     branches: [ master ]
+    paths-ignore:
+      - "docs/**"
+      - "changelog/**"
+      - "**/*.md"
+      - "**/*.mdx"
+      - ".rulesync/**"
+      - ".claude/**"
+      - ".cursor/**"
+      - "docs/**/*.png"
+      - "docs/**/*.jpg"
+      - "docs/**/*.jpeg"
+      - "docs/**/*.gif"
+      - "docs/**/*.svg"
+      - "docs/**/*.webp"
+      - "docs/**/*.avif"
+      - "example-frontend/constants/whatsNew.generated.json"
   # PR scans are diff-informed (only changed lines). Dispatch on a branch for a
   # full scan that proves fixes clear alerts in untouched lines too.
   workflow_dispatch:

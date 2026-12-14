@@ -440,6 +440,7 @@
         "@terreno/comms!",
         "@terreno/feature-flags!",
         "@terreno/jobs!",
+        "@terreno/mcp-gateway!",
         "ai!",
         "better-auth!",
         "expo-server-sdk!",
@@ -501,6 +502,9 @@
         "**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!",
         "!src/tests/**!"
       ]
+    },
+    "mcp-gateway": {
+      "entry": ["src/{index,admin}.ts!", "e2e/smoke.ts"]
     },
     "mcp-server": {
       // Knip 6.34 expects Bun's `test.preload` to be an array. This package uses

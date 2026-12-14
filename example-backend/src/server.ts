@@ -31,6 +31,7 @@ import {
   syncConsents,
   TerrenoApp,
   VersionCheckPlugin,
+  z,
 } from "@terreno/api";
 import {HealthApp} from "@terreno/api-health";
 import {
@@ -45,6 +46,7 @@ import {SendGridMailProvider} from "@terreno/comms/adapters/sendgrid";
 import {type TwilioSmsClient, TwilioSmsProvider} from "@terreno/comms/adapters/twilioSms";
 import {type TwilioVerifyClient, TwilioVerifyProvider} from "@terreno/comms/adapters/twilioVerify";
 import {FeatureFlagsApp} from "@terreno/feature-flags";
+import {createManagedGateway} from "@terreno/mcp-gateway/admin";
 import {Expo} from "expo-server-sdk";
 import express from "express";
 import mongoose from "mongoose";
@@ -189,6 +191,47 @@ export const start = async (
 
     registerOrganizationSettings(organizationSettingsSchema);
 
+    // Run the example as a dedicated gateway only when a private upstream is configured.
+    const gatewayUrl = process.env.MCP_GATEWAY_UPSTREAM;
+    const gateway = gatewayUrl
+      ? createManagedGateway({
+          consentUrl: process.env.MCP_OAUTH_CONSENT_URL ?? `${getFrontendUrl()}/oauth/consent`,
+          grants: [
+            {label: "Search logs", name: "gcp_query_logs", scope: "logs.read"},
+            {label: "Search issues", name: "sentry_search_issues", scope: "issues.read"},
+            {label: "Query metrics", name: "gcp_query_metrics", scope: "metrics.read"},
+            {label: "Search error groups", name: "gcp_list_error_groups", scope: "errors.read"},
+            {
+              label: "List Cloud Run services",
+              name: "gcp_list_cloud_run_services",
+              scope: "services.read",
+            },
+            {
+              label: "Search deployments",
+              name: "vercel_list_deployments",
+              scope: "deployments.read",
+            },
+            {label: "Search builds", name: "expo_list_builds", scope: "builds.read"},
+          ].map(({scope, label, name}) => ({
+            label,
+            scope,
+            tools: [
+              {
+                description: label,
+                input: {query: z.string().min(1).max(500)},
+                name,
+                upstream: {
+                  bearer: () => process.env.MCP_GATEWAY_BEARER ?? "",
+                  tool: name,
+                  url: gatewayUrl,
+                },
+              },
+            ],
+          })),
+          issuer: process.env.PUBLIC_API_URL ?? "http://localhost:4000",
+          userModel: User,
+        })
+      : undefined;
     const terraApp = new TerrenoApp({
       accessControl: access,
       authOptions: {
@@ -248,7 +291,8 @@ export const start = async (
         enabled: true,
         publicMcpUrl: process.env.PUBLIC_API_URL ?? process.env.BETTER_AUTH_URL,
       },
-      mcpToolSettings: true,
+      mcpToolSettings: !gateway,
+      ...gateway?.settings,
       migrations: {dir: resolveExampleMigrationsDir()},
       organizations: {
         settingsSchema: organizationSettingsSchema,
@@ -279,6 +323,9 @@ export const start = async (
       );
     }
 
+    if (gateway) {
+      terraApp.register(gateway.router);
+    }
     terraApp
       .register(rbacRouter({access, userModel: User}))
       .register(createOpenApiAwareRouteRegistration(addAiRoutes))
@@ -522,6 +569,7 @@ export const start = async (
         new AdminApp({
           accessControl: access,
           customScreens: [
+            ...(gateway?.customScreens ?? []),
             {
               adminAccess: {action: "syncLab", resource: "adminScreen"},
               description: "Stress-test the local-first sync layer",

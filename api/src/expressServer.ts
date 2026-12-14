@@ -217,7 +217,8 @@ export const logRequests = (
   }
 
   let body = "";
-  if (req.body && Object.keys(req.body).length > 0) {
+  // MCP arguments can contain sensitive searches, including under arbitrary tool-defined keys.
+  if (!/^\/mcp\/?(?:\?|$)/i.test(req.url ?? "") && req.body && Object.keys(req.body).length > 0) {
     body = ` Body: ${JSON.stringify(redactSensitiveRequestBody(req.body))}`;
   }
 

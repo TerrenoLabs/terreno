@@ -40,7 +40,12 @@ import {type McpRequestLogAppOption, resolveMcpRequestLogOption} from "./mcp/adm
 import {addMcpOAuthRoutes, addOAuthCors} from "./mcp/oauth";
 import {addMcpOAuthConsentPage} from "./mcp/oauthConsentPage";
 import {type McpOAuthAppOption, resolveMcpOAuthOption} from "./mcp/oauthMetadata";
-import {type McpServerAppOption, mountMCPServer, resolveMcpServerOption} from "./mcp/server";
+import {
+  type MCPServerOptions,
+  type McpServerAppOption,
+  mountMCPServer,
+  resolveMcpServerOption,
+} from "./mcp/server";
 import {
   addMcpServiceTokenRoutes,
   type McpServiceTokensAppOption,
@@ -198,6 +203,8 @@ export interface TerrenoAppOptions {
    * and tools an admin switches off are hidden from `tools/list` and rejected by `tools/call`.
    */
   mcpToolSettings?: boolean;
+  /** Replace the global tool registry with an authenticated, per-request catalog. */
+  mcpToolProvider?: MCPServerOptions["toolProvider"];
   /**
    * When true, `/mcp` answers 401 to any request without a valid credential, including
    * `initialize` and `tools/list`. With `mcpOAuth` active the 401 carries the OAuth challenge;
@@ -679,6 +686,7 @@ export class TerrenoApp {
       requestLog: resolveMcpRequestLogOption(options.mcpRequestLog),
       requireAuth: options.mcpRequireAuth === true,
       serverInfo: mcpServer,
+      toolProvider: options.mcpToolProvider,
       toolSettings: options.mcpToolSettings === true,
       userModel: options.userModel,
     });

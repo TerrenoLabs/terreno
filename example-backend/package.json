@@ -20,6 +20,7 @@
     "@terreno/comms": "workspace:*",
     "@terreno/feature-flags": "workspace:*",
     "@terreno/jobs": "workspace:*",
+    "@terreno/mcp-gateway": "workspace:*",
     "ai": "catalog:",
     "better-auth": "catalog:",
     "expo-server-sdk": "^7.2.0",

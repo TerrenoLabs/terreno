@@ -423,6 +423,57 @@ describe("MCP grant enforcement", () => {
     clearMCPRegistry();
   });
 
+  it("isolates a per-request provider from the global registry and anonymous requests", async () => {
+    const app = express();
+    app.use(express.json());
+    mountMCPServer(app, {
+      toolProvider: async () => [],
+      userModel,
+    });
+    expect((await mcpPost(app, {id: 1, jsonrpc: "2.0", method: "tools/list"}, {})).status).toBe(
+      401
+    );
+    registerGrantTools();
+    const isolated = express();
+    isolated.use(express.json());
+    mountMCPServer(isolated, {
+      mcpOAuth: resolveMcpOAuthOption({
+        consentUrl: "https://app.example.com/oauth/consent",
+        enabled: true,
+        issuer: GRANT_ISSUER,
+      }),
+      toolProvider: async (auth) =>
+        auth.oauthHasRefreshToken && auth.scopes?.includes("logs")
+          ? [
+              {
+                access: "read",
+                description: "Search logs",
+                handler: async () => ({content: [{text: "ok", type: "text"}]}),
+                inputSchema: {},
+                name: "search",
+                zodSchema: z.object({}),
+              },
+            ]
+          : [],
+      userModel: GrantUser as unknown as UserModel,
+    });
+    const allowed = await bearer("logs");
+    expect(await toolNames(isolated, allowed)).toEqual(["search"]);
+    expect(isRefusal((await callGrantTool(isolated, "search", allowed)).text)).toBe(false);
+    expect(isRefusal((await callGrantTool(isolated, "search", await bearer("issues"))).text)).toBe(
+      true
+    );
+    const machine = await McpOAuthToken.issue({
+      accessTokenTtlSeconds: 60,
+      clientId: "machine",
+      includeRefreshToken: false,
+      refreshTokenTtlSeconds: 60,
+      scope: "logs",
+      userId: user._id,
+    });
+    expect(await toolNames(isolated, {authorization: `Bearer ${machine.accessToken}`})).toEqual([]);
+  });
+
   it("shows a mcp:read token only the read tools", async () => {
     registerGrantTools();
     const app = buildGrantApp({grants: "readWrite"});

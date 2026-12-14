@@ -1,0 +1,151 @@
+import {createHash} from "node:crypto";
+import type {
+  MCPAuthResult,
+  MCPToolDefinition,
+  McpOAuthAppOption,
+  McpOAuthGrant,
+} from "@terreno/api";
+import {z} from "zod";
+import {createForwarder, type Upstream} from "./http";
+
+export interface GatewayTool {
+  name: string;
+  description: string;
+  input: z.ZodRawShape;
+  upstream: Upstream;
+}
+
+export interface GatewayGrant {
+  scope: string;
+  label: string;
+  description?: string;
+  tools: GatewayTool[];
+}
+
+type ScopeList = readonly string[] | Promise<readonly string[]>;
+
+export interface GatewayOptions {
+  issuer: string;
+  consentUrl: string;
+  grants: GatewayGrant[];
+  auth:
+    | {ownerIds: readonly string[]; apps: readonly {clientId: string; scopes: readonly string[]}[]}
+    | {
+        scopesForApp: (identity: {userId: string; clientId: string}) => ScopeList;
+        scopesForServiceToken?: (identity: {userId: string; serviceTokenId: string}) => ScopeList;
+      };
+}
+
+export interface GatewaySettings {
+  mcpOAuth: McpOAuthAppOption;
+  mcpRequireAuth: true;
+  mcpRequestLog: true;
+  mcpServiceTokens: boolean;
+  mcpToolProvider: (auth: MCPAuthResult) => Promise<MCPToolDefinition[]>;
+}
+
+export const createMcpGateway = ({
+  issuer,
+  consentUrl,
+  grants,
+  auth,
+}: GatewayOptions): GatewaySettings => {
+  const resource = new URL("/mcp", issuer).href;
+  const catalog: MCPToolDefinition[] = [];
+  const names = new Set<string>();
+  const scopes = new Map<string, string>();
+  const oauthGrants: McpOAuthGrant[] = [];
+  if (
+    !grants.length ||
+    ("ownerIds" in auth && (!auth.ownerIds.length || auth.ownerIds.some((id) => !id.trim())))
+  ) {
+    throw new Error("Configure gateway grants and a valid identity policy");
+  }
+  for (const {scope: key, label, description, tools} of grants) {
+    if (!/^[a-zA-Z0-9:._-]+$/.test(key) || scopes.has(key) || !label.trim() || !tools.length) {
+      throw new Error("Invalid or duplicate gateway grant");
+    }
+    // A broader tool set or different target must require a new approval, even after a redeploy.
+    const contract = tools.map(({name, input, upstream}) => [
+      name,
+      upstream.url,
+      upstream.tool,
+      z.toJSONSchema(z.strictObject(input), {io: "input"}),
+    ]);
+    const scope = `${key}.${createHash("sha256").update(JSON.stringify(contract)).digest("hex").slice(0, 24)}`;
+    scopes.set(key, scope);
+    oauthGrants.push({access: "read", description, label, scope});
+    for (const tool of tools) {
+      if (!/^[a-zA-Z0-9._-]{1,128}$/.test(tool.name) || names.has(tool.name)) {
+        throw new Error("Invalid or duplicate gateway tool");
+      }
+      names.add(tool.name);
+      const schema = z.strictObject(tool.input);
+      catalog.push({
+        access: "read",
+        description: tool.description,
+        handler: createForwarder(tool.upstream),
+        inputSchema: {...z.toJSONSchema(schema, {io: "input"}), type: "object"},
+        name: tool.name,
+        scope,
+        zodSchema: schema,
+      });
+    }
+  }
+
+  const resolveKeys = (keys: readonly string[]): string[] =>
+    keys.flatMap((key) => scopes.get(key) ?? []);
+  const eligibleScopes = async ({
+    userId,
+    clientId,
+  }: {
+    userId: string;
+    clientId: string;
+  }): Promise<string[]> => {
+    if ("ownerIds" in auth) {
+      const app = auth.apps.find((item) => item.clientId === clientId);
+      return app && auth.ownerIds.includes(userId) ? resolveKeys(app.scopes) : [];
+    }
+    return resolveKeys(await auth.scopesForApp({clientId, userId}));
+  };
+  const machine = "ownerIds" in auth ? undefined : auth.scopesForServiceToken;
+  const mcpToolProvider = async (identity: MCPAuthResult): Promise<MCPToolDefinition[]> => {
+    const {
+      credential,
+      serviceTokenId,
+      user: {id: userId},
+    } = identity;
+    try {
+      let allowed: readonly string[] = [];
+      if (
+        credential === "oauth" &&
+        identity.oauthHasRefreshToken &&
+        identity.oauthFamilyId &&
+        identity.oauthClientId &&
+        identity.oauthResource === resource
+      ) {
+        const current = new Set(await eligibleScopes({clientId: identity.oauthClientId, userId}));
+        allowed = (identity.scopes ?? []).filter((scope) => current.has(scope));
+      } else if (credential === "mcp-service-token" && serviceTokenId && machine) {
+        allowed = resolveKeys(await machine({serviceTokenId, userId}));
+      }
+      return catalog.filter((tool) => tool.scope && allowed.includes(tool.scope));
+    } catch {
+      return [];
+    }
+  };
+  return {
+    mcpOAuth: {
+      consent: {mode: "url", scopesFor: eligibleScopes},
+      consentUrl,
+      enabled: true,
+      grants: oauthGrants,
+      issuer,
+      resource,
+    },
+    mcpRequestLog: true,
+    mcpRequireAuth: true,
+    mcpServiceTokens: Boolean(machine),
+    mcpToolProvider,
+  };
+};

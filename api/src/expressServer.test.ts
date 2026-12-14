@@ -197,6 +197,29 @@ describe("expressServer", () => {
       expect(req.body.password).toBe("secret123");
     });
 
+    it("omits arbitrary MCP tool arguments from request logs", () => {
+      const logged: string[] = [];
+      const original = logger.debug;
+      logger.debug = ((message: string) => {
+        logged.push(message);
+      }) as typeof logger.debug;
+      try {
+        logRequests(
+          {
+            body: {params: {arguments: {search: "private-filter"}}},
+            method: "POST",
+            url: "/mcp/?test=1",
+          },
+          {locals: {}, on: () => {}} as never,
+          () => {}
+        );
+        expect(logged.join(" ")).toContain("/mcp");
+        expect(logged.join(" ")).not.toContain("private-filter");
+      } finally {
+        logger.debug = original;
+      }
+    });
+
     it("redacts token and newPassword in logged request bodies", () => {
       const logged: string[] = [];
       const originalDebug = logger.debug;

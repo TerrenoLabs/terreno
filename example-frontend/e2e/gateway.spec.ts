@@ -1,0 +1,115 @@
+import {expect, test} from "./fixtures/test";
+import {appUserIdFor} from "./helpers/authFlows";
+import {signUpOrSignInBetterAuth} from "./helpers/betterAuthSession";
+import {loginAs} from "./helpers/login";
+import {callMcp, exchangeCode, OAUTH_API_URL, startAuthorization} from "./helpers/mcpOAuth";
+
+interface Policy {
+  ownerIds: string[];
+  enabledScopes: string[];
+  apps: {clientId: string; scopes: string[]}[];
+  machines: {clientId: string; scopes: string[]}[];
+  revision: number;
+  catalog: {key: string; scope: string}[];
+}
+
+// Only the dedicated, seeded gateway fixture replaces the example app's default tool registry.
+test.skip(process.env.GATEWAY_FIXTURE !== "1", "Requires a dedicated gateway fixture");
+
+test("gateway enforces separate app and owner policies through consent and revocation", async ({
+  page,
+  playwright,
+}) => {
+  test.setTimeout(240000);
+  const admin = {email: "admin@example.com", name: "Admin", password: "testpassword123"};
+  const owner = {email: "test@example.com", name: "Test", password: "testpassword123"};
+  const api = await playwright.request.newContext({
+    extraHTTPHeaders: {origin: "http://localhost:8082"},
+  });
+  const other = await playwright.request.newContext({
+    extraHTTPHeaders: {origin: "http://localhost:8082"},
+  });
+  const agent = await playwright.request.newContext();
+  const adminToken = await signUpOrSignInBetterAuth(api, admin);
+  const otherToken = await signUpOrSignInBetterAuth(other, owner);
+  const ownerIds = [await appUserIdFor(api, adminToken), await appUserIdFor(other, otherToken)];
+  const url = `${OAUTH_API_URL}/mcp-gateway`;
+  const headers = {authorization: `Bearer ${adminToken}`};
+  const initial = await api.get(`${url}/policy`, {headers});
+  expect(initial.status()).toBe(200);
+  const saved: Policy = (await initial.json()).data;
+  const denied = await other.get(`${url}/policy`, {
+    headers: {authorization: `Bearer ${otherToken}`},
+  });
+  expect(denied.status()).toBe(405);
+  const [logs, issues] = ["logs.read", "issues.read"].map(
+    (key) => saved.catalog.find((grant) => grant.key === key)?.scope ?? ""
+  );
+  const clients = [await startAuthorization(agent), await startAuthorization(agent)];
+  let revision = saved.revision;
+  const save = async (
+    policy: Pick<Policy, "apps" | "ownerIds" | "machines" | "enabledScopes">
+  ): Promise<void> => {
+    const {apps, ownerIds, enabledScopes, machines} = policy;
+    const result = await api.post(`${url}/savePolicy`, {
+      data: {apps, enabledScopes, machines, ownerIds, revision},
+      headers,
+    });
+    expect(result.status()).toBe(200);
+    revision++;
+  };
+  const apps = clients.map(({clientId}, index) => ({clientId, scopes: [index ? issues : logs]}));
+  const policy = {apps, enabledScopes: [logs, issues], machines: [], ownerIds};
+  try {
+    await save(policy);
+    const stale = await api.post(`${url}/savePolicy`, {
+      data: {...policy, revision: saved.revision},
+      headers,
+    });
+    expect(stale.status()).toBe(409);
+    const tokens: string[] = [];
+    for (const [i, pending] of clients.entries()) {
+      const session = i ? other : api;
+      const credentials = {authorization: `Bearer ${i ? otherToken : adminToken}`};
+      const requestUrl = `${OAUTH_API_URL}/oauth/authorize/${pending.requestId}`;
+      const details = await session.get(requestUrl, {headers: credentials});
+      const scope = apps[i].scopes[0];
+      expect((await details.json()).data.scope).toBe(scope);
+      const approval = await session.post(`${requestUrl}/approve`, {
+        data: {scope},
+        headers: credentials,
+      });
+      const code = new URL((await approval.json()).data.redirectUrl).searchParams.get("code");
+      const token = await exchangeCode(agent, pending, code ?? "");
+      expect(token.body.scope).toBe(scope);
+      tokens.push(token.body.access_token ?? "");
+    }
+    const list = async (index: number): Promise<string[] | undefined> =>
+      (await callMcp(agent, tokens[index], "tools/list")).result?.tools?.map((tool) => tool.name);
+    expect(await list(0)).toEqual(["gcp_query_logs"]);
+    expect(await list(1)).toEqual(["sentry_search_issues"]);
+    await loginAs(page, admin);
+    await page.goto("/admin/gateway-owners");
+    await expect(page.getByText("Connection owners (2)")).toBeVisible({timeout: 60000});
+    await page.getByText("Remove", {exact: true}).last().click();
+    await page.getByText("Save changes", {exact: true}).last().click();
+    await expect(page.getByText("Changes saved")).toBeVisible();
+    await page.reload();
+    await expect(page.getByText("Connection owners (1)")).toBeVisible({timeout: 60000});
+    expect(await list(1)).toEqual([]);
+    expect(await list(0)).toEqual(["gcp_query_logs"]);
+    revision++;
+    await save({...policy, apps: apps.slice(1)});
+    expect(await list(0)).toEqual([]);
+    const refusal = await callMcp(agent, tokens[0], "tools/call", {
+      arguments: {query: "denied"},
+      name: "gcp_query_logs",
+    });
+    expect(Boolean(refusal.error) || refusal.result?.isError).toBe(true);
+  } finally {
+    if (revision > saved.revision) {
+      await save(saved);
+    }
+    await Promise.all([api.dispose(), other.dispose(), agent.dispose()]);
+  }
+});

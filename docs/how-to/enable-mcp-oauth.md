@@ -318,6 +318,16 @@ curl -X POST https://api.example.com/oauth/token \
 
 The response is an `mcpat_…` access token and no refresh token. Its scope is the client's stored `scope` limited to the scopes the server supports, or every supported scope when the client stores none. A client whose stored scopes are all unsupported, such as `mcp` after the app switches to `grants`, gets `invalid_scope`. It acts as `userId`, with `credential: "oauth"`. Disabling that user, or bumping `tokenEpoch`, ends the token the same way it ends an authorization-code token. `McpOAuthClient.revoke(clientId)` ends every token that client holds, and a revoked client cannot start a new authorization or token grant. `deleteOne`, `findOneAndDelete`, and `deleteMany` do the same. `bulkWrite` skips those hooks, so use `revoke` when a bulk write removes clients.
 
+### Stage a gateway deployment locally
+
+The example app can run as the dedicated [MCP gateway](../reference/mcp-gateway.md) in front of a loopback fake upstream, with no vendor secret. From `example-frontend/`:
+
+```bash
+GATEWAY_FIXTURE=1 MCP_OAUTH_ENABLED=true bun run test:e2e
+```
+
+`GATEWAY_FIXTURE=1` makes `playwright.config.ts` start `e2e/helpers/gatewayFakeUpstream.ts` on `127.0.0.1:4317` (`GATEWAY_FIXTURE_PORT` overrides it) before the example backend, point `MCP_GATEWAY_UPSTREAM` at it, and run only `gateway.spec.ts` and `mcpOAuthConsent.spec.ts`. The fake stops with the run. The consent spec approves two grants for one OAuth client ID, checks that each token lists only its own tool, revokes one and expects 401 while the other still works, and checks the request log holds metadata without arguments, bearers or results. CircleCI runs the same command in the non-required `e2e-gateway` job and fails if any gateway flow is skipped. Ordinary shards run with the gateway off.
+
 ## 4. Check it
 
 ```bash

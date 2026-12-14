@@ -92,7 +92,7 @@ Canvas: none — local design files. Reuse TerrenoOAuthConsentScreen unchanged. 
   Blast radius: isolate credentials between requests, no global client state.
   Test skills: Bun smoke and typecheck.
 
-- [ ] **T4** — Stage an operator deployment
+- [x] **T4** — Stage an operator deployment
   Depends on: T3, T6
   Files: example-backend/src, example-frontend/e2e/gateway.spec.ts, example-frontend/playwright.config.ts, .circleci/continue-config.yml, example-frontend/e2e/mcpOAuthConsent.spec.ts, docs/how-to/enable-mcp-oauth.md
   Seam: hosted consent to private fixture.

@@ -1,6 +1,7 @@
 import type {Page} from "@playwright/test";
 import {expect, test} from "./fixtures/test";
-import {type ApiUser, newAuthApiContext, signUpApiUser} from "./helpers/authFlows";
+import {type ApiUser, appUserIdFor, newAuthApiContext, signUpApiUser} from "./helpers/authFlows";
+import {signUpOrSignInBetterAuth} from "./helpers/betterAuthSession";
 import {acceptPendingConsentForms} from "./helpers/consentForms";
 import {showOtherSignInMethods} from "./helpers/login";
 import {
@@ -10,7 +11,12 @@ import {
   OAUTH_API_URL,
   OAUTH_REDIRECT_URI,
   type PendingAuthorization,
+  refreshAccessToken,
+  registerClient,
+  revokeToken,
   startAuthorization,
+  startAuthorizationFor,
+  type TokenResponse,
 } from "./helpers/mcpOAuth";
 import {listTodosAs} from "./helpers/todosApi";
 
@@ -163,5 +169,205 @@ test.describe("example app MCP OAuth consent", () => {
     await expect(page.getByTestId("oauth-consent-client-name")).toContainText("E2E Connector");
     await expect(page.getByTestId("consent-form-footer")).toHaveCount(0);
     await api.dispose();
+  });
+});
+
+interface GatewayPolicy {
+  catalog: {key: string; scope: string}[];
+  revision: number;
+}
+
+const GATEWAY_URL = `${OAUTH_API_URL}/mcp-gateway`;
+const SECRET_QUERY = "gateway-argument-must-not-be-logged";
+// The fake upstream answers every call with this text, so the log must never contain it.
+const UPSTREAM_RESULT = "fixture result from gcp_query_logs";
+
+/**
+ * Two approvals under one OAuth client ID. Needs the dedicated fixture (GATEWAY_FIXTURE=1): the
+ * example backend in gateway mode, with a loopback fake upstream and MCP_OAUTH_ENABLED=true.
+ */
+test.describe("gateway consent with two approvals for one client", () => {
+  test.skip(process.env.GATEWAY_FIXTURE !== "1", "Requires the gateway fixture");
+
+  test("each approval keeps its own subset, refresh keeps it, and revoking one leaves the other", async ({
+    page,
+    playwright,
+  }) => {
+    test.setTimeout(240000);
+    const admin = {email: "admin@example.com", name: "Admin", password: "testpassword123"};
+    const adminApi = await playwright.request.newContext({
+      extraHTTPHeaders: {origin: "http://localhost:8082"},
+    });
+    const agent = await playwright.request.newContext();
+    const adminToken = await signUpOrSignInBetterAuth(adminApi, admin);
+    const adminHeaders = {authorization: `Bearer ${adminToken}`};
+    const ownerApi = await newAuthApiContext(playwright);
+    const owner = await signUpApiUser(ownerApi, {label: "gateway-owner"});
+    const ownerId = await appUserIdFor(ownerApi, owner.bearer);
+
+    const initial = await adminApi.get(`${GATEWAY_URL}/policy`, {headers: adminHeaders});
+    expect(initial.status()).toBe(200);
+    const saved = (await initial.json()).data as GatewayPolicy;
+    const [logs, issues] = ["logs.read", "issues.read"].map(
+      (key) => saved.catalog.find((grant) => grant.key === key)?.scope ?? ""
+    );
+    expect(logs).toBeTruthy();
+    expect(issues).toBeTruthy();
+
+    const clientId = await registerClient(agent, {
+      grantTypes: ["authorization_code", "refresh_token"],
+    });
+    const policy = {
+      apps: [{clientId, scopes: [logs, issues]}],
+      enabledScopes: [logs, issues],
+      machines: [],
+      ownerIds: [ownerId],
+      revision: saved.revision,
+    };
+    let revision = saved.revision;
+    try {
+      const save = await adminApi.post(`${GATEWAY_URL}/savePolicy`, {
+        data: policy,
+        headers: adminHeaders,
+      });
+      expect(save.status()).toBe(200);
+      revision++;
+
+      // Approve one subset in the browser through the hosted consent screen.
+      const approveInBrowser = async (
+        pending: PendingAuthorization,
+        keep: string,
+        drop: string
+      ): Promise<TokenResponse> => {
+        const redirect = await captureRedirect(page);
+        await page.goto(pending.consentPath);
+        await signInOnConsentRoute(page, owner).catch(() => undefined);
+        await page.getByTestId("oauth-consent-screen").waitFor({state: "visible"});
+        await page.getByTestId(`oauth-consent-grant-${drop}`).click();
+        await expect(page.getByTestId(`oauth-consent-grant-${drop}`)).toHaveAttribute(
+          "aria-checked",
+          "false"
+        );
+        await expect(page.getByTestId(`oauth-consent-grant-${keep}`)).toHaveAttribute(
+          "aria-checked",
+          "true"
+        );
+        await page.getByTestId("oauth-consent-approve-button").click();
+        const code = (await redirect()).searchParams.get("code");
+        expect(code).toBeTruthy();
+        const token = await exchangeCode(agent, pending, code ?? "");
+        expect(token.status).toBe(200);
+        expect(token.body.scope).toBe(keep);
+        expect(token.body.access_token).toBeTruthy();
+        return token.body;
+      };
+      const names = async (bearer: string): Promise<string[] | undefined> =>
+        (await callMcp(agent, bearer, "tools/list")).result?.tools?.map((tool) => tool.name);
+
+      const firstGrant = await approveInBrowser(
+        await startAuthorizationFor(agent, clientId),
+        logs,
+        issues
+      );
+      const original = firstGrant.access_token ?? "";
+      expect(await names(original)).toEqual(["gcp_query_logs"]);
+
+      // Refreshing the first approval keeps its subset: the new token still sees only logs.
+      expect(firstGrant.refresh_token).toBeTruthy();
+      const refreshed = await refreshAccessToken(agent, clientId, firstGrant.refresh_token ?? "");
+      expect(refreshed.status).toBe(200);
+      expect(refreshed.body.scope).toBe(logs);
+      const first = refreshed.body.access_token ?? "";
+      expect(first).toBeTruthy();
+      expect(first).not.toBe(original);
+      expect(await names(first)).toEqual(["gcp_query_logs"]);
+
+      const secondGrant = await approveInBrowser(
+        await startAuthorizationFor(agent, clientId),
+        issues,
+        logs
+      );
+      const second = secondGrant.access_token ?? "";
+      expect(await names(second)).toEqual(["sentry_search_issues"]);
+      expect(await names(first)).toEqual(["gcp_query_logs"]);
+
+      // Calls: one allowed, one hidden name refused.
+      const ok = await callMcp(agent, first, "tools/call", {
+        arguments: {query: SECRET_QUERY},
+        name: "gcp_query_logs",
+      });
+      expect(ok.result?.isError).not.toBe(true);
+      expect(JSON.stringify(ok.result?.content ?? [])).toContain(UPSTREAM_RESULT);
+      const hidden = await callMcp(agent, first, "tools/call", {
+        arguments: {query: SECRET_QUERY},
+        name: "sentry_search_issues",
+      });
+      expect(Boolean(hidden.error) || hidden.result?.isError).toBe(true);
+
+      // Revoke the first approval only.
+      expect(await revokeToken(agent, clientId, first)).toBe(200);
+      const revoked = await agent.post(`${OAUTH_API_URL}/mcp`, {
+        data: {id: 1, jsonrpc: "2.0", method: "tools/list", params: {}},
+        headers: {
+          accept: "application/json, text/event-stream",
+          authorization: `Bearer ${first}`,
+        },
+      });
+      expect(revoked.status()).toBe(401);
+      expect(await names(second)).toEqual(["sentry_search_issues"]);
+
+      // The request log records metadata only: no arguments, bearer or result.
+      interface LogRow {
+        oauthClientId?: string;
+        outcome?: string;
+        toolName?: string;
+      }
+      const fetchLog = async (): Promise<{raw: string; rows: LogRow[]}> => {
+        const logResponse = await adminApi.get(`${OAUTH_API_URL}/admin/mcp-request-log`, {
+          headers: adminHeaders,
+          params: {limit: 100},
+        });
+        expect(logResponse.status()).toBe(200);
+        const raw = await logResponse.text();
+        const parsed = JSON.parse(raw) as {data?: LogRow[]};
+        return {raw, rows: parsed.data ?? []};
+      };
+      // Log writes are fire-and-forget, so wait for the allowed call's row to land.
+      await expect
+        .poll(async () => (await fetchLog()).rows.some((row) => row.toolName === "gcp_query_logs"))
+        .toBe(true);
+      const {raw, rows} = await fetchLog();
+      const allowedRows = rows.filter((row) => row.toolName === "gcp_query_logs");
+      expect(allowedRows).toHaveLength(1);
+      expect(allowedRows[0].outcome).toBe("ok");
+      expect(allowedRows[0].oauthClientId).toBe(clientId);
+      // The hidden tool call must never be recorded as a success.
+      const hiddenRows = rows.filter((row) => row.toolName === "sentry_search_issues");
+      expect(hiddenRows.filter((row) => row.outcome === "ok")).toEqual([]);
+      for (const row of hiddenRows) {
+        expect(["tool_error", "exception"]).toContain(row.outcome ?? "");
+      }
+      expect(raw).not.toContain(SECRET_QUERY);
+      expect(raw).not.toContain(UPSTREAM_RESULT);
+      expect(raw).not.toContain("fixture result from");
+      for (const secret of [original, first, second, firstGrant.refresh_token ?? ""]) {
+        expect(secret).toBeTruthy();
+        expect(raw).not.toContain(secret);
+      }
+    } finally {
+      if (revision > saved.revision) {
+        await adminApi.post(`${GATEWAY_URL}/savePolicy`, {
+          data: {
+            apps: [],
+            enabledScopes: [],
+            machines: [],
+            ownerIds: [],
+            revision,
+          },
+          headers: adminHeaders,
+        });
+      }
+      await Promise.all([adminApi.dispose(), ownerApi.dispose(), agent.dispose()]);
+    }
   });
 });

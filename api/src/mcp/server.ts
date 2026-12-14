@@ -1,6 +1,4 @@
 import {AsyncLocalStorage} from "node:async_hooks";
-import {toNodeHandler} from "@modelcontextprotocol/node";
-import {createMcpHandler, McpServer} from "@modelcontextprotocol/server";
 import type {Application, NextFunction, Request, Response} from "express";
 
 import type {TerrenoUserModel, User} from "../auth";
@@ -30,6 +28,9 @@ import {
   sendMcpOAuthChallenge,
 } from "./oauthMetadata";
 import {getAllMCPTools, type MCPToolDefinition} from "./toolGenerator";
+
+const loadServerSdk = () => import("@modelcontextprotocol/server");
+type ServerConstructor = Awaited<ReturnType<typeof loadServerSdk>>["McpServer"];
 
 /**
  * `mcpServer` TerrenoApp option: how the MCP server names itself to clients. `name` and `title`
@@ -129,45 +130,58 @@ export const mountMCPServer = (app: Application, options: MCPServerOptions): voi
     });
   }
 
-  const buildServer = async (auth: MCPAuthResult | undefined): Promise<McpServer> => {
-    const enabled = options.toolSettings ? await filterEnabledMcpTools(tools) : tools;
-    // Tools the caller's OAuth grants do not allow are left off this request's server, so
-    // tools/list hides them and tools/call fails as for an unknown tool.
-    const grants = options.mcpOAuth?.grants;
-    const served = enabled.filter((tool) =>
-      canUseMcpTool({credential: auth?.credential, grants, tokenScopes: auth?.scopes, tool})
-    );
-    const onToolCall = options.requestLog
-      ? (record: Omit<McpToolCallRecord, "auth">): void => {
-          recordMcpToolCall({...record, auth}, options.requestLog as ResolvedMcpRequestLogOptions);
-        }
-      : undefined;
-    return createMcpServerInstance(served, options.serverInfo, auth?.user, onToolCall);
-  };
+  // Load the transport only when a request passes the authentication checks.
+  const loadHandler = async () => {
+    const [{toNodeHandler}, {createMcpHandler, McpServer}] = await Promise.all([
+      import("@modelcontextprotocol/node"),
+      loadServerSdk(),
+    ]);
+    const buildServer = async (
+      auth: MCPAuthResult | undefined
+    ): Promise<InstanceType<ServerConstructor>> => {
+      const enabled = options.toolSettings ? await filterEnabledMcpTools(tools) : tools;
+      // Tools the caller's OAuth grants do not allow are left off this request's server, so
+      // tools/list hides them and tools/call fails as for an unknown tool.
+      const grants = options.mcpOAuth?.grants;
+      const served = enabled.filter((tool) =>
+        canUseMcpTool({credential: auth?.credential, grants, tokenScopes: auth?.scopes, tool})
+      );
+      const onToolCall = options.requestLog
+        ? (record: Omit<McpToolCallRecord, "auth">): void => {
+            recordMcpToolCall(
+              {...record, auth},
+              options.requestLog as ResolvedMcpRequestLogOptions
+            );
+          }
+        : undefined;
+      return createMcpServerInstance(McpServer, served, options.serverInfo, auth?.user, onToolCall);
+    };
 
-  // The 2026-07-28 handler is stateless: it creates one server per request and also serves
-  // 2025-era clients through the SDK's stateless legacy fallback.
-  const handler = createMcpHandler(
-    async ({requestInfo}) => {
-      const stored = mcpAuthStorage.getStore();
-      if (stored) {
-        return buildServer(stored.auth);
+    // The 2026-07-28 handler is stateless: it creates one server per request and also serves
+    // 2025-era clients through the SDK's stateless legacy fallback.
+    const handler = createMcpHandler(
+      async ({requestInfo}) => {
+        const stored = mcpAuthStorage.getStore();
+        if (stored) {
+          return buildServer(stored.auth);
+        }
+        const headers: Record<string, string> = {};
+        requestInfo?.headers.forEach((value, key) => {
+          headers[key] = value;
+        });
+        const auth = await extractAuthFromHeaders(headers, await contextForRequest());
+        recordMcpAuth(auth);
+        return buildServer(auth);
+      },
+      {
+        legacy: "stateless",
+        onerror: (error) => logger.catch(error),
+        responseMode: "auto",
       }
-      const headers: Record<string, string> = {};
-      requestInfo?.headers.forEach((value, key) => {
-        headers[key] = value;
-      });
-      const auth = await extractAuthFromHeaders(headers, await contextForRequest());
-      recordMcpAuth(auth);
-      return buildServer(auth);
-    },
-    {
-      legacy: "stateless",
-      onerror: (error) => logger.catch(error),
-      responseMode: "auto",
-    }
-  );
-  const nodeHandler = toNodeHandler(handler);
+    );
+    return toNodeHandler(handler);
+  };
+  let handlerPromise: ReturnType<typeof loadHandler> | undefined;
 
   app.all("/mcp", async (req: Request, res: Response, next: NextFunction) => {
     let auth: MCPAuthResult | undefined;
@@ -204,6 +218,12 @@ export const mountMCPServer = (app: Application, options: MCPServerOptions): voi
       return;
     }
     recordMcpAuth(auth);
+    // Share initialization across concurrent requests, never the per-request server or identity.
+    handlerPromise ??= loadHandler().catch((error: unknown) => {
+      handlerPromise = undefined;
+      throw error;
+    });
+    const nodeHandler = await handlerPromise;
     // express.json() consumed the request stream, so pass its parsed body explicitly.
     mcpAuthStorage.run({auth}, () => {
       void nodeHandler(req, res, req.body);
@@ -247,12 +267,13 @@ const errorName = (error: unknown): string => {
 };
 
 const createMcpServerInstance = (
+  Server: ServerConstructor,
   tools: MCPToolDefinition[],
   serverInfo: McpServerAppOption | undefined,
   user?: User,
   onToolCall?: (record: Omit<McpToolCallRecord, "auth">) => void
-): McpServer => {
-  const server = new McpServer(
+): InstanceType<ServerConstructor> => {
+  const server = new Server(
     {
       name: serverInfo?.name ?? DEFAULT_MCP_SERVER_NAME,
       ...(serverInfo?.title ? {title: serverInfo.title} : {}),

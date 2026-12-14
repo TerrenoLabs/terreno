@@ -1,5 +1,5 @@
-import {SecretManagerServiceClient} from "@google-cloud/secret-manager";
-import * as Sentry from "@sentry/bun";
+import type {SecretManagerServiceClient} from "@google-cloud/secret-manager";
+import * as Sentry from "@sentry/core";
 import {APIError, logger} from "@terreno/api";
 import mongoose from "mongoose";
 import type {
@@ -47,9 +47,10 @@ const secretsCache = new Map<string, string>();
  */
 let gsmClient: SecretManagerServiceClient | null = null;
 
-const getGsmClient = (): SecretManagerServiceClient => {
+const getGsmClient = async (): Promise<SecretManagerServiceClient> => {
   if (!gsmClient) {
-    gsmClient = new SecretManagerServiceClient();
+    const {SecretManagerServiceClient} = await import("@google-cloud/secret-manager");
+    gsmClient ??= new SecretManagerServiceClient();
   }
   return gsmClient;
 };
@@ -304,7 +305,7 @@ export class Configuration {
       resourceName = `projects/${projectId}/secrets/${secretName}/versions/latest`;
     }
 
-    const client = getGsmClient();
+    const client = await getGsmClient();
     const [version] = await client.accessSecretVersion({name: resourceName});
     const payload = version.payload?.data;
     if (!payload) {

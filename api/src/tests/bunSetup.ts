@@ -1,3 +1,5 @@
+import {mock} from "bun:test";
+import * as sentryMock from "@sentry/bun";
 import {registerBackendPreload, registerSimpleMongoPreload} from "@terreno/test";
 
 import {winstonLogger} from "../logger";
@@ -35,3 +37,7 @@ if (useFixtureCache) {
     },
   });
 }
+
+// The SDK re-exports its core functions. Both entry points share the preload's spies.
+mock.module("@sentry/core", () => ({...sentryMock}));
+mock.module(require.resolve("@sentry/bun"), () => ({...sentryMock}));

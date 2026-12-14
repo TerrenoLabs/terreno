@@ -36,4 +36,5 @@ sh /app/scripts/ci/run-logged-parallel.sh \
   "export=cd /app/admin-spa && TERRENO_METRO_FROM_SOURCE=1 node /app/node_modules/expo/bin/cli export --platform web --output-dir dist"
 
 cd /app/example-backend
-bun build --compile src/index.ts --outfile dist/backend
+# Reduce the embedded JavaScript while preserving names and optional dependency resolution.
+bun build --compile --minify-whitespace src/index.ts --outfile dist/backend

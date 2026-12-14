@@ -999,6 +999,8 @@ The root `@terreno/ai` entry registers the `Project` model on first use
 
 ## FileStorageService
 
+The first bucket operation loads the Google Cloud Storage SDK. Later operations reuse the same client.
+
 Google Cloud Storage helper for uploads referenced by `addFileRoutes`.
 
 ```typescript
@@ -1028,6 +1030,8 @@ const tools = getMCPTools(req.user);
 ```
 
 ## MCPService
+
+Connecting or reconnecting a configured server loads the MCP client SDK. An empty server list leaves it unloaded.
 
 Manages SSE MCP client connections for tool calling.
 

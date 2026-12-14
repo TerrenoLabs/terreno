@@ -1,5 +1,5 @@
 import type http from "node:http";
-import * as Sentry from "@sentry/bun";
+import * as Sentry from "@sentry/core";
 import {
   AdminApp,
   DocumentStorageApp,
@@ -48,7 +48,6 @@ import {FeatureFlagsApp} from "@terreno/feature-flags";
 import {Expo} from "expo-server-sdk";
 import express from "express";
 import mongoose from "mongoose";
-import twilio from "twilio";
 import {access} from "./access";
 import {adminScripts} from "./adminScripts";
 import {
@@ -81,7 +80,6 @@ import {AppConfiguration, appConfigurationOptions} from "./models/appConfigurati
 import {Configuration} from "./models/configuration";
 import {organizationSettingsSchema} from "./models/organizationSettings";
 import {User} from "./models/user";
-import {seedDefaultDataOnBoot} from "./scripts/seed-test-data";
 import "./types/models/organizationSettingsTypes";
 import {resolveTwilioSmsEnvConfig} from "./twilioSmsEnv";
 import {resolveTwilioVerifyEnvConfig} from "./twilioVerifyEnv";
@@ -376,7 +374,7 @@ export const start = async (
       // `twilio`. The adapters' default path uses createRequire and is missing
       // from the compiled binary.
       const twilioClient = twilioCreds
-        ? twilio(twilioCreds.accountSid, twilioCreds.authToken)
+        ? (await import("twilio")).default(twilioCreds.accountSid, twilioCreds.authToken)
         : undefined;
       const twilioSmsProvider = twilioSmsConfig
         ? new TwilioSmsProvider({
@@ -593,14 +591,18 @@ export const start = async (
     );
 
     // PR preview deploys smoke-test /health before Cloud Run's startup budget; seed after listen.
-    if (!isPrPreviewDatabase) {
-      await seedDefaultDataOnBoot({isDeployed});
+    const seedDefaults =
+      process.env.SEED_DEFAULTS === "true"
+        ? (await import("./scripts/seed-test-data")).seedDefaultDataOnBoot
+        : undefined;
+    if (!isPrPreviewDatabase && seedDefaults) {
+      await seedDefaults({isDeployed});
     }
 
     const app = terraApp.start();
 
-    if (isPrPreviewDatabase) {
-      void seedDefaultDataOnBoot({isDeployed}).catch((error: unknown) => {
+    if (isPrPreviewDatabase && seedDefaults) {
+      void seedDefaults({isDeployed}).catch((error: unknown) => {
         logger.error("PR preview default seed failed", {error});
       });
     }

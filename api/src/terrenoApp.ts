@@ -1,6 +1,7 @@
 import {EventEmitter} from "node:events";
 import {createServer, type Server as HttpServer} from "node:http";
-import * as Sentry from "@sentry/bun";
+import type {BunOptions} from "@sentry/bun";
+import * as Sentry from "@sentry/core";
 import cors from "cors";
 import express from "express";
 import mongoose from "mongoose";
@@ -124,7 +125,7 @@ export interface TerrenoAppOptions {
    */
   httpServer?: HttpServer;
   /** Sentry configuration options */
-  sentryOptions?: Sentry.BunOptions;
+  sentryOptions?: BunOptions;
   /** Maximum number of array items in query parameters (default: 200) */
   arrayLimit?: number;
   /** Whether to log all incoming requests (default: true) */
@@ -691,7 +692,11 @@ export class TerrenoApp {
     // (e.g. Better Auth) has a chance to populate req.user first.
     addMeRoutes(app, options.userModel, options.authOptions, options.accessControl, oapi);
 
-    Sentry.setupExpressErrorHandler(app);
+    // Honor clients initialized by either the host or initErrorTracking.
+    if (Sentry.getClient()) {
+      const {setupExpressErrorHandler} = require("@sentry/bun") as typeof import("@sentry/bun");
+      setupExpressErrorHandler(app);
+    }
 
     // Error middleware
     app.use(apiUnauthorizedMiddleware);

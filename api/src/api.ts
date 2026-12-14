@@ -3,7 +3,7 @@
  *
  * @packageDocumentation
  */
-import * as Sentry from "@sentry/bun";
+import * as Sentry from "@sentry/core";
 import express, {type NextFunction, type Request, type Response} from "express";
 import cloneDeep from "lodash/cloneDeep";
 import {DateTime} from "luxon";

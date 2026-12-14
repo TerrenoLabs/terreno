@@ -8,7 +8,12 @@ interface ServerSummary {
 }
 
 interface ConfigSummary {
-  projects: {name: string; testIgnore?: string[] | string; testMatch?: string[] | string}[];
+  projects: {
+    grep?: string;
+    name: string;
+    testIgnore?: string[] | string;
+    testMatch?: string[] | string;
+  }[];
   webServer: ServerSummary[];
 }
 
@@ -83,5 +88,24 @@ describe("gateway fixture e2e configuration", (): void => {
     expect(circle).toMatch(
       /GATEWAY_FIXTURE=1[^\n]*MCP_OAUTH_ENABLED=true|MCP_OAUTH_ENABLED=true[^\n]*GATEWAY_FIXTURE=1/
     );
+  });
+
+  it("keeps the todo-scope consent tests out of the gateway project", (): void => {
+    const config = loadConfig({GATEWAY_FIXTURE: "1"});
+    const gateway = config.projects.find((project) => project.name === "gateway");
+
+    const grep = new RegExp(gateway?.grep ?? "^$", "i");
+
+    expect(gateway?.grep).toBeTruthy();
+    expect("example app MCP OAuth consent a signed-out user signs in").not.toMatch(grep);
+    expect("gateway consent with two approvals for one client").toMatch(grep);
+  });
+
+  it("seeds example-backend before the gateway Playwright run", (): void => {
+    const circle = readFileSync(resolve(repositoryRoot, ".circleci/continue-config.yml"), "utf8");
+    const job = circle.slice(circle.indexOf("  e2e-gateway:"));
+
+    expect(job.indexOf("bun run seed")).toBeGreaterThan(-1);
+    expect(job.indexOf("bun run seed")).toBeLessThan(job.indexOf("Playwright gateway flows"));
   });
 });

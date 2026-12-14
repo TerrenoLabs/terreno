@@ -241,7 +241,12 @@ test.describe("gateway consent with two approvals for one client", () => {
       ): Promise<TokenResponse> => {
         const redirect = await captureRedirect(page);
         await page.goto(pending.consentPath);
-        await signInOnConsentRoute(page, owner).catch(() => undefined);
+        // A signed-in browser goes straight to consent, so only sign in when login shows.
+        const loginScreen = page.getByTestId("login-screen");
+        await loginScreen.or(page.getByTestId("oauth-consent-screen")).first().waitFor();
+        if (await loginScreen.isVisible()) {
+          await signInOnConsentRoute(page, owner);
+        }
         await page.getByTestId("oauth-consent-screen").waitFor({state: "visible"});
         await page.getByTestId(`oauth-consent-grant-${drop}`).click();
         await expect(page.getByTestId(`oauth-consent-grant-${drop}`)).toHaveAttribute(

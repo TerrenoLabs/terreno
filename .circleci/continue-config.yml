@@ -2928,6 +2928,18 @@ jobs:
             echo "static web failed to become ready"
             exit 1
       - run:
+          name: Seed example-backend
+          working_directory: ~/project/example-backend
+          command: |
+            set -euo pipefail
+            # shellcheck disable=SC1090
+            source "$BASH_ENV"
+            export AUTH_PROVIDER=better-auth
+            export BETTER_AUTH_URL=http://localhost:4000
+            export MONGO_URI="mongodb://127.0.0.1/terreno-e2e?replicaSet=rs0"
+            export TOKEN_ISSUER=terreno-e2e
+            bun run seed
+      - run:
           name: Playwright gateway flows
           working_directory: ~/project/example-frontend
           no_output_timeout: 20m

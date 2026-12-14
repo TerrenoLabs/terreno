@@ -159,6 +159,8 @@ const gatewayProjects: Project[] = [
   {name: "setup", testMatch: /auth\.setup\.ts/},
   {
     dependencies: ["setup"],
+    // The todo-scope tests in mcpOAuthConsent.spec.ts need the default registry, not the gateway.
+    grep: /gateway/i,
     name: "gateway",
     testMatch: GATEWAY_FLOWS,
     use: chromium,

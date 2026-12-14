@@ -11,13 +11,6 @@ on:
       - ".rulesync/**"
       - ".claude/**"
       - ".cursor/**"
-      - "docs/**/*.png"
-      - "docs/**/*.jpg"
-      - "docs/**/*.jpeg"
-      - "docs/**/*.gif"
-      - "docs/**/*.svg"
-      - "docs/**/*.webp"
-      - "docs/**/*.avif"
       - "example-frontend/constants/whatsNew.generated.json"
   push:
     branches:
@@ -30,13 +23,6 @@ on:
       - ".rulesync/**"
       - ".claude/**"
       - ".cursor/**"
-      - "docs/**/*.png"
-      - "docs/**/*.jpg"
-      - "docs/**/*.jpeg"
-      - "docs/**/*.gif"
-      - "docs/**/*.svg"
-      - "docs/**/*.webp"
-      - "docs/**/*.avif"
       - "example-frontend/constants/whatsNew.generated.json"
 
 concurrency:

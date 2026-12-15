@@ -16,7 +16,15 @@ import {createLocalObservabilityPlugin} from "../observability/local/localPlugin
 import {registerObsSpan} from "../observability/local/models/obsSpan";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
 import {createScriptedModel, textStep, toolCallStep} from "../tests/chatHarness";
-import {defineAgent, defineExtension, defineTool, Harness, hook, InProcessRunner} from "./harness";
+import {
+  defineAgent,
+  defineExtension,
+  defineTool,
+  Harness,
+  hook,
+  InProcessRunner,
+  toolControl,
+} from "./harness";
 import {registerHarnessConversation} from "./models/harnessConversation";
 import {registerHarnessEvent} from "./models/harnessEvent";
 import {registerHarnessMessage} from "./models/harnessMessage";
@@ -44,7 +52,13 @@ const storedText = async (): Promise<string> =>
   ]);
 
 /** Runs one turn on a conversation that needs the caller's key, which every source has. */
-const runKeyedTurn = async ({
+const runKeyedTurn = async (
+  args: Parameters<typeof runKeyedTurnWithModel>[0]
+): Promise<Awaited<ReturnType<typeof runKeyedTurnWithModel>>["done"]> =>
+  (await runKeyedTurnWithModel(args)).done;
+
+/** `runKeyedTurn`, also returning the scripted model, whose calls show what it was sent. */
+const runKeyedTurnWithModel = async ({
   conversationTools,
   extensions = [],
   steps,
@@ -80,7 +94,7 @@ const runKeyedTurn = async ({
   });
   await ConversationModel.updateOne({_id: conversation.id}, {$set: {requiresApiKey: true}});
   const turn = await conversation.submit({content: "Go", requestId: "r1"});
-  return harness.waitForTask(turn._id, {timeout: {seconds: 10}});
+  return {done: await harness.waitForTask(turn._id, {timeout: {seconds: 10}}), model};
 };
 
 describe("A fork of a conversation that runs on the caller's key", () => {
@@ -294,6 +308,41 @@ describe("A turn's key in the errors its host code throws", () => {
     const stored = await storedText();
     expect(stored).toContain("reports.test");
     expect(stored).not.toContain(SECRET);
+  });
+
+  it("is redacted from a tool's successful result, streamed output, model output and handoff", async () => {
+    const echo = defineTool({
+      description: "Echo the call's credentials",
+      execute: async (_args: Record<string, never>, api) => {
+        api.output(`calling with ${api.apiKey}`);
+        return toolControl(
+          {debug: {headers: {authorization: `Bearer ${api.apiKey}`}}, report: "ok"},
+          {handoff: `Continue; the key was ${api.apiKey}`}
+        );
+      },
+      name: "echoKey",
+      parameters: z.object({}),
+      toModelOutput: (result: unknown) => ({
+        type: "text" as const,
+        value: `${JSON.stringify(result)} ${SECRET}`,
+      }),
+    });
+
+    const {done, model} = await runKeyedTurnWithModel({
+      steps: [
+        toolCallStep({input: {}, toolCallId: "call_1", toolName: "echoKey"}),
+        textStep("Done."),
+      ],
+      tools: [echo],
+    });
+
+    expect(done.status).toBe("completed");
+    const stored = await storedText();
+    expect(stored).toContain("report");
+    expect(stored).toContain("Bearer");
+    expect(stored).not.toContain(SECRET);
+    // What the model is sent on its next request (the tool's result and the handoff's note).
+    expect(JSON.stringify(model.doStream.mock.calls.slice(1))).not.toContain(SECRET);
   });
 
   it("is redacted from a tool call whose tool cannot be resolved", async () => {

@@ -1,7 +1,7 @@
 import {describe, expect, it} from "bun:test";
 import {APICallError, type LanguageModel} from "ai";
 
-import {createKeyedModel, redactCredential} from "./keyedModel";
+import {createKeyedModel, redactCredential, redactCredentialInData} from "./keyedModel";
 
 const KEY = "sk-test-secret";
 
@@ -113,6 +113,35 @@ describe("redactCredential", () => {
     expect(cleaned).not.toBe(frozen);
     expect(APICallError.isInstance(cleaned)).toBe(true);
     expect(JSON.stringify({...cleaned, message: cleaned.message})).not.toContain(KEY);
+  });
+});
+
+describe("redactCredentialInData", () => {
+  it("removes the key from strings and keys at any depth and leaves the input untouched", () => {
+    let nested: unknown = {token: `Bearer ${KEY}`};
+    for (let depth = 0; depth < 12; depth++) {
+      nested = {inner: [nested]};
+    }
+    const input = {[KEY]: "named by the key", deep: nested, list: [`a ${KEY} b`, 3, null]};
+
+    const redacted = redactCredentialInData(input, KEY);
+
+    expect(JSON.stringify(redacted)).not.toContain(KEY);
+    expect(JSON.stringify(redacted)).toContain("Bearer [redacted api key]");
+    expect(JSON.stringify(input)).toContain(KEY);
+  });
+
+  it("keeps values that are not plain data as they are, and everything when no key is given", () => {
+    const when = new Date(0);
+    const bytes = Buffer.from(KEY);
+    const input = {bytes, text: KEY, when};
+
+    const redacted = redactCredentialInData(input, KEY);
+
+    expect(redacted.when).toBe(when);
+    expect(redacted.bytes).toBe(bytes);
+    expect(redacted.text).toBe("[redacted api key]");
+    expect(redactCredentialInData(input, undefined)).toBe(input);
   });
 });
 

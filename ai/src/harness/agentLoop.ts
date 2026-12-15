@@ -22,7 +22,7 @@ import mongoose from "mongoose";
 import {contentFree, createSpans} from "../observability/spanContent";
 import type {ModelPrice} from "../observability/types";
 import {withStrippedJsonFencesModel} from "../service/jsonFenceModel";
-import {redactCredential} from "../service/keyedModel";
+import {redactCredential, redactCredentialInData} from "../service/keyedModel";
 import {normalizeLlmJsonTextForStructuredOutput} from "../service/parseAiJson";
 import {aiLog, logFailureRef, logToken, publicDetail} from "../service/safeLog";
 import type {
@@ -1778,24 +1778,31 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       );
       return;
     }
+    // The turn's key leaves everything a successful call keeps or sends on (its value, model
+    // output, streamed text, handoff and staged documents) here, where the outcome is committed:
+    // a tool holds the key (`api.apiKey`) and may echo it in what it returns, not only in a throw.
+    value = redactCredentialInData(value, apiKey);
     const result: AgentToolResult = {value};
-    const modelOutput = await recordToolModelOutput({
-      call: {input, toolCallId},
-      output: value,
-      tool,
-    });
+    const modelOutput = redactCredentialInData(
+      await recordToolModelOutput({
+        call: {input, toolCallId},
+        output: value,
+        tool,
+      }),
+      apiKey
+    );
     if (modelOutput !== undefined) {
       result.modelOutput = modelOutput;
     }
-    const docWrites = stager.writes();
+    const docWrites = redactCredentialInData(stager.writes(), apiKey);
     if (docWrites.length > 0) {
       result.docs = docWrites;
     }
     if (handoff) {
-      result.handoff = handoff;
+      result.handoff = redactCredentialInData(handoff, apiKey);
     }
     if (streamed.length > 0) {
-      result.streamedOutput = streamed.join("");
+      result.streamedOutput = redactCredentialInData(streamed.join(""), apiKey);
     }
     // The task's span shows what the tool returned; staged document values stay in the
     // stored outcome only, since they may hold data the trace should not carry.

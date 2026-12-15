@@ -137,6 +137,46 @@ export const redactCredential = <T>(
   return result as T;
 };
 
+/**
+ * `value` with every per-request credential in `secrets` removed from each string and key at any
+ * depth, walking arrays and plain objects only and returning new ones (anything else, a Date or a
+ * Buffer, is kept as is). For data a host's code produced with the key in reach, such as a tool's
+ * result, its model output or its staged documents, which can nest past `redactCredential`'s
+ * error-shaped depth limit.
+ */
+export const redactCredentialInData = <T>(
+  value: T,
+  secrets: ReadonlyArray<string | undefined> | string | undefined
+): T => {
+  const list = (Array.isArray(secrets) ? secrets : [secrets]).filter(
+    (secret): secret is string => typeof secret === "string" && secret.length > 0
+  );
+  if (list.length === 0) {
+    return value;
+  }
+  const redactText = (text: string): string =>
+    list.reduce((current, secret) => redactSecret(current, secret), text);
+  const walk = (item: unknown): unknown => {
+    if (typeof item === "string") {
+      return redactText(item);
+    }
+    if (Array.isArray(item)) {
+      return item.map(walk);
+    }
+    if (item === null || typeof item !== "object") {
+      return item;
+    }
+    const prototype = Object.getPrototypeOf(item);
+    if (prototype !== Object.prototype && prototype !== null) {
+      return item;
+    }
+    return Object.fromEntries(
+      Object.entries(item).map(([key, field]) => [redactText(key), walk(field)])
+    );
+  };
+  return walk(value) as T;
+};
+
 /** A stream part that reports an error, with its error redacted. */
 const redactStreamPart = <P>(part: P, apiKey: string): P => {
   const typed = part as {error?: unknown; type?: string};

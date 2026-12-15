@@ -2040,6 +2040,78 @@ describe("useGptConversation", () => {
     8000
   );
 
+  describe("a legacy send another request answers (send-superseded, D86)", () => {
+    // The request that took the send's claim over answers it under the send's request id.
+    const answeredElsewhere = (): FakeResponse =>
+      fixedStream([
+        frame({historyId: "h1", resumed: true, streamId: REQUEST_ID}),
+        frame({text: "Hi"}),
+        frame({done: true}),
+      ]);
+
+    it.each([
+      [
+        "as an error frame on its open stream",
+        () => fixedStream([frame({error: "send-superseded"})]),
+      ],
+      [
+        "as a 409 before its stream opened",
+        () =>
+          jsonResponse(409, {
+            detail: "Another request is already answering this send.",
+            status: 409,
+            title: "send-superseded",
+          }),
+      ],
+    ])(
+      "resolves and follows the send's own turn when the answer comes %s",
+      async (_how, superseded) => {
+        responses.push(superseded(), answeredElsewhere());
+        const {result} = renderConversation();
+        let rejection: unknown;
+
+        await act(async () => {
+          await result.current.send({prompt: "hello"}).catch((caught: unknown) => {
+            rejection = caught;
+          });
+        });
+
+        await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+        expect(rejection).toBeUndefined();
+        expect(result.current.error).toBeUndefined();
+        const requestId = calls[0].headers["x-request-id"];
+        expect(calls.map((call) => [call.method, call.url])).toEqual([
+          ["POST", `${BASE_URL}/gpt/prompt`],
+          ["GET", `${BASE_URL}/gpt/histories/h1/stream?streamId=${encodeURIComponent(requestId)}`],
+        ]);
+        expect(result.current.view?.messages.at(-1)).toMatchObject({text: "Hi", type: "assistant"});
+      },
+      8000
+    );
+
+    it.each([
+      ["an error frame", () => fixedStream([frame({error: "send-superseded"})])],
+      ["a 409", () => jsonResponse(409, {status: 409, title: "send-superseded"})],
+    ])(
+      "counts a detached send answered elsewhere by %s as delivered",
+      async (_how, superseded) => {
+        responses.push(superseded());
+        const {result} = renderConversation();
+        let failure: unknown;
+
+        await act(async () => {
+          await result.current.sendDetached({historyId: "h9", prompt: "hi"}).catch((caught) => {
+            failure = caught;
+          });
+        });
+
+        expect(failure).toBeUndefined();
+        expect(calls.map((call) => call.method)).toEqual(["POST"]);
+      },
+      8000
+    );
+  });
+
   describe("a first send whose response opens but closes before any frame", () => {
     const answered = (): FakeResponse =>
       fixedStream([

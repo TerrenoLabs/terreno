@@ -396,6 +396,20 @@ const deferred = (): Deferred => {
 };
 
 /**
+ * The answer the legacy engine gives a send whose request claim another request took over (D86):
+ * an `{error}` frame on a stream that already opened, or a 409 with this title before it did. That
+ * request answers the send, under the send's request id, so the send was delivered.
+ */
+const SEND_SUPERSEDED = "send-superseded";
+
+/** Whether a refused response's body or an `{error}` frame says another request answers the send. */
+const isSupersededAnswer = ({body, message}: {body?: unknown; message?: string}): boolean =>
+  message === SEND_SUPERSEDED ||
+  (typeof body === "object" &&
+    body !== null &&
+    (body as {title?: unknown}).title === SEND_SUPERSEDED);
+
+/**
  * The error a refused request carries: its status, and the title and body the server sent. A body
  * that stalls past `timeoutMs` is cancelled, and the status text stands.
  */
@@ -1554,6 +1568,21 @@ type TurnPhase = "sendPending" | "confirmed" | "errorSeen" | "done" | "dropped";
 
 type TurnEvent = "confirm" | "error" | "done" | "drop" | "reopen";
 
+/**
+ * Takes a `send-superseded` answer: the send is delivered, and the request that took its claim
+ * over answers it under the send's request id, which the legacy engine uses as the turn's
+ * `streamId`, so a drop resumes that turn and never the chat's latest one.
+ */
+const followSupersededSend = (state: StreamState): void => {
+  state.streamId = state.expectedRequestId;
+  if (state.phase === "dropped") {
+    state.phase = "confirmed";
+    state.droppedFrom = "confirmed";
+    return;
+  }
+  advance(state, "confirm");
+};
+
 /** Applies one event to the run's phase; an event a phase does not take leaves it as it is. */
 const advance = (state: StreamState, event: TurnEvent): TurnPhase => {
   const {phase} = state;
@@ -1981,7 +2010,12 @@ const deliverSend = async ({
         await sleep(backoffMs(attempt), signal);
         continue;
       }
-      throw new GptConversationError(await failureOf(response, request.timeoutMs));
+      const failure = await failureOf(response, request.timeoutMs);
+      if (isSupersededAnswer(failure)) {
+        // Another request answers the send under its request id: it was delivered.
+        return;
+      }
+      throw new GptConversationError(failure);
     }
     // The server owns the turn once its `{started}` frame names this send. Any other answer is
     // not this send's: send it again.
@@ -1989,6 +2023,9 @@ const deliverSend = async ({
     try {
       isStarted = await isStartedFor(response, requestId, signal, request.timeoutMs);
     } catch (readError) {
+      if (readError instanceof GptConversationError && isSupersededAnswer(readError)) {
+        return;
+      }
       // An `{error}` frame is the server's answer. A body that fails or stalls before its first
       // frame is a drop like a lost request: send it again under the same request id.
       const isRefusal =
@@ -2534,6 +2571,18 @@ export const useGptConversation = (
             stopResponse();
             return;
           }
+          if (
+            state.isOwnResponse &&
+            state.expectedRequestId !== undefined &&
+            typeof frame.refused !== "boolean" &&
+            isSupersededAnswer({message: frame.error as string | undefined})
+          ) {
+            // Another request took this send's claim over and answers it: the send was delivered,
+            // and its turn is the one under its request id, never the chat's latest (D86).
+            followSupersededSend(state);
+            stopResponse();
+            return;
+          }
           // An `{error}` on the send's own response before any frame confirmed it may be the
           // server refusing the send before accepting it (`classifyEarlyError`).
           const verdict =
@@ -2950,6 +2999,17 @@ export const useGptConversation = (
                 return;
               }
               const failure = await failureOf(response, start.timeoutMs);
+              if (
+                startedWithPost &&
+                state.expectedRequestId !== undefined &&
+                response.status === 409 &&
+                isSupersededAnswer(failure)
+              ) {
+                // Another request answers the send (D86): follow its turn by the request id.
+                followSupersededSend(state);
+                response = placeholder();
+                continue;
+              }
               if (response.status < 500) {
                 throw new NoRetryError(failure);
               }

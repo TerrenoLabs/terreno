@@ -459,12 +459,23 @@ describe("createViewTracker", () => {
     tracker.markBusy("turn-1");
     await tracker.send();
 
+    // Its replay folds the earlier reply in as streaming.
+    tracker.apply({text: "First reply"});
+    await tracker.send();
+
     const stored = ((await GptHistory.findById(historyId).lean())?.prompts ??
       []) as GptHistoryPrompt[];
     const {view} = frames.at(-1) ?? expect.unreachable("No view");
     expect(view.messages).toHaveLength(stored.length);
     expect(view.messages[3]?.text).toBe("Second reply");
     expect(view.messages.map((row) => row.type)).toEqual(stored.map((row) => row.type));
+    // The followed reply is shown once: as streaming, its saved row keeping only its place.
+    const shown = [...view.messages.map((row) => row.text), view.streaming?.text];
+    expect(shown.filter((text) => text === "First reply")).toHaveLength(1);
+    await tracker.sendTurnEnd();
+    expect(frames.at(-1)?.view.messages.map((row) => row.text)).toEqual(
+      stored.map((row) => row.text)
+    );
   });
 
   it("lists each call's file when two calls return the same bytes under different names (R23 codex R8)", async () => {

@@ -127,55 +127,38 @@ export const renewDeleteToken = async ({
   return renewed.matchedCount > 0;
 };
 
-/** The filter of the tasks a conversation owns directly that have not ended. */
-const unfinishedOwnedFilter = (
-  conversationId: mongoose.Types.ObjectId
-): Record<string, unknown> => ({
-  "ownership.id": conversationId,
-  "ownership.kind": "conversation",
-  status: {$nin: [...HARNESS_TERMINAL_STATUSES]},
-});
+/** A task that has not ended. */
+const UNFINISHED = {status: {$nin: [...HARNESS_TERMINAL_STATUSES]}};
 
 /**
- * Whether the conversation still owns a task that has not ended. An instance without a harness
- * cannot stop one, wherever it runs (an in-process runner, a JobsRunner job, or none yet), and
- * never guesses which: such a task holds the delete for a harness instance (D85).
+ * The filter of every task in the trees of the conversation's own tasks: each task it owns and
+ * everything under it, subagent turns included, found by the tree's root (`rootTaskId`, indexed).
+ * A finished turn can leave a child it never waited for, so the tree counts, not only its root.
+ */
+const conversationTreeFilter = async (
+  conversationId: mongoose.Types.ObjectId
+): Promise<Record<string, unknown>> => {
+  const roots = (
+    await registerHarnessTask()
+      .collection.find(
+        {"ownership.id": conversationId, "ownership.kind": "conversation"},
+        {projection: {_id: 1}}
+      )
+      .toArray()
+  ).map((task) => task._id);
+  return {$or: [{_id: {$in: roots}}, {rootTaskId: {$in: roots}}]};
+};
+
+/**
+ * Whether a task of the conversation's trees has not ended. An instance without a harness cannot
+ * stop one, wherever it runs (an in-process runner, a JobsRunner job, or none yet), and never
+ * guesses which: such a task holds the delete for a harness instance (D85).
  */
 const hasUnfinishedTask = async (conversationId: mongoose.Types.ObjectId): Promise<boolean> =>
-  (await registerHarnessTask().collection.countDocuments(unfinishedOwnedFilter(conversationId), {
-    limit: 1,
-  })) > 0;
-
-/** The deepest task tree a fence walks; a harness nests subagents far less deep. */
-const MAX_FENCE_DEPTH = 32;
-
-/**
- * Fences every unfinished task of the conversation and every task under them, as `fenceForAbort`
- * records it, so a runner that comes back never claims one into a deleted chat. Only the
- * operator's run after a full rollback does this (`finishChatDeletesWithoutHarness`).
- */
-const fenceConversationTasks = async (conversationId: mongoose.Types.ObjectId): Promise<void> => {
-  const tasks = registerHarnessTask().collection;
-  const unfinished = {status: {$nin: [...HARNESS_TERMINAL_STATUSES]}};
-  const fence = {$set: {abortRequested: {at: new Date(), reason: "chat deleted"}}};
-  let level = (
-    await tasks.find(unfinishedOwnedFilter(conversationId), {projection: {_id: 1}}).toArray()
-  ).map((task) => task._id);
-  for (let depth = 0; level.length > 0 && depth < MAX_FENCE_DEPTH; depth++) {
-    await tasks.updateMany(
-      {_id: {$in: level}, "abortRequested.at": {$exists: false}, ...unfinished},
-      fence
-    );
-    level = (
-      await tasks
-        .find(
-          {"ownership.id": {$in: level}, "ownership.kind": "task", ...unfinished},
-          {projection: {_id: 1}}
-        )
-        .toArray()
-    ).map((task) => task._id);
-  }
-};
+  (await registerHarnessTask().collection.countDocuments(
+    {...(await conversationTreeFilter(conversationId)), ...UNFINISHED},
+    {limit: 1}
+  )) > 0;
 
 /**
  * Takes delete tokens off the conversation they closed and, in the same single write, reopens the
@@ -367,6 +350,22 @@ export interface ChatDeleteOptions {
 }
 
 /**
+ * Fences every unfinished task of the conversation's trees, as `fenceForAbort` records it, so a
+ * runner that comes back never claims one into a deleted chat. Only the operator's run after a
+ * full rollback does this (`finishChatDeletesWithoutHarness`).
+ */
+const fenceConversationTasks = async (conversationId: mongoose.Types.ObjectId): Promise<void> => {
+  await registerHarnessTask().collection.updateMany(
+    {
+      ...(await conversationTreeFilter(conversationId)),
+      ...UNFINISHED,
+      "abortRequested.at": {$exists: false},
+    },
+    {$set: {abortRequested: {at: new Date(), reason: "chat deleted"}}}
+  );
+};
+
+/**
  * Everything a history delete does after its soft delete once nothing can still run in its chat:
  * drops its queue, forgets the keys its requests brought to this process, deletes the file bytes
  * kept for it, then marks the conversation deleted. Each step is idempotent, and the mark comes
@@ -481,25 +480,32 @@ const abandonedDeleteCandidates = async ({
     ...(hasHarness
       ? []
       : [
+          // The chat's own tasks, then any unfinished task in their trees, by root (indexed).
           {
             $lookup: {
-              as: "unfinishedTasks",
+              as: "ownedTasks",
               foreignField: "ownership.id",
               from: tasks.collection.collectionName,
               localField: "_id",
+              pipeline: [{$match: {"ownership.kind": "conversation"}}, {$project: {status: 1}}],
+            },
+          },
+          {$match: {ownedTasks: {$not: {$elemMatch: UNFINISHED}}}},
+          {
+            $lookup: {
+              as: "unfinishedTree",
+              foreignField: "rootTaskId",
+              from: tasks.collection.collectionName,
+              localField: "ownedTasks._id",
+              // A chat that owns no task has no roots, which would match every rootless task.
               pipeline: [
-                {
-                  $match: {
-                    "ownership.kind": "conversation",
-                    status: {$nin: [...HARNESS_TERMINAL_STATUSES]},
-                  },
-                },
+                {$match: {...UNFINISHED, rootTaskId: {$ne: null}}},
                 {$limit: 1},
                 {$project: {_id: 1}},
               ],
             },
           },
-          {$match: {unfinishedTasks: {$size: 0}}},
+          {$match: {unfinishedTree: {$size: 0}}},
         ]),
     {$limit: limit},
     {$project: {historyId: 1, userId: 1}},
@@ -619,9 +625,8 @@ export const finishChatDeletesWithoutHarness = async (): Promise<number> => {
       const isRunning =
         (await tasks.countDocuments(
           {
+            ...(await conversationTreeFilter(conversationId)),
             "lease.expiresAt": {$gt: new Date()},
-            "ownership.id": conversationId,
-            "ownership.kind": "conversation",
             status: HARNESS_TASK_STATUSES.running,
           },
           {limit: 1}

@@ -242,6 +242,7 @@ describe("finishAbandonedChatDeletes", () => {
     conversationId,
     leaseMinutes,
     ownerKind = "conversation",
+    rootTaskId,
     status,
   }: {
     conversationId: mongoose.Types.ObjectId;
@@ -249,12 +250,15 @@ describe("finishAbandonedChatDeletes", () => {
     ownerKind?: "conversation" | "task";
     /** Minutes until the lease lapses (negative: lapsed); no lease when left out. */
     leaseMinutes?: number;
+    /** The tree's root; a conversation's own task is its own root. */
+    rootTaskId?: mongoose.Types.ObjectId;
     status: string;
   }): Promise<mongoose.Types.ObjectId> => {
     const _id = new mongoose.Types.ObjectId();
     await registerHarnessTask().collection.insertOne({
       _id,
       ownership: {id: conversationId, kind: ownerKind},
+      rootTaskId: rootTaskId ?? _id,
       status,
       ...(leaseMinutes === undefined
         ? {}
@@ -304,6 +308,28 @@ describe("finishAbandonedChatDeletes", () => {
         expect(await abortRequestedOf(taskId)).toBeUndefined();
       });
     }
+
+    it("leaves a delete whose finished turn left a child task unfinished (R24 pregate)", async () => {
+      const historyId = await historyWith(true);
+      const stale = tokenOf(30);
+      const conversationId = await closedConversation({historyId, tokens: [stale]});
+      const root = await taskOf({conversationId, status: "completed"});
+      // A child the turn created and never waited for outlives it.
+      const child = await taskOf({
+        conversationId: root,
+        ownerKind: "task",
+        rootTaskId: root,
+        status: "pending",
+      });
+
+      expect(await finishAbandonedChatDeletes({chat: undefined, force: true})).toBe(0);
+
+      expect(await stateOf(conversationId)).toMatchObject({
+        deleted: false,
+        deletesInFlight: [stale],
+      });
+      expect(await abortRequestedOf(child)).toBeUndefined();
+    });
 
     it("finishes a delete once every task of the chat has ended", async () => {
       const historyId = await historyWith(true);
@@ -391,17 +417,20 @@ describe("finishChatDeletesWithoutHarness (an operator's run after a full rollba
     ownerId,
     leaseMinutes,
     ownerKind = "conversation",
+    rootTaskId,
     status,
   }: {
     leaseMinutes?: number;
     ownerId: mongoose.Types.ObjectId;
     ownerKind?: "conversation" | "task";
+    rootTaskId?: mongoose.Types.ObjectId;
     status: string;
   }): Promise<mongoose.Types.ObjectId> => {
     const _id = new mongoose.Types.ObjectId();
     await registerHarnessTask().collection.insertOne({
       _id,
       ownership: {id: ownerId, kind: ownerKind},
+      rootTaskId: rootTaskId ?? _id,
       status,
       ...(leaseMinutes === undefined
         ? {}
@@ -419,15 +448,33 @@ describe("finishChatDeletesWithoutHarness (an operator's run after a full rollba
     const conversationId = await closedConversation({historyId, tokens: [tokenOf(1)]});
     await keepAttachmentInPieces({bytes: new Uint8Array([1, 2, 3]), conversationId});
     const parent = await taskOf({ownerId: conversationId, status: "waiting"});
-    const child = await taskOf({ownerId: parent, ownerKind: "task", status: "pending"});
-    const grandchild = await taskOf({ownerId: child, ownerKind: "task", status: "pending"});
+    const child = await taskOf({
+      ownerId: parent,
+      ownerKind: "task",
+      rootTaskId: parent,
+      status: "pending",
+    });
+    const grandchild = await taskOf({
+      ownerId: child,
+      ownerKind: "task",
+      rootTaskId: parent,
+      status: "pending",
+    });
     const lapsed = await taskOf({leaseMinutes: -5, ownerId: conversationId, status: "running"});
+    // A child a finished turn never waited for.
+    const finished = await taskOf({ownerId: conversationId, status: "completed"});
+    const stray = await taskOf({
+      ownerId: finished,
+      ownerKind: "task",
+      rootTaskId: finished,
+      status: "waiting",
+    });
 
     expect(await finishChatDeletesWithoutHarness()).toBe(1);
 
     expect((await stateOf(conversationId)).deleted).toBe(true);
     expect(await registerHarnessAttachmentPiece().countDocuments({conversationId})).toBe(0);
-    for (const taskId of [parent, child, grandchild, lapsed]) {
+    for (const taskId of [parent, child, grandchild, lapsed, stray]) {
       expect(await abortRequestedOf(taskId)).toBeInstanceOf(Date);
     }
   });
@@ -518,11 +565,12 @@ describe("the chat routes' recovery sweep on a harness", () => {
       },
       addTurnAbortHandler: noop,
       addTurnFinalizer: noop,
+      forceAbort: async (): Promise<void> => {},
     } as unknown as Harness;
     registerChatTurnFinalizer({
       credentials: createConversationCredentials(),
       harness,
-      options: {harness, interruptWaitMs: 0} as GptRouteOptions,
+      options: {harness, interruptWaitMs: 1000} as GptRouteOptions,
     });
     expect(sweeps).toHaveLength(1);
 
@@ -530,13 +578,22 @@ describe("the chat routes' recovery sweep on a harness", () => {
     const historyId = new mongoose.Types.ObjectId();
     await GptHistory.collection.insertOne({_id: historyId, deleted: true, prompts: []});
     const conversationId = await closedConversation({historyId, tokens: [tokenOf(30)]});
+    const turnId = new mongoose.Types.ObjectId();
     await registerHarnessTask().collection.insertOne({
+      _id: turnId,
       ownership: {id: conversationId, kind: "conversation"},
+      rootTaskId: turnId,
       status: "waiting",
     });
+    await registerHarnessConversation().collection.updateOne(
+      {_id: conversationId},
+      {$set: {activeTurnTaskId: turnId}}
+    );
 
     await sweeps[0]?.();
 
+    // The harness stops the waiting turn before the chat is marked deleted.
+    expect(interrupted.map((args) => String((args as unknown[])[0]))).toEqual([String(turnId)]);
     expect((await stateOf(conversationId)).deleted).toBe(true);
   });
 });

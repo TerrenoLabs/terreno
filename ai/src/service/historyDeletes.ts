@@ -7,7 +7,7 @@ import type {Harness} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {GptHistory} from "../models/gptHistory";
-import {HARNESS_TERMINAL_STATUSES} from "../types/harness";
+import {HARNESS_TASK_STATUSES, HARNESS_TERMINAL_STATUSES} from "../types/harness";
 import type {ConversationCredentials} from "./conversationCredentials";
 import {chatCredentialsOf} from "./conversationCredentials";
 import {interruptConversation} from "./harnessChatControl";
@@ -23,8 +23,14 @@ const ABANDONED_DELETE_AGE = Duration.fromObject({minutes: 10});
 /** How often one process looks for deletes another process abandoned. */
 const ABANDONED_DELETE_SWEEP_INTERVAL = Duration.fromObject({minutes: 1});
 
-/** How many abandoned deletes one sweep finishes. */
+/** How many abandoned deletes one sweep finishes (or reopens). */
 const ABANDONED_DELETE_SWEEP_LIMIT = 20;
+
+/**
+ * How many candidates one sweep looks at, counting the ones it cannot finish yet, so a run of
+ * deletes held by a live run elsewhere bounds the sweep's work without starving the rest.
+ */
+const ABANDONED_DELETE_SCAN_LIMIT = ABANDONED_DELETE_SWEEP_LIMIT * 5;
 
 /** A delete's own id. Its time is the database's, stamped when the delete closes the chat. */
 export const newDeleteToken = (): string => randomUUID();
@@ -127,19 +133,39 @@ export const renewDeleteToken = async ({
   return renewed.matchedCount > 0;
 };
 
+/** A running task whose lease has not lapsed: a runner on some instance executes it now. */
+const liveLeaseFilter = (now: DateTime): Record<string, unknown> => ({
+  "lease.expiresAt": {$gt: now.toJSDate()},
+  status: HARNESS_TASK_STATUSES.running,
+});
+
 /**
- * Whether a task the conversation owns (its turn, a background task) has not ended, on whichever
- * instance runs it.
+ * For an instance without a harness, which cannot stop a run: whether a runner on another
+ * instance executes a task the conversation owns right now, that is, the task is `running` under
+ * a lease that has not lapsed (the complement of the harness's `expiredLeaseFilter`). First, in
+ * one write, it fences every other unfinished task of the conversation (`pending`, `waiting`,
+ * `interrupted`, or `running` under a lapsed lease) as `fenceForAbort` does: the abort request
+ * stops any runner from claiming it, so none advances it into a deleted chat, and no runner is
+ * needed for the delete to finish. A task a runner claims before the fence holds a live lease
+ * and is counted; one it would claim after is refused.
  */
-const hasRunningTasks = async (conversationId: mongoose.Types.ObjectId): Promise<boolean> =>
-  (await registerHarnessTask().countDocuments(
+const hasLeasedRunningTask = async (conversationId: mongoose.Types.ObjectId): Promise<boolean> => {
+  const now = DateTime.now();
+  const owned = {"ownership.id": conversationId, "ownership.kind": "conversation"};
+  await registerHarnessTask().collection.updateMany(
     {
-      "ownership.id": conversationId,
-      "ownership.kind": "conversation",
+      ...owned,
+      $nor: [liveLeaseFilter(now)],
+      "abortRequested.at": {$exists: false},
       status: {$nin: [...HARNESS_TERMINAL_STATUSES]},
     },
-    {limit: 1}
-  )) > 0;
+    {$set: {abortRequested: {at: now.toJSDate(), reason: "chat deleted"}}}
+  );
+  return (
+    (await registerHarnessTask().countDocuments({...owned, ...liveLeaseFilter(now)}, {limit: 1})) >
+    0
+  );
+};
 
 /**
  * Takes delete tokens off the conversation they closed and, in the same single write, reopens the
@@ -309,9 +335,11 @@ export interface ChatDeleteOptions {
  * brought to this process, and deletes the file bytes kept for it, then marks the conversation
  * deleted. Each step is idempotent, and the mark comes last, so a sweep runs it again for a delete
  * whose process exited or failed part way. An instance without a harness cannot stop a task
- * another instance runs: while one runs, it leaves the conversation closed, its files and its
- * delete token in place, so a later sweep finishes it once nothing runs (R23 codex R3). Returns
- * whether it finished.
+ * another instance runs: while one runs under a live lease, it leaves the conversation closed, its
+ * files and its delete token in place, so a later sweep finishes it once nothing runs (R23 codex
+ * R3). A task no runner executes (queued, waiting, interrupted, or its lease lapsed) does not hold
+ * the delete: it is fenced so no runner takes it up, and the delete finishes, so a full rollback
+ * never leaves a deleted chat's files behind (R23 pregate B1). Returns whether it finished.
  */
 export const finishChatDelete = async ({
   chat,
@@ -324,7 +352,7 @@ export const finishChatDelete = async ({
   historyId: mongoose.Types.ObjectId;
   userId: mongoose.Types.ObjectId | undefined;
 }): Promise<boolean> => {
-  if (!chat?.harness && (await hasRunningTasks(conversationId))) {
+  if (!chat?.harness && (await hasLeasedRunningTask(conversationId))) {
     return false;
   }
   // A turn still running stops before its chat is deleted, so it writes nothing more for a chat
@@ -393,9 +421,15 @@ export const finishAbandonedChatDeletes = async ({
         },
       })
       .select({historyId: 1, userId: 1})
-      .limit(ABANDONED_DELETE_SWEEP_LIMIT)
+      // Oldest first; a delete held up is renewed below, which moves it behind the others.
+      .sort({_id: 1, "deletesInFlight.at": 1})
+      .limit(ABANDONED_DELETE_SCAN_LIMIT)
       .lean();
+    let handled = 0;
     for (const candidate of candidates) {
+      if (handled >= ABANDONED_DELETE_SWEEP_LIMIT) {
+        break;
+      }
       const conversationId = candidate._id as mongoose.Types.ObjectId;
       try {
         const conversation = await readDeletesInFlight(conversationId);
@@ -413,14 +447,20 @@ export const finishAbandonedChatDeletes = async ({
             {limit: 1}
           )) > 0;
         if (isHistoryDeleted) {
-          // A delete this instance cannot finish yet keeps its tokens, for a later sweep.
+          // A delete this instance cannot finish yet keeps its tokens, for a later sweep,
+          // renewed: it leaves the candidates until it is old again, so deletes held up by a live
+          // run elsewhere never take every slot of the sweeps after this one.
           if (
             !(await finishChatDelete({chat, conversationId, historyId, userId: candidate.userId}))
           ) {
+            for (const deleteToken of abandoned.ids) {
+              await renewDeleteToken({conversationId, deleteToken});
+            }
             continue;
           }
           finished += 1;
         }
+        handled += 1;
         await releaseDeleteTokens({
           conversationId,
           deleteTokens: abandoned.ids,

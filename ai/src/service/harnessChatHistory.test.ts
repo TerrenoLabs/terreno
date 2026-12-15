@@ -1290,6 +1290,13 @@ describe("/gpt/histories routes on a harness-backed history", () => {
           "ownership.id": conversationObjectId,
           status: {$nin: [...HARNESS_TERMINAL_STATUSES]},
         })) > 0;
+      // A runner executes the turn under a live lease, not merely queued.
+      const isLeased = async (): Promise<boolean> =>
+        (await TaskModel.countDocuments({
+          "lease.expiresAt": {$gt: new Date()},
+          "ownership.id": conversationObjectId,
+          status: "running",
+        })) > 0;
       // The harness instance runs a turn; the delete lands on the legacy instance.
       const turn = agent
         .post(`/gpt/histories/${historyId}/turn`)
@@ -1298,7 +1305,7 @@ describe("/gpt/histories routes on a harness-backed history", () => {
           () => undefined,
           () => undefined
         );
-      await waitUntil(isRunning, {label: "running turn"});
+      await waitUntil(isLeased, {label: "running turn"});
       try {
         await legacyAgent.delete(`/gpt/histories/${historyId}`).expect(204);
         const conversation = await ConversationModel.collection.findOne({

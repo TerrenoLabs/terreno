@@ -151,7 +151,7 @@ const liveLeaseFilter = (now: DateTime): Record<string, unknown> => ({
  */
 const hasLeasedRunningTask = async (conversationId: mongoose.Types.ObjectId): Promise<boolean> => {
   const now = DateTime.now();
-  const owned = {"ownership.id": conversationId, "ownership.kind": "conversation"};
+  const owned = {"ownership.id": conversationId, "ownership.kind": "conversation"} as const;
   await registerHarnessTask().collection.updateMany(
     {
       ...owned,

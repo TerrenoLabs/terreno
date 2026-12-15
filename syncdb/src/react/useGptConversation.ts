@@ -1437,10 +1437,7 @@ const applyFrame = (
  * | From | Event | To |
  * | --- | --- | --- |
  * | `sendPending` | the first frame of this send's own response, unless it names another send | `confirmed` |
- * | `sendPending` | a frame on a new chat's resume that shows the reply | `confirmed` |
  * | `sendPending` | `{started}` or `{resumed}` naming another send | `sendPending`, sent again |
- * | `sendPending` | `{done}` on a resume that showed no reply | `sendPending`, then the saved reply or a resend |
- * | `sendPending` | the saved history holds the reply | `done` |
  * | `sendPending`, `confirmed` | `{error}` | `errorSeen` |
  * | `confirmed`, `errorSeen` | `{done}` | `done` |
  * | `sendPending`, `confirmed`, `errorSeen` | close or transport error before `{done}` | `dropped` |
@@ -1448,15 +1445,16 @@ const applyFrame = (
  * | any but `done` | the run gives up or is let go | `dropped` |
  * | `done` | any frame, close or transport error | `done` |
  *
- * An HTTP 200 alone confirms nothing: only a frame does. `dropped` resumes `sendPending` by
- * sending the same request id again (or, for a new chat, by its minted id), and resumes
- * `confirmed` and `errorSeen` from the last event id: after an error the restored ask and final
- * view are still coming. A run that gives up or is let go stays `dropped`. `reconnect()` has no
+ * An HTTP 200 alone confirms nothing: only a frame of the send's own response does, never a
+ * resume of the chat's stream, which can show another send's turn (another tab may open even a
+ * chat this client just minted and start one there). `dropped` resumes `sendPending` by sending
+ * the same request id again, on every chat, and resumes `confirmed` and `errorSeen` from the last
+ * event id: after an error the restored ask and final view are still coming. A run that gives up or is let go stays `dropped`. `reconnect()` has no
  * send to confirm, so it starts `confirmed`.
  */
 type TurnPhase = "sendPending" | "confirmed" | "errorSeen" | "done" | "dropped";
 
-type TurnEvent = "confirm" | "error" | "done" | "drop" | "reopen" | "saved";
+type TurnEvent = "confirm" | "error" | "done" | "drop" | "reopen";
 
 /** Applies one event to the run's phase; an event a phase does not take leaves it as it is. */
 const advance = (state: StreamState, event: TurnEvent): TurnPhase => {
@@ -1491,10 +1489,6 @@ const advanceFrom = (
   } else if (event === "confirm") {
     if (phase === "sendPending") {
       state.phase = "confirmed";
-    }
-  } else if (event === "saved") {
-    if (phase === "sendPending") {
-      state.phase = "done";
     }
   } else if (event === "error") {
     if (phase === "sendPending" || phase === "confirmed") {
@@ -1551,8 +1545,6 @@ interface StreamState {
   lastEventId?: string;
   /** True when the latest response added something the run had not shown yet. */
   progressed: boolean;
-  /** True once a frame showed the reply: the server has the prompt and is answering it. */
-  sawReply: boolean;
   sawView: boolean;
   /** Ids of tool calls, results and media the run has shown, so a replay is not progress. */
   seenItems: Set<string>;
@@ -1651,15 +1643,6 @@ const eventPosition = (id: string | undefined): [number, number] | undefined => 
 
 const compareEventPositions = (a: [number, number], b: [number, number]): number =>
   a[0] === b[0] ? a[1] - b[1] : a[0] - b[0];
-
-/** Whether a server view shows a reply (or one in flight) after the latest user message. */
-const viewShowsReply = (view: GptConversationView): boolean => {
-  if (view.status === "busy" || view.streaming) {
-    return true;
-  }
-  const last = view.messages.at(-1);
-  return last !== undefined && last.type !== "user";
-};
 
 /**
  * A response that sent its headers but not the frame that names its send (`{started}`,
@@ -2315,7 +2298,7 @@ export const useGptConversation = (
   }, [releasePrevious]);
 
   /**
-   * Reads one response to its end; returns whether `done` arrived. While the run's send is not
+   * Reads one response to its end; the run's phase says whether `done` arrived. While the run's send is not
    * yet answered, a response that sends no frame answering it within `acceptTimeoutMs` is stopped
    * (`state.acceptTimedOut`), so a body that stalls after its headers never holds the chat.
    */
@@ -2326,12 +2309,12 @@ export const useGptConversation = (
       state: StreamState,
       isCurrent: () => boolean,
       acceptTimeoutMs: number
-    ): Promise<boolean> => {
+    ): Promise<void> => {
       // A `{done}` frame ends this response, whatever phase it leaves the run in.
       let isDone = false;
       state.acceptTimedOut = false;
       if (!response.body || signal.aborted) {
-        return false;
+        return;
       }
       // Stops reading this response alone, when it turns out to answer another send.
       const responseController = new AbortController();
@@ -2495,12 +2478,6 @@ export const useGptConversation = (
             armDoneDeadline();
             return;
           }
-          // On a resume, only the reply itself shows the send arrived (a new chat's minted id
-          // names no other turn).
-          const showReply = (): void => {
-            state.sawReply = true;
-            advance(state, "confirm");
-          };
           if (isNewEventId) {
             state.progressed = true;
           }
@@ -2529,7 +2506,6 @@ export const useGptConversation = (
             // A resume that only repeats the reply so far made no progress.
             if (nextLength > state.textLength) {
               state.progressed = true;
-              showReply();
             }
             state.textLength = nextLength;
           }
@@ -2543,7 +2519,6 @@ export const useGptConversation = (
             frame.interrupted === true ||
             typeof frame.error === "string";
           if (isReplyFrame && !isRefusal) {
-            showReply();
             const isNewItem = isNewReplyItem(frame, state, responseCounts);
             if (!isNewEventId) {
               state.progressed = isNewItem || state.progressed;
@@ -2560,9 +2535,6 @@ export const useGptConversation = (
             const next = frame.view as GptConversationView;
             if (next.historyId) {
               historyIdRef.current = next.historyId;
-            }
-            if (viewShowsReply(next)) {
-              showReply();
             }
             state.textLength = next.streaming?.text.length ?? 0;
           } else if (frame.ask && typeof frame.ask === "object") {
@@ -2610,7 +2582,6 @@ export const useGptConversation = (
         signal.removeEventListener("abort", onAbort);
         unmounted.removeEventListener("abort", onUnmount);
       }
-      return !state.isForeignResponse && isDone;
     },
     []
   );
@@ -2687,19 +2658,16 @@ export const useGptConversation = (
   /**
    * Runs a request, then resumes the history stream until `done`. `start` must be safe to call
    * again: a send repeats its POST with the same `x-request-id`, which the server deduplicates.
-   * `isNewChat` marks the first send of a chat whose id this client just minted.
    */
   const run = useCallback(
     async ({
       chatId,
-      isNewChat = false,
       start,
       startedWithPost,
       submission,
     }: {
       /** The chat a send posts to, so it follows a detached send to that chat still going out. */
       chatId?: string;
-      isNewChat?: boolean;
       start: TimedSendRequest;
       startedWithPost: boolean;
       /** The settings of the send this run carries; its resumes use them too. */
@@ -2719,7 +2687,6 @@ export const useGptConversation = (
         phase: startedWithPost ? "sendPending" : "confirmed",
         progressed: false,
         responseHadText: false,
-        sawReply: false,
         sawView: false,
         seenItems: new Set(),
         textLength: 0,
@@ -2776,7 +2743,8 @@ export const useGptConversation = (
       let attempts = 0;
       // True once a response of the stream was read, so a later 404 is a lost turn, not an idle chat.
       let hasReadStream = false;
-      // The next attempt sends the request again instead of resuming the history stream.
+      // The next attempt sends the request again instead of resuming the history stream. A send
+      // not yet confirmed always does (`isUnconfirmed`); this marks a confirmed one that must.
       let shouldResend = false;
       // The response being read resumes the history stream (it is not the request's own).
       let isResumeResponse = false;
@@ -2829,12 +2797,9 @@ export const useGptConversation = (
             if (!historyIdRef.current || startError instanceof NoRetryError) {
               throw startError;
             }
-            console.debug("Chat request failed before a response; resuming", startError);
-            // A new chat's first send resumes by its minted id, which only this send knows. On a
-            // chat that already exists, the history stream may show an earlier reply or another
-            // tab's turn, so only the same request (same `x-request-id`) can prove delivery. A
-            // reconnect sends nothing: its read is tried again within the same budget.
-            shouldResend = startedWithPost && !isNewChat;
+            // A send goes out again under its request id, which alone can prove delivery; a
+            // reconnect sends nothing, so its read is tried again within the same budget.
+            console.debug("Chat request failed before a response; retrying", startError);
             response = placeholder();
           }
           // A newer run or a chat switch let this one go while its request was going out.
@@ -2843,12 +2808,10 @@ export const useGptConversation = (
             return;
           }
           if (historyIdRef.current && response.status >= 500) {
-            // A server error before any frame is a drop like a lost request: the same request id
-            // goes out again on a chat that exists, a new chat resumes by its minted id, and a
-            // reconnect reads the stream again.
+            // A server error before any frame is a drop like a lost request: a send goes out
+            // again under the same request id, and a reconnect reads the stream again.
             console.debug("Chat request got a server error before any frame; retrying");
             void response.body?.cancel().catch(noop);
-            shouldResend = startedWithPost && !isNewChat;
             response = placeholder();
           }
           for (;;) {
@@ -2875,17 +2838,10 @@ export const useGptConversation = (
             state.isForeignResponse = false;
             state.isOwnResponse = startedWithPost && !isResumeResponse;
             advance(state, "reopen");
-            let isDoneFrame = false;
             // False when the connection failed mid-read rather than the server ending the body.
             let isCleanEnd = true;
             try {
-              isDoneFrame = await consume(
-                response,
-                controller.signal,
-                state,
-                isCurrent,
-                start.timeoutMs
-              );
+              await consume(response, controller.signal, state, isCurrent, start.timeoutMs);
             } catch (readError) {
               // A connection that errors mid-stream (offline, reset) is a drop like a clean close
               // before `done`; after `done` it changes nothing.
@@ -2922,27 +2878,6 @@ export const useGptConversation = (
             }
             if (state.acceptTimedOut) {
               console.debug("Chat response stalled before the frame naming its send; retrying");
-            }
-            if (isDoneFrame && state.phase === "sendPending") {
-              // A resume ended without showing the reply of a send not yet confirmed: the server
-              // may have answered it already, or not have started it yet.
-              const id = historyIdRef.current;
-              if (
-                id &&
-                (await showSavedReply({
-                  historyId: id,
-                  isCurrent,
-                  signal: controller.signal,
-                  submission,
-                }))
-              ) {
-                advance(state, "saved");
-                return;
-              }
-              if (!isCurrent()) {
-                return;
-              }
-              shouldResend = true;
             }
             if (
               state.phase === "done" &&
@@ -2984,20 +2919,16 @@ export const useGptConversation = (
             if (state.progressed) {
               attempts = 0;
             }
-            // The history stream may show an earlier reply or another tab's turn, so a send not
-            // yet confirmed goes out again under the same request id, and so does a send confirmed
-            // by a response that named no turn, on a new chat too (its first send can be queued
-            // behind, or followed by, another turn): the server joins a repeat of a request to the
-            // turn that request started. Only a new chat's send not yet confirmed resumes by its
-            // minted id, which names no turn but its own. After an error only the durable engine
-            // (which marks its errors) joins a repeat; the legacy engine's stream is resumed.
-            const isUnanswered = state.droppedFrom === "sendPending";
+            // The history stream may show an earlier reply or another tab's turn, so a send
+            // confirmed by a response that named no turn goes out again under the same request id
+            // too, on every chat (a new chat's first send can be queued behind, or followed by,
+            // another turn): the server joins a repeat of a request to the turn that request
+            // started. After an error only the durable engine (which marks its errors) joins a
+            // repeat; the legacy engine's stream is resumed.
             if (
               startedWithPost &&
-              (isUnanswered
-                ? !isNewChat
-                : state.streamId === undefined &&
-                  (state.droppedFrom !== "errorSeen" || state.isDurableAnswer === true))
+              state.streamId === undefined &&
+              (state.droppedFrom !== "errorSeen" || state.isDurableAnswer === true)
             ) {
               shouldResend = true;
             }
@@ -3018,9 +2949,12 @@ export const useGptConversation = (
               if (!id) {
                 throw new NoRetryError({message: "Lost connection to the chat stream"});
               }
-              let isResend = shouldResend;
+              // A send not yet confirmed goes out again under its request id, on every chat: only
+              // a frame of that request's own response confirms it. The chat's stream, even a
+              // chat this client just minted, can show another send's turn.
+              const isResend: boolean = shouldResend || isUnconfirmed();
               try {
-                if (shouldResend) {
+                if (isResend) {
                   shouldResend = false;
                   isResumeResponse = false;
                   // Only a frame of its response confirms it; a 200 alone does not.
@@ -3046,14 +2980,6 @@ export const useGptConversation = (
                       }),
                     sendTimeoutMs
                   )(controller.signal, noop);
-                  if (response.status === 404 && state.droppedFrom === "sendPending") {
-                    // The history does not exist, so the server never received the send: send it
-                    // again. It carries the same request id, so a send still on its way is not
-                    // saved twice.
-                    isResumeResponse = false;
-                    isResend = true;
-                    response = await start(requestSignal, noop);
-                  }
                 }
                 if (response.status >= 500 && attempts < MAX_RECONNECTS) {
                   // A server restarting behind its load balancer: back off and try the same
@@ -3267,8 +3193,7 @@ export const useGptConversation = (
       // Fixed now, when the user sent it: its settings, request id and account epoch.
       const submission = binding ?? freezeSubmission();
       // The send belongs to the chat open now. A new chat mints its id now, so the screen learns
-      // it at once (`onChat`), and a send cut before any frame can still be resumed by it.
-      const isNewChat = !historyIdRef.current;
+      // it at once (`onChat`), and a send cut before any frame goes out again to the same chat.
       if (!historyIdRef.current) {
         historyIdRef.current = generateObjectId();
       }
@@ -3305,7 +3230,6 @@ export const useGptConversation = (
       });
       await run({
         chatId,
-        isNewChat,
         start: postPrompt(body, submission),
         startedWithPost: true,
         submission,

@@ -442,15 +442,18 @@ describe("useGptConversation", () => {
     expect(result.current.error).toBeUndefined();
   });
 
-  it("mints the chat id for a new chat and resumes by it when the first send is cut", async () => {
-    const resumed = fixedStream([frame({text: "hi"}, 1), frame({done: true}, 2)]);
+  it("mints the chat id for a new chat and sends the first send again to it under its request id when it is cut", async () => {
     responses.push(
       {
         get response(): Response {
           return Promise.reject(new TypeError("Network request failed")) as unknown as Response;
         },
       },
-      resumed
+      fixedStream([
+        frame({requestId: REQUEST_ID, started: true, streamId: "s1"}, 1),
+        frame({text: "Hi"}, 2),
+        frame({done: true}, 3),
+      ])
     );
     const {result} = renderConversation(undefined);
 
@@ -458,40 +461,15 @@ describe("useGptConversation", () => {
       void result.current.send({prompt: "hello"});
     });
 
-    await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
+    await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
     const mintedId = calls[0].body?.historyId;
     expect(String(mintedId)).toMatch(/^[0-9a-f]{24}$/);
-    expect(calls[1].method).toBe("GET");
-    expect(calls[1].url).toContain(`/gpt/histories/${mintedId}/stream`);
-    await waitFor(() => expect(result.current.isStreaming).toBe(false));
-    expect(result.current.error).toBeUndefined();
-  }, 8000);
-
-  it("sends the first message again when the history does not exist yet on resume", async () => {
-    const answered = fixedStream([frame({text: "Hi"}, 1), frame({done: true}, 2)]);
-    responses.push(
-      {
-        get response(): Response {
-          return Promise.reject(new TypeError("Network request failed")) as unknown as Response;
-        },
-      },
-      jsonResponse(404, {title: "History not found"}),
-      answered
-    );
-    const {result} = renderConversation(undefined);
-
-    await act(async () => {
-      void result.current.send({prompt: "hello"});
-    });
-
-    await waitFor(() => expect(calls).toHaveLength(3), {timeout: 4000});
-    expect(calls[1].method).toBe("GET");
-    expect(calls[2].method).toBe("POST");
-    expect(calls[2].body?.historyId).toBe(calls[0].body?.historyId);
-    // The repeat carries the first send's request id, so the server saves the prompt once.
+    // The repeat goes to the same minted chat under the same request id, so the server creates
+    // the chat if the first try never reached it, and saves the prompt once if it did.
+    expect(calls.map((call) => call.method)).toEqual(["POST", "POST"]);
+    expect(calls[1].body).toEqual(calls[0].body);
     expect(calls[0].headers["x-request-id"]).toBeTruthy();
-    expect(calls[2].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
-    await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
     expect(result.current.error).toBeUndefined();
     expect(result.current.view?.messages.map((row) => [row.type, row.text])).toEqual([
       ["user", "hello"],
@@ -530,7 +508,7 @@ describe("useGptConversation", () => {
           return Promise.reject(new TypeError("Network request failed")) as unknown as Response;
         },
       },
-      // A legacy server: the reply is finished, so the resume has nothing to stream.
+      // A legacy server answers the repeat of a send whose reply is finished with no text.
       fixedStream([frame({resumed: true}), frame({done: true})])
     );
     const {result} = renderConversation(undefined);
@@ -541,6 +519,8 @@ describe("useGptConversation", () => {
 
     await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
     expect(calls).toHaveLength(3);
+    expect(calls[1].method).toBe("POST");
+    expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
     expect(calls[2].method).toBe("GET");
     expect(calls[2].url).toBe(`${BASE_URL}/gpt/histories/${calls[0].body?.historyId}`);
     expect(result.current.error).toBeUndefined();
@@ -802,52 +782,70 @@ describe("useGptConversation", () => {
     expect(result.current.error).toBeUndefined();
   }, 8000);
 
-  it("sends a lost first message again with its request id when the resume shows no reply", async () => {
-    histories.push(jsonResponse(200, {data: {prompts: [{text: "hello", type: "user"}]}}));
-    responses.push(
-      {
-        get response(): Response {
-          return Promise.reject(new TypeError("Network request failed")) as unknown as Response;
-        },
-      },
-      // The history exists but holds no reply: the turn has not started, or never will.
-      fixedStream([
-        frame({view: {messages: [{text: "hello", type: "user"}]}}, 1),
-        frame({done: true}, 1),
-      ]),
-      fixedStream([
-        frame({view: {messages: [{text: "hello", type: "user"}], status: "busy"}}, 2),
-        frame({text: "Hi"}, 3),
-        frame(
-          {
-            view: {
-              messages: [
-                {text: "hello", type: "user"},
-                {status: "complete", text: "Hi", type: "assistant"},
-              ],
-              status: "idle",
-            },
-          },
-          4
-        ),
-        frame({done: true}, 4),
-      ])
-    );
+  it("never takes another turn in its new chat as the reply of a first send that lost every frame", async () => {
+    // Another tab opened the minted chat and started a turn there: its stream shows that turn.
+    const fake = globalThis.fetch;
+    let posts = 0;
+    globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/stream")) {
+        responses.unshift(
+          fixedStream([
+            frame(
+              {
+                view: {
+                  messages: [{text: "other", type: "user"}],
+                  status: "busy",
+                  streaming: {text: "<other>", toolCalls: []},
+                },
+              },
+              20
+            ),
+            frame({text: " more"}, 21),
+            frame({done: true}, 22),
+          ])
+        );
+      } else if ((init?.method ?? "GET") === "POST") {
+        posts += 1;
+        responses.unshift(
+          posts === 1
+            ? {
+                get response(): Response {
+                  return Promise.reject(
+                    new TypeError("Network request failed")
+                  ) as unknown as Response;
+                },
+              }
+            : fixedStream([
+                frame({requestId: REQUEST_ID, started: true, streamId: "s1"}, 1),
+                frame({text: "Hi"}, 2),
+                frame({done: true}, 3),
+              ])
+        );
+      }
+      return fake(input as RequestInfo, init);
+    }) as typeof fetch;
     const {result} = renderConversation(undefined);
 
+    let rejection: unknown;
     await act(async () => {
-      void result.current.send({prompt: "hello"});
+      await result.current.send({prompt: "hello"}).catch((caught: unknown) => {
+        rejection = caught;
+      });
     });
 
-    await waitFor(() => expect(calls).toHaveLength(4), {timeout: 4000});
-    expect(calls[3].method).toBe("POST");
-    expect(calls[3].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
-    expect(calls[3].body?.historyId).toBe(calls[0].body?.historyId);
-    await waitFor(() => expect(result.current.isStreaming).toBe(false));
+    await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+    expect(calls.some((call) => call.url.includes("/stream"))).toBe(false);
+    expect(calls.map((call) => call.method)).toEqual(["POST", "POST"]);
+    expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+    expect(rejection).toBeUndefined();
     expect(result.current.error).toBeUndefined();
-    const rows = result.current.view?.messages ?? [];
-    expect(rows.filter((row) => row.type === "user")).toHaveLength(1);
-    expect(rows.at(-1)).toMatchObject({text: "Hi", type: "assistant"});
+    const view = result.current.view;
+    const shown = (view ? [...view.messages, ...streamingRows(view)] : []).map((row) =>
+      String(row.text ?? "")
+    );
+    expect(shown.some((text) => text.includes("<other>"))).toBe(false);
+    expect(result.current.view?.messages.at(-1)).toMatchObject({text: "Hi", type: "assistant"});
   }, 8000);
 
   it("reconnects with Last-Event-ID after the stream drops before done", async () => {
@@ -1965,8 +1963,8 @@ describe("useGptConversation", () => {
         frame({done: true}, 3),
       ]);
 
-    it("sends it again under the same request id when the resume finds no chat", async () => {
-      responses.push(fixedStream([]), jsonResponse(404, {title: "History not found"}), answered());
+    it("sends it again under the same request id, never resuming its new chat's stream", async () => {
+      responses.push(fixedStream([]), answered());
       const {result} = renderConversation(undefined);
 
       await act(async () => {
@@ -1974,38 +1972,18 @@ describe("useGptConversation", () => {
       });
 
       await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
-      expect(calls.map((call) => call.method)).toEqual(["POST", "GET", "POST"]);
-      expect(calls[2].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
-      expect(calls[2].body).toEqual(calls[0].body);
-      expect(result.current.error).toBeUndefined();
-      expect(result.current.view?.messages.at(-1)).toMatchObject({text: "Hi", type: "assistant"});
-    }, 8000);
-
-    it("sends it again when the resume ends at once with no reply", async () => {
-      histories.push(jsonResponse(200, {data: {prompts: [{text: "hello", type: "user"}]}}));
-      responses.push(fixedStream([]), fixedStream([frame({done: true}, 1)]), answered());
-      const {result} = renderConversation(undefined);
-
-      await act(async () => {
-        void result.current.send({prompt: "hello"});
-      });
-
-      await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
-      expect(calls.map((call) => call.method)).toEqual(["POST", "GET", "GET", "POST"]);
-      expect(calls[3].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+      expect(calls.map((call) => call.method)).toEqual(["POST", "POST"]);
+      expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+      expect(calls[1].body).toEqual(calls[0].body);
       expect(result.current.error).toBeUndefined();
       expect(result.current.view?.messages.at(-1)).toMatchObject({text: "Hi", type: "assistant"});
     }, 8000);
 
     it("keeps a resend unconfirmed when its response also closes before any frame", async () => {
-      histories.push(jsonResponse(200, {data: {prompts: [{text: "hello", type: "user"}]}}));
       responses.push(
         lostRequest(),
-        // The history holds no reply yet, so the send goes out again.
-        fixedStream([frame({done: true}, 1)]),
         // The resend's response opens, then closes before any frame.
         fixedStream([]),
-        jsonResponse(404, {title: "History not found"}),
         answered()
       );
       const {result} = renderConversation(undefined);
@@ -2015,16 +1993,8 @@ describe("useGptConversation", () => {
       });
 
       await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 10000});
-      expect(calls.map((call) => call.method)).toEqual([
-        "POST",
-        "GET",
-        "GET",
-        "POST",
-        "GET",
-        "POST",
-      ]);
-      const posts = calls.filter((call) => call.method === "POST");
-      expect(new Set(posts.map((call) => call.headers["x-request-id"])).size).toBe(1);
+      expect(calls.map((call) => call.method)).toEqual(["POST", "POST", "POST"]);
+      expect(new Set(calls.map((call) => call.headers["x-request-id"])).size).toBe(1);
       expect(result.current.error).toBeUndefined();
       expect(result.current.view?.messages.at(-1)).toMatchObject({text: "Hi", type: "assistant"});
     }, 12000);
@@ -4488,21 +4458,36 @@ describe("useGptConversation", () => {
   );
 
   it.each(PRE_ACK_FAILURES)(
-    "resumes a new chat's first prompt by its minted id when %s",
+    "sends a new chat's first prompt again under its request id when %s, never following the minted chat's latest turn",
     async (_failure, failed) => {
-      responses.push(failed(), fixedStream([frame({text: "Hi"}, 1), frame({done: true}, 2)]));
+      responses.push(
+        failed(),
+        fixedStream([
+          frame({requestId: REQUEST_ID, started: true, streamId: "s1"}, 1),
+          frame({text: "Hi"}, 2),
+          frame({done: true}, 3),
+        ])
+      );
       const {result} = renderConversation(undefined);
 
+      let rejection: unknown;
       await act(async () => {
-        void result.current.send({prompt: "hello"});
+        await result.current.send({prompt: "hello"}).catch((caught: unknown) => {
+          rejection = caught;
+        });
       });
 
-      await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
+      await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
       const mintedId = calls[0].body?.historyId;
-      expect(calls[1].method).toBe("GET");
-      expect(calls[1].url).toContain(`/gpt/histories/${mintedId}/stream`);
-      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+      expect(String(mintedId)).toMatch(/^[0-9a-f]{24}$/);
+      // Another tab may open the minted chat and start a turn there, so its stream proves nothing.
+      expect(calls.map((call) => call.method)).toEqual(["POST", "POST"]);
+      expect(calls.some((call) => call.url.includes("/stream"))).toBe(false);
+      expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+      expect(calls[1].body).toEqual(calls[0].body);
+      expect(rejection).toBeUndefined();
       expect(result.current.error).toBeUndefined();
+      expect(result.current.view?.messages.at(-1)?.text).toBe("Hi");
     },
     8000
   );
@@ -6353,35 +6338,20 @@ describe("useGptConversation", () => {
       expect(posted("upload a")).toEqual(["upload a"]);
     }, 10000);
 
-    it("tries a new chat's stalled resume again, and then sends the chat's next prompt", async () => {
-      const fake = globalThis.fetch;
+    it("tries a new chat's stalled resend again, and then sends the chat's next prompt", async () => {
       let mintedId: string | undefined;
-      const resumes: Array<FakeResponse | ((init?: RequestInit) => FakeResponse)> = [
-        stalled,
-        fixedStream([frame({text: "Hello"}, 1), frame({done: true}, 2)]),
-      ];
-      const prompts: Record<string, FakeResponse[]> = {
-        "new chat a": [lostRequest()],
-        "new chat b": [started()],
-      };
+      const fake = globalThis.fetch;
       globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
-        const url = String(input);
         const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
         if (body?.prompt === "new chat a") {
           mintedId = body.historyId;
         }
-        let next: FakeResponse | ((init?: RequestInit) => FakeResponse) | undefined;
-        if (mintedId && url.includes(`/gpt/histories/${mintedId}/stream`)) {
-          next = resumes.shift();
-        } else {
-          next = prompts[String(body?.prompt)]?.shift();
-        }
-        if (!next) {
-          throw new TypeError("Not a request of this test");
-        }
-        responses.unshift(typeof next === "function" ? next(init) : next);
         return fake(input as RequestInfo, init);
       }) as typeof fetch;
+      answerByPrompt({
+        "new chat a": [lostRequest(), stalled, started()],
+        "new chat b": [started()],
+      });
       const {result} = renderHook(() =>
         useGptConversation({
           authProvider,
@@ -6401,8 +6371,13 @@ describe("useGptConversation", () => {
       await act(async () => {
         await second;
       });
-      expect(resumes).toHaveLength(0);
-      expect(posted("new chat a", "new chat b")).toEqual(["new chat a", "new chat b"]);
+      expect(calls.some((call) => call.url.includes("/stream"))).toBe(false);
+      expect(posted("new chat a", "new chat b")).toEqual([
+        "new chat a",
+        "new chat a",
+        "new chat a",
+        "new chat b",
+      ]);
       await waitFor(() => expect(result.current.isStreaming).toBe(false));
       expect(result.current.error).toBeUndefined();
     }, 10000);

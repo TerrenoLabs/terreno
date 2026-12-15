@@ -2819,7 +2819,8 @@ const runUnknownAccountScenario = async (seed: number): Promise<void> => {
 };
 
 // ---------------------------------------------------------------------------------------------
-// Family Q: an accepted send whose response named no turn drops while another turn runs.
+// Family Q: an accepted send whose response named no turn drops while another turn runs, or a
+// send whose first try loses every frame while another turn runs in its chat.
 // ---------------------------------------------------------------------------------------------
 
 interface AcceptedNoTurnScript {
@@ -2831,6 +2832,11 @@ interface AcceptedNoTurnScript {
   chat: "saved" | "new";
   /** Whether the response sends the `{error}` after its acknowledgement (a queued send may not). */
   hasError: boolean;
+  /**
+   * How the send's first try loses every frame, or `none` when it gets the frames above: the
+   * request fails, the server answers 503, or the body closes or fails before any frame.
+   */
+  firstLoss: "none" | "reject" | "5xx" | "emptyClose" | "emptyFail";
 }
 
 const makeAcceptedNoTurnScript = (rng: Rng): AcceptedNoTurnScript => {
@@ -2838,7 +2844,12 @@ const makeAcceptedNoTurnScript = (rng: Rng): AcceptedNoTurnScript => {
   const isQueued = rng.chance(0.5);
   // Drawn last, so every earlier seed keeps the rest of its script.
   const chat = rng.pick(["saved", "new"] as const);
-  return {chat, end, hasError: !isQueued || rng.chance(0.5), isQueued};
+  const hasError = !isQueued || rng.chance(0.5);
+  // Drawn after the rest, so every earlier seed keeps its script.
+  const firstLoss = rng.chance(0.5)
+    ? "none"
+    : rng.pick(["reject", "5xx", "emptyClose", "emptyFail"] as const);
+  return {chat, end, firstLoss, hasError, isQueued};
 };
 
 /** A response that sends `chunks`, then fails its connection. */
@@ -2882,6 +2893,16 @@ const runAcceptedNoTurnScenario = async (seed: number): Promise<void> => {
     const historyId = String(request.body?.historyId);
     if (probeId === undefined) {
       probeId = requestId;
+      // The first try loses every frame: only the same request can show the send arrived.
+      if (script.firstLoss === "reject") {
+        throw new TypeError("Network request failed");
+      }
+      if (script.firstLoss === "5xx") {
+        return new Response("{}", {status: 503});
+      }
+      if (script.firstLoss !== "none") {
+        return script.firstLoss === "emptyClose" ? finishedBody([]) : failingBody([]);
+      }
       const frames = [
         ...(script.isQueued ? [sse({historyId, queued: true, requestId}, "10")] : []),
         ...(script.hasError
@@ -3066,8 +3087,8 @@ describe("useGptConversation frame-sequence properties", () => {
     expectNoBrokenSeeds();
   }, 120_000);
 
-  it("an accepted send whose response named no turn resumes by its own request id, never another turn", async () => {
-    for (const seed of seedsFor(13_000, 12)) {
+  it("an accepted send whose response named no turn, or a send whose first try lost every frame, resumes by its own request id, never another turn", async () => {
+    for (const seed of seedsFor(13_000, 24)) {
       await runAcceptedNoTurnScenario(seed);
     }
     expectNoBrokenSeeds();

@@ -10,7 +10,7 @@ import {
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import type {GptRouteOptions} from "../types";
 import {decodeDataUrl} from "./askFiles";
-import {uploadToStorage} from "./safeLog";
+import {aiLog, uploadToStorage} from "./safeLog";
 
 /**
  * A host tool may return `{fileData, filename?, mimeType?}`: a file for the user to download. The
@@ -96,11 +96,17 @@ const isConversationClosed = async (
  * it drops its pieces: pieces written after that drop are always seen closed and dropped here.
  */
 export const storeToolFileData = async ({
+  apiKey,
   conversationId,
   fileStorageService,
   result,
   userId,
 }: {
+  /**
+   * The turn's per-request key the tool held: a `data:` file whose bytes hold it is dropped, as
+   * the harness redacts it from the rest of the result, since bytes cannot be redacted (D86).
+   */
+  apiKey?: string;
   /** The conversation the tool ran in, which owns any pieces kept for the file. */
   conversationId: mongoose.Types.ObjectId | string;
   fileStorageService: GptRouteOptions["fileStorageService"];
@@ -125,6 +131,10 @@ export const storeToolFileData = async ({
       ? visible.mimeType
       : (parseAskDataUrl(fileData)?.mediaType ?? DEFAULT_MIME_TYPE);
   const bytes = fileData.startsWith("data:") ? decodeDataUrl(fileData) : undefined;
+  if (apiKey && bytes && Buffer.from(bytes).includes(apiKey)) {
+    aiLog.warn("Dropping a tool's file that holds the turn's API key");
+    return visible;
+  }
   if (bytes && userId && fileStorageService && "upload" in fileStorageService) {
     const uploaded = await uploadToStorage({
       upload: () =>

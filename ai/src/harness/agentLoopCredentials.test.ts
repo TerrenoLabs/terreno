@@ -16,6 +16,7 @@ import {createLocalObservabilityPlugin} from "../observability/local/localPlugin
 import {registerObsSpan} from "../observability/local/models/obsSpan";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
 import {createScriptedModel, textStep, toolCallStep} from "../tests/chatHarness";
+import {defineDoc} from "./documents";
 import {
   defineAgent,
   defineExtension,
@@ -26,6 +27,8 @@ import {
   toolControl,
 } from "./harness";
 import {registerHarnessConversation} from "./models/harnessConversation";
+import {registerHarnessDoc} from "./models/harnessDoc";
+import {registerHarnessDocVersion} from "./models/harnessDocVersion";
 import {registerHarnessEvent} from "./models/harnessEvent";
 import {registerHarnessMessage} from "./models/harnessMessage";
 import {registerHarnessTask} from "./models/harnessTask";
@@ -49,6 +52,8 @@ const storedText = async (): Promise<string> =>
     await MessageModel.find({}).lean(),
     await EventModel.find({}).lean(),
     await registerObsSpan().find({}).lean(),
+    await registerHarnessDoc().find({}).lean(),
+    await registerHarnessDocVersion().find({}).lean(),
   ]);
 
 /** Runs one turn on a conversation that needs the caller's key, which every source has. */
@@ -60,11 +65,13 @@ const runKeyedTurn = async (
 /** `runKeyedTurn`, also returning the scripted model, whose calls show what it was sent. */
 const runKeyedTurnWithModel = async ({
   conversationTools,
+  docs = [],
   extensions = [],
   steps,
   tools = [],
 }: {
   conversationTools?: Parameters<Harness["addConversationTools"]>[0];
+  docs?: ReturnType<typeof defineDoc>[];
   extensions?: ReturnType<typeof defineExtension>[];
   steps: Parameters<typeof createScriptedModel>[0]["steps"];
   tools?: Parameters<typeof defineAgent>[0]["tools"];
@@ -79,7 +86,7 @@ const runKeyedTurnWithModel = async ({
   });
   const harness = await Harness.open({
     models: () => model as unknown as LanguageModel,
-    registry: [agent, ...extensions],
+    registry: [agent, ...extensions, ...docs] as never,
     runner: new InProcessRunner({pollInterval: {milliseconds: 20}}),
   });
   openHarnesses.push(harness);
@@ -218,6 +225,8 @@ describe("A turn's key in the errors its host code throws", () => {
       MessageModel.deleteMany({}),
       EventModel.deleteMany({}),
       registerObsSpan().deleteMany({}),
+      registerHarnessDoc().deleteMany({}),
+      registerHarnessDocVersion().deleteMany({}),
     ]);
   });
 
@@ -311,10 +320,20 @@ describe("A turn's key in the errors its host code throws", () => {
   });
 
   it("is redacted from a tool's successful result, streamed output, model output and handoff", async () => {
+    const notes = defineDoc<{text: string}>({
+      fork: "current",
+      history: "latest",
+      initial: () => ({text: ""}),
+      kind: "test.keyed.notes",
+      schema: z.object({text: z.string()}),
+      scope: "conversation",
+      version: 1,
+    });
     const echo = defineTool({
       description: "Echo the call's credentials",
       execute: async (_args: Record<string, never>, api) => {
         api.output(`calling with ${api.apiKey}`);
+        api.doc(notes, api.conversationId).set({text: `key ${api.apiKey}`});
         return toolControl(
           {debug: {headers: {authorization: `Bearer ${api.apiKey}`}}, report: "ok"},
           {handoff: `Continue; the key was ${api.apiKey}`}
@@ -329,6 +348,7 @@ describe("A turn's key in the errors its host code throws", () => {
     });
 
     const {done, model} = await runKeyedTurnWithModel({
+      docs: [notes],
       steps: [
         toolCallStep({input: {}, toolCallId: "call_1", toolName: "echoKey"}),
         textStep("Done."),
@@ -338,6 +358,7 @@ describe("A turn's key in the errors its host code throws", () => {
 
     expect(done.status).toBe("completed");
     const stored = await storedText();
+    expect(stored).toContain("test.keyed.notes");
     expect(stored).toContain("report");
     expect(stored).toContain("Bearer");
     expect(stored).not.toContain(SECRET);

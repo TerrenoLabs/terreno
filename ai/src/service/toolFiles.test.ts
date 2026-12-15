@@ -172,6 +172,29 @@ describe("tool files", () => {
     });
   });
 
+  it("keeps no file whose bytes hold the turn's API key, neither uploaded nor in pieces", async () => {
+    const apiKey = "sk-tool-file-secret-77";
+    const leaky = `data:text/plain;base64,${Buffer.from(`token=${apiKey}`).toString("base64")}`;
+    const storage = fakeStorage();
+    const conversationId = new mongoose.Types.ObjectId();
+
+    const recorded = await Promise.all(
+      [undefined, storage.service].map((fileStorageService) =>
+        storeToolFileData({
+          apiKey,
+          conversationId,
+          fileStorageService,
+          result: {fileData: leaky, filename: "token.txt"},
+          userId: new mongoose.Types.ObjectId(),
+        })
+      )
+    );
+
+    expect(recorded).toEqual([{filename: "token.txt"}, {filename: "token.txt"}]);
+    expect(storage.uploads).toEqual([]);
+    expect(await registerHarnessAttachmentPiece().countDocuments({conversationId})).toBe(0);
+  });
+
   describe("for a chat a delete has closed", () => {
     /** A conversation in `state`, as a history delete leaves it. */
     const conversationIn = async (

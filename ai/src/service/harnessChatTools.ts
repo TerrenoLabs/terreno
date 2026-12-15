@@ -627,8 +627,9 @@ const withToolFiles = ({
     return harnessTool;
   }
   const userId = scope.userId ? new mongoose.Types.ObjectId(scope.userId) : undefined;
-  const store = (result: unknown): Promise<unknown> =>
+  const store = (result: unknown, apiKey: string | undefined): Promise<unknown> =>
     storeToolFileData({
+      ...(apiKey ? {apiKey} : {}),
       conversationId: scope.conversationId,
       fileStorageService: options.fileStorageService,
       result: withoutStoredFile(withoutStoredImage(result)),
@@ -642,8 +643,8 @@ const withToolFiles = ({
     execute: async (args: never, api) => {
       const returned = await execute(args, api);
       return returned instanceof ToolControl
-        ? new ToolControl(await store(returned.result), {handoff: returned.handoff})
-        : store(returned);
+        ? new ToolControl(await store(returned.result, api.apiKey), {handoff: returned.handoff})
+        : store(returned, api.apiKey);
     },
     // The tool's own serializer sees its result without the facade's stored-file metadata.
     toModelOutput: (result: unknown, call?: {input: unknown; toolCallId: string}) => {

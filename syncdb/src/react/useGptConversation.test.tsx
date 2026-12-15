@@ -5074,7 +5074,8 @@ describe("useGptConversation", () => {
       });
       await waitFor(() => expect(result.current.isStreaming).toBe(false));
       expect(result.current.view?.status).toBe("idle");
-      expect(result.current.view?.downloads).toEqual([kept]);
+      // The view names the turn its stream followed, so a screen finds that turn's rows.
+      expect(result.current.view?.downloads).toEqual([{...kept, streamId: "s1"}]);
       expect(result.current.view?.messages).toEqual(finished);
 
       // Another client opens the finished chat: its join view carries the same downloads.
@@ -5085,6 +5086,46 @@ describe("useGptConversation", () => {
       });
       expect(late.result.current.view?.downloads).toEqual([kept]);
       expect(late.result.current.view?.messages).toEqual(finished);
+    });
+
+    it("keeps naming a finished turn's downloads by that turn while a later turn runs", async () => {
+      const kept = {file: {filename: "out.csv", url: "data:text/csv,a"}, toolCallId: "c1"};
+      const finished = [
+        {text: "export", type: "user"},
+        {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
+        {result: {ok: true}, toolCallId: "c1", toolName: "export", type: "tool-result"},
+        {status: "complete", streamId: "s1", text: "Ready.", type: "assistant"},
+      ];
+      const other = {file: {filename: "new.csv", url: "data:text/csv,b"}, toolCallId: "c9"};
+      responses.push(
+        fixedStream([
+          frame({historyId: "h1", started: true, streamId: "s1"}, 1),
+          frame(
+            {view: {downloads: [kept], historyId: "h1", messages: finished, status: "idle"}},
+            2
+          ),
+          frame({historyId: "h1", started: true, streamId: "s2"}, 3),
+          frame(
+            {
+              view: {
+                downloads: [kept, other],
+                historyId: "h1",
+                messages: [...finished, {text: "next", type: "user"}],
+                status: "busy",
+              },
+            },
+            4
+          ),
+          frame({done: true, historyId: "h1"}, 5),
+        ])
+      );
+      const {result} = renderConversation();
+      await act(async () => {
+        await result.current.reconnect();
+      });
+      // The download the finished turn's view named keeps its turn; one the later turn's busy
+      // view first shows names no turn, since the stream followed a turn that did not send it.
+      expect(result.current.view?.downloads).toEqual([{...kept, streamId: "s1"}, other]);
     });
 
     it("keeps a streamed image once when a reconnect's view and replay both carry it", async () => {

@@ -60,6 +60,12 @@ export interface GptConversationDownload {
    * from a server that predates it.
    */
   toolCallOccurrence?: number;
+  /**
+   * The turn that sent the file, as its reply rows' `streamId` names it: the turn the stream
+   * followed when an idle view first carried the download. The hook sets it; a server view does
+   * not. Missing when the stream named no turn, or for a download a busy view first showed.
+   */
+  streamId?: string;
 }
 
 /** The chat a screen renders; mirrors the server's `{view}` frame. */
@@ -1180,20 +1186,67 @@ interface SubmittedAnswer {
  * as the frames that carried them would have made them, and the pending ask keeps the input and
  * card this client already has for it (the view names it by id only).
  */
+/** Whether two downloads name the same file sent by the same call. */
+const isSameDownload = (a: GptConversationDownload, b: GptConversationDownload): boolean =>
+  a.toolCallId === b.toolCallId &&
+  a.toolCallOccurrence === b.toolCallOccurrence &&
+  a.file.url === b.file.url &&
+  a.file.id === b.file.id;
+
+/**
+ * A server view's downloads, each named by the turn that sent it. An idle view's downloads are
+ * the turn the stream followed (`streamId`); a view does not say which turn that is, and once a
+ * later turn saved its rows the latest turn is not it. A busy view still carries the finished
+ * turn's downloads while the next turn runs, so each keeps the turn an earlier view named it by.
+ */
+const namedDownloads = ({
+  downloads,
+  previous,
+  status,
+  streamId,
+}: {
+  downloads: GptConversationDownload[];
+  previous?: GptConversationDownload[];
+  status?: GptConversationView["status"];
+  streamId?: string;
+}): GptConversationDownload[] =>
+  downloads.map((download) => {
+    if (download.streamId !== undefined) {
+      return download;
+    }
+    const named =
+      status === "busy"
+        ? previous?.find((earlier) => isSameDownload(earlier, download))?.streamId
+        : streamId;
+    return named === undefined ? download : {...download, streamId: named};
+  });
+
 const adoptServerView = ({
   ask,
   previous,
+  streamId,
   wire,
 }: {
   ask?: AskFrame;
   previous?: GptConversationView;
+  streamId?: string;
   wire: GptConversationView;
 }): GptConversationView => {
-  const {streaming: wireStreaming, ...rest} = wire;
+  const {downloads, streaming: wireStreaming, ...rest} = wire;
   const priorAsk = previous?.pendingAsk;
   const pendingAsk = wire.pendingAsk ? mergePendingAsk(priorAsk, wire.pendingAsk) : undefined;
   let view: GptConversationView = {
     ...rest,
+    ...(downloads
+      ? {
+          downloads: namedDownloads({
+            downloads,
+            previous: previous?.downloads,
+            status: wire.status,
+            streamId,
+          }),
+        }
+      : {}),
     ...(pendingAsk ? {pendingAsk} : {}),
     savedCount: rest.messages.length,
   };
@@ -1378,6 +1431,8 @@ interface FrameContext {
   lastAsk?: AskFrame;
   /** True once the run took a server view: the server owns the transcript from then on. */
   sawView: boolean;
+  /** The turn the run follows, from its latest `{started}` or `{resumed}` frame. */
+  streamId?: string;
   submitted?: SubmittedAnswer;
 }
 
@@ -1410,6 +1465,7 @@ const applyFrame = (
     return adoptServerView({
       ask: context.lastAsk,
       previous: prev,
+      streamId: context.streamId,
       wire: frame.view as GptConversationView,
     });
   }
@@ -2569,6 +2625,7 @@ export const useGptConversation = (
             historyId: historyIdRef.current,
             lastAsk: state.lastAsk,
             sawView: state.sawView,
+            streamId: state.streamId,
             submitted: submittedRef.current,
           };
           setView((prev) => applyFrame(prev, applied, context));

@@ -230,6 +230,30 @@ const finishedTurnRange = (
 };
 
 /**
+ * Where the rows of turn `streamId` start and end: from the boundary before its first reply row
+ * (an assistant row whose `streamId` names the turn) to the next boundary after its last one. A
+ * turn with no saved reply row leaves the range empty, so its download is left out rather than
+ * put on another turn's rows.
+ */
+const namedTurnRange = (
+  messages: GptConversationMessage[],
+  streamId: string
+): {end: number; start: number} => {
+  const isTurnRow = (row: GptConversationMessage): boolean =>
+    row.type === "assistant" && row.streamId === streamId;
+  const first = messages.findIndex(isTurnRow);
+  if (first < 0) {
+    return {end: 0, start: 0};
+  }
+  const last = messages.findLastIndex(isTurnRow);
+  let end = last + 1;
+  while (end < messages.length && !isTurnBoundary(messages, end)) {
+    end += 1;
+  }
+  return {end, start: lastBoundaryBefore(messages, first) + 1};
+};
+
+/**
  * The index of the result row a download belongs to within `[start, end)`, counting call
  * occurrences as the server's view does (`reduceGptChatView` in `@terreno/ai`): only a `tool-call`
  * row adds an occurrence, counted from 1 in call order, and a call row while a call with the id
@@ -306,8 +330,11 @@ const withDownloads = (view: GptConversationView): GptConversationMessage[] => {
     return messages;
   }
   const rows = [...messages];
-  const {end, start} = finishedTurnRange(messages, view);
-  for (const {file, toolCallId, toolCallOccurrence} of downloads) {
+  const finished = finishedTurnRange(messages, view);
+  for (const {file, streamId, toolCallId, toolCallOccurrence} of downloads) {
+    // A download the hook named by its turn goes on that turn's rows: a resumed earlier turn's
+    // file is not the latest turn's, which can reuse the call id and occurrence.
+    const {end, start} = streamId === undefined ? finished : namedTurnRange(messages, streamId);
     const index = resultIndexOf({end, messages: rows, start, toolCallId, toolCallOccurrence});
     const row = index === undefined ? undefined : rows[index];
     if (index === undefined || !row) {

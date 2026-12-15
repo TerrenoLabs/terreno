@@ -451,6 +451,49 @@ describe("mapViewToChat", () => {
     ).not.toContain("data:text/csv,c");
   });
 
+  it("shows a resumed earlier turn's download on that turn's result, not a later turn's", () => {
+    // Turn A sent the file; turn B, saved after it, reused the call id and occurrence.
+    const rows = [
+      {text: "export it", type: "user"},
+      {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
+      {result: {ok: 1}, toolCallId: "c1", toolName: "export", type: "tool-result"},
+      {status: "complete", streamId: "turn-a", text: "Exported.", type: "assistant"},
+      {text: "again", type: "user"},
+      {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
+      {result: {ok: 2}, toolCallId: "c1", toolName: "export", type: "tool-result"},
+      {status: "complete", streamId: "turn-b", text: "Exported again.", type: "assistant"},
+    ];
+    const file = {filename: "a.csv", id: "piece-a", mimeType: "text/csv", url: "data:text/csv,a"};
+    const messages = mapViewToChat({
+      downloads: [{file, streamId: "turn-a", toolCallId: "c1", toolCallOccurrence: 1}],
+      messages: rows,
+      savedCount: rows.length,
+      status: "idle",
+    });
+    expect(messages[2]?.contentParts).toEqual([
+      {filename: "a.csv", mimeType: "text/csv", type: "file", url: "data:text/csv,a"},
+    ]);
+    expect(messages[6]?.contentParts).toBeUndefined();
+  });
+
+  it("leaves out a download whose turn has no saved reply row", () => {
+    const rows = [
+      {text: "export it", type: "user"},
+      {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
+      {result: {ok: 1}, toolCallId: "c1", toolName: "export", type: "tool-result"},
+      {status: "complete", streamId: "turn-b", text: "Exported.", type: "assistant"},
+    ];
+    const messages = mapViewToChat({
+      downloads: [
+        {file: {filename: "a.csv", url: "data:text/csv,a"}, streamId: "turn-a", toolCallId: "c1"},
+      ],
+      messages: rows,
+      savedCount: rows.length,
+      status: "idle",
+    });
+    expect(messages.flatMap((message) => message.contentParts ?? [])).toEqual([]);
+  });
+
   it("puts a download on the latest result of a reused call id, once", () => {
     const messages = mapViewToChat({
       downloads: [

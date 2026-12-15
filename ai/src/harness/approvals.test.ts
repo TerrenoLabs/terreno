@@ -527,6 +527,22 @@ describe("Harness approvals", () => {
       expect(res.body.detail).toBe("This approval belongs to a task that is already aborted");
     });
 
+    it("drops an approval from the inbox once its task's abort is requested, before it commits", async () => {
+      const definition = asksApproval({name: "test.fenced"});
+      const harness = await openHarness([definition]);
+      const app = buildApp(harness);
+      const created = await harness.createTask(definition, {patientId: "p7"});
+      await waitUntil(statusIs(created._id, "waiting"), "waiting on approval");
+      // A delete on an instance without a harness fences the task and nothing commits its abort.
+      await TaskModel.collection.updateOne(
+        {_id: created._id},
+        {$set: {abortRequested: {at: new Date(), reason: "chat deleted"}}}
+      );
+
+      const admin = await authAsUser(app, "admin");
+      expect((await admin.get("/harness/approvals").expect(200)).body.data).toEqual([]);
+    });
+
     /** One phase that asks for `signoff` with `bind` and `payload` built from `current`. */
     const boundApproval = (
       name: string,

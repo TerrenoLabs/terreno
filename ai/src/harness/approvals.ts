@@ -496,6 +496,8 @@ export const listApprovableApprovals = async ({
     .find(
       {
         _id: {$in: [...new Set(open.map((approval) => String(approval.taskId)))]},
+        // A task being aborted (its chat deleted, say) never asks anyone again.
+        "abortRequested.at": {$exists: false},
         status: {$nin: [...HARNESS_TERMINAL_STATUSES]},
       },
       {_id: 1}

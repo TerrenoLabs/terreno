@@ -66,6 +66,16 @@ const harnessConversationSchema = new mongoose.Schema<
       ref: "HarnessTask",
       type: mongoose.Schema.Types.ObjectId,
     },
+    deleteSweepFailures: {
+      description:
+        "How many sweeps in a row failed to finish this conversation's abandoned delete; sets the backoff in deleteSweepRetryAt",
+      type: Number,
+    },
+    deleteSweepRetryAt: {
+      description:
+        "Before this time (the database's clock), the abandoned-delete sweep leaves this conversation, after it failed to finish its delete; the delete tokens keep their own times",
+      type: Date,
+    },
     deletesInFlight: {
       default: undefined,
       description:

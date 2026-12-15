@@ -26,6 +26,15 @@ const ABANDONED_DELETE_SWEEP_INTERVAL = Duration.fromObject({minutes: 1});
 /** How many abandoned deletes one sweep finishes (or reopens). */
 const ABANDONED_DELETE_SWEEP_LIMIT = 20;
 
+/** How long a sweep leaves a delete it failed to finish, doubled for each failure in a row. */
+const DELETE_SWEEP_RETRY_BASE = Duration.fromObject({minutes: 1});
+
+/** The longest a sweep leaves a delete that keeps failing. */
+const DELETE_SWEEP_RETRY_CAP = Duration.fromObject({hours: 1});
+
+/** The failure count past which the backoff stays at its cap, so the count stays small. */
+const DELETE_SWEEP_MAX_FAILURES = 10;
+
 /** A delete's own id. Its time is the database's, stamped when the delete closes the chat. */
 export const newDeleteToken = (): string => randomUUID();
 
@@ -59,12 +68,19 @@ export const closeForDelete = async ({
   conversationId: mongoose.Types.ObjectId;
   deleteToken?: string;
 }): Promise<void> => {
+  // A delete that first closes a chat no other delete holds starts with no sweep backoff left
+  // over from a delete an earlier sweep failed to finish.
+  const keepBackoff = (field: string): Record<string, unknown> => ({
+    $cond: [{$gt: [{$size: {$ifNull: ["$deletesInFlight", []]}}, 0]}, `$${field}`, "$$REMOVE"],
+  });
   await registerHarnessConversation().collection.updateOne({_id: conversationId}, [
     {
       $set: {
         closed: true,
         ...(deleteToken
           ? {
+              deleteSweepFailures: keepBackoff("deleteSweepFailures"),
+              deleteSweepRetryAt: keepBackoff("deleteSweepRetryAt"),
               // A delete that closes the chat again (its postDelete) keeps the one token it holds.
               deletesInFlight: {
                 $cond: [
@@ -464,9 +480,15 @@ const abandonedDeleteCandidates = async ({
     {
       $match: {
         $expr: {
-          $lte: [
-            {$min: "$deletesInFlight.at"},
-            {$subtract: ["$$NOW", ABANDONED_DELETE_AGE.toMillis()]},
+          $and: [
+            {
+              $lte: [
+                {$min: "$deletesInFlight.at"},
+                {$subtract: ["$$NOW", ABANDONED_DELETE_AGE.toMillis()]},
+              ],
+            },
+            // A delete a sweep failed to finish waits out its backoff (R24 pregate N1).
+            {$lte: [{$ifNull: ["$deleteSweepRetryAt", new Date(0)]}, "$$NOW"]},
           ],
         },
         deleted: {$ne: true},
@@ -513,12 +535,52 @@ const abandonedDeleteCandidates = async ({
 };
 
 /**
+ * Puts off the next sweep's attempt at a delete it just failed to finish, by the database's
+ * clock: one minute after the first failure, doubling for each failure in a row, at most an
+ * hour. A delete that keeps failing (a malformed history, a persistent error on one chat) then
+ * never takes every slot from the deletes behind it. Its token keeps its time, so no sweep
+ * postpones a delete's age (R24 codex R4); only the sweep's own retry time moves. Never throws.
+ */
+const backOffDeleteSweep = async (conversationId: mongoose.Types.ObjectId): Promise<void> => {
+  const failures = {$ifNull: ["$deleteSweepFailures", 0]};
+  try {
+    // A raw write: the conversation model's update hook adds a `$set`, which a pipeline cannot take.
+    await registerHarnessConversation().collection.updateOne({_id: conversationId}, [
+      {
+        $set: {
+          deleteSweepFailures: {$min: [{$add: [failures, 1]}, DELETE_SWEEP_MAX_FAILURES]},
+          deleteSweepRetryAt: {
+            $add: [
+              "$$NOW",
+              {
+                $min: [
+                  DELETE_SWEEP_RETRY_CAP.toMillis(),
+                  {$multiply: [DELETE_SWEEP_RETRY_BASE.toMillis(), {$pow: [2, failures]}]},
+                ],
+              },
+            ],
+          },
+        },
+      },
+    ]);
+  } catch (error: unknown) {
+    logFailureRef({
+      context: {conversationId: logToken(String(conversationId))},
+      error,
+      message: "Could not put off the next attempt at an abandoned chat delete",
+    });
+  }
+};
+
+/**
  * Finishes the deletes another process abandoned: a conversation a delete closed whose token has
  * outlived any delete is finished (`finishChatDelete`) when its history was soft deleted, and
  * reopened when it was not. The token is the delete's durable record, so a delete whose process
  * exited between its soft delete and its cleanup leaves no running chat, queue or kept file once a
  * sweep runs this. It never renews a token: a token's time changes only when its own delete
  * closes the chat or passes its soft-delete fence, so no sweep postpones another (R24 codex R4).
+ * A delete it fails to finish waits out a backoff of its own (`deleteSweepRetryAt`, one minute
+ * doubling to an hour), so deletes that keep failing never take every slot (R24 pregate N1).
  * A harness instance runs it from its runner's heartbeat (`registerChatTurnFinalizer`), and any
  * history delete runs it too. At most once per `ABANDONED_DELETE_SWEEP_INTERVAL` per process
  * unless `force`. Never throws; returns how many deletes it finished.
@@ -581,6 +643,7 @@ export const finishAbandonedChatDeletes = async ({
           error,
           message: "Could not finish a chat delete another process abandoned",
         });
+        await backOffDeleteSweep(conversationId);
       }
     }
   } catch (error: unknown) {

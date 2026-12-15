@@ -1179,6 +1179,13 @@ export interface HarnessConversationDocument extends mongoose.Document<mongoose.
    * abandoned by its process, and a later delete or send finishes or undoes it.
    */
   deletesInFlight?: Array<{at: Date; id: string}>;
+  /** How many abandoned-delete sweeps in a row failed to finish this conversation's delete. */
+  deleteSweepFailures?: number;
+  /**
+   * Before this time (the database's clock) the abandoned-delete sweep leaves the conversation,
+   * after it failed to finish its delete; one minute, doubling per failure, at most an hour.
+   */
+  deleteSweepRetryAt?: Date;
   agent: HarnessConversationAgent;
   created: Date;
   deleted: boolean;

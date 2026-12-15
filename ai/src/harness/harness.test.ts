@@ -110,15 +110,101 @@ describe("Harness", () => {
       expect(runs).toBeGreaterThanOrEqual(1);
     });
 
-    it("keeps recovering tasks when a sweep fails", async () => {
+    it("still runs the sweeps when recovering expired tasks fails (R24 pregate N3)", async () => {
       const harness = await openHarness();
       const ran = deferred();
       harness.addRecoverySweep(async () => {
         ran.resolve();
+      });
+      // Every recovery fails before it gets to the sweeps (an index or database fault).
+      const failing = spyOn(TaskModel, "find").mockImplementation((() => {
+        throw new Error("recovery failed");
+      }) as never);
+      try {
+        await harness.start();
+        await ran.promise;
+      } finally {
+        failing.mockRestore();
+      }
+    });
+
+    it("never blocks the runner on a sweep still running, runs one at a time, and stop() waits for it (R24 pregate N2)", async () => {
+      const harness = await Harness.open({
+        registry: [intakeTask],
+        runner: new InProcessRunner({
+          heartbeatInterval: {milliseconds: 20},
+          leaseDuration: {seconds: 5},
+          pollInterval: {milliseconds: 20},
+        }),
+      });
+      openHarnesses.push(harness);
+      const gate = deferred();
+      const started = deferred();
+      let runs = 0;
+      harness.addRecoverySweep(async () => {
+        runs += 1;
+        started.resolve();
+        await gate.promise;
+      });
+      // Each heartbeat's recovery reads expired tasks, so this counts recoveries.
+      const recoveries = spyOn(TaskModel, "find");
+      try {
+        await harness.start();
+        await started.promise;
+
+        // A sweep awaited in line would hold the runner, and this task would never run.
+        const created = await harness.createTask(intakeTask, {patientId: "p1"});
+        expect((await harness.waitForTask(created._id)).status).toBe("completed");
+        const seen = recoveries.mock.calls.length;
+        for (let i = 0; i < 200 && recoveries.mock.calls.length < seen + 3; i++) {
+          await new Promise((done) => setTimeout(done, 10));
+        }
+        expect(recoveries.mock.calls.length).toBeGreaterThanOrEqual(seen + 3);
+        // Later heartbeats recovered again but started no second run.
+        expect(runs).toBe(1);
+
+        let isStopped = false;
+        const stopping = harness.stop().then(() => {
+          isStopped = true;
+        });
+        await new Promise((done) => setTimeout(done, 100));
+        expect(isStopped).toBe(false);
+        gate.resolve();
+        await stopping;
+        expect(isStopped).toBe(true);
+      } finally {
+        gate.resolve();
+        recoveries.mockRestore();
+      }
+    });
+
+    it("keeps recovering tasks when a sweep fails", async () => {
+      const harness = await Harness.open({
+        registry: [intakeTask],
+        runner: new InProcessRunner({
+          heartbeatInterval: {milliseconds: 20},
+          leaseDuration: {seconds: 5},
+          pollInterval: {milliseconds: 20},
+        }),
+      });
+      openHarnesses.push(harness);
+      let failures = 0;
+      // Thrown before it returns a promise: a sweep called in line would throw out of recovery.
+      harness.addRecoverySweep((): Promise<void> => {
+        failures += 1;
         throw new Error("sweep failed");
       });
+      const nextRan = deferred();
+      harness.addRecoverySweep(async () => {
+        nextRan.resolve();
+      });
       await harness.start();
-      await ran.promise;
+      // The sweep after the failing one still runs, and later heartbeats run the failing one again.
+      await nextRan.promise;
+      for (let i = 0; i < 200 && failures < 2; i++) {
+        await new Promise((done) => setTimeout(done, 10));
+      }
+      expect(failures).toBeGreaterThanOrEqual(2);
 
       const created = await harness.createTask(intakeTask, {patientId: "p1"});
       expect((await harness.waitForTask(created._id)).status).toBe("completed");

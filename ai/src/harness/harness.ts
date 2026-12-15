@@ -580,9 +580,13 @@ export class Harness {
       claimTask: (taskId, lease) => claimTaskById({definitions, lease, models, taskId}),
       listRunnable: (limit) => listRunnableTasks({definitions, limit, models}),
       recoverExpired: async () => {
-        const recovered = await recoverExpiredTasks(engine);
-        this.runRecoverySweeps();
-        return recovered;
+        // The sweeps start even when recovery throws, so a failing recovery never disables the
+        // abandoned-delete sweep (R24 pregate N3).
+        try {
+          return await recoverExpiredTasks(engine);
+        } finally {
+          this.runRecoverySweeps();
+        }
       },
       releaseOwnerLease: (lease) => releaseOwnerLease({lease, models}),
       runTask: (task, lease, options) =>

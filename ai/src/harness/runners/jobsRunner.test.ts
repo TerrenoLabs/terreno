@@ -185,6 +185,29 @@ describe("JobsRunner", () => {
     unregisterJobsService();
   });
 
+  it("runs a recovery sweep from its dispatch tick, detached, so a sweep still running never holds up dispatch (R24 pregate N2)", async () => {
+    const definition = twoPhase({name: "test.jobsSweep", onFetch: () => {}});
+    const worker = await openWorker({ownerId: "worker-1", registry: [definition]});
+    const hung = gate();
+    hungGates.push(hung);
+    const started = gate();
+    let runs = 0;
+    worker.harness.addRecoverySweep(async () => {
+      runs += 1;
+      started.release();
+      await hung.promise;
+    });
+
+    // The next heartbeat's tick reaches the sweep, which then never ends while the task runs.
+    await started.promise;
+    const created = await worker.harness.createTask(definition as never, {patientId: "p1"});
+    const done = await worker.harness.waitForTask(created._id, {timeout: {seconds: 5}});
+
+    expect(done.status).toBe("completed");
+    // Later ticks never start a second run while the first is still going.
+    expect(runs).toBe(1);
+  });
+
   it("runs each phase as its own terreno.harness.phase job to completion", async () => {
     const definition = twoPhase({name: "test.jobsTwoPhase", onFetch: () => {}});
     const worker = await openWorker({ownerId: "worker-1", registry: [definition]});

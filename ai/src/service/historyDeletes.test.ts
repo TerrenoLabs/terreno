@@ -137,6 +137,25 @@ describe("closeForDelete", () => {
     // Fresh by the database's clock: a send does not reopen the chat while the delete runs.
     expect(await reopen(conversationId)).toEqual({closed: true, deletesInFlight});
   });
+
+  it("clears a sweep backoff left by an earlier delete, but keeps the one a held delete has", async () => {
+    const backoff = {deleteSweepFailures: 4, deleteSweepRetryAt: new Date()};
+    const reopened = await closedConversation({tokens: []});
+    const held = await closedConversation({tokens: [tokenOf(30)]});
+    await registerHarnessConversation().collection.updateMany(
+      {_id: {$in: [reopened, held]}},
+      {$set: backoff}
+    );
+
+    await closeForDelete({conversationId: reopened, deleteToken: "d1"});
+    await closeForDelete({conversationId: held, deleteToken: "d2"});
+
+    const stored = registerHarnessConversation().collection;
+    const fresh = await stored.findOne({_id: reopened});
+    expect(fresh?.deleteSweepFailures).toBeUndefined();
+    expect(fresh?.deleteSweepRetryAt).toBeUndefined();
+    expect(await stored.findOne({_id: held})).toMatchObject(backoff);
+  });
 });
 
 describe("finishAbandonedChatDeletes", () => {
@@ -187,8 +206,20 @@ describe("finishAbandonedChatDeletes", () => {
     } finally {
       failing.mockRestore();
     }
-    // Nothing marks the delete done before its bytes are gone, so the next sweep still finds it.
+    // Nothing marks the delete done before its bytes are gone, so a later sweep still finds it.
     expect((await stateOf(conversationId)).deleted).toBe(false);
+    // The failure puts off the next attempt by about a minute, by the database's clock.
+    const backedOff = await registerHarnessConversation().collection.findOne({_id: conversationId});
+    expect(backedOff?.deleteSweepFailures).toBe(1);
+    const waitMs = DateTime.fromJSDate(backedOff?.deleteSweepRetryAt).diffNow().toMillis();
+    expect(waitMs).toBeGreaterThan(30_000);
+    expect(waitMs).toBeLessThanOrEqual(60_000);
+    expect(await finishAbandonedChatDeletes({chat: undefined, force: true})).toBe(0);
+    // Once its backoff lapses, the next sweep finishes it.
+    await registerHarnessConversation().collection.updateOne(
+      {_id: conversationId},
+      {$set: {deleteSweepRetryAt: DateTime.now().minus({seconds: 1}).toJSDate()}}
+    );
 
     expect(await finishAbandonedChatDeletes({chat: undefined, force: true})).toBe(1);
 
@@ -395,6 +426,51 @@ describe("finishAbandonedChatDeletes", () => {
       expect(await finishAbandonedChatDeletes({chat: undefined, force: true})).toBe(1);
 
       expect((await stateOf(abandoned)).deleted).toBe(true);
+    });
+
+    it("backs off a delete that keeps failing, so failing deletes never take every slot (R24 pregate N1)", async () => {
+      const failing: mongoose.Types.ObjectId[] = [];
+      const failingTokens: Token[] = [];
+      for (let i = 0; i < 21; i++) {
+        const token = tokenOf(120 + i);
+        failingTokens.push(token);
+        failing.push(
+          await closedConversation({historyId: await historyWith(true), tokens: [token]})
+        );
+      }
+      const later = await closedConversation({
+        historyId: await historyWith(true),
+        tokens: [tokenOf(30)],
+      });
+      // Dropping the failing chats' files always fails, so finishing their deletes always throws.
+      const failingIds = new Set(failing.map(String));
+      const pieces = registerHarnessAttachmentPiece();
+      const realDeleteMany = pieces.deleteMany.bind(pieces);
+      const failingDrop = spyOn(pieces, "deleteMany").mockImplementation(((
+        filter: {conversationId?: unknown},
+        ...rest: unknown[]
+      ) => {
+        if (failingIds.has(String(filter?.conversationId))) {
+          throw new Error("storage unavailable");
+        }
+        return (realDeleteMany as (...args: unknown[]) => unknown)(filter, ...rest);
+      }) as never);
+      try {
+        // The oldest 20 take every slot of the first sweep and fail.
+        expect(await finishAbandonedChatDeletes({chat: undefined, force: true})).toBe(0);
+        expect((await stateOf(later)).deleted).toBe(false);
+
+        // They wait out their backoff, so the next sweep reaches the later delete.
+        expect(await finishAbandonedChatDeletes({chat: undefined, force: true})).toBe(1);
+        expect((await stateOf(later)).deleted).toBe(true);
+      } finally {
+        failingDrop.mockRestore();
+      }
+      // A failure never changes a token's time, so no delete's age moves.
+      const tokens = await Promise.all(
+        failing.map(async (id) => (await stateOf(id)).deletesInFlight)
+      );
+      expect(tokens).toEqual(failingTokens.map((token) => [token]));
     });
   });
 });

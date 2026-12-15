@@ -6,7 +6,6 @@ import {
   mongooseErrorToAPIError,
 } from "@terreno/api";
 import type express from "express";
-import type {Model} from "mongoose";
 
 import {type FixedText, publicChatFailure, publicDetail} from "./safeLog";
 
@@ -93,8 +92,8 @@ const withPublicRouteErrors = <M, T extends string, D extends string>(
   };
 };
 
-// biome-ignore lint/suspicious/noExplicitAny: matches @terreno/api's ModelLike, whose Mongoose generics are invariant.
-type ModelLike<M> = Model<M, any, any, any, any, any>;
+/** The model `modelRouter` takes, derived from its own signature rather than restated. */
+type ModelLike<M> = Parameters<typeof modelRouter<M>>[0];
 
 /**
  * `modelRouter` for every router in `@terreno/ai` (lint bans `@terreno/api`'s own here, D85):

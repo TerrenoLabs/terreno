@@ -20,18 +20,17 @@ const policySchema = z
     revision: z.number().int().nonnegative(),
   })
   .strict();
+const grantEntry = {
+  _id: false,
+  clientId: {description: "OAuth client ID or service token ID", required: true, type: String},
+  scopes: {description: "Upstream connection scopes the client may use", type: [String]},
+};
 const schema = new mongoose.Schema(
   {
-    _id: {type: String},
-    apps: {
-      description: "OAuth client scope limits",
-      type: [{_id: false, clientId: String, scopes: [String]}],
-    },
+    _id: {description: "Issuer origin that owns this policy", type: String},
+    apps: {description: "OAuth client scope limits", type: [grantEntry]},
     enabledScopes: {description: "Enabled upstream connections", type: [String]},
-    machines: {
-      description: "Service token scope limits",
-      type: [{_id: false, clientId: String, scopes: [String]}],
-    },
+    machines: {description: "Service token scope limits", type: [grantEntry]},
     ownerIds: {description: "User IDs permitted to approve connections", type: [String]},
     revision: {description: "Optimistic lock for the gateway policy", required: true, type: Number},
   },
@@ -45,6 +44,7 @@ export const createManagedGateway = ({
   const Policy = mongoose.model("McpGatewayPolicy", schema);
   const id = new URL(options.issuer).origin;
   const load = async () => {
+    // The policy is a single row keyed by issuer, so findById cannot match more than one document.
     const row = await Policy.findById(id).lean();
     return {
       apps: row?.apps ?? [],

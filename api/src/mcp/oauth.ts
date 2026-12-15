@@ -947,6 +947,8 @@ const addConsentRoutes = (
     asyncHandler(async (req, res) => {
       const user = requireUser(req);
       const pending = await loadPendingAuthorization(String(req.params.request));
+      // An account outside the owner policy must not be able to consume the owner's pending request.
+      await availableScope(oauth, user, pending);
       const redirectUrl = await denyAuthorization({oauth, pending, userId: String(user._id)});
       return res.json({data: {redirectUrl}});
     })

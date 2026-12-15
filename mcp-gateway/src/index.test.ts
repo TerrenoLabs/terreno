@@ -57,6 +57,10 @@ describe("gateway access", () => {
     expect(await names({oauthClientId: "limited", scopes: granted})).toEqual(["issues"]);
     expect(await scopesFor?.({clientId, userId: "other"})).toEqual([]);
   });
+  it("accepts a trailing-slash resource but not another audience", async () => {
+    expect(await names({oauthResource: `${issuer}/mcp/`})).toEqual(["logs"]);
+    expect(await names({oauthResource: "https://other.example/mcp"})).toEqual([]);
+  });
   it("denies unverified or unrelated credentials", async () => {
     for (const change of [
       {credential: "jwt"},

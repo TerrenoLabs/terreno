@@ -32,6 +32,7 @@ export const MATRIX_PACKAGES = [
   "admin-frontend",
   "api-health",
   "feature-flags",
+  "mcp-gateway",
   "test",
 ] as const;
 
@@ -40,6 +41,7 @@ export const MATRIX_PARAMETERS: Record<(typeof MATRIX_PACKAGES)[number], string>
   "admin-frontend": "run-admin-frontend",
   "api-health": "run-api-health",
   "feature-flags": "run-feature-flags",
+  "mcp-gateway": "run-mcp-gateway",
   test: "run-test-package",
 };
 

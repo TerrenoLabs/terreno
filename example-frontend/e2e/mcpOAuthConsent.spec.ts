@@ -339,15 +339,25 @@ test.describe("gateway consent with two approvals for one client", () => {
       };
       // Log writes are fire-and-forget, so wait for the allowed call's row to land.
       await expect
-        .poll(async () => (await fetchLog()).rows.some((row) => row.toolName === "gcp_query_logs"))
+        .poll(async () =>
+          (await fetchLog()).rows.some(
+            (row) => row.toolName === "gcp_query_logs" && row.oauthClientId === clientId
+          )
+        )
         .toBe(true);
       const {raw, rows} = await fetchLog();
-      const allowedRows = rows.filter((row) => row.toolName === "gcp_query_logs");
+      const allowedRows = rows.filter(
+        (row) => row.toolName === "gcp_query_logs" && row.oauthClientId === clientId
+      );
       expect(allowedRows).toHaveLength(1);
       expect(allowedRows[0].outcome).toBe("ok");
       expect(allowedRows[0].oauthClientId).toBe(clientId);
       // The hidden tool call must never be recorded as a success.
-      const hiddenRows = rows.filter((row) => row.toolName === "sentry_search_issues");
+      // The denial warning itself is asserted in api/src/mcp/server.test.ts; here only this
+      // client's persisted rows count, so rows from earlier runs cannot satisfy the checks.
+      const hiddenRows = rows.filter(
+        (row) => row.toolName === "sentry_search_issues" && row.oauthClientId === clientId
+      );
       expect(hiddenRows.filter((row) => row.outcome === "ok")).toEqual([]);
       for (const row of hiddenRows) {
         expect(["tool_error", "exception"]).toContain(row.outcome ?? "");

@@ -10,7 +10,7 @@ interface Policy {
   apps: {clientId: string; scopes: string[]}[];
   machines: {clientId: string; scopes: string[]}[];
   revision: number;
-  catalog: {key: string; scope: string}[];
+  catalog: {key: string; label: string; scope: string}[];
 }
 
 // Only the dedicated, seeded gateway fixture replaces the example app's default tool registry.
@@ -45,6 +45,8 @@ test("gateway enforces separate app and owner policies through consent and revoc
   const [logs, issues] = ["logs.read", "issues.read"].map(
     (key) => saved.catalog.find((grant) => grant.key === key)?.scope ?? ""
   );
+  const catalogLabel = (scope: string): string =>
+    saved.catalog.find((grant) => grant.scope === scope)?.label ?? "";
   const clients = [await startAuthorization(agent), await startAuthorization(agent)];
   let revision = saved.revision;
   const save = async (
@@ -89,13 +91,29 @@ test("gateway enforces separate app and owner policies through consent and revoc
     expect(await list(0)).toEqual(["gcp_query_logs"]);
     expect(await list(1)).toEqual(["sentry_search_issues"]);
     await loginAs(page, admin);
+    await page.goto("/admin/gateway-connections");
+    await expect(page.getByTestId(`gateway-connection-toggle-${catalogLabel(logs)}`)).toBeVisible({
+      timeout: 60000,
+    });
+    await page.goto("/admin/gateway-apps");
+    await expect(
+      page.getByTestId(`gateway-apps-scope-${clients[0].clientId}-${catalogLabel(logs)}`)
+    ).toBeVisible({timeout: 60000});
     await page.goto("/admin/gateway-owners");
-    await expect(page.getByText("Connection owners (2)")).toBeVisible({timeout: 60000});
-    await page.getByText("Remove", {exact: true}).last().click();
-    await page.getByText("Save changes", {exact: true}).last().click();
-    await expect(page.getByText("Changes saved")).toBeVisible();
+    await expect(page.getByTestId(`gateway-owner-${ownerIds[1]}`)).toBeVisible({timeout: 60000});
+    // Another admin saves first, so this page holds a stale revision.
+    await save(policy);
+    await page.getByTestId(`gateway-owner-remove-${ownerIds[1]}`).click();
+    await page.getByTestId("gateway-save-button").click();
+    await expect(page.getByTestId("gateway-message")).toContainText("Could not save");
     await page.reload();
-    await expect(page.getByText("Connection owners (1)")).toBeVisible({timeout: 60000});
+    await expect(page.getByTestId(`gateway-owner-${ownerIds[1]}`)).toBeVisible({timeout: 60000});
+    await page.getByTestId(`gateway-owner-remove-${ownerIds[1]}`).click();
+    await page.getByTestId("gateway-save-button").click();
+    await expect(page.getByTestId("gateway-message")).toHaveText("Changes saved");
+    await page.reload();
+    await expect(page.getByTestId(`gateway-owner-${ownerIds[0]}`)).toBeVisible({timeout: 60000});
+    await expect(page.getByTestId(`gateway-owner-${ownerIds[1]}`)).toHaveCount(0);
     expect(await list(1)).toEqual([]);
     expect(await list(0)).toEqual(["gcp_query_logs"]);
     revision++;

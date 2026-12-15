@@ -2500,6 +2500,29 @@ describe("MCP OAuth approval policy", () => {
       expect((await account.post(`${url}/approve`).send({scope: "mcp:read"})).status).toBe(200);
     });
 
+    it("keeps a pending request when an account outside the owner policy denies it", async () => {
+      let eligible = "";
+      const restricted = buildApp({
+        mcpOAuth: {
+          ...oauthOptions,
+          consent: {scopesFor: async ({userId}) => (userId === eligible ? ["mcp:read"] : [])},
+          grants: "readWrite",
+        },
+      });
+      const requestId = await pendingRequest(restricted);
+      const outsider = await authAsUser(restricted, "notAdmin");
+      const owner = await authAsUser(restricted, "admin");
+      eligible = String((await owner.get("/auth/me")).body.data._id);
+
+      const denied = await outsider.post(`/oauth/authorize/${requestId}/deny`);
+
+      expect(denied.status).toBe(403);
+      expect((await McpOAuthAuthorization.findOneOrNone({requestId}))?.status).toBe("pending");
+      expect(
+        (await owner.post(`/oauth/authorize/${requestId}/approve`).send({scope: "mcp:read"})).status
+      ).toBe(200);
+    });
+
     it("refuses a non-admin with 403 and leaves the request pending for an admin", async () => {
       const requestId = await pendingRequest(app);
       const notAdmin = await authAsUser(app, "notAdmin");

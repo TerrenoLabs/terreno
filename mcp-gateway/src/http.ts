@@ -12,7 +12,12 @@ const unavailable = (): MCPToolResult => ({
   isError: true,
 });
 
-export const createForwarder = ({url, tool, bearer}: Upstream): MCPToolDefinition["handler"] => {
+const DEADLINE_MS = 10000;
+
+export const createForwarder = (
+  {url, tool, bearer}: Upstream,
+  deadlineMs: number = DEADLINE_MS
+): MCPToolDefinition["handler"] => {
   const endpoint = new URL(url);
   const local =
     endpoint.protocol === "http:" &&
@@ -29,13 +34,24 @@ export const createForwarder = ({url, tool, bearer}: Upstream): MCPToolDefinitio
   }
   return async (args) => {
     const client = new Client({name: "terreno-mcp-gateway", version: "1.0.0"});
-    const signal = AbortSignal.timeout(10000);
-    try {
+    const signal = AbortSignal.timeout(deadlineMs);
+    // One deadline covers credential resolution and every upstream round trip, including calls the SDK sends without a signal.
+    const expired = new Promise<never>((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(new Error("deadline")), {once: true});
+    });
+    expired.catch(() => undefined);
+    const run = async (): Promise<MCPToolResult> => {
       const token = await bearer();
       if (!token.trim()) {
         return unavailable();
       }
       const transport = new StreamableHTTPClientTransport(endpoint, {
+        reconnectionOptions: {
+          initialReconnectionDelay: 1,
+          maxReconnectionDelay: 1,
+          maxRetries: 0,
+          reconnectionDelayGrowFactor: 1,
+        },
         requestInit: {headers: {authorization: `Bearer ${token}`}, redirect: "error"},
       });
       await client.connect(transport, {signal});
@@ -56,6 +72,9 @@ export const createForwarder = ({url, tool, bearer}: Upstream): MCPToolDefinitio
         content.push({text: part.text, type: "text"});
       }
       return {content};
+    };
+    try {
+      return await Promise.race([run(), expired]);
     } catch {
       return unavailable();
     } finally {

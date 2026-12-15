@@ -220,6 +220,28 @@ describe("expressServer", () => {
       }
     });
 
+    it("omits MCP tool arguments for an absolute-form request target", () => {
+      const logged: string[] = [];
+      const original = logger.debug;
+      logger.debug = ((message: string) => {
+        logged.push(message);
+      }) as typeof logger.debug;
+      try {
+        logRequests(
+          {
+            body: {params: {arguments: {search: "private-filter"}}},
+            method: "POST",
+            url: "http://gateway.example/mcp",
+          },
+          {locals: {}, on: () => {}} as never,
+          () => {}
+        );
+        expect(logged.join(" ")).not.toContain("private-filter");
+      } finally {
+        logger.debug = original;
+      }
+    });
+
     it("redacts token and newPassword in logged request bodies", () => {
       const logged: string[] = [];
       const originalDebug = logger.debug;

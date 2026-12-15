@@ -218,7 +218,7 @@ export const logRequests = (
 
   let body = "";
   // MCP arguments can contain sensitive searches, including under arbitrary tool-defined keys.
-  if (!/^\/mcp\/?(?:\?|$)/i.test(req.url ?? "") && req.body && Object.keys(req.body).length > 0) {
+  if (!isMcpPath(req.url) && req.body && Object.keys(req.body).length > 0) {
     body = ` Body: ${JSON.stringify(redactSensitiveRequestBody(req.body))}`;
   }
 
@@ -227,6 +227,15 @@ export const logRequests = (
   }
   onFinished(res as unknown as OutgoingMessage, () => logRequestsFinished(req, res, startTime));
   next();
+};
+
+// Express routes on the parsed pathname, so an absolute-form request target must count as /mcp too.
+const isMcpPath = (url: string | undefined): boolean => {
+  try {
+    return /^\/mcp\/?$/i.test(new URL(url ?? "", "http://localhost").pathname);
+  } catch {
+    return false;
+  }
 };
 
 export const createRouter = (

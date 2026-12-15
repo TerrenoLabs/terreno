@@ -90,6 +90,9 @@ parameters:
   run-feature-flags:
     type: boolean
     default: false
+  run-mcp-gateway:
+    type: boolean
+    default: false
   run-test-package:
     type: boolean
     default: false
@@ -1238,7 +1241,7 @@ jobs:
           name: Fetch coverage base
           command: git fetch origin master
       - compile_packages:
-          packages: api blocks jobs ai api-health comms admin-backend feature-flags ui syncdb admin-frontend admin-spa announcements create-terreno-app mcp-server
+          packages: api blocks jobs ai api-health comms admin-backend feature-flags ui syncdb admin-frontend admin-spa announcements create-terreno-app mcp-gateway mcp-server
       - run:
           # demo/demoConfig.tsx requires this gitignored file; the demo catalog test loads it.
           name: Generate demo UI type documentation
@@ -1264,6 +1267,7 @@ jobs:
             add_skip "<< pipeline.parameters.run-create-terreno-app >>" create-terreno-app
             add_skip "<< pipeline.parameters.run-feature-flags >>" feature-flags
             add_skip "<< pipeline.parameters.run-jobs >>" jobs
+            add_skip "<< pipeline.parameters.run-mcp-gateway >>" mcp-gateway
             add_skip "<< pipeline.parameters.run-mcp-server >>" mcp-server
             add_skip "<< pipeline.parameters.run-syncdb >>" syncdb
             add_skip "<< pipeline.parameters.run-test-package >>" test
@@ -3443,7 +3447,7 @@ jobs:
             set -euo pipefail
             packages=(
               api test blocks ui admin-backend admin-frontend admin-spa ai
-              api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb cli
+              api-health announcements comms feature-flags jobs create-terreno-app mcp-gateway mcp-server syncdb cli
             )
             filters=()
             for package in "${packages[@]}"; do
@@ -3475,7 +3479,7 @@ jobs:
             fi
             packages=(
               api test blocks ui admin-backend admin-frontend admin-spa ai
-              api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb cli
+              api-health announcements comms feature-flags jobs create-terreno-app mcp-gateway mcp-server syncdb cli
             )
             export TERRENO_PUBLISH_PREBUILT=1
             # npm does not resolve dependencies at publish time, so order does not
@@ -3497,7 +3501,7 @@ jobs:
             # Publish rewrites catalog:/workspace:* specifiers in the working tree;
             # --force drops those edits so only the version bump is committed.
             git checkout --force -B release-master origin/master
-            for package in api test blocks ui admin-backend admin-frontend admin-spa ai api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb cli; do
+            for package in api test blocks ui admin-backend admin-frontend admin-spa ai api-health announcements comms feature-flags jobs create-terreno-app mcp-gateway mcp-server syncdb cli; do
               [ -d "$package" ] || continue
               node -e "
                 const fs=require('fs');
@@ -3795,6 +3799,13 @@ workflows:
       - packages-ci:
           package: feature-flags
           compile-deps: api
+
+  mcp-gateway:
+    when: << pipeline.parameters.run-mcp-gateway >>
+    jobs:
+      - packages-ci:
+          package: mcp-gateway
+          compile-deps: api test
 
   test-package:
     when: << pipeline.parameters.run-test-package >>

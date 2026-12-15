@@ -4,7 +4,7 @@ name: Packages CI
 
 # Disabled after migration to CircleCI; retained for rollback.
 # Intended paths (live mapping is .circleci/config.yml):
-#   admin-backend/**, admin-frontend/**, api-health/**, feature-flags/**, test/**
+#   admin-backend/**, admin-frontend/**, api-health/**, feature-flags/**, mcp-gateway/**, test/**
 on:
   # Retained for rollback without registering failed zero-job runs.
   push:
@@ -27,6 +27,8 @@ jobs:
             compile_deps: api
           - package: feature-flags
             compile_deps: api
+          - package: mcp-gateway
+            compile_deps: api test
           - package: test
             compile_deps: ""
     steps:

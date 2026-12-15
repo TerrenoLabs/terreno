@@ -10,6 +10,7 @@ import {z} from "zod";
 
 import type {UserModel} from "../auth";
 import type {BetterAuthInstance} from "../betterAuthSetup";
+import {logger} from "../logger";
 import {McpOAuthToken} from "../models/mcpOAuthToken";
 import {McpRequestLog} from "../models/mcpRequestLog";
 import {McpServiceToken} from "../models/mcpServiceToken";
@@ -459,10 +460,25 @@ describe("MCP grant enforcement", () => {
     });
     const allowed = await bearer("logs");
     expect(await toolNames(isolated, allowed)).toEqual(["search"]);
-    expect(isRefusal((await callGrantTool(isolated, "search", allowed)).text)).toBe(false);
-    expect(isRefusal((await callGrantTool(isolated, "search", await bearer("issues"))).text)).toBe(
-      true
-    );
+    const warned: unknown[][] = [];
+    const originalWarn = logger.warn;
+    logger.warn = ((...args: unknown[]) => {
+      warned.push(args);
+    }) as typeof logger.warn;
+    try {
+      expect(isRefusal((await callGrantTool(isolated, "search", allowed)).text)).toBe(false);
+      expect(warned).toEqual([]);
+      expect(
+        isRefusal(
+          (await callGrantTool(isolated, "search", await bearer("issues"), {secret: "private-arg"}))
+            .text
+        )
+      ).toBe(true);
+    } finally {
+      logger.warn = originalWarn;
+    }
+    // The denial entry carries the actor only, never tool arguments or results.
+    expect(warned).toEqual([["[mcp] Tool denied", {userId: String(user._id)}]]);
     const machine = await McpOAuthToken.issue({
       accessTokenTtlSeconds: 60,
       clientId: "machine",

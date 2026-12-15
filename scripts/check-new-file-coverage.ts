@@ -66,6 +66,7 @@ export const PACKAGE_CI_LCOV_SKIP: {packageName: string; pipelineParameter: stri
   {packageName: "create-terreno-app", pipelineParameter: "run-create-terreno-app"},
   {packageName: "feature-flags", pipelineParameter: "run-feature-flags"},
   {packageName: "jobs", pipelineParameter: "run-jobs"},
+  {packageName: "mcp-gateway", pipelineParameter: "run-mcp-gateway"},
   {packageName: "mcp-server", pipelineParameter: "run-mcp-server"},
   {packageName: "syncdb", pipelineParameter: "run-syncdb"},
   {packageName: "test", pipelineParameter: "run-test-package"},

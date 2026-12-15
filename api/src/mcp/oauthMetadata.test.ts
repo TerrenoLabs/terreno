@@ -182,3 +182,42 @@ describe("buildProtectedResourceMetadata resource_name", () => {
     });
   });
 });
+
+describe("resolveMcpOAuthOption per-client scope selection", () => {
+  const scopesFor = async (): Promise<string[]> => [];
+  const detailOf = (run: () => unknown): string | undefined => {
+    try {
+      run();
+    } catch (error) {
+      return (error as {detail?: string}).detail;
+    }
+    return undefined;
+  };
+
+  it("accepts scopesFor with app-hosted consent", () => {
+    expect(() =>
+      resolveMcpOAuthOption({...baseOptions, consent: {mode: "url", scopesFor}})
+    ).not.toThrow();
+  });
+
+  it("rejects scopesFor with built-in consent", () => {
+    expect(
+      detailOf(() => resolveMcpOAuthOption({...baseOptions, consent: {mode: "builtin", scopesFor}}))
+    ).toBe("Per-client scope selection requires app-hosted consent");
+  });
+
+  it("rejects scopesFor when client metadata documents are enabled", () => {
+    expect(
+      detailOf(() =>
+        resolveMcpOAuthOption({
+          ...baseOptions,
+          clientIdMetadataDocuments: {
+            allowedClientIds: ["https://client.example/meta.json"],
+            isEnabled: () => true,
+          },
+          consent: {mode: "url", scopesFor},
+        } as McpOAuthOptions)
+      )
+    ).toBe("Per-client scope selection requires app-hosted consent");
+  });
+});

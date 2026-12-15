@@ -96,12 +96,14 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
   );
 
   return (
-    <AdminScreenPage scroll title={titles[view]}>
+    <AdminScreenPage scroll testID={`gateway-${view}-screen`} title={titles[view]}>
       <Box gap={4} padding={4}>
         {query.isLoading ? (
-          <Spinner />
+          <Spinner testID="gateway-loading" />
         ) : query.error || !policy ? (
-          <Text>Could not load gateway settings. Check your admin access.</Text>
+          <Text testID="gateway-load-error">
+            Could not load gateway settings. Check your admin access.
+          </Text>
         ) : (
           <>
             {owners ? (
@@ -115,26 +117,31 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
                     <TextField
                       helperText="Copy the ID from Users in the admin console."
                       onChange={setOwner}
+                      testID="gateway-owner-input"
                       title="User ID"
                       value={owner}
                     />
                     <Button
                       disabled={!owner.trim() || isLoading}
                       onClick={addOwner}
+                      testID="gateway-owner-add-button"
                       text="Add owner"
                     />
                   </Box>
                 </Card>
                 <Heading>Connection owners ({policy.ownerIds.length})</Heading>
-                {!policy.ownerIds.length && <Text>No owners yet. Connections are blocked.</Text>}
+                {!policy.ownerIds.length && (
+                  <Text testID="gateway-owners-empty">No owners yet. Connections are blocked.</Text>
+                )}
                 {policy.ownerIds.map((id) => (
                   <Box alignItems="center" direction="row" justifyContent="between" key={id}>
-                    <Text>{id}</Text>
+                    <Text testID={`gateway-owner-${id}`}>{id}</Text>
                     <Button
                       disabled={isLoading}
                       onClick={() =>
                         update({...policy, ownerIds: policy.ownerIds.filter((item) => item !== id)})
                       }
+                      testID={`gateway-owner-remove-${id}`}
                       text="Remove"
                       variant="outline"
                     />
@@ -165,6 +172,7 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
                                 : [...policy.enabledScopes, grant.scope],
                             })
                           }
+                          testID={`gateway-connection-toggle-${grant.label}`}
                           text={enabled ? "Disable connection" : "Enable connection"}
                           variant={enabled ? "outline" : "primary"}
                         />
@@ -217,6 +225,7 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
                             <Button
                               disabled={isLoading}
                               onClick={() => toggle(client.clientId, grant.scope)}
+                              testID={`gateway-${view}-scope-${client.clientId}-${grant.label}`}
                               text={enabled ? "Allowed · Remove permission" : "Allow permission"}
                               variant={enabled ? "secondary" : "outline"}
                             />
@@ -228,8 +237,14 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
                 ))}
               </>
             )}
-            {message && <Text>{message}</Text>}
-            <Button disabled={!draft} loading={isLoading} onClick={submit} text="Save changes" />
+            {message && <Text testID="gateway-message">{message}</Text>}
+            <Button
+              disabled={!draft}
+              loading={isLoading}
+              onClick={submit}
+              testID="gateway-save-button"
+              text="Save changes"
+            />
           </>
         )}
       </Box>

@@ -122,7 +122,7 @@ export const createMcpGateway = ({
         identity.oauthHasRefreshToken &&
         identity.oauthFamilyId &&
         identity.oauthClientId &&
-        identity.oauthResource === resource
+        identity.oauthResource?.replace(/\/$/, "") === resource.replace(/\/$/, "")
       ) {
         const current = new Set(await eligibleScopes({clientId: identity.oauthClientId, userId}));
         allowed = (identity.scopes ?? []).filter((scope) => current.has(scope));

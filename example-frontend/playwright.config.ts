@@ -290,5 +290,6 @@ export default defineConfig({
   // across workers (fullyParallel stays false, preserving in-file test order). Capped
   // at 6 because a single Metro dev server cannot survive a dozen simultaneous
   // browsers requesting the bundle.
-  workers: process.env.CI ? 1 : 6,
+  // The gateway fixture specs share one issuer policy, so they never run in parallel.
+  workers: process.env.CI || isGatewayFixtureRun ? 1 : 6,
 });

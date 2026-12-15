@@ -207,6 +207,10 @@ describe("event cursors and frame ids", () => {
     expect(parseEventCursor(" 41.2 ")).toEqual({index: 2, seq: 41});
     expect(parseEventCursor("41.x")).toBeUndefined();
     expect(parseEventCursor(undefined)).toBeUndefined();
+    // Past MAX_SAFE_INTEGER a number cannot be told from its neighbors, so it names no event.
+    expect(parseEventCursor("9007199254740993")).toBeUndefined();
+    expect(parseEventCursor("41.9007199254740993")).toBeUndefined();
+    expect(parseEventCursor("9007199254740991")).toEqual({index: 0, seq: 9007199254740991});
   });
 
   it("numbers each further frame of one event, and starts again for the next event", () => {

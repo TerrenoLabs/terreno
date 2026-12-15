@@ -280,13 +280,20 @@ export interface EventCursor {
 
 const EVENT_ID_PATTERN = /^(\d+)(?:\.(\d+))?$/;
 
-/** Reads a `Last-Event-ID`: `seq` is the event's first frame, `seq.k` its frame k. */
+/**
+ * Reads a `Last-Event-ID`: `seq` is the event's first frame, `seq.k` its frame k. A number past
+ * `Number.MAX_SAFE_INTEGER` names no event (it cannot be told from its neighbors), so such an id
+ * is no cursor at all.
+ */
 export const parseEventCursor = (text: string | undefined): EventCursor | undefined => {
   const match = EVENT_ID_PATTERN.exec((text ?? "").trim());
   if (!match) {
     return undefined;
   }
-  return {index: match[2] === undefined ? 0 : Number(match[2]), seq: Number(match[1])};
+  const cursor = {index: match[2] === undefined ? 0 : Number(match[2]), seq: Number(match[1])};
+  return Number.isSafeInteger(cursor.seq) && Number.isSafeInteger(cursor.index)
+    ? cursor
+    : undefined;
 };
 
 /** Whether `frame` is a reply text frame (appended or replacing), not an ask, error or status. */

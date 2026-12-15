@@ -378,6 +378,87 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     {headers: {}, kind: "plain"},
     {headers: {[CHAT_VIEW_HEADER]: "1"}, kind: "view"},
   ])(
+    "ends a $kind resume of a finished turn with done when Last-Event-ID is past the conversation's last event",
+    async ({headers}) => {
+      const hold = gate();
+      hold.release();
+      const model = gatedModel({deltasBeforeHold: 2, hold});
+      const harness = await openHarness({model});
+      const served = await serve(buildApp({harness, model}));
+      const agent = await authAsUser(served.url, "notAdmin");
+      const first = await read(startPrompt(agent, "hi"));
+      const historyId = historyIdOf(first.frames);
+      const lastSeq = Number(lastId(first.frames).split(".")[0]);
+
+      for (const cursor of [`${lastSeq + 1000}`, `${lastSeq + 1000}.3`]) {
+        let isCut = false;
+        const request = agent
+          .get(`/gpt/histories/${historyId}/stream`)
+          .set(headers)
+          .set("Last-Event-ID", cursor);
+        // A stream left open is cut here, so the test fails on its frames, not on its timeout.
+        const timer = setTimeout(() => {
+          isCut = true;
+          request.abort();
+        }, 5000);
+        const resumed = await read(request);
+        clearTimeout(timer);
+
+        expect(isCut).toBe(false);
+        expect(Object.keys(resumed.frames.at(-1)?.data ?? {})).toContain("done");
+        expect(textOf(resumed.frames)).toBe("");
+      }
+    }
+  );
+
+  it("follows a running turn to its end when Last-Event-ID is past the conversation's last event", async () => {
+    const hold = gate();
+    hungGates.push(hold);
+    const model = gatedModel({deltasBeforeHold: 2, hold});
+    const harness = await openHarness({model});
+    const agent = await authAsUser((await serve(buildApp({harness, model}))).url, "notAdmin");
+    const first = await read(
+      startPrompt(agent, "hi"),
+      (frames) => textOf(frames).length >= DELTAS[0].length + DELTAS[1].length
+    );
+    const historyId = historyIdOf(first.frames);
+    const lastSeq = Number(lastId(first.frames).split(".")[0]);
+
+    const resumed = read(
+      agent.get(`/gpt/histories/${historyId}/stream`).set("Last-Event-ID", `${lastSeq + 1000}`)
+    );
+    await pause(100);
+    hold.release();
+    const rest = await resumed;
+
+    // The cursor is taken to have every frame so far; the frames after it, the end included, come.
+    expect(textOf(rest.frames)).toBe(DELTAS.slice(2).join(""));
+    expect(Object.keys(rest.frames.at(-1)?.data ?? {})).toContain("done");
+  });
+
+  it("treats a Last-Event-ID whose numbers are not safe integers as no cursor", async () => {
+    const hold = gate();
+    hold.release();
+    const model = gatedModel({deltasBeforeHold: 2, hold});
+    const harness = await openHarness({model});
+    const agent = await authAsUser((await serve(buildApp({harness, model}))).url, "notAdmin");
+    const first = await read(startPrompt(agent, "hi"));
+    const historyId = historyIdOf(first.frames);
+
+    const resumed = await read(
+      agent
+        .get(`/gpt/histories/${historyId}/stream`)
+        .set("Last-Event-ID", "99999999999999999999999")
+    );
+
+    expect(Object.keys(resumed.frames.at(-1)?.data ?? {})).toContain("done");
+    expect(textOf(resumed.frames)).toBe(textOf(first.frames));
+  });
+
+  it.each([
+    {headers: {}, kind: "plain"},
+    {headers: {[CHAT_VIEW_HEADER]: "1"}, kind: "view"},
+  ])(
     "numbers a $kind POST stream's frames as a resume does, so a cut after any of them resumes exactly",
     async ({headers}) => {
       const hold = gate();
@@ -1631,7 +1712,10 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
    * A view client joins a finished turn with a model's inline image; `cursorOffset` names the
    * event (counted from the turn's start) whose first frame the client already has.
    */
-  const joinLateViewWithImage = async (cursorOffset?: number): Promise<void> => {
+  const joinLateViewWithImage = async (
+    cursorOffset?: number,
+    until: (frames: Frame[]) => boolean = (frames) => hasKey(frames, "view")
+  ): Promise<{frames: Frame[]; modelKey: string; toolKey: string}> => {
     const TOOL_KEY = "uploads/late-view-tool.png";
     const MODEL_KEY = "uploads/late-view-model.png";
     const hold = gate();
@@ -1727,7 +1811,7 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
       cursorOffset === undefined
         ? request
         : request.set("last-event-id", String(last.seq + 1 + cursorOffset)),
-      (frames) => hasKey(frames, "view")
+      until
     );
 
     const view = joined.frames[0].data.view as {
@@ -1746,6 +1830,7 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
     ]);
     expect(JSON.stringify(view)).not.toContain("https://storage.test/");
     await FileAttachment.deleteMany({gcsKey: {$in: [TOOL_KEY, MODEL_KEY]}});
+    return {frames: joined.frames, modelKey: MODEL_KEY, toolKey: TOOL_KEY};
   };
 
   it("signs a late view's stored media and shows a model's inline image once", async () => {
@@ -1754,6 +1839,20 @@ describe("GET /gpt/histories/:id/stream on the harness engine", () => {
 
   it("shows a model's inline image once to a view client resuming at the image's own frame", async () => {
     await joinLateViewWithImage(1);
+  });
+
+  it("shows a model's inline image once to a view client cut just before it while the turn still runs", async () => {
+    // The cursor names the turn's start: the image's event comes after it, but its message is
+    // already in the transcript the first view shows.
+    const {frames, modelKey, toolKey} = await joinLateViewWithImage(0, (seen) =>
+      hasKey(seen, "toolResult")
+    );
+
+    const images = frames
+      .map((frame) => (frame.data.image as {url?: string} | undefined)?.url)
+      .filter((url): url is string => typeof url === "string");
+    expect(images).toEqual([`https://signed.test/${toolKey}`]);
+    expect(images.join()).not.toContain(modelKey);
   });
 
   it("shows a reply once to a view client that joins while the turn's title is generated (D84)", async () => {

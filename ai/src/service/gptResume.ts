@@ -224,6 +224,35 @@ const waitForFirstTurn = async ({
 };
 
 /**
+ * The client's `Last-Event-ID` held to the conversation's event stream. A cursor past the
+ * stream's last event names frames no stream sent (a client's bad id, or one from another
+ * deployment's log): the client is taken to have every frame through that last event, so the
+ * stream resumes from there and still sees every later event, the followed turn's end included
+ * (D86). A conversation with no events has no cursor to resume from.
+ */
+const cursorWithinStream = async ({
+  conversationId,
+  cursor,
+}: {
+  conversationId: mongoose.Types.ObjectId;
+  cursor: EventCursor | undefined;
+}): Promise<EventCursor | undefined> => {
+  if (!cursor) {
+    return undefined;
+  }
+  const [last] = await registerHarnessEvent()
+    .find({streamId: conversationId})
+    .sort({seq: -1})
+    .select({seq: 1})
+    .limit(1)
+    .lean();
+  if (!last) {
+    return undefined;
+  }
+  return cursor.seq > last.seq ? {index: Number.MAX_SAFE_INTEGER, seq: last.seq} : cursor;
+};
+
+/**
  * Re-attaches to a harness-backed conversation's turn from its event log, on any instance.
  * Replays what the client missed (after `lastEventId`, or the turn so far, or the reply text from
  * `offset`), then tails live events until the turn finishes and sends `{done}`. The turn is run
@@ -234,7 +263,7 @@ export const streamHarnessResume = async ({
   historyId,
   isClosed: isCallerClosed,
   isView,
-  lastEventId,
+  lastEventId: requestedCursor,
   offset,
   options,
   ownerId,
@@ -255,6 +284,7 @@ export const streamHarnessResume = async ({
     conversationId,
     isRouteBlocks: options.uiBlocks !== undefined && options.uiBlocks !== false,
   });
+  let lastEventId = await cursorWithinStream({conversationId, cursor: requestedCursor});
   let turnTaskId = await findTurn({
     conversationId,
     lastEventId: lastEventId?.seq,
@@ -420,8 +450,16 @@ export const streamHarnessResume = async ({
       }
     };
 
-    /** Sends one event's items under its seq, updating the view as they go. */
-    const deliver = async (items: OutgoingItem[], seq: number): Promise<void> => {
+    /**
+     * Sends one event's items under its seq, updating the view as they go. A committed message's
+     * image (`isMessageEvent`) that the view's transcript already shows takes its id without being
+     * sent, as a text frame of a reply already in view does.
+     */
+    const deliver = async (
+      items: OutgoingItem[],
+      seq: number,
+      {isMessageEvent = false}: {isMessageEvent?: boolean} = {}
+    ): Promise<void> => {
       for (const item of items) {
         if ("turnEnd" in item) {
           await tracker?.sendTurnEnd({id: seq});
@@ -436,6 +474,11 @@ export const streamHarnessResume = async ({
           writeFrame(res, item.frame);
           continue;
         }
+        const image = (item.frame as {image?: {gcsKey?: string; url?: string}}).image;
+        if (isMessageEvent && image && tracker?.showsTurnImage({image, turnTaskId: followed})) {
+          frameIds(seq);
+          continue;
+        }
         tracker?.apply(item.frame);
         if (isReplyInView && "text" in item.frame) {
           // The view already shows the reply: the frame is not sent, but its id is used, so
@@ -448,6 +491,23 @@ export const streamHarnessResume = async ({
     };
 
     if (lastEventId !== undefined) {
+      // A cursor past the followed turn's end (a later event of no turn, or a cursor held to the
+      // stream's last event) has the whole turn: it resumes at the turn's `turnFinished` event
+      // with every frame of it seen, so the stream ends as the turn did instead of tailing events
+      // that can never finish it (D86).
+      const [finishedBefore] = await events
+        .find({
+          "payload.turnTaskId": followed,
+          seq: {$lt: lastEventId.seq},
+          streamId: conversationId,
+          type: HARNESS_EVENT_TYPES.turnFinished,
+        })
+        .sort({seq: -1})
+        .limit(1)
+        .lean();
+      if (finishedBefore) {
+        lastEventId = {index: Number.MAX_SAFE_INTEGER, seq: finishedBefore.seq};
+      }
       // The client has every frame before its cursor's event, and the first `index + 1` frames of
       // that event; a view client gets them folded into its view.
       const known = await replayTurn({
@@ -504,7 +564,7 @@ export const streamHarnessResume = async ({
           await (isTurnEnd ? tracker.sendTurnEnd() : tracker.send());
         }
         const rest = sendable.slice(seenCount);
-        await deliver(rest, cutEvent.seq);
+        await deliver(rest, cutEvent.seq, {isMessageEvent: isCutInHistory});
         const last = sendable.at(-1);
         if (isLast && rest.length === 0 && last && "frame" in last) {
           // The client had the whole turn, `done` included: end this stream the same way.
@@ -595,7 +655,9 @@ export const streamHarnessResume = async ({
           continue;
         }
         const {isLast, items} = await outgoingOf(event);
-        await deliver(items, event.seq);
+        await deliver(items, event.seq, {
+          isMessageEvent: event.type === HARNESS_EVENT_TYPES.messageCreated,
+        });
         if (isLast) {
           res.end();
           return;

@@ -460,6 +460,12 @@ export interface ViewTracker {
   recordDownloads: (frames: ReadonlyArray<object>) => void;
   /** Seeds the reply in flight from text already streamed. */
   seedStreaming: (text: string) => void;
+  /**
+   * Whether the transcript this view last sent shows `image` on a row of turn `turnTaskId`: a
+   * model's inline image is projected with its message, so a view built after that message
+   * committed already shows it, and its frame must not add it again.
+   */
+  showsTurnImage: (params: {image: {gcsKey?: string; url?: string}; turnTaskId: string}) => boolean;
 }
 
 /**
@@ -533,5 +539,17 @@ export const createViewTracker = ({
       });
       write({view}, id === undefined ? undefined : {id});
     },
+    showsTurnImage: ({image, turnTaskId}) =>
+      view.messages.some(
+        (row) =>
+          row.type === "assistant" &&
+          row.streamId === turnTaskId &&
+          (row.content ?? []).some((part) => {
+            const shown = part as {gcsKey?: unknown; url?: unknown};
+            return image.gcsKey
+              ? shown.gcsKey === image.gcsKey
+              : image.url !== undefined && shown.url === image.url;
+          })
+      ),
   };
 };

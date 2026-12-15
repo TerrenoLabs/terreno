@@ -195,9 +195,9 @@ local auth secrets in the shell for the full server.
 
 ```sh
 export MONGO_URI='mongodb://127.0.0.1:27017/terreno-profile?replicaSet=rs0'
-bun --no-env-file src/scripts/profileMemory.ts
-bun --no-env-file src/scripts/profileMemory.ts --function --root
-bun --no-env-file src/scripts/profileMemory.ts --function 100
+bun --no-env-file e2e/memoryProfile.ts
+bun --no-env-file e2e/memoryProfile.ts --function --root
+bun --no-env-file e2e/memoryProfile.ts --function 100
 ```
 
 Repeat each command in fresh processes. Average the `rss` byte values from

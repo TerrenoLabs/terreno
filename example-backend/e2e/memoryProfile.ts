@@ -31,9 +31,9 @@ const createReadFunction = async (mongoUri: string): Promise<ReturnType<typeof c
 };
 
 const createBackend = async (): Promise<ReturnType<typeof createServer>> => {
-  await import("../instrument");
+  await import("../src/instrument");
   sample("instrument");
-  const {start} = await import("../server");
+  const {start} = await import("../src/server");
   sample("imports");
   const server = createServer();
   await start(false, server);

@@ -462,7 +462,7 @@
         "src/tests/setup.ts",
         "e2e/memory.ts",
         "e2e/memoryProcess.ts",
-        "src/scripts/profileMemory.ts",
+        "e2e/memoryProfile.ts",
         "src/scripts/runAdminScript.ts",
         "src/scripts/seed-test-data.ts",
         "src/scripts/generatePhotoLibrary.ts",

@@ -2055,6 +2055,11 @@ describe("useGptConversation", () => {
         () => fixedStream([frame({error: "send-superseded"})]),
       ],
       [
+        // A server with the durable engine on states `refused` on every error, a legacy chat's too.
+        "as an error frame that states refused: false",
+        () => fixedStream([frame({error: "send-superseded", refused: false})]),
+      ],
+      [
         "as a 409 before its stream opened",
         () =>
           jsonResponse(409, {

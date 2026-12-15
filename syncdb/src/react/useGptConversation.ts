@@ -2574,7 +2574,6 @@ export const useGptConversation = (
           if (
             state.isOwnResponse &&
             state.expectedRequestId !== undefined &&
-            typeof frame.refused !== "boolean" &&
             isSupersededAnswer({message: frame.error as string | undefined})
           ) {
             // Another request took this send's claim over and answers it: the send was delivered,
@@ -2904,6 +2903,8 @@ export const useGptConversation = (
         runRef.current === runId && isOwnAccount() && !controller.signal.aborted;
       // Responses that stand in for a lost request; they carry nothing to hand on.
       const placeholders = new WeakSet<Response>();
+      // The saved chat is read once, before the first repeat of a send no frame confirmed.
+      let isSavedChatChecked = false;
       const placeholder = (): Response => {
         const stand = new Response("", {status: 200});
         placeholders.add(stand);
@@ -3155,7 +3156,8 @@ export const useGptConversation = (
               // a frame of that request's own response confirms it. The chat's stream, even a
               // chat this client just minted, can show another send's turn.
               const isResend: boolean = shouldResend || isUnconfirmed();
-              if (isUnconfirmed()) {
+              if (isUnconfirmed() && !isSavedChatChecked) {
+                isSavedChatChecked = true;
                 // No frame of the send's own response arrived, which also happens when the legacy
                 // engine failed the turn before its first part: a repeat would run it again, so
                 // the saved chat is read first (D82).

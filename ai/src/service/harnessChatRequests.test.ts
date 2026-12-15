@@ -438,7 +438,9 @@ describe("claimChatRequest", () => {
 
   it("lets a retry take over once the holder stops keeping its claim alive", async () => {
     const historyId = new mongoose.Types.ObjectId().toHexString();
-    const staleAfter = Duration.fromMillis(150);
+    // A long window, so no heartbeat is due (or in flight) when the holder stops under suite
+    // load; the stopped holder's claim is aged past it on purpose instead of waited out.
+    const staleAfter = Duration.fromObject({minutes: 1});
     const holder = await claimChatRequest({
       historyId,
       isClosed: open,
@@ -449,11 +451,15 @@ describe("claimChatRequest", () => {
     if (holder.kind === "first") {
       holder.stop();
     }
-    await sleep(400);
+    await GptRequestClaim.updateMany(
+      {},
+      {$set: {claimedAt: DateTime.now().minus({hours: 1}).toJSDate()}}
+    );
 
     const retry = await claimChatRequest({
       historyId,
-      isClosed: open,
+      // A regression gives up as `closed` instead of waiting out the suite's timeout.
+      isClosed: closedAfter(3),
       requestId: "r1",
       staleAfter,
       userId,

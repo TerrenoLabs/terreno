@@ -1,8 +1,9 @@
-import {authenticateMiddleware, createOpenApiBuilder, modelRouter, Permissions} from "@terreno/api";
+import {authenticateMiddleware, createOpenApiBuilder, Permissions} from "@terreno/api";
 import type express from "express";
 import type mongoose from "mongoose";
 
 import {getProjectModel} from "../models/project";
+import {publicModelRouter} from "../service/publicModelRouter";
 import {chatError, safeHandler} from "../service/safeLog";
 import type {ProjectDocument} from "../types";
 
@@ -89,7 +90,7 @@ export const addProjectRoutes = (
 
   router.use(
     "/gpt/projects",
-    modelRouter(getProjectModel(), {
+    publicModelRouter(getProjectModel(), {
       ...options?.openApiOptions,
       permissions: {
         create: [Permissions.IsAuthenticated],

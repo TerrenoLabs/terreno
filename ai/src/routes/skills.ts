@@ -1,7 +1,6 @@
 import {
   isAuditRecorderInstalled,
   type JSONValue,
-  modelRouter,
   type PermissionMethod,
   Permissions,
   recordAuditEvent,
@@ -17,6 +16,7 @@ import {
   type OwnedObjectStorageSource,
   resolveOwnedObjectStorage,
 } from "../service/fileStorage";
+import {publicModelRouter} from "../service/publicModelRouter";
 import {
   chatError,
   fileLogRef,
@@ -238,7 +238,7 @@ export const addSkillRoutes = (router: express.Router, options?: SkillRouteOptio
 
   router.use(
     "/gpt/skills",
-    modelRouter(GptSkill, {
+    publicModelRouter(GptSkill, {
       ...options?.openApiOptions,
       audit: true,
       collectionActions: {

@@ -1,12 +1,12 @@
 import {
   type ActionContext,
   type ModelRouterOptions,
-  modelRouter,
   type PermissionMethod,
   Permissions,
   z,
 } from "@terreno/api";
 import type express from "express";
+import {publicModelRouter} from "../../service/publicModelRouter";
 import {safeAction} from "../../service/safeLog";
 import type {HarnessApprovalDocument} from "../../types/harness";
 import {HARNESS_APPROVAL_STATUSES} from "../../types/harness";
@@ -61,7 +61,7 @@ export const addHarnessApprovalRoutes = (
 
   router.use(
     `${basePath}/approvals`,
-    modelRouter(model, {
+    publicModelRouter(model, {
       ...(openApi
         ? {openApi: openApi as ModelRouterOptions<HarnessApprovalDocument>["openApi"]}
         : {}),

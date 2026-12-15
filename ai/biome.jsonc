@@ -65,6 +65,17 @@
         "./biome/error-cause-shorthand.grit",
         "./biome/error-provenance.grit"
       ]
+    },
+    {
+      // Every router is built with `publicModelRouter`, which always sets `transformError` so a
+      // framework failure's request text never reaches the log or error tracking (D85).
+      "includes": [
+        "src/**/*.ts",
+        "!src/service/publicModelRouter.ts",
+        "!src/**/*.test.ts",
+        "!src/tests/**"
+      ],
+      "plugins": ["./biome/public-model-router.grit"]
     }
   ],
   "root": true

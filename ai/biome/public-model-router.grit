@@ -1,0 +1,14 @@
+engine biome(1.0)
+language js(typescript)
+
+// Every router in `@terreno/ai` is built with `publicModelRouter` (service/publicModelRouter.ts),
+// which always sets `transformError` to `publicRouteError`: a failure `@terreno/api` raises outside
+// a callback (a malformed id's 404, a write's Mongoose validation error) quotes request text, and
+// reaches the framework's log and error tracking only as `publicChatFailure` makes it (D85).
+`modelRouter($...)` as $call where {
+    register_diagnostic(
+        span = $call,
+        message = "Build a router in @terreno/ai with publicModelRouter (service/publicModelRouter.ts), which keeps request text out of the framework's log and error tracking (D85).",
+        severity = "error"
+    )
+}

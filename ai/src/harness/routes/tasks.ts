@@ -1,7 +1,6 @@
 import {
   type ActionContext,
   type ModelRouterOptions,
-  modelRouter,
   type PermissionMethod,
   Permissions,
   z,
@@ -11,6 +10,7 @@ import type express from "express";
 /** OpenAPI tag shared with the task read query, so mutations refresh that cache. */
 const TASK_OPENAPI_TAG = "harnesstasks";
 
+import {publicModelRouter} from "../../service/publicModelRouter";
 import {safeAction} from "../../service/safeLog";
 import type {HarnessTaskDocument} from "../../types/harness";
 import {
@@ -188,7 +188,7 @@ export const addHarnessTaskRoutes = (
 
   router.use(
     `${basePath}/tasks`,
-    modelRouter(model, {
+    publicModelRouter(model, {
       ...(openApi
         ? {
             openApi: openApiWithoutTaskLease(

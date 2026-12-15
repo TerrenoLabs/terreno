@@ -1,13 +1,13 @@
 import {
   type ActionContext,
   type ModelRouterOptions,
-  modelRouter,
   type PermissionMethod,
   Permissions,
   type User,
   z,
 } from "@terreno/api";
 import type express from "express";
+import {publicModelRouter} from "../../service/publicModelRouter";
 import {safeAction} from "../../service/safeLog";
 import type {HarnessConversationDocument, HarnessSubmitResult} from "../../types/harness";
 import {HARNESS_WHEN_BUSY} from "../../types/harness";
@@ -77,7 +77,7 @@ export const addHarnessConversationRoutes = (
 
   router.use(
     `${basePath}/conversations`,
-    modelRouter(model, {
+    publicModelRouter(model, {
       ...(openApi
         ? {openApi: openApi as ModelRouterOptions<HarnessConversationDocument>["openApi"]}
         : {}),

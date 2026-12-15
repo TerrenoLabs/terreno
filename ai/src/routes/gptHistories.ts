@@ -2,11 +2,8 @@ import {
   defaultResponseHandler,
   forceSyncSeqOnUpdate,
   getOpenApiSpecForModel,
-  isAPIError,
   type JSONValue,
   type ModelRouterOptions,
-  modelRouter,
-  mongooseErrorToAPIError,
   Permissions,
   z,
 } from "@terreno/api";
@@ -49,12 +46,14 @@ import {
   releaseDeleteTokens,
   renewDeleteToken,
 } from "../service/historyDeletes";
+import {publicModelRouter} from "../service/publicModelRouter";
 import {
   aiLog,
   chatError,
   clientIdToken,
   logFailureRef,
   logToken,
+  PROMPT_FAILED_ERROR,
   publicChatFailure,
   publicDetail,
   withPublicFailures,
@@ -806,7 +805,8 @@ const HISTORY_CALLBACKS = {
   preUpdate: true,
   queryFilter: true,
   responseHandler: true,
-  // The history router's own error rewrite (`publicHistoryRouteError`), not a chat step.
+  // The history router's own error rewrite (`publicRouteError`, set by `publicModelRouter`),
+  // not a chat step.
   transformError: false,
 } as const satisfies Record<HistoryCallbackKey, boolean>;
 
@@ -850,31 +850,6 @@ const withPublicCallbackFailures = <O extends HistoryRouterOptions>(options: O):
   };
 };
 
-/**
- * The history router's `transformError`: failures the framework raises outside a callback (the
- * loader's malformed-id 404 quotes the id; a Mongoose validation error's text quotes the written
- * values and its cause carries a stack) are made public before `@terreno/api` logs and captures
- * them (R1). Status, title and the reviewed field errors survive.
- */
-const publicHistoryRouteError = (error: Error): Error => {
-  // The authentication middleware's bare `Error("Unauthorized")`, which the app's
-  // `apiUnauthorizedMiddleware` answers with a fixed 401 and never logs; any other error goes
-  // through the rule below, so nothing reaches the fallthrough logger with its own text.
-  if (
-    !isAPIError(error) &&
-    error.message === "Unauthorized" &&
-    Object.getPrototypeOf(error) === Error.prototype
-  ) {
-    return error;
-  }
-  // `@terreno/api`'s own titles and codes pass because they are registered kinds (safeLog.ts),
-  // never because the router raised them: a host's own `endpoints` route raises here too.
-  return publicChatFailure({
-    error: mongooseErrorToAPIError(error) ?? error,
-    message: "A history request failed",
-  });
-};
-
 const chatOwned = async <T>({
   historyId,
   message,
@@ -906,10 +881,8 @@ export const addGptHistoryRoutes = (
   }
   // The three-argument form registers the collection, so SyncApp serves it to @terreno/syncdb
   // clients as the `gpt/histories` collection on the caller's owner stream.
-  const registration = modelRouter(
-    GPT_HISTORIES_PATH,
-    GptHistory,
-    withPublicCallbackFailures({
+  const registration = publicModelRouter(GPT_HISTORIES_PATH, GptHistory, {
+    ...withPublicCallbackFailures({
       ...openApiOptions,
       ...routerOptions,
       ...(headlessChat ? headlessActions({chat: headlessChat, routerOptions}) : {}),
@@ -1011,10 +984,6 @@ export const addGptHistoryRoutes = (
         // The host's hook runs once the chat is closed, so its failure cannot leave it open.
         await routerOptions.postDelete?.(req, history);
       },
-      // After the host's options: a host's own rewrite runs first, and whatever it returns is
-      // still made public before the framework logs and captures it.
-      transformError: (error: Error): Error =>
-        publicHistoryRouteError(routerOptions.transformError?.(error) ?? error),
       ...(routerOptions.postUpdate ? {postUpdate: routerOptions.postUpdate} : {}),
       preCreate: async (body, req): Promise<GptHistoryDocument> => {
         const kept = await chatOwned({
@@ -1145,7 +1114,13 @@ export const addGptHistoryRoutes = (
       sort: "-updated",
       sync: {scope: {field: "userId", type: "owner"}},
       validation: withCallerUserId(routerOptions.validation),
-    })
-  );
+    }),
+    // A host's own `transformError` runs first; whatever it returns is still made public.
+    publicFailure: {
+      detail: PROMPT_FAILED_ERROR,
+      message: "A history request failed",
+      title: "The chat request failed",
+    },
+  });
   router.use(registration.path, registration.router);
 };

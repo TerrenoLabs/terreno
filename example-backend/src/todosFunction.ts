@@ -23,7 +23,7 @@ export const createTodosFunction = async ({
     me.protocol !== "https:" &&
     !(me.protocol === "http:" && ["127.0.0.1", "localhost"].includes(me.hostname))
   ) {
-    throw new Error("Use HTTPS for the authentication service");
+    throw new TypeError("Use HTTPS for the authentication service");
   }
   await mongoose.connect(mongoUri);
   const app = express();

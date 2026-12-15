@@ -1,4 +1,5 @@
 import {heapStats} from "bun:jsc";
+import assert from "node:assert/strict";
 import {createServer} from "node:http";
 
 const sample = (phase: string): void => {
@@ -41,11 +42,11 @@ const createBackend = async (): Promise<ReturnType<typeof createServer>> => {
 
 const profile = async (): Promise<void> => {
   if (!process.env.MONGO_URI?.startsWith("mongodb://127.0.0.1:")) {
-    throw new Error("Use a disposable local replica set at mongodb://127.0.0.1:PORT/DATABASE");
+    assert.fail("Use a disposable local replica set at mongodb://127.0.0.1:PORT/DATABASE");
   }
   const batches = Number(process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? 0);
   if (!Number.isSafeInteger(batches) || batches < 0) {
-    throw new Error("Expected a non-negative count of 100-request batches");
+    assert.fail("Expected a non-negative count of 100-request batches");
   }
   sample("runtime");
   const isFunction = process.argv.includes("--function");
@@ -58,7 +59,7 @@ const profile = async (): Promise<void> => {
   });
   const address = server.address();
   if (!address || typeof address === "string") {
-    throw new Error("Missing local port");
+    assert.fail("Missing local port");
   }
   const request = async (): Promise<void> => {
     const response = await fetch(
@@ -66,7 +67,7 @@ const profile = async (): Promise<void> => {
     );
     await response.arrayBuffer();
     if (!response.ok) {
-      throw new Error(`Request returned ${response.status}`);
+      assert.fail(`Request returned ${response.status}`);
     }
   };
   await request();

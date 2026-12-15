@@ -671,23 +671,17 @@ describe("/gpt/histories routes on a harness-backed history", () => {
         releaseSweep = resolve;
       });
       let isSweepStarted = false;
-      const original = ConversationModel.find.bind(ConversationModel);
+      const original = ConversationModel.aggregate.bind(ConversationModel);
       // The sweep's candidate read hangs until the test lets it go.
-      const spy = spyOn(ConversationModel, "find").mockImplementation(((...args: unknown[]) => {
-        const filter = args[0] as Record<string, unknown> | undefined;
-        if (filter?.["deletesInFlight.at"] === undefined) {
+      const spy = spyOn(ConversationModel, "aggregate").mockImplementation(((
+        ...args: unknown[]
+      ) => {
+        const [first] = (args[0] ?? []) as Array<{$match?: Record<string, unknown>}>;
+        if (first?.$match?.["deletesInFlight.at"] === undefined) {
           return (original as (...rest: unknown[]) => unknown)(...args);
         }
         isSweepStarted = true;
-        const held = {
-          lean: async () => {
-            await sweepHeld;
-            return [];
-          },
-          limit: () => held,
-          select: () => held,
-        };
-        return held;
+        return sweepHeld.then(() => []);
       }) as never);
       try {
         await agent.delete(`/gpt/histories/${historyId}`).expect(204);

@@ -1643,6 +1643,12 @@ may still be inside them, so a handler must also be safe to run twice at once. W
 the abort first waits for that request's `sealed` delta, so a handler reads every character the
 model streamed before the stop, even text still inside the `deltaFlushInterval` window. The wait
 ends when the runner's lease expires (plus one second) if the runner died and never seals.
+`harness.addRecoverySweep(sweep)` runs `sweep()` after each recovery of expired task leases, on
+every instance that recovers (the `InProcessRunner` owner, or each `JobsRunner` dispatcher), once
+per heartbeat, detached from the runner and one run at a time; a sweep that throws is logged by
+an opaque `errorRef`, and `stop` waits for one in flight. It is for durable work a request may
+have abandoned: `addGptRoutes` registers the abandoned-chat-delete sweep with it (D85). Register
+before `start`; adding the same function twice is a no-op.
 `harness.addAnswerRestoreWriter(writer)` runs `writer({conversationId, pending, session,
 turnTaskId})` inside the commit of a turn that failed before any output (no assistant message,
 no streamed text): a failed model call, a missing per-request key, a context overflow, or a phase

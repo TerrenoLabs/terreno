@@ -3,14 +3,22 @@ import {DateTime} from "luxon";
 import mongoose from "mongoose";
 
 import {keepAttachmentInPieces} from "../harness/attachmentPieces";
+import type {Harness} from "../harness/harness";
 import {registerHarnessAttachmentPiece} from "../harness/models/harnessAttachmentPiece";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessOwner} from "../harness/models/harnessOwner";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {GptHistory} from "../models/gptHistory";
+import type {GptRouteOptions} from "../types";
+import type {HarnessRecoverySweep} from "../types/harness";
+import {createConversationCredentials} from "./conversationCredentials";
+import {registerChatTurnFinalizer} from "./harnessChat";
 import {
   closeForDelete,
   finishAbandonedChatDeletes,
+  finishChatDeletesWithoutHarness,
+  releaseDeleteTokens,
+  renewDeleteToken,
   reopenAfterAbandonedDeletes,
 } from "./historyDeletes";
 
@@ -229,122 +237,83 @@ describe("finishAbandonedChatDeletes", () => {
     expect(await finishAbandonedChatDeletes({chat, force: true})).toBe(1);
   });
 
-  describe("on an instance without a harness (a full rollback)", () => {
+  /** A task the conversation owns, as a harness runner left it. */
+  const taskOf = async ({
+    conversationId,
+    leaseMinutes,
+    ownerKind = "conversation",
+    status,
+  }: {
+    conversationId: mongoose.Types.ObjectId;
+    /** `task` for a child: `conversationId` is then its parent task's id. */
+    ownerKind?: "conversation" | "task";
+    /** Minutes until the lease lapses (negative: lapsed); no lease when left out. */
+    leaseMinutes?: number;
+    status: string;
+  }): Promise<mongoose.Types.ObjectId> => {
+    const _id = new mongoose.Types.ObjectId();
+    await registerHarnessTask().collection.insertOne({
+      _id,
+      ownership: {id: conversationId, kind: ownerKind},
+      status,
+      ...(leaseMinutes === undefined
+        ? {}
+        : {
+            lease: {
+              expiresAt: DateTime.now().plus({minutes: leaseMinutes}).toJSDate(),
+              owner: "harness-1",
+              token: "t",
+            },
+          }),
+    });
+    return _id;
+  };
+
+  const abortRequestedOf = async (taskId: mongoose.Types.ObjectId): Promise<unknown> =>
+    (await registerHarnessTask().collection.findOne({_id: taskId}))?.abortRequested?.at;
+
+  describe("on an instance without a harness", () => {
     beforeEach(async () => {
       await registerHarnessTask().collection.deleteMany({});
       await registerHarnessOwner().collection.deleteMany({});
     });
 
-    /** A task the conversation owns, as a harness runner left it. */
-    const taskOf = async ({
-      conversationId,
-      leaseMinutes,
-      ownerKind = "conversation",
-      status,
-    }: {
-      conversationId: mongoose.Types.ObjectId;
-      /** `task` for a child: `conversationId` is then its parent task's id. */
-      ownerKind?: "conversation" | "task";
-      /** Minutes until the lease lapses (negative: lapsed); no lease when left out. */
-      leaseMinutes?: number;
-      status: string;
-    }): Promise<mongoose.Types.ObjectId> => {
-      const _id = new mongoose.Types.ObjectId();
-      await registerHarnessTask().collection.insertOne({
-        _id,
-        ownership: {id: conversationId, kind: ownerKind},
-        status,
-        ...(leaseMinutes === undefined
-          ? {}
-          : {
-              lease: {
-                expiresAt: DateTime.now().plus({minutes: leaseMinutes}).toJSDate(),
-                owner: "harness-1",
-                token: "t",
-              },
-            }),
-      });
-      return _id;
-    };
-
-    const abortRequestedOf = async (taskId: mongoose.Types.ObjectId): Promise<unknown> =>
-      (await registerHarnessTask().collection.findOne({_id: taskId}))?.abortRequested?.at;
-
+    // No owner lease anywhere: a JobsRunner fleet holds none, so this is no sign of a rollback.
     for (const {label, leaseMinutes, status} of [
-      {label: "pending", status: "pending"},
+      {label: "pending (a JobsRunner job will claim it)", status: "pending"},
       {label: "waiting on an event", status: "waiting"},
       {label: "interrupted", status: "interrupted"},
       {label: "running under a lapsed lease", leaseMinutes: -5, status: "running"},
+      {label: "running under a live lease", leaseMinutes: 5, status: "running"},
     ]) {
-      it(`finishes a delete whose chat has a task ${label}, which no runner advances, and fences it`, async () => {
+      it(`leaves a delete whose chat has a task ${label} for a harness, never fencing it or touching its token (R24 codex R3, R4)`, async () => {
         const historyId = await historyWith(true);
-        const conversationId = await closedConversation({historyId, tokens: [tokenOf(30)]});
+        const stale = tokenOf(30);
+        const conversationId = await closedConversation({historyId, tokens: [stale]});
         await keepAttachmentInPieces({bytes: new Uint8Array([1, 2, 3]), conversationId});
         const taskId = await taskOf({conversationId, leaseMinutes, status});
 
-        expect(await finishAbandonedChatDeletes({chat: undefined, force: true})).toBe(1);
+        expect(await finishAbandonedChatDeletes({chat: undefined, force: true})).toBe(0);
 
-        expect((await stateOf(conversationId)).deleted).toBe(true);
-        expect(await registerHarnessAttachmentPiece().countDocuments({conversationId})).toBe(0);
-        // A harness runner that comes back never claims a task of the deleted chat.
-        expect(await abortRequestedOf(taskId)).toBeInstanceOf(Date);
+        const state = await stateOf(conversationId);
+        expect(state.deleted).toBe(false);
+        expect(state.closed).toBe(true);
+        // The token keeps its age, so a harness instance's sweep is never pushed back.
+        expect(state.deletesInFlight).toEqual([stale]);
+        expect(await registerHarnessAttachmentPiece().countDocuments({conversationId})).toBe(1);
+        expect(await abortRequestedOf(taskId)).toBeUndefined();
       });
     }
 
-    it("leaves a delete whose chat a runner still holds a live lease on, and moves it to the back", async () => {
-      const historyId = await historyWith(true);
-      const stale = tokenOf(30);
-      const conversationId = await closedConversation({historyId, tokens: [stale]});
-      const taskId = await taskOf({conversationId, leaseMinutes: 5, status: "running"});
-
-      expect(await finishAbandonedChatDeletes({chat: undefined, force: true})).toBe(0);
-
-      const state = await stateOf(conversationId);
-      expect(state.deleted).toBe(false);
-      expect(state.closed).toBe(true);
-      // Its token is kept, renewed, so the next sweeps take other deletes first.
-      expect(state.deletesInFlight?.map((token) => token.id)).toEqual([stale.id]);
-      expect(state.deletesInFlight?.[0]?.at?.getTime()).toBeGreaterThan(stale.at?.getTime() ?? 0);
-      // The run in flight is not fenced: the instance holding it finishes or stops it.
-      expect(await abortRequestedOf(taskId)).toBeUndefined();
-    });
-
-    it("fences every task under the chat's turn, so no runner that comes back claims a child", async () => {
+    it("finishes a delete once every task of the chat has ended", async () => {
       const historyId = await historyWith(true);
       const conversationId = await closedConversation({historyId, tokens: [tokenOf(30)]});
-      const parent = await taskOf({conversationId, status: "waiting"});
-      const child = await taskOf({conversationId: parent, ownerKind: "task", status: "pending"});
-      const grandchild = await taskOf({
-        conversationId: child,
-        ownerKind: "task",
-        status: "pending",
-      });
+      await taskOf({conversationId, status: "completed"});
+      await taskOf({conversationId, status: "aborted"});
 
       expect(await finishAbandonedChatDeletes({chat: undefined, force: true})).toBe(1);
 
-      for (const taskId of [parent, child, grandchild]) {
-        expect(await abortRequestedOf(taskId)).toBeInstanceOf(Date);
-      }
-    });
-
-    it("leaves a waiting turn's delete to the harness while a runner is in the fleet", async () => {
-      // A harness instance holds the owner lease: its sweep stops the whole tree properly.
-      await registerHarnessOwner().collection.insertOne({
-        expiresAt: DateTime.now().plus({seconds: 30}).toJSDate(),
-        key: "default",
-        owner: "harness-1",
-      });
-      const historyId = await historyWith(true);
-      const stale = tokenOf(30);
-      const conversationId = await closedConversation({historyId, tokens: [stale]});
-      const taskId = await taskOf({conversationId, status: "waiting"});
-
-      expect(await finishAbandonedChatDeletes({chat: undefined, force: true})).toBe(0);
-
-      const state = await stateOf(conversationId);
-      expect(state.deleted).toBe(false);
-      expect(state.deletesInFlight?.[0]?.at?.getTime()).toBeGreaterThan(stale.at?.getTime() ?? 0);
-      expect(await abortRequestedOf(taskId)).toBeUndefined();
+      expect((await stateOf(conversationId)).deleted).toBe(true);
     });
 
     it("never lets deletes it cannot finish starve the ones it can", async () => {
@@ -353,7 +322,7 @@ describe("finishAbandonedChatDeletes", () => {
           historyId: await historyWith(true),
           tokens: [tokenOf(60 + i)],
         });
-        await taskOf({conversationId, leaseMinutes: 5, status: "running"});
+        await taskOf({conversationId, status: "waiting"});
       }
       const finishable = await closedConversation({
         historyId: await historyWith(true),
@@ -364,5 +333,210 @@ describe("finishAbandonedChatDeletes", () => {
 
       expect((await stateOf(finishable)).deleted).toBe(true);
     });
+  });
+
+  describe("order", () => {
+    it("finishes the oldest delete first, whatever the age of its chat (R24 claude R1, codex R5)", async () => {
+      // Older chats hold fresher abandoned deletes; the newest chat holds the oldest one.
+      const fresher: mongoose.Types.ObjectId[] = [];
+      for (let i = 0; i < 20; i++) {
+        fresher.push(
+          await closedConversation({historyId: await historyWith(true), tokens: [tokenOf(15)]})
+        );
+      }
+      const oldest = await closedConversation({
+        historyId: await historyWith(true),
+        tokens: [tokenOf(120)],
+      });
+
+      expect(await finishAbandonedChatDeletes({chat: undefined, force: true})).toBe(20);
+
+      expect((await stateOf(oldest)).deleted).toBe(true);
+      const left = await Promise.all(fresher.map(async (id) => (await stateOf(id)).deleted));
+      expect(left.filter((deleted) => !deleted)).toHaveLength(1);
+    });
+
+    it("reaches an abandoned delete behind more than a scan's worth of deletes still in flight (R24 codex R5)", async () => {
+      // Seven minutes old: in flight by the database's clock, so none of them is a candidate.
+      for (let i = 0; i < 110; i++) {
+        await closedConversation({historyId: await historyWith(true), tokens: [tokenOf(7)]});
+      }
+      const abandoned = await closedConversation({
+        historyId: await historyWith(true),
+        tokens: [tokenOf(30)],
+      });
+
+      expect(await finishAbandonedChatDeletes({chat: undefined, force: true})).toBe(1);
+
+      expect((await stateOf(abandoned)).deleted).toBe(true);
+    });
+  });
+});
+
+describe("finishChatDeletesWithoutHarness (an operator's run after a full rollback)", () => {
+  beforeEach(async () => {
+    await registerHarnessConversation().collection.deleteMany({});
+    await registerHarnessAttachmentPiece().deleteMany({});
+    await registerHarnessTask().collection.deleteMany({});
+    await GptHistory.collection.deleteMany({});
+  });
+
+  const historyWith = async (deleted: boolean): Promise<mongoose.Types.ObjectId> => {
+    const _id = new mongoose.Types.ObjectId();
+    await GptHistory.collection.insertOne({_id, deleted, prompts: []});
+    return _id;
+  };
+
+  const taskOf = async ({
+    ownerId,
+    leaseMinutes,
+    ownerKind = "conversation",
+    status,
+  }: {
+    leaseMinutes?: number;
+    ownerId: mongoose.Types.ObjectId;
+    ownerKind?: "conversation" | "task";
+    status: string;
+  }): Promise<mongoose.Types.ObjectId> => {
+    const _id = new mongoose.Types.ObjectId();
+    await registerHarnessTask().collection.insertOne({
+      _id,
+      ownership: {id: ownerId, kind: ownerKind},
+      status,
+      ...(leaseMinutes === undefined
+        ? {}
+        : {lease: {expiresAt: DateTime.now().plus({minutes: leaseMinutes}).toJSDate()}}),
+    });
+    return _id;
+  };
+
+  const abortRequestedOf = async (taskId: mongoose.Types.ObjectId): Promise<unknown> =>
+    (await registerHarnessTask().collection.findOne({_id: taskId}))?.abortRequested?.at;
+
+  it("fences every unfinished task of a deleted chat's tree and finishes its delete", async () => {
+    const historyId = await historyWith(true);
+    // Fresh: the legacy delete finished its own part a moment ago.
+    const conversationId = await closedConversation({historyId, tokens: [tokenOf(1)]});
+    await keepAttachmentInPieces({bytes: new Uint8Array([1, 2, 3]), conversationId});
+    const parent = await taskOf({ownerId: conversationId, status: "waiting"});
+    const child = await taskOf({ownerId: parent, ownerKind: "task", status: "pending"});
+    const grandchild = await taskOf({ownerId: child, ownerKind: "task", status: "pending"});
+    const lapsed = await taskOf({leaseMinutes: -5, ownerId: conversationId, status: "running"});
+
+    expect(await finishChatDeletesWithoutHarness()).toBe(1);
+
+    expect((await stateOf(conversationId)).deleted).toBe(true);
+    expect(await registerHarnessAttachmentPiece().countDocuments({conversationId})).toBe(0);
+    for (const taskId of [parent, child, grandchild, lapsed]) {
+      expect(await abortRequestedOf(taskId)).toBeInstanceOf(Date);
+    }
+  });
+
+  it("leaves a chat a runner still runs under a live lease, and a history not deleted", async () => {
+    const leased = await closedConversation({
+      historyId: await historyWith(true),
+      tokens: [tokenOf(30)],
+    });
+    const taskId = await taskOf({leaseMinutes: 5, ownerId: leased, status: "running"});
+    const live = await closedConversation({
+      historyId: await historyWith(false),
+      tokens: [tokenOf(30)],
+    });
+
+    expect(await finishChatDeletesWithoutHarness()).toBe(0);
+
+    expect((await stateOf(leased)).deleted).toBe(false);
+    expect(await abortRequestedOf(taskId)).toBeUndefined();
+    expect((await stateOf(live)).deleted).toBe(false);
+  });
+});
+
+describe("releasing an abandoned delete's token", () => {
+  beforeEach(async () => {
+    await registerHarnessConversation().collection.deleteMany({});
+    await GptHistory.collection.deleteMany({});
+  });
+
+  it("keeps a chat closed when its delete renews the token between the reopen's read and its write (R24 codex R2)", async () => {
+    const historyId = new mongoose.Types.ObjectId();
+    await GptHistory.collection.insertOne({_id: historyId, deleted: false, prompts: []});
+    const token = tokenOf(30);
+    const conversationId = await closedConversation({historyId, tokens: [token]});
+    const conversations = registerHarnessConversation();
+    const read = conversations.aggregate.bind(conversations);
+    // The stalled delete passes its soft-delete fence just after the reopen read its token.
+    const spy = spyOn(conversations, "aggregate").mockImplementationOnce(((
+      ...args: Parameters<typeof conversations.aggregate>
+    ) =>
+      read(...args).then(async (result: unknown) => {
+        expect(await renewDeleteToken({conversationId, deleteToken: token.id})).toBe(true);
+        return result;
+      })) as never);
+    try {
+      await reopenAfterAbandonedDeletes({conversationId, historyId});
+    } finally {
+      spy.mockRestore();
+    }
+
+    const state = await stateOf(conversationId);
+    expect(state.closed).toBe(true);
+    expect(state.deletesInFlight?.map((kept) => kept.id)).toEqual([token.id]);
+  });
+
+  it("still takes back a failed soft delete's own fresh token", async () => {
+    const historyId = new mongoose.Types.ObjectId();
+    await GptHistory.collection.insertOne({_id: historyId, deleted: false, prompts: []});
+    const token = tokenOf(0);
+    const conversationId = await closedConversation({historyId, tokens: [token]});
+
+    await releaseDeleteTokens({conversationId, deleteTokens: [token.id], historyId});
+
+    expect(await stateOf(conversationId)).toMatchObject({closed: false, deletesInFlight: []});
+  });
+});
+
+describe("the chat routes' recovery sweep on a harness", () => {
+  beforeEach(async () => {
+    await registerHarnessConversation().collection.deleteMany({});
+    await registerHarnessTask().collection.deleteMany({});
+    await GptHistory.collection.deleteMany({});
+  });
+
+  it("finishes a delete an instance without a harness left, with no delete traffic on this instance (R24 codex R4)", async () => {
+    const sweeps: HarnessRecoverySweep[] = [];
+    const noop = (): void => {};
+    const interrupted: unknown[] = [];
+    const harness = {
+      abort: async (...args: unknown[]): Promise<void> => {
+        interrupted.push(args);
+      },
+      addAnswerRestoreWriter: noop,
+      addApiKeySource: noop,
+      addModelInputLoader: noop,
+      addRecoverySweep: (sweep: HarnessRecoverySweep): void => {
+        sweeps.push(sweep);
+      },
+      addTurnAbortHandler: noop,
+      addTurnFinalizer: noop,
+    } as unknown as Harness;
+    registerChatTurnFinalizer({
+      credentials: createConversationCredentials(),
+      harness,
+      options: {harness, interruptWaitMs: 0} as GptRouteOptions,
+    });
+    expect(sweeps).toHaveLength(1);
+
+    // The legacy instance soft deleted the history and left the chat, which owned a waiting turn.
+    const historyId = new mongoose.Types.ObjectId();
+    await GptHistory.collection.insertOne({_id: historyId, deleted: true, prompts: []});
+    const conversationId = await closedConversation({historyId, tokens: [tokenOf(30)]});
+    await registerHarnessTask().collection.insertOne({
+      ownership: {id: conversationId, kind: "conversation"},
+      status: "waiting",
+    });
+
+    await sweeps[0]?.();
+
+    expect((await stateOf(conversationId)).deleted).toBe(true);
   });
 });

@@ -651,16 +651,21 @@ With `harness` set, the same `interrupt: true` contract runs on the harness conv
   nothing and answers a retryable `409` `delete-superseded`. A conversation a delete closes after
   its soft delete (a first send linked it meanwhile) is closed under the delete's token too, so a
   process lost before the cleanup ends leaves a record the sweep finishes from. An instance
-  without a harness (a rollback or mixed deployment) cannot stop a turn or background task
-  another instance runs. While a harness runner is in the fleet (its owner lease held now or in
-  the last 10 minutes), any unfinished task of the chat holds the delete: the delete leaves the
-  conversation closed with its kept files and its token, and the harness instance's sweep stops
-  the chat's tasks and finishes it. With no runner anywhere (a full rollback), only a task running
-  under a live lease holds it; every other unfinished task of the chat, and every task under it,
-  gets an abort request, which stops a runner that comes back from claiming it and takes its
-  approvals out of the inbox, and the delete finishes. The sweep takes the oldest abandoned
-  deletes first and renews the token of one it cannot finish yet, so held deletes never take
-  every slot (D85).
+  without a harness (a rollback or mixed deployment) cannot stop a turn or background task,
+  and never guesses which runners the fleet has: it finishes a delete only when the chat owns no
+  unfinished task, and otherwise leaves the conversation closed with its kept files and its
+  token for a harness instance. Every instance with a harness sweeps abandoned deletes from its
+  runner's heartbeat (and each delete starts a sweep too), stopping the chat's tasks and
+  finishing them. No sweep renews a token, sweeps age tokens by the database's clock, and they
+  take the oldest delete first; a sweep on an instance without a harness reads only the deletes it
+  can finish. A prompt or sweep that reopens a chat releases a token only while it is still
+  older than 10 minutes in that same write, so a delete that just passed its fence keeps the
+  chat closed. After a full rollback (no harness runner of any kind left), a held delete keeps
+  its chat closed and its kept file bytes until an operator runs
+  `finishChatDeletesWithoutHarness()` (exported from `@terreno/ai`), which fences every
+  unfinished task of each such chat (a runner that comes back never claims one, and its
+  approvals leave the inbox) and finishes the delete, skipping a chat whose task still runs
+  under a live lease (D85).
 
 ### addGptHistoryRoutes(router, options?)
 

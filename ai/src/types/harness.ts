@@ -1370,6 +1370,9 @@ export interface HarnessModelInputLoader {
   }) => ToolResultPart["output"] | undefined;
 }
 
+/** Durable work a harness instance retries from its runner's heartbeat (`addRecoverySweep`). */
+export type HarnessRecoverySweep = () => Promise<unknown>;
+
 export type HarnessTurnFinalizer = (
   context: HarnessTurnFinalizeContext
 ) => Promise<Record<string, unknown> | undefined>;

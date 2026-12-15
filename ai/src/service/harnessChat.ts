@@ -100,7 +100,7 @@ import {
   type TurnFrameState,
   turnTaskIdOfEvent,
 } from "./harnessTurnFrames";
-import {reopenAfterAbandonedDeletes} from "./historyDeletes";
+import {finishAbandonedChatDeletes, reopenAfterAbandonedDeletes} from "./historyDeletes";
 import {createKeyedModel, redactCredential} from "./keyedModel";
 import {
   chatError,
@@ -2117,6 +2117,15 @@ export const registerChatTurnFinalizer = ({
   harness.addTurnFinalizer(createChatTurnFinalizer({options}));
   harness.addTurnAbortHandler(finalizeAbortedChatTurn);
   harness.addAnswerRestoreWriter(createAnswerRestoreWriter({options}));
+  // Abandoned chat deletes, those an instance without a harness left for one included, are
+  // finished from the runner's heartbeat, whatever traffic this instance takes (D85). Its own
+  // options object is its own once-a-minute throttle, apart from the one deletes start.
+  const heartbeatChat = {
+    conversationCredentials: credentials,
+    harness,
+    interruptWaitMs: options.interruptWaitMs,
+  };
+  harness.addRecoverySweep(() => finishAbandonedChatDeletes({chat: heartbeatChat}));
 };
 
 /**

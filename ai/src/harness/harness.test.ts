@@ -92,6 +92,39 @@ describe("Harness", () => {
     await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
   });
 
+  describe("recovery sweeps", () => {
+    it("runs a registered recovery sweep from the runner's heartbeat, not only on demand (R24 codex R4)", async () => {
+      const harness = await openHarness();
+      const ran = deferred();
+      let runs = 0;
+      const sweep = async (): Promise<void> => {
+        runs += 1;
+        ran.resolve();
+      };
+      harness.addRecoverySweep(sweep);
+      // Adding the same sweep twice is a no-op.
+      harness.addRecoverySweep(sweep);
+      await harness.start();
+
+      await ran.promise;
+      expect(runs).toBeGreaterThanOrEqual(1);
+    });
+
+    it("keeps recovering tasks when a sweep fails", async () => {
+      const harness = await openHarness();
+      const ran = deferred();
+      harness.addRecoverySweep(async () => {
+        ran.resolve();
+        throw new Error("sweep failed");
+      });
+      await harness.start();
+      await ran.promise;
+
+      const created = await harness.createTask(intakeTask, {patientId: "p1"});
+      expect((await harness.waitForTask(created._id)).status).toBe("completed");
+    });
+  });
+
   describe("two-phase task", () => {
     it("runs every phase to completed and stores the outcome", async () => {
       const harness = await openHarness();

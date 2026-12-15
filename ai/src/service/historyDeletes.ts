@@ -5,7 +5,6 @@ import mongoose from "mongoose";
 import {dropConversationAttachmentPieces} from "../harness/attachmentPieces";
 import type {Harness} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
-import {registerHarnessOwner} from "../harness/models/harnessOwner";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {GptHistory} from "../models/gptHistory";
 import {HARNESS_TASK_STATUSES, HARNESS_TERMINAL_STATUSES} from "../types/harness";
@@ -26,12 +25,6 @@ const ABANDONED_DELETE_SWEEP_INTERVAL = Duration.fromObject({minutes: 1});
 
 /** How many abandoned deletes one sweep finishes (or reopens). */
 const ABANDONED_DELETE_SWEEP_LIMIT = 20;
-
-/**
- * How many candidates one sweep looks at, counting the ones it cannot finish yet, so a run of
- * deletes held by a live run elsewhere bounds the sweep's work without starving the rest.
- */
-const ABANDONED_DELETE_SCAN_LIMIT = ABANDONED_DELETE_SWEEP_LIMIT * 5;
 
 /** A delete's own id. Its time is the database's, stamped when the delete closes the chat. */
 export const newDeleteToken = (): string => randomUUID();
@@ -134,46 +127,40 @@ export const renewDeleteToken = async ({
   return renewed.matchedCount > 0;
 };
 
-/** A running task whose lease has not lapsed: a runner on some instance executes it now. */
-const liveLeaseFilter = (now: DateTime): Record<string, unknown> => ({
-  "lease.expiresAt": {$gt: now.toJSDate()},
-  status: HARNESS_TASK_STATUSES.running,
+/** The filter of the tasks a conversation owns directly that have not ended. */
+const unfinishedOwnedFilter = (
+  conversationId: mongoose.Types.ObjectId
+): Record<string, unknown> => ({
+  "ownership.id": conversationId,
+  "ownership.kind": "conversation",
+  status: {$nin: [...HARNESS_TERMINAL_STATUSES]},
 });
+
+/**
+ * Whether the conversation still owns a task that has not ended. An instance without a harness
+ * cannot stop one, wherever it runs (an in-process runner, a JobsRunner job, or none yet), and
+ * never guesses which: such a task holds the delete for a harness instance (D85).
+ */
+const hasUnfinishedTask = async (conversationId: mongoose.Types.ObjectId): Promise<boolean> =>
+  (await registerHarnessTask().collection.countDocuments(unfinishedOwnedFilter(conversationId), {
+    limit: 1,
+  })) > 0;
 
 /** The deepest task tree a fence walks; a harness nests subagents far less deep. */
 const MAX_FENCE_DEPTH = 32;
 
 /**
- * For an instance without a harness, which cannot stop a run: whether the conversation's tasks
- * hold its delete. While a harness runner is in the fleet (an owner lease held now, or within
- * `ABANDONED_DELETE_AGE`, which covers a restart), any unfinished task the conversation owns
- * holds it: a `waiting` or `pending` turn is a live state there, and the harness instance's own
- * sweep stops the whole tree (abort handlers, child tasks) before it finishes the delete (R23
- * codex R3). With no runner anywhere (a full rollback), no task advances, so only one `running`
- * under a lease that has not lapsed holds it; every other unfinished task of the conversation and
- * every task under them is fenced first, as `fenceForAbort` records it, so a runner that comes
- * back never claims one into a deleted chat (R23 pregate B1).
+ * Fences every unfinished task of the conversation and every task under them, as `fenceForAbort`
+ * records it, so a runner that comes back never claims one into a deleted chat. Only the
+ * operator's run after a full rollback does this (`finishChatDeletesWithoutHarness`).
  */
-const tasksHoldDelete = async (conversationId: mongoose.Types.ObjectId): Promise<boolean> => {
-  const now = DateTime.now();
+const fenceConversationTasks = async (conversationId: mongoose.Types.ObjectId): Promise<void> => {
   const tasks = registerHarnessTask().collection;
-  const owned = {"ownership.id": conversationId, "ownership.kind": "conversation"} as const;
   const unfinished = {status: {$nin: [...HARNESS_TERMINAL_STATUSES]}};
-  const hasRunnerFleet =
-    (await registerHarnessOwner().collection.countDocuments(
-      {expiresAt: {$gt: now.minus(ABANDONED_DELETE_AGE).toJSDate()}},
-      {limit: 1}
-    )) > 0;
-  if (hasRunnerFleet) {
-    return (await tasks.countDocuments({...owned, ...unfinished}, {limit: 1})) > 0;
-  }
-  if ((await tasks.countDocuments({...owned, ...liveLeaseFilter(now)}, {limit: 1})) > 0) {
-    return true;
-  }
-  const fence = {$set: {abortRequested: {at: now.toJSDate(), reason: "chat deleted"}}};
-  let level = (await tasks.find({...owned, ...unfinished}, {projection: {_id: 1}}).toArray()).map(
-    (task) => task._id
-  );
+  const fence = {$set: {abortRequested: {at: new Date(), reason: "chat deleted"}}};
+  let level = (
+    await tasks.find(unfinishedOwnedFilter(conversationId), {projection: {_id: 1}}).toArray()
+  ).map((task) => task._id);
   for (let depth = 0; level.length > 0 && depth < MAX_FENCE_DEPTH; depth++) {
     await tasks.updateMany(
       {_id: {$in: level}, "abortRequested.at": {$exists: false}, ...unfinished},
@@ -188,7 +175,6 @@ const tasksHoldDelete = async (conversationId: mongoose.Types.ObjectId): Promise
         .toArray()
     ).map((task) => task._id);
   }
-  return false;
 };
 
 /**
@@ -204,12 +190,20 @@ export const releaseDeleteTokens = async ({
   deleteTokens,
   dropMalformed = false,
   historyId,
+  onlyAbandoned = false,
 }: {
   conversationId: mongoose.Types.ObjectId;
   deleteTokens: string[];
   /** Also take off tokens without an `{at, id}` shape, which are always abandoned. */
   dropMalformed?: boolean;
   historyId: mongoose.Types.ObjectId;
+  /**
+   * Take a token off only while, by the database's clock in this same write, it is still older
+   * than any delete takes: a delete that renewed it at its soft-delete fence after the caller
+   * read it keeps it, and its chat stays closed (R24 codex R2). Every caller releasing someone
+   * else's token passes it; a failed soft delete taking back its own does not.
+   */
+  onlyAbandoned?: boolean;
 }): Promise<void> => {
   if (deleteTokens.length === 0 && !dropMalformed) {
     return;
@@ -228,7 +222,25 @@ export const releaseDeleteTokens = async ({
             ...(dropMalformed
               ? [{$eq: [{$type: "$$token"}, "object"]}, {$eq: [{$type: "$$token.id"}, "string"]}]
               : []),
-            {$not: [{$in: ["$$token.id", {$literal: deleteTokens}]}]},
+            {
+              $not: [
+                {
+                  $and: [
+                    {$in: ["$$token.id", {$literal: deleteTokens}]},
+                    ...(onlyAbandoned
+                      ? [
+                          {
+                            $lt: [
+                              {$ifNull: ["$$token.at", new Date(0)]},
+                              {$subtract: ["$$NOW", ABANDONED_DELETE_AGE.toMillis()]},
+                            ],
+                          },
+                        ]
+                      : []),
+                  ],
+                },
+              ],
+            },
           ],
         },
         input: {$ifNull: ["$deletesInFlight", []]},
@@ -343,6 +355,7 @@ export const reopenAfterAbandonedDeletes = async ({
     deleteTokens: abandoned.ids,
     dropMalformed: abandoned.hasMalformed,
     historyId,
+    onlyAbandoned: true,
   });
 };
 
@@ -354,15 +367,38 @@ export interface ChatDeleteOptions {
 }
 
 /**
- * Everything a history delete does after its soft delete: stops what the chat still runs (on any
- * instance), drops its queue, forgets the keys its requests
- * brought to this process, and deletes the file bytes kept for it, then marks the conversation
- * deleted. Each step is idempotent, and the mark comes last, so a sweep runs it again for a delete
- * whose process exited or failed part way. An instance without a harness cannot stop a task
- * another instance runs: while one holds the delete (`tasksHoldDelete`), it leaves the
- * conversation closed, its files and its delete token in place, so a later sweep finishes it
- * (R23 codex R3). In a full rollback, where no runner advances any task, only a live lease holds
- * it, so the deleted chat's files never stay behind (R23 pregate B1). Returns whether it finished.
+ * Everything a history delete does after its soft delete once nothing can still run in its chat:
+ * drops its queue, forgets the keys its requests brought to this process, deletes the file bytes
+ * kept for it, then marks the conversation deleted. Each step is idempotent, and the mark comes
+ * last, so a sweep runs it again for a delete whose process exited or failed part way.
+ */
+const completeChatDelete = async ({
+  chat,
+  conversationId,
+}: {
+  chat: ChatDeleteOptions | undefined;
+  conversationId: mongoose.Types.ObjectId;
+}): Promise<void> => {
+  // A prompt that queued while a stop ran is dropped with the chat.
+  await registerHarnessConversation().updateOne({_id: conversationId}, {$set: {queued: []}});
+  // A deleted chat's per-request key (and every key a request of it brought) goes with it.
+  if (chat) {
+    chatCredentialsOf(chat).remove(String(conversationId));
+  }
+  // So do the file bytes kept for it (a tool's file kept in pieces without file storage).
+  await dropConversationAttachmentPieces(conversationId);
+  // The tombstone is the delete's last write: until it lands the abandoned-delete sweep still
+  // finds the chat, so a process that exits or a step that fails before it leaves nothing behind.
+  await registerHarnessConversation().updateOne({_id: conversationId}, {$set: {deleted: true}});
+};
+
+/**
+ * Everything a history delete does after its soft delete. An instance with a harness stops what
+ * the chat still runs (on any instance, the whole task tree with its abort handlers) and finishes.
+ * An instance without one never reads the fleet's state and never fences a task (D85): it
+ * finishes only when the chat owns no unfinished task, and otherwise leaves the conversation
+ * closed with its files and its delete token, for a harness instance's sweep (or, after a full
+ * rollback, an operator's `finishChatDeletesWithoutHarness`). Returns whether it finished.
  */
 export const finishChatDelete = async ({
   chat,
@@ -375,33 +411,25 @@ export const finishChatDelete = async ({
   historyId: mongoose.Types.ObjectId;
   userId: mongoose.Types.ObjectId | undefined;
 }): Promise<boolean> => {
-  if (!chat?.harness && (await tasksHoldDelete(conversationId))) {
-    return false;
+  if (!chat?.harness) {
+    if (await hasUnfinishedTask(conversationId)) {
+      return false;
+    }
+    await completeChatDelete({chat, conversationId});
+    return true;
   }
   // A turn still running stops before its chat is deleted, so it writes nothing more for a chat
   // the user removed; nothing running is not an error here.
-  if (chat?.harness) {
-    await interruptConversation({
-      conversationId,
-      harness: chat.harness,
-      historyId,
-      reason: "chat deleted",
-      scope: "all",
-      userId,
-      waitMs: chat.interruptWaitMs,
-    });
-  }
-  // A prompt that queued while the stop ran is dropped with the chat.
-  await registerHarnessConversation().updateOne({_id: conversationId}, {$set: {queued: []}});
-  // A deleted chat's per-request key (and every key a request of it brought) goes with it.
-  if (chat) {
-    chatCredentialsOf(chat).remove(String(conversationId));
-  }
-  // So do the file bytes kept for it (a tool's file kept in pieces without file storage).
-  await dropConversationAttachmentPieces(conversationId);
-  // The tombstone is the delete's last write: until it lands the abandoned-delete sweep still
-  // finds the chat, so a process that exits or a step that fails before it leaves nothing behind.
-  await registerHarnessConversation().updateOne({_id: conversationId}, {$set: {deleted: true}});
+  await interruptConversation({
+    conversationId,
+    harness: chat.harness,
+    historyId,
+    reason: "chat deleted",
+    scope: "all",
+    userId,
+    waitMs: chat.interruptWaitMs,
+  });
+  await completeChatDelete({chat, conversationId});
   return true;
 };
 
@@ -411,12 +439,82 @@ const nextAbandonedDeleteSweepAt = new WeakMap<object, DateTime>();
 /** The throttle key of routes registered with no chat options. */
 const NO_CHAT_OPTIONS = {};
 
+/** An abandoned-delete candidate: the conversation, its history and its owner. */
+interface DeleteCandidate {
+  _id: mongoose.Types.ObjectId;
+  historyId?: mongoose.Types.ObjectId;
+  userId?: mongoose.Types.ObjectId;
+}
+
+/**
+ * The conversations holding an abandoned delete, oldest delete first (an array sorts by its least
+ * element, so by the oldest token), at most `limit`. A token is abandoned by the database's clock
+ * (`$$NOW`), in the query, so no delete still in flight takes a slot (R24 codex R5); the index
+ * narrows first by this instance's clock with a margin. Without a harness, chats that still own an
+ * unfinished task are left out, so deletes only a harness can finish never take every slot.
+ */
+const abandonedDeleteCandidates = async ({
+  hasHarness,
+  limit,
+}: {
+  hasHarness: boolean;
+  limit: number;
+}): Promise<DeleteCandidate[]> => {
+  const tasks = registerHarnessTask();
+  return registerHarnessConversation().aggregate<DeleteCandidate>([
+    {
+      $match: {
+        $expr: {
+          $lte: [
+            {$min: "$deletesInFlight.at"},
+            {$subtract: ["$$NOW", ABANDONED_DELETE_AGE.toMillis()]},
+          ],
+        },
+        deleted: {$ne: true},
+        "deletesInFlight.at": {
+          $lte: DateTime.now().minus(ABANDONED_DELETE_AGE).plus({minutes: 5}).toJSDate(),
+        },
+      },
+    },
+    // biome-ignore assist/source/useSortedKeys: token age leads; _id only breaks ties
+    {$sort: {"deletesInFlight.at": 1, _id: 1}},
+    ...(hasHarness
+      ? []
+      : [
+          {
+            $lookup: {
+              as: "unfinishedTasks",
+              foreignField: "ownership.id",
+              from: tasks.collection.collectionName,
+              localField: "_id",
+              pipeline: [
+                {
+                  $match: {
+                    "ownership.kind": "conversation",
+                    status: {$nin: [...HARNESS_TERMINAL_STATUSES]},
+                  },
+                },
+                {$limit: 1},
+                {$project: {_id: 1}},
+              ],
+            },
+          },
+          {$match: {unfinishedTasks: {$size: 0}}},
+        ]),
+    {$limit: limit},
+    {$project: {historyId: 1, userId: 1}},
+  ]);
+};
+
 /**
  * Finishes the deletes another process abandoned: a conversation a delete closed whose token has
  * outlived any delete is finished (`finishChatDelete`) when its history was soft deleted, and
  * reopened when it was not. The token is the delete's durable record, so a delete whose process
- * exited between its soft delete and its cleanup leaves no running chat, queue or kept file once
- * any later delete runs this. At most once per `ABANDONED_DELETE_SWEEP_INTERVAL` per process
+ * exited between its soft delete and its cleanup leaves no running chat, queue or kept file once a
+ * sweep runs this. It never renews a token: a token's time changes only when its own delete
+ * closes the chat or passes its soft-delete fence, so no sweep postpones another (R24 codex R4).
+ * A harness instance runs it from its runner's heartbeat (`registerChatTurnFinalizer`), and any
+ * history delete runs it too. At most once per `ABANDONED_DELETE_SWEEP_INTERVAL` per process
  * unless `force`. Never throws; returns how many deletes it finished.
  */
 export const finishAbandonedChatDeletes = async ({
@@ -434,26 +532,12 @@ export const finishAbandonedChatDeletes = async ({
   nextAbandonedDeleteSweepAt.set(throttleKey, DateTime.now().plus(ABANDONED_DELETE_SWEEP_INTERVAL));
   let finished = 0;
   try {
-    // The index narrows by this instance's clock with a margin; each candidate is then aged by
-    // the database's clock, as `reopenAfterAbandonedDeletes` ages it.
-    const candidates = await registerHarnessConversation()
-      .find({
-        deleted: {$ne: true},
-        "deletesInFlight.at": {
-          $lte: DateTime.now().minus(ABANDONED_DELETE_AGE).plus({minutes: 5}).toJSDate(),
-        },
-      })
-      .select({historyId: 1, userId: 1})
-      // Oldest first; a delete held up is renewed below, which moves it behind the others.
-      .sort({_id: 1, "deletesInFlight.at": 1})
-      .limit(ABANDONED_DELETE_SCAN_LIMIT)
-      .lean();
-    let handled = 0;
+    const candidates = await abandonedDeleteCandidates({
+      hasHarness: Boolean(chat?.harness),
+      limit: ABANDONED_DELETE_SWEEP_LIMIT,
+    });
     for (const candidate of candidates) {
-      if (handled >= ABANDONED_DELETE_SWEEP_LIMIT) {
-        break;
-      }
-      const conversationId = candidate._id as mongoose.Types.ObjectId;
+      const conversationId = candidate._id;
       try {
         const conversation = await readDeletesInFlight(conversationId);
         const abandoned = conversation
@@ -470,25 +554,20 @@ export const finishAbandonedChatDeletes = async ({
             {limit: 1}
           )) > 0;
         if (isHistoryDeleted) {
-          // A delete this instance cannot finish yet keeps its tokens, for a later sweep,
-          // renewed: it leaves the candidates until it is old again, so deletes held up by a live
-          // run elsewhere never take every slot of the sweeps after this one.
+          // Without a harness, a task that started since the candidates were read holds it.
           if (
             !(await finishChatDelete({chat, conversationId, historyId, userId: candidate.userId}))
           ) {
-            for (const deleteToken of abandoned.ids) {
-              await renewDeleteToken({conversationId, deleteToken});
-            }
             continue;
           }
           finished += 1;
         }
-        handled += 1;
         await releaseDeleteTokens({
           conversationId,
           deleteTokens: abandoned.ids,
           dropMalformed: abandoned.hasMalformed,
           historyId,
+          onlyAbandoned: true,
         });
       } catch (error: unknown) {
         logFailureRef({
@@ -500,6 +579,66 @@ export const finishAbandonedChatDeletes = async ({
     }
   } catch (error: unknown) {
     logFailureRef({error, message: "Could not look for abandoned chat deletes"});
+  }
+  return finished;
+};
+
+/**
+ * For an operator, after a full rollback to instances without a harness: finishes every chat
+ * delete that unfinished tasks hold, which no instance without a harness finishes by itself (D85).
+ * For each chat a delete closed whose history is soft deleted, it skips one with a task running
+ * under a lease that has not lapsed (a runner still executes it) and otherwise fences every
+ * unfinished task of the chat's tree, as `fenceForAbort` records it (no runner that comes back
+ * claims one, and its approvals leave the inbox), then drops the chat's queue and kept files and
+ * marks it deleted. Run it only once no harness runner of any kind (in-process or JobsRunner)
+ * is left: a live runner would see its waiting turn fenced without its abort handlers. Returns
+ * how many deletes it finished; never throws for one chat, logging it by ref instead.
+ */
+export const finishChatDeletesWithoutHarness = async (): Promise<number> => {
+  const tasks = registerHarnessTask().collection;
+  const conversations = registerHarnessConversation()
+    .collection.find(
+      {deleted: {$ne: true}, "deletesInFlight.0": {$exists: true}},
+      {projection: {_id: 1, historyId: 1}}
+    )
+    .sort({_id: 1});
+  let finished = 0;
+  for await (const conversation of conversations) {
+    const conversationId = conversation._id as mongoose.Types.ObjectId;
+    try {
+      // A raw read: isDeletedPlugin hides a soft-deleted history from every model query.
+      const isHistoryDeleted =
+        conversation.historyId !== undefined &&
+        (await GptHistory.collection.countDocuments(
+          {_id: conversation.historyId, deleted: true},
+          {limit: 1}
+        )) > 0;
+      if (!isHistoryDeleted) {
+        continue;
+      }
+      const isRunning =
+        (await tasks.countDocuments(
+          {
+            "lease.expiresAt": {$gt: new Date()},
+            "ownership.id": conversationId,
+            "ownership.kind": "conversation",
+            status: HARNESS_TASK_STATUSES.running,
+          },
+          {limit: 1}
+        )) > 0;
+      if (isRunning) {
+        continue;
+      }
+      await fenceConversationTasks(conversationId);
+      await completeChatDelete({chat: undefined, conversationId});
+      finished += 1;
+    } catch (error: unknown) {
+      logFailureRef({
+        context: {conversationId: logToken(String(conversationId))},
+        error,
+        message: "Could not finish a held chat delete after a rollback",
+      });
+    }
   }
   return finished;
 };

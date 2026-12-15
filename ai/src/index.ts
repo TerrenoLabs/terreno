@@ -136,6 +136,7 @@ export {createGptChatView, reduceGptChatView, viewEventOfFrame} from "./service/
 export {GPT_CHAT_AGENT_NAME} from "./service/harnessChat";
 export {finalizeInterruptedTurn} from "./service/harnessChatControl";
 export {toHarnessTools} from "./service/harnessChatTools";
+export {finishChatDeletesWithoutHarness} from "./service/historyDeletes";
 export {MCPService} from "./service/mcpService";
 export type {ParseFailure, ParseResult, ParseSuccess} from "./service/parseAiJson";
 export {

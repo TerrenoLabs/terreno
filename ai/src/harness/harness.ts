@@ -4,7 +4,7 @@ import {DateTime, Duration, type DurationLike} from "luxon";
 import mongoose from "mongoose";
 import {getObservabilityApp} from "../observability/observabilityAppRegistry";
 import type {ModelPrice} from "../observability/types";
-import {publicDetail, trustModelIdsForLogs} from "../service/safeLog";
+import {logFailureRef, publicDetail, trustModelIdsForLogs} from "../service/safeLog";
 import type {
   HarnessAbortOptions,
   HarnessAgentDefinition,
@@ -23,6 +23,7 @@ import type {
   HarnessModelRef,
   HarnessModelResolver,
   HarnessModelResolverContext,
+  HarnessRecoverySweep,
   HarnessResolveInterruptedOptions,
   HarnessRunner,
   HarnessSendEventOptions,
@@ -151,6 +152,7 @@ export type {
   HarnessOutcome,
   HarnessPhaseCommit,
   HarnessPhaseDefinition,
+  HarnessRecoverySweep,
   HarnessReplayPolicy,
   HarnessResolveAction,
   HarnessResolveInterruptedOptions,
@@ -380,6 +382,10 @@ export class Harness {
   private readonly turnAbortHandlers: HarnessTurnAbortHandler[];
   private readonly answerRestoreWriters: HarnessAnswerRestoreWriter[];
   private readonly turnFinalizers: HarnessTurnFinalizer[];
+  /** Sweeps run detached after each recovery of expired leases (`addRecoverySweep`). */
+  private readonly recoverySweeps: HarnessRecoverySweep[] = [];
+  /** Recovery sweeps still running, so `stop` waits for them. */
+  private readonly sweepsInFlight = new Set<Promise<void>>();
 
   private constructor({
     agents,
@@ -573,7 +579,11 @@ export class Harness {
       claimNext: (lease) => this.claimNextOrSweep(lease),
       claimTask: (taskId, lease) => claimTaskById({definitions, lease, models, taskId}),
       listRunnable: (limit) => listRunnableTasks({definitions, limit, models}),
-      recoverExpired: () => recoverExpiredTasks(engine),
+      recoverExpired: async () => {
+        const recovered = await recoverExpiredTasks(engine);
+        this.runRecoverySweeps();
+        return recovered;
+      },
       releaseOwnerLease: (lease) => releaseOwnerLease({lease, models}),
       runTask: (task, lease, options) =>
         runClaimedTask({engine, lease, maxPhases: options?.maxPhases, task}),
@@ -598,12 +608,37 @@ export class Harness {
     return claimNextTask({definitions, lease, models});
   }
 
-  /** Stop claiming work and wait for every phase in flight to settle. */
+  /**
+   * Start every recovery sweep that is not still running from an earlier heartbeat, detached: a
+   * slow sweep never delays the runner, and a failing one is logged by ref.
+   */
+  private runRecoverySweeps(): void {
+    if (this.sweepsInFlight.size > 0) {
+      return;
+    }
+    for (const sweep of this.recoverySweeps) {
+      const run: Promise<void> = Promise.resolve()
+        .then(sweep)
+        .then(
+          () => undefined,
+          (error: unknown) => {
+            logFailureRef({error, level: "warn", message: "A harness recovery sweep failed"});
+          }
+        )
+        .finally(() => {
+          this.sweepsInFlight.delete(run);
+        });
+      this.sweepsInFlight.add(run);
+    }
+  }
+
+  /** Stop claiming work and wait for every phase and recovery sweep in flight to settle. */
   async stop(): Promise<void> {
     if (!this.isStarted) {
       return;
     }
     await this.runner.stop();
+    await Promise.allSettled([...this.sweepsInFlight]);
     this.isStarted = false;
   }
 
@@ -932,6 +967,18 @@ export class Harness {
    */
   addConversationTools(source: HarnessConversationToolSource): void {
     this.conversationTools.push(source);
+  }
+
+  /**
+   * Run `sweep` after each recovery of expired task leases, from the runner's heartbeat on every
+   * instance that recovers (the in-process owner, or each JobsRunner dispatcher), detached and one
+   * run at a time. For durable work a request may have abandoned, such as a chat delete only a
+   * harness can finish (D85). Register before `start`; adding the same function twice is a no-op.
+   */
+  addRecoverySweep(sweep: HarnessRecoverySweep): void {
+    if (!this.recoverySweeps.includes(sweep)) {
+      this.recoverySweeps.push(sweep);
+    }
   }
 
   /**

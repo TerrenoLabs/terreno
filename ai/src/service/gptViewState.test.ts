@@ -438,6 +438,35 @@ describe("createViewTracker", () => {
     expect(frames.at(-1)?.view.messages.map((row) => row.text)).toEqual(["hi", "Hello world"]);
   });
 
+  it("keeps every saved row at its stored index while it follows an earlier turn, so a rating hits its own prompt (R24 codex R7)", async () => {
+    const {conversationId, historyId} = await seed();
+    // An earlier turn's text-only reply, then a later turn's prompt and reply.
+    await GptHistory.collection.updateOne({_id: historyId}, {
+      $push: {
+        prompts: {
+          $each: [
+            {...REPLY_ROW, streamId: "turn-1", text: "First reply"},
+            {...USER_ROW, text: "again"},
+            {...REPLY_ROW, streamId: "turn-2", text: "Second reply"},
+          ],
+        },
+      },
+    } as Record<string, unknown>);
+    const {frames, write} = capture();
+    const tracker = createViewTracker({conversationId, historyId, write});
+
+    // A resume follows the earlier turn, so the view is busy with it.
+    tracker.markBusy("turn-1");
+    await tracker.send();
+
+    const stored = ((await GptHistory.findById(historyId).lean())?.prompts ??
+      []) as GptHistoryPrompt[];
+    const {view} = frames.at(-1) ?? expect.unreachable("No view");
+    expect(view.messages).toHaveLength(stored.length);
+    expect(view.messages[3]?.text).toBe("Second reply");
+    expect(view.messages.map((row) => row.type)).toEqual(stored.map((row) => row.type));
+  });
+
   it("lists each call's file when two calls return the same bytes under different names (R23 codex R8)", async () => {
     const {conversationId, historyId} = await seed();
     const {frames, write} = capture();

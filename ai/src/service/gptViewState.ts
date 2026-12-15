@@ -408,8 +408,11 @@ const loadQueuedCount = async (conversationId: mongoose.Types.ObjectId): Promise
  * a complete row when the model's last step commits, before the turn ends (its finalizer may
  * still title the chat), and the stream already shows that text as streaming: the row keeps its
  * place and media but not its text until the turn ends, so the reply is shown once and not as a
- * saved row early (D84), whether or not the replay holds text yet. A row that only held the text
- * is left out; it is the transcript's last.
+ * saved row early (D84), whether or not the replay holds text yet. Only the transcript's tail is
+ * the reply in flight: the rows after the last user row or other turn's row. A tail row that only
+ * held the text is left out when nothing follows it, and every other row keeps its index, so a
+ * view that follows an earlier, finished turn (a resume by its cursor) never moves a later saved
+ * reply, whose index a client rates by (R24 codex R7).
  */
 const withoutReplyInFlight = ({
   messages,
@@ -425,12 +428,25 @@ const withoutReplyInFlight = ({
   if (!turnTaskId || view.status !== "busy") {
     return messages;
   }
-  return messages.flatMap((row): GptHistoryPrompt[] => {
-    if (row.type !== "assistant" || row.streamId !== turnTaskId || !row.text) {
-      return [row];
+  let tailStart = messages.length;
+  while (tailStart > 0) {
+    const row = messages[tailStart - 1];
+    if (!row || row.type === "user" || (row.streamId && row.streamId !== turnTaskId)) {
+      break;
     }
-    return (row.content?.length ?? 0) > 0 ? [{...row, text: ""}] : [];
-  });
+    tailStart -= 1;
+  }
+  const isReplyText = (row: GptHistoryPrompt, index: number): boolean =>
+    index >= tailStart && row.type === "assistant" && row.streamId === turnTaskId && !!row.text;
+  const isTextOnly = (row: GptHistoryPrompt, index: number): boolean =>
+    isReplyText(row, index) && (row.content?.length ?? 0) === 0;
+  let end = messages.length;
+  while (end > tailStart && isTextOnly(messages[end - 1] as GptHistoryPrompt, end - 1)) {
+    end -= 1;
+  }
+  return messages
+    .slice(0, end)
+    .map((row, index) => (isReplyText(row, index) ? {...row, text: ""} : row));
 };
 
 export interface ViewTracker {

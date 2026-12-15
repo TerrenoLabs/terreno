@@ -1906,7 +1906,8 @@ describe("useGptConversation", () => {
       expect(result.current.view?.pendingAsk?.toolCallId).toBe("call_plan");
     }, 8000);
 
-    it("neither resumes nor sends the answer again after a legacy error frame with no started frame, and shows the saved ask", async () => {
+    it("neither resumes, reloads nor sends the answer again after a legacy error frame with no started frame, and keeps the ask pending", async () => {
+      // Another turn is the chat's latest: neither its stream nor its saved rows are read.
       histories.push(savedAsk());
       responses.push(fixedStream([frame({error: "The model is unavailable"}, 8)]));
       const {result} = renderConversation();
@@ -1916,23 +1917,21 @@ describe("useGptConversation", () => {
         void result.current.answerAsk({action: "accept", toolCallId: "call_plan"} as never);
       });
 
-      await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
-      // No turn of the answer's is named, so the chat's stream could show another turn: the
-      // saved chat carries the ask the error put back.
-      expect(calls.map((call) => call.method)).toEqual(["POST", "GET"]);
-      expect(calls[1].url).toBe(`${BASE_URL}/gpt/histories/h1`);
-      await waitFor(() => expect(result.current.isStreaming).toBe(false));
+      await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      });
+      expect(calls.map((call) => call.method)).toEqual(["POST"]);
+      expect(histories).toHaveLength(1);
       expect(result.current.error?.message).toBe("The model is unavailable");
+      // The legacy engine puts back the ask of an answer whose turn failed before any output.
       expect(result.current.view?.pendingAsk?.toolCallId).toBe("call_plan");
+      const row = result.current.view?.messages.find((m) => m.toolCallId === "call_plan");
+      expect(row?.ask).toMatchObject({status: "pending"});
     }, 8000);
   });
 
-  it("settles an answer whose legacy response fails after an unnumbered error, and shows the saved ask", async () => {
-    const ASK = {
-      input: {options: [{label: "Team", value: "team"}], prompt: "Which plan?"},
-      kind: "choice",
-      toolCallId: "call_plan",
-    };
+  it("settles an answer whose legacy response fails after an unnumbered error, and keeps the ask pending", async () => {
     let failRead: ((reason: unknown) => void) | undefined;
     const body = new ReadableStream<Uint8Array>({
       start: (controller) => {
@@ -1946,24 +1945,7 @@ describe("useGptConversation", () => {
         status: 200,
       }),
     });
-    // The saved chat carries the ask the failed answer put back.
-    histories.push(
-      jsonResponse(200, {
-        data: {
-          pendingAsk: {toolCallId: "call_plan"},
-          prompts: [
-            {text: "Plan it", type: "user"},
-            {
-              args: {},
-              ask: ASK,
-              toolCallId: "call_plan",
-              toolName: "ask_choice",
-              type: "tool-call",
-            },
-          ],
-        },
-      })
-    );
+
     const {result} = renderConversation();
     await openPendingAsk(result, "call_plan");
     let outcome: unknown = "pending";
@@ -1982,10 +1964,12 @@ describe("useGptConversation", () => {
       failRead?.(new TypeError("network error"));
     });
 
-    await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
-    expect(calls.map((call) => call.method)).toEqual(["POST", "GET"]);
-    expect(calls[1].url).toBe(`${BASE_URL}/gpt/histories/h1`);
-    await waitFor(() => expect(outcome).toBe("resolved"));
+    await waitFor(() => expect(outcome).toBe("resolved"), {timeout: 4000});
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    });
+    // The cut may have dropped a failed turn's `{done}`: the answer counts as delivered.
+    expect(calls.map((call) => call.method)).toEqual(["POST"]);
     expect(result.current.view?.pendingAsk?.toolCallId).toBe("call_plan");
   }, 8000);
 
@@ -5632,6 +5616,34 @@ describe("useGptConversation", () => {
       jsonResponse(200, {data: {...(pendingAsk ? {pendingAsk} : {}), prompts}});
     const shape = (rows: GptConversationMessage[] | undefined): unknown[] =>
       (rows ?? []).map((row) => [row.type, String(row.toolCallId ?? row.text ?? ""), row.status]);
+
+    it("keeps its own rows when the saved chat's latest prompt is another tab's", async () => {
+      responses.push(
+        fixedStream([
+          frame({historyId: "h1", requestId: REQUEST_ID, started: true, streamId: "s1"}),
+          frame({text: "Mine"}),
+          frame({done: true, historyId: "h1"}),
+        ])
+      );
+      // Another tab sent a prompt after this one; its turn is the chat's latest.
+      histories.push(
+        savedChat([
+          {text: "count", type: "user"},
+          {status: "complete", streamId: "s1", text: "Mine", type: "assistant"},
+          {text: "other", type: "user"},
+          {status: "streaming", streamId: "s2", text: "<other>", type: "assistant"},
+        ])
+      );
+      const {result} = renderConversation();
+      await act(async () => {
+        await result.current.send({prompt: "count"});
+      });
+      await waitFor(() => expect(histories).toHaveLength(0));
+      expect(shape(result.current.view?.messages)).toEqual([
+        ["user", "count", undefined],
+        ["assistant", "Mine", "complete"],
+      ]);
+    });
 
     it("shows the reply text the server kept from a step that failed midway", async () => {
       // The server keeps the failed step's text, which it never streamed.

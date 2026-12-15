@@ -2905,7 +2905,19 @@ const runAcceptedNoTurnScenario = async (seed: number): Promise<void> => {
       ]);
     }
     if (request.method === "GET") {
-      return new Response("{}", {status: 404});
+      // The saved chat holds the other tab's turn after its prompt, past this send's.
+      return new Response(
+        JSON.stringify({
+          data: {
+            prompts: [
+              {text: "probe", type: "user"},
+              {text: "other-prompt", type: "user"},
+              {status: "streaming", streamId: "s-other", text: "<other>", type: "assistant"},
+            ],
+          },
+        }),
+        {headers: {"content-type": "application/json"}, status: 200}
+      );
     }
     const requestId = request.headers["x-request-id"];
     const historyId = String(request.body?.historyId);

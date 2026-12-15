@@ -881,6 +881,15 @@ const withoutLiveImages = (view: GptConversationView): GptConversationView => {
 };
 
 /** The saved rows of a history as the view shows them, from `GET /gpt/histories/:id`. */
+/** Whether two transcripts end their user messages at the same row, with the same text. */
+const isSameLatestUser = (
+  shown: GptConversationMessage[],
+  saved: GptConversationMessage[]
+): boolean => {
+  const index = lastUserIndex(shown);
+  return index === lastUserIndex(saved) && shown[index]?.text === saved[index]?.text;
+};
+
 const savedView = ({
   body,
   historyId,
@@ -2590,7 +2599,8 @@ export const useGptConversation = (
 
   /**
    * Shows the saved reply of a history whose stream ended without one, such as a first send
-   * whose response was lost after the server already answered it. Returns whether it did.
+   * whose response was lost after the server already answered it. A send's view takes it only
+   * while the send's turn is still the chat's latest.
    */
   const showSavedReply = useCallback(
     async ({
@@ -2606,7 +2616,7 @@ export const useGptConversation = (
       signal: AbortSignal;
       streamId?: string;
       submission?: Submission;
-    }): Promise<boolean> => {
+    }): Promise<void> => {
       // The load is bounded as a whole, headers and body, so a stalled one never holds the run.
       const controller = new AbortController();
       const stop = (): void => controller.abort();
@@ -2632,23 +2642,27 @@ export const useGptConversation = (
           controller.signal.removeEventListener("abort", onStop);
         });
         if (body === undefined || controller.signal.aborted) {
-          return false;
+          return;
         }
         const saved = savedView({body, historyId, streamId});
         if (!saved || !isCurrent()) {
-          return false;
+          return;
         }
         // The saved pending ask names the same ask the frames carried; it keeps their card.
         setView((prev) => {
+          // A send's saved chat is taken only while its own turn is the chat's latest: the latest
+          // user message is the one the view shows last. Past it, another tab may have sent a
+          // prompt whose turn the saved rows would show as this send's reply.
+          if (submission && !isSameLatestUser(prev?.messages ?? [], saved.messages)) {
+            return prev;
+          }
           const kept = withUnsavedFiles(prev, saved);
           return saved.pendingAsk
             ? {...kept, pendingAsk: mergePendingAsk(prev?.pendingAsk, saved.pendingAsk)}
             : kept;
         });
-        return true;
       } catch (loadError) {
         console.debug("Could not load the saved chat", loadError);
-        return false;
       } finally {
         clearTimeout(timer);
         signal.removeEventListener("abort", stop);
@@ -2893,18 +2907,12 @@ export const useGptConversation = (
               // with no turn named would follow its latest turn, which may be another one. The
               // legacy engine would run a repeat of such a turn again, so the send is not posted
               // again either: it counts as delivered (a cut that may have dropped the `{done}`
-              // after an unmarked error included, as off screen), its error stays shown, and what
-              // the error restored (a pending ask, the final rows) comes from the saved chat.
+              // after an unmarked error included, as off screen), and it settles from its own
+              // frames: the error stays shown, and an answered ask stays pending on screen, as the
+              // legacy engine puts back the ask of an answer whose turn failed before any output.
+              // The saved chat is not read: past the latest user row it may hold another turn,
+              // and the engine writes the ask back only after it sent the error.
               forgetUnknownAnswer();
-              const id = historyIdRef.current;
-              if (id) {
-                await showSavedReply({
-                  historyId: id,
-                  isCurrent,
-                  signal: controller.signal,
-                  submission,
-                });
-              }
               return;
             }
             if (

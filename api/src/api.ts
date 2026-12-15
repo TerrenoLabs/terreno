@@ -3,6 +3,7 @@
  *
  * @packageDocumentation
  */
+import {randomUUID} from "node:crypto";
 import * as Sentry from "@sentry/bun";
 import express, {type NextFunction, type Request, type Response} from "express";
 import cloneDeep from "lodash/cloneDeep";
@@ -470,6 +471,8 @@ export interface ModelRouterOptions<T> {
    * Rewrites an error this router raised (a permission or loader failure, a write's validation
    * failure) just before the router's error middleware logs, captures and answers it. Use it to
    * keep request content out of the log and error tracking. Return the error to answer with.
+   * If it throws, the router logs neither error, only an `errorRef` and the thrown error's class
+   * name, and answers a fixed 500 (`Internal Server Error`, `meta.errorRef`).
    */
   transformError?: (error: Error) => Error;
   /**
@@ -1832,10 +1835,35 @@ const _buildModelRouter = <T>(
   }
   router.use(
     (err: Error, req: express.Request, res: express.Response, next: express.NextFunction) =>
-      apiErrorMiddleware(options.transformError ? options.transformError(err) : err, req, res, next)
+      apiErrorMiddleware(transformRouterError(err, options.transformError), req, res, next)
   );
 
   return router;
+};
+
+/**
+ * `error` as a router's `transformError` rewrites it. A rewrite that throws must not hand the
+ * original error, or its own, on to a logger: either can carry the request content the rewrite
+ * exists to keep out. It answers a fixed 500 instead, logged only by an opaque ref and the thrown
+ * error's class name.
+ */
+const transformRouterError = (
+  error: Error,
+  transformError: ((error: Error) => Error) | undefined
+): Error => {
+  if (!transformError) {
+    return error;
+  }
+  try {
+    return transformError(error);
+  } catch (transformFailure: unknown) {
+    const errorRef = randomUUID();
+    logger.error("A modelRouter transformError threw; answering a fixed 500", {
+      errorName: transformFailure instanceof Error ? transformFailure.constructor.name : "unknown",
+      errorRef,
+    });
+    return new APIError({meta: {errorRef}, status: 500, title: "Internal Server Error"});
+  }
 };
 
 /**

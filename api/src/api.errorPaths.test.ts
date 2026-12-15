@@ -566,6 +566,35 @@ describe("modelRouter transformError", () => {
     }
   });
 
+  it("answers a fixed 500 and logs neither error when the transformError throws", async () => {
+    const secretId = "jane-doe_dob-1990-01-02";
+    app.use(
+      "/food",
+      modelRouter(FoodModel, {
+        allowAnonymous: true,
+        permissions: anyPermissions,
+        transformError: (error: Error): Error => {
+          throw new Error(`Could not rewrite ${(error as {detail?: string}).detail}`);
+        },
+      })
+    );
+    const logged = [spyOn(logger, "warn"), spyOn(logger, "error"), spyOn(logger, "info")];
+    try {
+      const res = await supertest(app).get(`/food/${secretId}`).expect(500);
+      assert.equal(res.body.title, "Internal Server Error");
+      assert.isString(res.body.meta?.errorRef);
+      assert.notInclude(JSON.stringify(res.body), secretId);
+      const lines = JSON.stringify(logged.map((spy) => spy.mock.calls));
+      assert.notInclude(lines, secretId);
+      assert.notInclude(lines, "Could not rewrite");
+      assert.include(lines, res.body.meta.errorRef);
+    } finally {
+      for (const spy of logged) {
+        spy.mockRestore();
+      }
+    }
+  });
+
   it("answers as before without a transformError", async () => {
     app.use("/food", modelRouter(FoodModel, {allowAnonymous: true, permissions: anyPermissions}));
     const res = await supertest(app).get("/food/not-an-id").expect(404);

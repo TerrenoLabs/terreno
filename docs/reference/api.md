@@ -3093,7 +3093,7 @@ modelRouter(Model, {
 
 ### transformError (modelRouter option)
 
-`transformError: (error: Error) => Error` rewrites an error the router raised, such as a permission or loader failure or a write's validation failure, just before the router's error middleware logs, captures and answers it. Return an error without request content (for example, drop the `cause` and a `detail` that quotes a value) to keep it out of the log and error tracking. It is not called for errors raised outside the router.
+`transformError: (error: Error) => Error` rewrites an error the router raised, such as a permission or loader failure or a write's validation failure, just before the router's error middleware logs, captures and answers it. Return an error without request content (for example, drop the `cause` and a `detail` that quotes a value) to keep it out of the log and error tracking. It is not called for errors raised outside the router. If `transformError` throws, the router logs neither the original error nor the thrown one (either can quote the request), only an `errorRef` and the thrown error's class name, and answers a fixed 500 (`Internal Server Error`, `meta.errorRef`).
 
 ### responseSerializer (modelRouter option)
 

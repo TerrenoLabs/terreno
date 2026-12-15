@@ -5,6 +5,7 @@ import mongoose from "mongoose";
 import {keepAttachmentInPieces} from "../harness/attachmentPieces";
 import {registerHarnessAttachmentPiece} from "../harness/models/harnessAttachmentPiece";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
+import {registerHarnessOwner} from "../harness/models/harnessOwner";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {GptHistory} from "../models/gptHistory";
 import {
@@ -231,15 +232,19 @@ describe("finishAbandonedChatDeletes", () => {
   describe("on an instance without a harness (a full rollback)", () => {
     beforeEach(async () => {
       await registerHarnessTask().collection.deleteMany({});
+      await registerHarnessOwner().collection.deleteMany({});
     });
 
     /** A task the conversation owns, as a harness runner left it. */
     const taskOf = async ({
       conversationId,
       leaseMinutes,
+      ownerKind = "conversation",
       status,
     }: {
       conversationId: mongoose.Types.ObjectId;
+      /** `task` for a child: `conversationId` is then its parent task's id. */
+      ownerKind?: "conversation" | "task";
       /** Minutes until the lease lapses (negative: lapsed); no lease when left out. */
       leaseMinutes?: number;
       status: string;
@@ -247,7 +252,7 @@ describe("finishAbandonedChatDeletes", () => {
       const _id = new mongoose.Types.ObjectId();
       await registerHarnessTask().collection.insertOne({
         _id,
-        ownership: {id: conversationId, kind: "conversation"},
+        ownership: {id: conversationId, kind: ownerKind},
         status,
         ...(leaseMinutes === undefined
           ? {}
@@ -301,6 +306,44 @@ describe("finishAbandonedChatDeletes", () => {
       expect(state.deletesInFlight?.map((token) => token.id)).toEqual([stale.id]);
       expect(state.deletesInFlight?.[0]?.at?.getTime()).toBeGreaterThan(stale.at?.getTime() ?? 0);
       // The run in flight is not fenced: the instance holding it finishes or stops it.
+      expect(await abortRequestedOf(taskId)).toBeUndefined();
+    });
+
+    it("fences every task under the chat's turn, so no runner that comes back claims a child", async () => {
+      const historyId = await historyWith(true);
+      const conversationId = await closedConversation({historyId, tokens: [tokenOf(30)]});
+      const parent = await taskOf({conversationId, status: "waiting"});
+      const child = await taskOf({conversationId: parent, ownerKind: "task", status: "pending"});
+      const grandchild = await taskOf({
+        conversationId: child,
+        ownerKind: "task",
+        status: "pending",
+      });
+
+      expect(await finishAbandonedChatDeletes({chat: undefined, force: true})).toBe(1);
+
+      for (const taskId of [parent, child, grandchild]) {
+        expect(await abortRequestedOf(taskId)).toBeInstanceOf(Date);
+      }
+    });
+
+    it("leaves a waiting turn's delete to the harness while a runner is in the fleet", async () => {
+      // A harness instance holds the owner lease: its sweep stops the whole tree properly.
+      await registerHarnessOwner().collection.insertOne({
+        expiresAt: DateTime.now().plus({seconds: 30}).toJSDate(),
+        key: "default",
+        owner: "harness-1",
+      });
+      const historyId = await historyWith(true);
+      const stale = tokenOf(30);
+      const conversationId = await closedConversation({historyId, tokens: [stale]});
+      const taskId = await taskOf({conversationId, status: "waiting"});
+
+      expect(await finishAbandonedChatDeletes({chat: undefined, force: true})).toBe(0);
+
+      const state = await stateOf(conversationId);
+      expect(state.deleted).toBe(false);
+      expect(state.deletesInFlight?.[0]?.at?.getTime()).toBeGreaterThan(stale.at?.getTime() ?? 0);
       expect(await abortRequestedOf(taskId)).toBeUndefined();
     });
 

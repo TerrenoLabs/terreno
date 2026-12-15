@@ -5,6 +5,7 @@ import mongoose from "mongoose";
 import {dropConversationAttachmentPieces} from "../harness/attachmentPieces";
 import type {Harness} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
+import {registerHarnessOwner} from "../harness/models/harnessOwner";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {GptHistory} from "../models/gptHistory";
 import {HARNESS_TASK_STATUSES, HARNESS_TERMINAL_STATUSES} from "../types/harness";
@@ -139,32 +140,55 @@ const liveLeaseFilter = (now: DateTime): Record<string, unknown> => ({
   status: HARNESS_TASK_STATUSES.running,
 });
 
+/** The deepest task tree a fence walks; a harness nests subagents far less deep. */
+const MAX_FENCE_DEPTH = 32;
+
 /**
- * For an instance without a harness, which cannot stop a run: whether a runner on another
- * instance executes a task the conversation owns right now, that is, the task is `running` under
- * a lease that has not lapsed (the complement of the harness's `expiredLeaseFilter`). First, in
- * one write, it fences every other unfinished task of the conversation (`pending`, `waiting`,
- * `interrupted`, or `running` under a lapsed lease) as `fenceForAbort` does: the abort request
- * stops any runner from claiming it, so none advances it into a deleted chat, and no runner is
- * needed for the delete to finish. A task a runner claims before the fence holds a live lease
- * and is counted; one it would claim after is refused.
+ * For an instance without a harness, which cannot stop a run: whether the conversation's tasks
+ * hold its delete. While a harness runner is in the fleet (an owner lease held now, or within
+ * `ABANDONED_DELETE_AGE`, which covers a restart), any unfinished task the conversation owns
+ * holds it: a `waiting` or `pending` turn is a live state there, and the harness instance's own
+ * sweep stops the whole tree (abort handlers, child tasks) before it finishes the delete (R23
+ * codex R3). With no runner anywhere (a full rollback), no task advances, so only one `running`
+ * under a lease that has not lapsed holds it; every other unfinished task of the conversation and
+ * every task under them is fenced first, as `fenceForAbort` records it, so a runner that comes
+ * back never claims one into a deleted chat (R23 pregate B1).
  */
-const hasLeasedRunningTask = async (conversationId: mongoose.Types.ObjectId): Promise<boolean> => {
+const tasksHoldDelete = async (conversationId: mongoose.Types.ObjectId): Promise<boolean> => {
   const now = DateTime.now();
+  const tasks = registerHarnessTask().collection;
   const owned = {"ownership.id": conversationId, "ownership.kind": "conversation"} as const;
-  await registerHarnessTask().collection.updateMany(
-    {
-      ...owned,
-      $nor: [liveLeaseFilter(now)],
-      "abortRequested.at": {$exists: false},
-      status: {$nin: [...HARNESS_TERMINAL_STATUSES]},
-    },
-    {$set: {abortRequested: {at: now.toJSDate(), reason: "chat deleted"}}}
+  const unfinished = {status: {$nin: [...HARNESS_TERMINAL_STATUSES]}};
+  const hasRunnerFleet =
+    (await registerHarnessOwner().collection.countDocuments(
+      {expiresAt: {$gt: now.minus(ABANDONED_DELETE_AGE).toJSDate()}},
+      {limit: 1}
+    )) > 0;
+  if (hasRunnerFleet) {
+    return (await tasks.countDocuments({...owned, ...unfinished}, {limit: 1})) > 0;
+  }
+  if ((await tasks.countDocuments({...owned, ...liveLeaseFilter(now)}, {limit: 1})) > 0) {
+    return true;
+  }
+  const fence = {$set: {abortRequested: {at: now.toJSDate(), reason: "chat deleted"}}};
+  let level = (await tasks.find({...owned, ...unfinished}, {projection: {_id: 1}}).toArray()).map(
+    (task) => task._id
   );
-  return (
-    (await registerHarnessTask().countDocuments({...owned, ...liveLeaseFilter(now)}, {limit: 1})) >
-    0
-  );
+  for (let depth = 0; level.length > 0 && depth < MAX_FENCE_DEPTH; depth++) {
+    await tasks.updateMany(
+      {_id: {$in: level}, "abortRequested.at": {$exists: false}, ...unfinished},
+      fence
+    );
+    level = (
+      await tasks
+        .find(
+          {"ownership.id": {$in: level}, "ownership.kind": "task", ...unfinished},
+          {projection: {_id: 1}}
+        )
+        .toArray()
+    ).map((task) => task._id);
+  }
+  return false;
 };
 
 /**
@@ -335,11 +359,10 @@ export interface ChatDeleteOptions {
  * brought to this process, and deletes the file bytes kept for it, then marks the conversation
  * deleted. Each step is idempotent, and the mark comes last, so a sweep runs it again for a delete
  * whose process exited or failed part way. An instance without a harness cannot stop a task
- * another instance runs: while one runs under a live lease, it leaves the conversation closed, its
- * files and its delete token in place, so a later sweep finishes it once nothing runs (R23 codex
- * R3). A task no runner executes (queued, waiting, interrupted, or its lease lapsed) does not hold
- * the delete: it is fenced so no runner takes it up, and the delete finishes, so a full rollback
- * never leaves a deleted chat's files behind (R23 pregate B1). Returns whether it finished.
+ * another instance runs: while one holds the delete (`tasksHoldDelete`), it leaves the
+ * conversation closed, its files and its delete token in place, so a later sweep finishes it
+ * (R23 codex R3). In a full rollback, where no runner advances any task, only a live lease holds
+ * it, so the deleted chat's files never stay behind (R23 pregate B1). Returns whether it finished.
  */
 export const finishChatDelete = async ({
   chat,
@@ -352,7 +375,7 @@ export const finishChatDelete = async ({
   historyId: mongoose.Types.ObjectId;
   userId: mongoose.Types.ObjectId | undefined;
 }): Promise<boolean> => {
-  if (!chat?.harness && (await hasLeasedRunningTask(conversationId))) {
+  if (!chat?.harness && (await tasksHoldDelete(conversationId))) {
     return false;
   }
   // A turn still running stops before its chat is deleted, so it writes nothing more for a chat

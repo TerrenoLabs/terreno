@@ -22,3 +22,22 @@ export const durableEngineError = (): APIError =>
     status: 409,
     title: "history-on-durable-engine",
   });
+
+/** The `title` of `supersededSendError`. */
+const SEND_SUPERSEDED = "send-superseded";
+
+/**
+ * The 409 for a legacy send whose request claim another instance took over (its holder stalled
+ * past the claim's stale window): the send is answered there, so this request writes nothing (D86).
+ */
+export const supersededSendError = (): APIError =>
+  chatError({
+    detail: publicDetail("Another request is already answering this send."),
+    status: 409,
+    title: SEND_SUPERSEDED,
+  });
+
+/** Whether `error` is `supersededSendError`'s. */
+export const isSupersededSendError = (error: unknown): boolean =>
+  (error as {title?: unknown} | undefined)?.title === SEND_SUPERSEDED &&
+  (error as {status?: unknown}).status === 409;

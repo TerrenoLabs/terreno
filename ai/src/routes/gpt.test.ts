@@ -7,6 +7,7 @@ import mongoose from "mongoose";
 
 import {AIRequest} from "../models/aiRequest";
 import {GptHistory} from "../models/gptHistory";
+import {GptRequestClaim} from "../models/gptRequestClaim";
 import {LocalEvaluatorStore} from "../observability/local/evaluatorStore";
 import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
 import {registerObsEvaluator} from "../observability/local/models/obsEvaluator";
@@ -1931,6 +1932,46 @@ describe("/gpt/prompt asks", () => {
         expect(model.doStream).toHaveBeenCalledTimes(1);
         const saved = await loadHistory(historyId);
         expect(saved.prompts.map((prompt) => prompt.type)).toEqual(["user", "assistant"]);
+      });
+
+      it("saves nothing for a stale holder that wakes after another instance took its claim over (D86)", async () => {
+        const release = deferred();
+        const arrived = deferred();
+        const model = createScriptedModel({
+          holds: {0: {arrived, release: release.promise}},
+          steps: [textStep("one"), textStep("two")],
+        });
+        const first = await authAsUser(buildApp({model}), "notAdmin");
+        const second = await authAsUser(buildApp({model}), "notAdmin");
+        const owner = await UserModel.findOne({email: STANDARD_AI_TEST_USERS.notAdmin.email});
+        const history = await GptHistory.create({prompts: [], userId: owner?._id});
+        const historyId = String(history._id);
+        const headers = {"x-request-id": "send-stale-holder"};
+
+        const sent = streamPrompt(first, {historyId, prompt: "Hi"}, headers);
+        await arrived.promise;
+        // The first holder stalls: its heartbeats stop landing and its claim goes stale, so the
+        // retry on another instance takes the claim over and answers the send.
+        const heartbeats = spyOn(GptRequestClaim, "updateOne").mockResolvedValue({
+          matchedCount: 1,
+        } as never);
+        await GptRequestClaim.updateMany(
+          {},
+          {$set: {claimedAt: new Date(Date.now() - 60 * 60 * 1000)}}
+        );
+        const running = spyOn(turnInterrupts, "isTurnRunning").mockReturnValue(false);
+        const retried = await streamPrompt(second, {historyId, prompt: "Hi"}, headers);
+        running.mockRestore();
+        heartbeats.mockRestore();
+        release.resolve();
+        const stale = await sent;
+
+        expect(retried.events.at(-1)?.done).toBe(true);
+        expect(model.doStream).toHaveBeenCalledTimes(2);
+        expect(stale.events.some((event) => typeof event.error === "string")).toBe(true);
+        const saved = await loadHistory(historyId);
+        expect(saved.prompts.map((prompt) => prompt.type)).toEqual(["user", "assistant"]);
+        expect(saved.prompts[1]?.status).toBe("complete");
       });
 
       it("follows a repeat that spells the running send's history id in upper case", async () => {

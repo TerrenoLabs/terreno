@@ -68,6 +68,58 @@ describe("appendTurnRows", () => {
   });
 });
 
+describe("appendTurnRows for a retried send (D86)", () => {
+  afterEach(async () => {
+    await GptHistory.collection.deleteMany({});
+  });
+
+  const rowsOf = (streamId: string) => [
+    {text: "Hi", type: "user" as const},
+    {status: "streaming" as const, streamId, text: "", type: "assistant" as const},
+  ];
+
+  it("refuses with 409 a first save once another request saved a row with the send's request id", async () => {
+    const userId = new mongoose.Types.ObjectId();
+    const loaded = await GptHistory.create({prompts: [], userId});
+    // The request that took the send's claim over saved its rows after this one loaded the chat.
+    await GptHistory.updateOne({_id: loaded._id}, {$push: {prompts: {$each: rowsOf("send-1")}}});
+
+    for (const isNewHistory of [false, true]) {
+      // A send on a client-minted id holds the history it would insert, unsaved.
+      const history = isNewHistory
+        ? new GptHistory({_id: loaded._id, prompts: [], userId})
+        : loaded;
+      const error = await appendTurnRows({
+        history,
+        isNewHistory,
+        projectId: undefined,
+        rows: rowsOf("send-1"),
+        unlessStreamId: "send-1",
+      }).catch((caught: unknown) => caught);
+
+      expect(isAPIError(error) ? [error.status, error.title] : error).toEqual([
+        409,
+        "send-superseded",
+      ]);
+    }
+    expect((await GptHistory.findById(loaded._id).lean())?.prompts).toHaveLength(2);
+  });
+
+  it("appends a first save while no row carries the send's request id", async () => {
+    const loaded = await GptHistory.create({prompts: [], userId: new mongoose.Types.ObjectId()});
+
+    const saved = await appendTurnRows({
+      history: loaded,
+      isNewHistory: false,
+      projectId: undefined,
+      rows: rowsOf("send-2"),
+      unlessStreamId: "send-2",
+    });
+
+    expect(saved.history.prompts).toHaveLength(2);
+  });
+});
+
 describe("toolSpansFromRows", () => {
   it("gives each call its own result when a later step reused the id", () => {
     const spans = toolSpansFromRows({

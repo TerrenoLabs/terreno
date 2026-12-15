@@ -415,7 +415,13 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
             return;
           }
           try {
-            await runChatTurn({body, options, req, sink});
+            await runChatTurn({
+              body,
+              ...(claim.kind === "first" ? {isClaimHeld: claim.isHeld} : {}),
+              options,
+              req,
+              sink,
+            });
           } finally {
             if (claim.kind === "first") {
               await claim.release();

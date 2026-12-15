@@ -73,7 +73,12 @@ import {
 } from "./generateImageTool";
 import type {GptChatViewState} from "./gptViewState";
 import {createKeyedModel} from "./keyedModel";
-import {durableEngineError, onLegacyEngine} from "./legacyEngine";
+import {
+  durableEngineError,
+  isSupersededSendError,
+  onLegacyEngine,
+  supersededSendError,
+} from "./legacyEngine";
 import {
   COMPACT_SURFACE_SYSTEM_PROMPT,
   TITLE_GENERATION_PROMPT,
@@ -892,12 +897,24 @@ export const appendTurnRows = async ({
   isNewHistory,
   projectId,
   rows,
+  unlessStreamId,
 }: {
   history: GptHistoryDocument;
   isNewHistory: boolean;
   projectId: unknown;
   rows: GptHistoryPrompt[];
+  /**
+   * A retried send's request id on the turn's first save: the rows are appended only while no row
+   * carries it, in the same write, so a stale holder of the send's claim never saves the send a
+   * second time beside the request that took its claim over (D86).
+   */
+  unlessStreamId?: string;
 }): Promise<{firstRowIndex: number; history: GptHistoryDocument}> => {
+  const unanswered = unlessStreamId ? {"prompts.streamId": {$ne: unlessStreamId}} : {};
+  /** The error for an append that matched nothing: another request answered the send first. */
+  const answeredElsewhere = async (): Promise<boolean> =>
+    unlessStreamId !== undefined &&
+    (await GptHistory.exists({_id: history._id, "prompts.streamId": unlessStreamId})) !== null;
   if (isNewHistory) {
     history.prompts.push(...rows);
     try {
@@ -911,11 +928,14 @@ export const appendTurnRows = async ({
     // A concurrent first send with the same client-minted id saved the history first, so this
     // turn appends to it, but only when the caller owns it.
     const appended = await GptHistory.findOneAndUpdate(
-      onLegacyEngine({_id: history._id, userId: history.userId}),
+      onLegacyEngine({_id: history._id, userId: history.userId, ...unanswered}),
       {$push: {prompts: {$each: rows}}, $set: {updated: DateTime.now().toJSDate()}},
       {returnDocument: "after"}
     );
     if (!appended) {
+      if (await answeredElsewhere()) {
+        throw supersededSendError();
+      }
       throw (await GptHistory.exists({_id: history._id, ...LINKED_HISTORY}))
         ? durableEngineError()
         : chatError({status: 403, title: "Not authorized to access this history"});
@@ -931,11 +951,14 @@ export const appendTurnRows = async ({
     return {firstRowIndex: history.prompts.length, history};
   }
   const saved = await GptHistory.findOneAndUpdate(
-    onLegacyEngine({_id: history._id}),
+    onLegacyEngine({_id: history._id, ...unanswered}),
     {$push: {prompts: {$each: rows}}, $set: {updated: DateTime.now().toJSDate()}},
     {returnDocument: "after"}
   );
   if (!saved) {
+    if (await answeredElsewhere()) {
+      throw supersededSendError();
+    }
     throw (await GptHistory.exists({_id: history._id}))
       ? durableEngineError()
       : chatError({status: 404, title: "History not found"});
@@ -2105,6 +2128,12 @@ export const toolSpansFromRows = ({
  */
 interface ChatTurnArgs {
   body: Record<string, unknown>;
+  /**
+   * Whether this request still holds its send's claim (D53, D57). A request that lost it (it
+   * stalled and another instance took the send over) writes nothing more: it is asked before the
+   * turn's first write, and that write is also conditional on no row carrying the request id (D86).
+   */
+  isClaimHeld?: () => Promise<boolean>;
   options: GptRouteOptions;
   req: express.Request;
   sink: ChatTurnSink;
@@ -2150,6 +2179,7 @@ export const runChatTurn = async (args: ChatTurnArgs): Promise<void> => {
 const runRegisteredTurn = async ({
   abortController,
   body,
+  isClaimHeld,
   onHistory,
   options,
   req,
@@ -2326,7 +2356,14 @@ const runRegisteredTurn = async ({
   // Rows saved after the answer mean the turn moved on, so a failure keeps the answer.
   let answeredRowCount = 0;
   const startTime = DateTime.now().toMillis();
+  /** Stops a request whose send another instance took over, before it writes anything. */
+  const assertClaimHeld = async (): Promise<void> => {
+    if (isClaimHeld && !(await isClaimHeld())) {
+      throw supersededSendError();
+    }
+  };
   if (answer) {
+    await assertClaimHeld();
     const resolved = await resolvePendingAsk({history, ...answer});
     if (!resolved) {
       throw staleAskError();
@@ -2337,12 +2374,21 @@ const runRegisteredTurn = async ({
 
   let isSaved = false;
   let historyIsNew = isNewHistory;
+  const claimedRequestId = legacyRequestIdOf(req);
   const saveRows = async (rows: GptHistoryPrompt[]): Promise<number> => {
+    // The turn's first save is the one a stale claim holder could repeat: it checks the claim and
+    // appends only while no row carries the send's request id. Later saves follow this turn's own
+    // reply row, so they keep their filters.
+    const isFirstSave = !isSaved;
+    if (isFirstSave) {
+      await assertClaimHeld();
+    }
     const saved = await appendTurnRows({
       history,
       isNewHistory: historyIsNew,
       projectId,
       rows,
+      ...(isFirstSave && claimedRequestId ? {unlessStreamId: streamId} : {}),
     });
     history = saved.history;
     historyIsNew = false;
@@ -2494,8 +2540,9 @@ const runRegisteredTurn = async ({
   }): Promise<void> => {
     await stopPersisting();
     // The streaming placeholder is not part of the answer. Remove it before putting the ask
-    // back, which only applies while the row count is still what the answer stored.
-    if (!record.hasOutput && record.streamingText === "" && record.rows.length === 0) {
+    // back, which only applies while the row count is still what the answer stored. A turn that
+    // saved nothing has no placeholder: a row with its stream id is another request's (D86).
+    if (isSaved && !record.hasOutput && record.streamingText === "" && record.rows.length === 0) {
       try {
         await removeStreamingPlaceholder();
       } catch (saveErr) {
@@ -2939,6 +2986,13 @@ const runRegisteredTurn = async ({
       ...(pausedAsk ? {pendingAsk: {toolCallId: pausedAsk.toolCallId}} : {}),
     });
   } catch (error) {
+    // Another request answers this send: stop the model and tools and write nothing, not even a
+    // failed turn's rows; the route sends the 409 (D86).
+    if (isSupersededSendError(error)) {
+      abortController.abort();
+      await stopPersisting();
+      throw error;
+    }
     if (abortController.signal.aborted) {
       await endInterruptedTurn();
       return;

@@ -318,6 +318,58 @@ describe("modelLogToken", () => {
     }
   });
 
+  it("rebuilds a host APIError with a registered title, so its name, message, stack and ref never pass (R24 codex R1)", () => {
+    const logged = spyOn(logger, "error").mockImplementation((() => undefined) as never);
+    const warned = spyOn(logger, "warn").mockImplementation((() => undefined) as never);
+    try {
+      // Public by every field the sanitizer used to check: a registered title and code, no
+      // detail, no cause. Its other text is the host's.
+      const hostError = new APIError({
+        code: "document-not-found",
+        meta: {errorRef: `ref ${ID_SHAPED_PHI}`},
+        status: 404,
+        title: "Document not found",
+      });
+      // Its message is its title (a getter), so only its name and stack can differ.
+      hostError.name = `Chart${ID_SHAPED_PHI}Error`;
+      hostError.stack = `Error: Chart of ${ID_SHAPED_PHI} is gone\n    at host.ts:1`;
+      // The same with fields, which take the rebuild that kept the error's meta.
+      const withFields = new APIError({
+        meta: {errorRef: `ref ${ID_SHAPED_PHI}`, fields: {chart: "required"}},
+        status: 400,
+        title: "Validation failed",
+      });
+
+      const failures = [hostError, withFields].map((error) =>
+        publicChatFailure({error, message: "probe"})
+      );
+
+      expect(failures[0]).not.toBe(hostError);
+      expect(failures[1]).not.toBe(withFields);
+      expect([failures[0]?.status, failures[0]?.code, failures[0]?.title]).toEqual([
+        404,
+        "document-not-found",
+        "Document not found",
+      ]);
+      // A registered kind with no fields is still tracked, as before.
+      expect(failures[0]?.disableExternalErrorTracking).toBeUndefined();
+      expect(failures[1]?.meta?.fields).toEqual({chart: "required"});
+      for (const failure of failures) {
+        expect(failure?.meta?.errorRef).toEqual(expect.any(String));
+        logAndCaptureAPIError(failure as APIError);
+      }
+      const sent = JSON.stringify([
+        logged.mock.calls,
+        warned.mock.calls,
+        failures.map((error) => [error?.name, error?.message, error?.stack, error?.meta]),
+      ]);
+      expect(sent).not.toContain(ID_SHAPED_PHI);
+    } finally {
+      logged.mockRestore();
+      warned.mockRestore();
+    }
+  });
+
   it("passes a host APIError's text by provenance, never by its shape (R23 claude R1, R2)", () => {
     const logged = spyOn(logger, "error").mockImplementation((() => undefined) as never);
     const warned = spyOn(logger, "warn").mockImplementation((() => undefined) as never);

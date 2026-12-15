@@ -498,6 +498,15 @@ const authoredError = (options: APIErrorOptions): APIError => {
   return error;
 };
 
+/**
+ * The `meta.errorRef` of an error this package built, whose refs only `logFailureRef` mints; any
+ * other error's `errorRef` is the host's text, which never passes as a ref (R24 codex R1).
+ */
+export const authoredErrorRefOf = (error: APIError): string | undefined =>
+  AUTHORED_ERRORS.has(error) && typeof error.meta?.errorRef === "string"
+    ? error.meta.errorRef
+    : undefined;
+
 /** The fixed error a `/gpt/prompt` request sends for a failure that is not an `APIError`. */
 export const PROMPT_FAILED_ERROR = publicDetail("prompt-failed");
 
@@ -611,7 +620,7 @@ const publicFailureOf = <C extends object>({
   }
   const {code, detail: fixedDetail, title: fixedTitle} = publicTextOf(error, title);
   const fields = error.meta?.fields;
-  const priorRef = typeof error.meta?.errorRef === "string" ? error.meta.errorRef : undefined;
+  const priorRef = authoredErrorRefOf(error);
   const metaKeys = Object.keys(error.meta ?? {}).filter(
     (key) => key !== "fields" && !(key === "errorRef" && priorRef !== undefined)
   );
@@ -624,17 +633,23 @@ const publicFailureOf = <C extends object>({
   // Field messages can quote what the client sent (a filename, an answer, a button id), so an
   // error that carries them reaches the client only, never error tracking (D84).
   const isUntracked = fields === undefined || error.disableExternalErrorTracking === true;
-  if (isPublic && isUntracked) {
+  // Only an error this package built passes as it is: any other's name and stack are the host's,
+  // whatever its title, code and meta say (R24 codex R1).
+  if (isPublic && isUntracked && AUTHORED_ERRORS.has(error)) {
     return error;
   }
   // A rebuilt error keeps only fixed text, so it counts as built here.
   const rebuilt = authoredError;
+  const isTrackingOff = error.disableExternalErrorTracking === true || fields !== undefined;
   if (isPublic) {
     return rebuilt({
       ...(code ? {code} : {}),
       ...(fixedDetail ? {detail: fixedDetail} : {}),
-      disableExternalErrorTracking: true,
-      meta: error.meta,
+      ...(isTrackingOff ? {disableExternalErrorTracking: true} : {}),
+      meta: {
+        ...(fields === undefined ? {} : {fields}),
+        ...(priorRef === undefined ? {} : {errorRef: priorRef}),
+      },
       status: error.status,
       title: fixedTitle,
     });
@@ -650,9 +665,7 @@ const publicFailureOf = <C extends object>({
   return rebuilt({
     ...(code ? {code} : {}),
     ...(fixedDetail ? {detail: fixedDetail} : {}),
-    ...(error.disableExternalErrorTracking || fields !== undefined
-      ? {disableExternalErrorTracking: true}
-      : {}),
+    ...(isTrackingOff ? {disableExternalErrorTracking: true} : {}),
     meta: {...(fields === undefined ? {} : {fields}), errorRef},
     status: error.status,
     title: fixedTitle,

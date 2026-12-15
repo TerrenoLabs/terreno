@@ -592,6 +592,23 @@ describe("/gpt/prompt asks", () => {
       ]);
     });
 
+    it("never answers with a host error's own errorRef, which is host text (R24 codex R1)", async () => {
+      const model = createScriptedModel({steps: [textStep("unused")]});
+      const createRequestTools = (): Record<string, Tool> => {
+        throw new APIError({
+          meta: {errorRef: "ref of patient jsmith"},
+          status: 409,
+          title: "Conflict",
+        });
+      };
+      const agent = await authAsUser(buildApp({createRequestTools, model}), "notAdmin");
+
+      const failed = await agent.post("/gpt/prompt").send({prompt: "Hello"});
+
+      expect(failed.status).toBe(409);
+      expect(JSON.stringify(failed.body)).not.toContain("jsmith");
+    });
+
     it("keeps the ask pending when the host tools fail to load on resume", async () => {
       const model = createScriptedModel({
         steps: [toolCallStep(PLAN_ASK_CALL), textStep("Setting up the Team plan.")],

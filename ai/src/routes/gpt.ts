@@ -36,6 +36,7 @@ import {createFrameIds, parseEventCursor} from "../service/harnessTurnFrames";
 import {redactCredential} from "../service/keyedModel";
 import {durableEngineError, onLegacyEngine} from "../service/legacyEngine";
 import {
+  authoredErrorRefOf,
   chatError,
   clientIdToken,
   logFailureRef,
@@ -454,9 +455,10 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         const message = shown.title;
         const {status} = error;
         // An APIError's title can come from a host callback and its stack quotes it: the log
-        // gets the status and an opaque ref, never the text (D63, D65). A failure already
-        // logged by ref (a storage upload) keeps that ref, so it can be found.
-        const errorRef = typeof error.meta?.errorRef === "string" ? error.meta.errorRef : undefined;
+        // gets the status and an opaque ref, never the text (D63, D65). A failure this package
+        // already logged by ref (a storage upload) keeps that ref, so it can be found; a host
+        // error's own `errorRef` is host text and is never sent (R24 codex R1).
+        const errorRef = authoredErrorRefOf(error);
         logFailureRef({
           context: {status, uploadErrorRef: logToken(errorRef)},
           error,

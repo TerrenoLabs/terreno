@@ -232,18 +232,23 @@ const finishedTurnRange = (
 /**
  * Where the rows of turn `streamId` start and end: from the boundary before its first reply row
  * (an assistant row whose `streamId` names the turn) to the next boundary after its last one. A
- * turn with no saved reply row leaves the range empty, so its download is left out rather than
- * put on another turn's rows.
+ * turn with no reply row saved yet (it paused at an ask after its file tool ran, or failed before
+ * any text) is the finished turn `finished` names, unless a reply row there names another turn;
+ * then the range is empty, so the download is left out rather than put on another turn's rows.
  */
 const namedTurnRange = (
   messages: GptConversationMessage[],
-  streamId: string
+  streamId: string,
+  finished: {end: number; start: number}
 ): {end: number; start: number} => {
   const isTurnRow = (row: GptConversationMessage): boolean =>
     row.type === "assistant" && row.streamId === streamId;
   const first = messages.findIndex(isTurnRow);
   if (first < 0) {
-    return {end: 0, start: 0};
+    const isOtherTurn = messages
+      .slice(finished.start, finished.end)
+      .some((row) => row.type === "assistant" && typeof row.streamId === "string");
+    return isOtherTurn ? {end: 0, start: 0} : finished;
   }
   const last = messages.findLastIndex(isTurnRow);
   let end = last + 1;
@@ -334,7 +339,8 @@ const withDownloads = (view: GptConversationView): GptConversationMessage[] => {
   for (const {file, streamId, toolCallId, toolCallOccurrence} of downloads) {
     // A download the hook named by its turn goes on that turn's rows: a resumed earlier turn's
     // file is not the latest turn's, which can reuse the call id and occurrence.
-    const {end, start} = streamId === undefined ? finished : namedTurnRange(messages, streamId);
+    const {end, start} =
+      streamId === undefined ? finished : namedTurnRange(messages, streamId, finished);
     const index = resultIndexOf({end, messages: rows, start, toolCallId, toolCallOccurrence});
     const row = index === undefined ? undefined : rows[index];
     if (index === undefined || !row) {

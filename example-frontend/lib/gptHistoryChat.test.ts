@@ -476,6 +476,38 @@ describe("mapViewToChat", () => {
     expect(messages[6]?.contentParts).toBeUndefined();
   });
 
+  it("shows a named turn's download on the latest turn when that turn saved no reply row", () => {
+    // The turn paused at an ask after its file tool ran, so no assistant row names it yet.
+    const rows = [
+      {status: "complete", streamId: "turn-0", text: "Earlier.", type: "assistant"},
+      {text: "export it", type: "user"},
+      {args: {}, toolCallId: "c1", toolName: "export", type: "tool-call"},
+      {result: {ok: 1}, toolCallId: "c1", toolName: "export", type: "tool-result"},
+      {
+        args: {},
+        ask: {kind: "confirm", status: "pending"},
+        toolCallId: "ask-1",
+        toolName: "ask_confirm",
+        type: "tool-call",
+      },
+    ];
+    const messages = mapViewToChat({
+      downloads: [
+        {
+          file: {filename: "a.csv", mimeType: "text/csv", url: "data:text/csv,a"},
+          streamId: "turn-x",
+          toolCallId: "c1",
+        },
+      ],
+      messages: rows,
+      savedCount: rows.length,
+      status: "idle",
+    });
+    expect(messages[3]?.contentParts).toEqual([
+      {filename: "a.csv", mimeType: "text/csv", type: "file", url: "data:text/csv,a"},
+    ]);
+  });
+
   it("leaves out a download whose turn has no saved reply row", () => {
     const rows = [
       {text: "export it", type: "user"},

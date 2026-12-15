@@ -318,4 +318,23 @@ describe("observability prompt routes", () => {
       },
     ]);
   });
+
+  it("stores a left-out or null type as text and refuses any other type", async () => {
+    const agent = await authAsUser(app, "admin");
+    const nulled = await agent.post("/ai/observability/prompts").send({
+      folder: "type-checks",
+      name: "typed-null",
+      template: "Hi",
+      type: null,
+    });
+    expect(nulled.status).toBe(201);
+    const bad = await agent.post("/ai/observability/prompts").send({
+      folder: "type-checks",
+      name: "typed-bad",
+      template: "Hi",
+      type: "image",
+    });
+    expect(bad.status).toBe(400);
+    expect(bad.body.title).toBe("type must be chat or text");
+  });
 });

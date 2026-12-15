@@ -1,6 +1,7 @@
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn} from "bun:test";
 import {logger, TerrenoApp} from "@terreno/api";
 import type express from "express";
+import supertest from "supertest";
 
 import {Harness} from "../harness/harness";
 import {HarnessApp} from "../harness/harnessApp";
@@ -103,6 +104,13 @@ describe("every @terreno/ai modelRouter keeps request text out of the log", () =
     expect(Object.keys(res.body.meta?.fields ?? {})).toEqual(["memories.0.category"]);
     expect(res.body.disableExternalErrorTracking).toBe(true);
     expect(loggedText(spies)).not.toContain(SECRET);
+  });
+
+  it("still answers a request without a session 401, not a rebuilt failure", async () => {
+    for (const path of ["/gpt/skills", "/gpt/projects", "/harness/tasks"]) {
+      const res = await supertest(app).get(path);
+      expect(res.status).toBe(401);
+    }
   });
 
   for (const collection of ["conversations", "tasks", "approvals"]) {

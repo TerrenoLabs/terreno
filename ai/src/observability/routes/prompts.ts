@@ -48,9 +48,9 @@ const parsePromptVersionQuery = (value: unknown): number | undefined => {
   return parsed;
 };
 
-/** A prompt version's `type`, checked: `text` when left out, else `chat` or `text`. */
+/** A prompt version's `type`, checked: `text` when left out or null, else `chat` or `text`. */
 const promptTypeOf = (value: unknown): "chat" | "text" => {
-  if (value === undefined) {
+  if (value === undefined || value === null) {
     return "text";
   }
   if (value === "chat" || value === "text") {

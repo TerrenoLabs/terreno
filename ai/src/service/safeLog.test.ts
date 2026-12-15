@@ -17,6 +17,7 @@ import {
   safeAction,
   safeHandler,
   trustModelIdsForLogs,
+  uploadToStorage,
 } from "./safeLog";
 
 /** An id-shaped string that is personal and clinical text. */
@@ -342,6 +343,29 @@ describe("modelLogToken", () => {
       chatError({code: clientValue, status: 400, title: "Probe"});
       // @ts-expect-error Nor a detail marked public.
       publicDetail(clientValue);
+      // The fallback title and detail a failure that is not an APIError answers with are
+      // authored text too (N1): a runtime string is refused at every entry point.
+      // @ts-expect-error A fallback title built at run time.
+      publicChatFailure({error: new Error("x"), message: "probe", title: clientValue});
+      // @ts-expect-error A fallback detail built at run time.
+      publicChatFailure({detail: clientValue, error: new Error("x"), message: "probe"});
+      // @ts-expect-error A route's fallback title built at run time.
+      safeHandler(() => undefined, {title: clientValue});
+      // @ts-expect-error A route's fallback detail built at run time.
+      safeHandler(() => undefined, {detail: clientValue});
+      // @ts-expect-error An upload's failure title built at run time.
+      void uploadToStorage({title: clientValue, upload: async () => 1});
+      const fallback = publicChatFailure({
+        detail: "probe-failed",
+        error: new Error(ID_SHAPED_PHI),
+        message: "probe",
+        title: "Probe failed",
+      });
+      expect([fallback.status, fallback.title, fallback.detail]).toEqual([
+        500,
+        "Probe failed",
+        "probe-failed",
+      ]);
       // Code-shaped, and still the host's.
       const coded = publicChatFailure({
         error: new APIError({code: "john_doe", detail: "john_doe", status: 409, title: "Busy"}),

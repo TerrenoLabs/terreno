@@ -147,7 +147,7 @@ const RESUME_ROUTE_FAILURE = {
   detail: RESUME_FAILED_ERROR,
   message: "Error resuming a chat stream",
   title: "The chat stream could not be resumed",
-};
+} as const;
 
 export const addGptRoutes = (router: express.Router, options: GptRouteOptions): void => {
   const {mcpService, tools: routeTools, createRequestTools} = options;

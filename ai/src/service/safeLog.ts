@@ -561,20 +561,49 @@ export const publicTextOf = (
  * the client's own values: the client still receives them, error tracking never does. Any other
  * failure (a provider's or Mongo's, which can quote the chat) becomes a fixed 500.
  */
-export const publicChatFailure = <C extends object = Record<never, never>>({
+export const publicChatFailure = <
+  C extends object = Record<never, never>,
+  T extends string = never,
+  D extends string = never,
+>({
   context,
-  detail = PROMPT_FAILED_ERROR,
+  detail: givenDetail,
   error,
   message,
-  title = "The chat request failed",
+  title: givenTitle,
 }: {
   context?: C & SafeLogContext<C>;
-  /** The fixed code a failure that is not an `APIError` answers with. */
-  detail?: string;
+  /** The fixed code a failure that is not an `APIError` answers with: a literal type. */
+  detail?: FixedText<D>;
   error: unknown;
   message: string;
-  /** The fixed title a failure that is not an `APIError` answers with. */
-  title?: string;
+  /** The fixed title a failure that is not an `APIError` answers with: a literal type. */
+  title?: FixedText<T>;
+}): APIError =>
+  publicFailureOf({
+    context,
+    detail: givenDetail ?? PROMPT_FAILED_ERROR,
+    error,
+    message,
+    title: givenTitle ?? "The chat request failed",
+  });
+
+/**
+ * `publicChatFailure` once its title and detail are known to be this file's or a caller's
+ * literal text: the typed entry points above and below check that, so this one takes strings.
+ */
+const publicFailureOf = <C extends object>({
+  context,
+  detail,
+  error,
+  message,
+  title,
+}: {
+  context?: C & SafeLogContext<C>;
+  detail: string;
+  error: unknown;
+  message: string;
+  title: string;
 }): APIError => {
   if (!isAPIError(error)) {
     const errorRef = logFailureRef({context, error, message});
@@ -639,19 +668,24 @@ const REQUEST_FAILED_ERROR = publicDetail("request-failed");
  * middleware and error tracking only as `publicChatFailure` makes it, with no cause and no failure
  * text, logged here by an opaque ref.
  */
-export const safeHandler = (
+export const safeHandler = <T extends string = never, D extends string = never>(
   handler: Parameters<typeof asyncHandler>[0],
   {
-    detail = REQUEST_FAILED_ERROR,
+    detail,
     message = "A route failed",
-    title = "The request failed",
-  }: {detail?: string; message?: string; title?: string} = {}
+    title,
+  }: {detail?: FixedText<D>; message?: string; title?: FixedText<T>} = {}
 ): ReturnType<typeof asyncHandler> =>
   asyncHandler(async (req: express.Request, res: express.Response, next: express.NextFunction) => {
     try {
       return await handler(req, res, next);
     } catch (error: unknown) {
-      throw publicChatFailure({detail, error, message, title});
+      throw publicFailureOf({
+        detail: detail ?? REQUEST_FAILED_ERROR,
+        error,
+        message,
+        title: title ?? "The request failed",
+      });
     }
   });
 
@@ -695,18 +729,24 @@ const UPLOAD_FAILED_ERROR = publicDetail("upload-failed");
  * name the bucket, the object or the file, so a failure is logged by `errorRef` and answers a
  * 502 with fixed text and that ref in `meta`, and keeps no `cause` for an error handler to print.
  */
-export const uploadToStorage = async <T, C extends object = Record<never, never>>({
+export const uploadToStorage = async <
+  T,
+  C extends object = Record<never, never>,
+  L extends string = never,
+>({
   context,
   status = 502,
-  title = "Attachment upload failed",
+  title: givenTitle,
   upload,
 }: {
   /** Non-content ids for the log line. */
   context?: C & SafeLogContext<C>;
   status?: number;
-  title?: string;
+  /** The fixed title a failed upload answers with: a literal type. */
+  title?: FixedText<L>;
   upload: () => Promise<T>;
 }): Promise<T> => {
+  const title: string = givenTitle ?? "Attachment upload failed";
   try {
     return await upload();
   } catch (error: unknown) {

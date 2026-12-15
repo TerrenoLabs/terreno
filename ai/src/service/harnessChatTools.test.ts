@@ -16,7 +16,7 @@ import {DateTime} from "luxon";
 import mongoose from "mongoose";
 import {AGENT_TOOL_TASK_NAME, AGENT_TURN_TASK_NAME} from "../harness/agentTaskNames";
 import {keepAttachmentInPieces} from "../harness/attachmentPieces";
-import {defineAgent, defineTool, Harness, InProcessRunner} from "../harness/harness";
+import {defineAgent, defineTool, Harness, InProcessRunner, toolControl} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {registerHarnessOwner} from "../harness/models/harnessOwner";
@@ -708,6 +708,47 @@ describe("/gpt/prompt on the harness engine (tools)", () => {
     const history = await GptHistory.findById(frameWith(streamed, "started").historyId).lean();
     expect(JSON.stringify(history)).not.toContain(CSV_BASE64);
     expect(JSON.stringify(history)).toContain("report.csv");
+    expect(JSON.stringify(model.doStream.mock.calls)).not.toContain(CSV_BASE64);
+  });
+
+  it("sends a conversation tool's toolControl fileData through the file adapter, so its bytes stay out of the result, the history and the model JSON", async () => {
+    const CSV_BASE64 = Buffer.from("name,count\ngadgets,3\n").toString("base64");
+    const model = createScriptedModel({
+      steps: [
+        toolCallStep({input: {}, toolCallId: "call_export", toolName: "exportReport"}),
+        textStep("Here is the export."),
+      ],
+    });
+    const {harness} = await openProcess({model});
+    const createConversationTools = () => [
+      defineTool({
+        description: "Export the report as a CSV file",
+        execute: async () =>
+          toolControl(
+            {
+              fileData: `data:text/csv;base64,${CSV_BASE64}`,
+              filename: "controlled.csv",
+              mimeType: "text/csv",
+              rows: 1,
+            },
+            {}
+          ),
+        name: "exportReport",
+        parameters: z.object({}),
+      }),
+    ];
+    const agent = await authAsUser(
+      buildApp({createConversationTools, harness, model} as never),
+      "notAdmin"
+    );
+
+    const streamed = await post(agent, {prompt: "Export"});
+
+    expect(kinds(streamed)).toContain("file");
+    expect(asJson(frameWith(streamed, "toolResult"))).not.toContain(CSV_BASE64);
+    const history = await GptHistory.findById(frameWith(streamed, "started").historyId).lean();
+    expect(JSON.stringify(history)).not.toContain(CSV_BASE64);
+    expect(JSON.stringify(history)).toContain("controlled.csv");
     expect(JSON.stringify(model.doStream.mock.calls)).not.toContain(CSV_BASE64);
   });
 

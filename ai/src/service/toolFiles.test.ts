@@ -1,7 +1,8 @@
-import {beforeEach, describe, expect, it} from "bun:test";
+import {beforeEach, describe, expect, it, spyOn} from "bun:test";
 import mongoose from "mongoose";
 
 import {registerHarnessAttachmentPiece} from "../harness/models/harnessAttachmentPiece";
+import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {FileAttachment} from "../models/fileAttachment";
 import type {GptRouteOptions} from "../types";
 import {framesOfEvent, signFrames} from "./harnessTurnFrames";
@@ -168,6 +169,82 @@ describe("tool files", () => {
         toolCallId: "call_remote",
         url: CSV_DATA_URL,
       },
+    });
+  });
+
+  describe("for a chat a delete has closed", () => {
+    /** A conversation in `state`, as a history delete leaves it. */
+    const conversationIn = async (
+      state: {closed?: boolean; deleted?: boolean} = {}
+    ): Promise<mongoose.Types.ObjectId> => {
+      const _id = new mongoose.Types.ObjectId();
+      await registerHarnessConversation().collection.insertOne({
+        _id,
+        agent: {name: "test.agent", version: 1},
+        ...state,
+      });
+      return _id;
+    };
+
+    const storeCsv = (
+      conversationId: mongoose.Types.ObjectId,
+      fileStorageService?: GptRouteOptions["fileStorageService"]
+    ): Promise<unknown> =>
+      storeToolFileData({
+        conversationId,
+        fileStorageService,
+        result: {fileData: CSV_DATA_URL, filename: "report.csv", mimeType: "text/csv", rows: 1},
+        userId: new mongoose.Types.ObjectId(),
+      });
+
+    it("keeps no file bytes for a chat that is closed or deleted, and returns the result without the file", async () => {
+      for (const state of [{closed: true}, {closed: true, deleted: true}]) {
+        const conversationId = await conversationIn(state);
+        const storage = fakeStorage();
+
+        const kept = await storeCsv(conversationId);
+        const uploaded = await storeCsv(conversationId, storage.service);
+
+        for (const recorded of [kept, uploaded]) {
+          expect(recorded).toEqual({filename: "report.csv", mimeType: "text/csv", rows: 1});
+        }
+        expect(storage.uploads).toEqual([]);
+        expect(await registerHarnessAttachmentPiece().countDocuments({conversationId})).toBe(0);
+      }
+    });
+
+    it("drops the pieces it kept when a delete closes the chat while they are written", async () => {
+      const conversationId = await conversationIn();
+      const pieces = registerHarnessAttachmentPiece();
+      const create = pieces.create.bind(pieces);
+      // The delete closes the chat and drops its pieces just before this tool's piece lands.
+      const racing = spyOn(pieces, "create").mockImplementation((async (doc: never) => {
+        await registerHarnessConversation().updateOne(
+          {_id: conversationId},
+          {$set: {closed: true}}
+        );
+        await pieces.deleteMany({conversationId});
+        return create(doc);
+      }) as never);
+      try {
+        const recorded = await storeCsv(conversationId);
+
+        expect(storedFileOf(recorded)).toBeUndefined();
+        expect(await pieces.countDocuments({conversationId})).toBe(0);
+      } finally {
+        racing.mockRestore();
+      }
+    });
+
+    it("keeps the file of a chat that is open", async () => {
+      const conversationId = await conversationIn();
+
+      const recorded = await storeCsv(conversationId);
+
+      expect(storedFileOf(recorded)?.filename).toBe("report.csv");
+      expect(
+        await registerHarnessAttachmentPiece().countDocuments({conversationId})
+      ).toBeGreaterThan(0);
     });
   });
 

@@ -9,7 +9,7 @@ import {
 } from "ai";
 import mongoose from "mongoose";
 import {AGENT_TOOL_TASK_NAME} from "../harness/agentTaskNames";
-import {defineTool} from "../harness/defineTool";
+import {defineTool, ToolControl} from "../harness/defineTool";
 import {toolArgsCopy} from "../harness/extensions";
 import type {Harness} from "../harness/harness";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
@@ -627,16 +627,24 @@ const withToolFiles = ({
     return harnessTool;
   }
   const userId = scope.userId ? new mongoose.Types.ObjectId(scope.userId) : undefined;
+  const store = (result: unknown): Promise<unknown> =>
+    storeToolFileData({
+      conversationId: scope.conversationId,
+      fileStorageService: options.fileStorageService,
+      result: withoutStoredFile(withoutStoredImage(result)),
+      userId,
+    });
   return {
     ...harnessTool,
-    // Only this wrapper records stored media; a result that names its own is not trusted.
-    execute: async (args: never, api) =>
-      storeToolFileData({
-        conversationId: scope.conversationId,
-        fileStorageService: options.fileStorageService,
-        result: withoutStoredFile(withoutStoredImage(await execute(args, api))),
-        userId,
-      }),
+    // Only this wrapper records stored media; a result that names its own is not trusted. A
+    // `toolControl` result is what the harness records, so its file takes the same path and the
+    // control keeps its handoff.
+    execute: async (args: never, api) => {
+      const returned = await execute(args, api);
+      return returned instanceof ToolControl
+        ? new ToolControl(await store(returned.result), {handoff: returned.handoff})
+        : store(returned);
+    },
     // The tool's own serializer sees its result without the facade's stored-file metadata.
     toModelOutput: (result: unknown, call?: {input: unknown; toolCallId: string}) => {
       const stripped = withoutStoredFile(result);

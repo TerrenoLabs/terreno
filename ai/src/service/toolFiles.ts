@@ -1,11 +1,13 @@
 import {parseAskDataUrl} from "@terreno/blocks";
-import type mongoose from "mongoose";
+import mongoose from "mongoose";
 
 import {
+  dropAttachmentPieces,
   isKeptInPieces,
   keepAttachmentInPieces,
   withoutPiecesReferences,
 } from "../harness/attachmentPieces";
+import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import type {GptRouteOptions} from "../types";
 import {decodeDataUrl} from "./askFiles";
 import {uploadToStorage} from "./safeLog";
@@ -65,12 +67,33 @@ export const withoutStoredFile = (result: unknown): unknown => {
 };
 
 /**
+ * Whether a history delete has closed (or finished deleting) `conversationId`. Raw, so the model's
+ * soft-delete filter cannot hide a tombstoned conversation. A conversation that does not exist is
+ * not closed: nothing can read a file kept for it, and its pieces expire.
+ */
+const isConversationClosed = async (
+  conversationId: mongoose.Types.ObjectId | string
+): Promise<boolean> =>
+  (await registerHarnessConversation().collection.countDocuments(
+    {
+      _id: new mongoose.Types.ObjectId(String(conversationId)),
+      $or: [{closed: true}, {deleted: true}],
+    },
+    {limit: 1}
+  )) > 0;
+
+/**
  * Moves a tool result's `fileData` beside the result. A `data:` file is uploaded when storage can
  * and the chat has an owner; otherwise its bytes are kept in bounded pieces
  * (`keepAttachmentInPieces`) and the result names them, so a file of any size commits with the
  * tool's result, and `signFrames` streams it as the `data:` URL the legacy engine sends. A link is
  * kept as returned. Any other result is returned unchanged, except that a pieces name anywhere in
  * a result is removed (`withoutPiecesReferences`): only this function names pieces.
+ *
+ * A chat a delete has closed gets no file: a tool that ignored the delete's abort and finished
+ * after it must not leave bytes the delete already dropped (D86). The check runs before an upload
+ * or pieces write, and again after the pieces are written, since a delete closes the chat before
+ * it drops its pieces: pieces written after that drop are always seen closed and dropped here.
  */
 export const storeToolFileData = async ({
   conversationId,
@@ -92,7 +115,7 @@ export const storeToolFileData = async ({
   // A pieces name is the server's own reference: a tool that returns one gets no file, and none
   // stays in what it returned.
   const visible = withoutPiecesReferences(rest) as Record<string, unknown>;
-  if (isKeptInPieces(fileData)) {
+  if (isKeptInPieces(fileData) || (await isConversationClosed(conversationId))) {
     return visible;
   }
   const filename = typeof visible.filename === "string" ? visible.filename : DEFAULT_FILENAME;
@@ -125,6 +148,10 @@ export const storeToolFileData = async ({
       filename,
       mediaType: mimeType,
     });
+    if (await isConversationClosed(conversationId)) {
+      await dropAttachmentPieces({parts: [kept]});
+      return visible;
+    }
     return {...visible, [STORED_FILE_KEY]: {filename, mimeType, url: kept.url}};
   }
   return {...visible, [STORED_FILE_KEY]: {filename, mimeType, url: fileData}};

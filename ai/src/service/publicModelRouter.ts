@@ -34,7 +34,7 @@ export interface PublicRouteFailure<T extends string, D extends string> {
  * which the app's `apiUnauthorizedMiddleware` answers with a fixed 401 and never logs, passes
  * as is; any other error is rebuilt, so nothing reaches the fallthrough logger with its text.
  */
-export const publicRouteError = <T extends string = never, D extends string = never>({
+const publicRouteError = <T extends string = never, D extends string = never>({
   error,
   failure,
 }: {

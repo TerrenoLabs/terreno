@@ -636,6 +636,7 @@
       },
       "devDependencies": {
         "@biomejs/biome": "catalog:",
+        "@modelcontextprotocol/server": "catalog:",
         "@playwright/test": "catalog:",
         "@terreno/test": "workspace:*",
         "@types/luxon": "catalog:",
@@ -720,7 +721,9 @@
         "@terreno/test": "workspace:*",
         "@types/bun": "catalog:",
         "@types/express": "catalog:",
+        "@types/supertest": "catalog:",
         "express": "catalog:",
+        "supertest": "catalog:",
         "typescript": "catalog:",
       },
     },

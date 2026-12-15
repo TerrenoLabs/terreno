@@ -78,7 +78,11 @@ export const createForwarder = (
     } catch {
       return unavailable();
     } finally {
-      await client.close().catch(() => undefined);
+      try {
+        await client.close();
+      } catch {
+        // Closing is best effort; the caller already has its result.
+      }
     }
   };
 };

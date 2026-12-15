@@ -16,7 +16,9 @@
     "@terreno/test": "workspace:*",
     "@types/bun": "catalog:",
     "@types/express": "catalog:",
+    "@types/supertest": "catalog:",
     "express": "catalog:",
+    "supertest": "catalog:",
     "typescript": "catalog:"
   },
   "exports": {

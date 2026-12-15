@@ -1449,7 +1449,9 @@ const applyFrame = (
  * resume of the chat's stream, which can show another send's turn (another tab may open even a
  * chat this client just minted and start one there). `dropped` resumes `sendPending` by sending
  * the same request id again, on every chat, and resumes `confirmed` and `errorSeen` from the last
- * event id: after an error the restored ask and final view are still coming. A run that gives up or is let go stays `dropped`. `reconnect()` has no
+ * event id, by the turn's `streamId`: after an error the restored ask and final view are still
+ * coming. A run with no `streamId` resumes nothing: a confirmed send goes out again, and a legacy
+ * `errorSeen` ends there (its turn failed before its first part). A run that gives up or is let go stays `dropped`. `reconnect()` has no
  * send to confirm, so it starts `confirmed`.
  */
 type TurnPhase = "sendPending" | "confirmed" | "errorSeen" | "done" | "dropped";
@@ -2880,6 +2882,32 @@ export const useGptConversation = (
               console.debug("Chat response stalled before the frame naming its send; retrying");
             }
             if (
+              startedWithPost &&
+              !state.isForeignResponse &&
+              state.phase === "errorSeen" &&
+              state.streamId === undefined &&
+              state.isDurableAnswer !== true
+            ) {
+              // A legacy `{error}` before any frame named the send's turn: the turn failed before
+              // its first part, so there is no turn of this send to resume, and the chat's stream
+              // with no turn named would follow its latest turn, which may be another one. The
+              // legacy engine would run a repeat of such a turn again, so the send is not posted
+              // again either: it counts as delivered (a cut that may have dropped the `{done}`
+              // after an unmarked error included, as off screen), its error stays shown, and what
+              // the error restored (a pending ask, the final rows) comes from the saved chat.
+              forgetUnknownAnswer();
+              const id = historyIdRef.current;
+              if (id) {
+                await showSavedReply({
+                  historyId: id,
+                  isCurrent,
+                  signal: controller.signal,
+                  submission,
+                });
+              }
+              return;
+            }
+            if (
               state.phase === "done" &&
               isResumeResponse &&
               !state.sawView &&
@@ -2923,13 +2951,10 @@ export const useGptConversation = (
             // confirmed by a response that named no turn goes out again under the same request id
             // too, on every chat (a new chat's first send can be queued behind, or followed by,
             // another turn): the server joins a repeat of a request to the turn that request
-            // started. After an error only the durable engine (which marks its errors) joins a
-            // repeat; the legacy engine's stream is resumed.
-            if (
-              startedWithPost &&
-              state.streamId === undefined &&
-              (state.droppedFrom !== "errorSeen" || state.isDurableAnswer === true)
-            ) {
+            // started. Only the durable engine (which marks its errors) gets here after an error;
+            // a legacy one with no turn named settled above. A send resumes the history stream
+            // only by its turn's `streamId`.
+            if (startedWithPost && state.streamId === undefined) {
               shouldResend = true;
             }
             // The stream dropped before `done`: resume it.

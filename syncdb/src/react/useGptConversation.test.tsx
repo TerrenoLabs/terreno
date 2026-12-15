@@ -1821,6 +1821,23 @@ describe("useGptConversation", () => {
         frame({done: true, historyId: "h1", pendingAsk: {toolCallId: "call_plan"}}, 9.2),
       ]);
 
+    const savedAsk = (): FakeResponse =>
+      jsonResponse(200, {
+        data: {
+          pendingAsk: {toolCallId: "call_plan"},
+          prompts: [
+            {text: "Plan it", type: "user"},
+            {
+              args: {},
+              ask: {kind: "confirm", status: "pending"},
+              toolCallId: "call_plan",
+              toolName: "ask_confirm",
+              type: "tool-call",
+            },
+          ],
+        },
+      });
+
     it("resumes the stream that closes after the error frame, and shows the restored ask", async () => {
       responses.push(
         fixedStream([
@@ -1889,8 +1906,9 @@ describe("useGptConversation", () => {
       expect(result.current.view?.pendingAsk?.toolCallId).toBe("call_plan");
     }, 8000);
 
-    it("resumes rather than sends the answer again after an error frame with no started frame", async () => {
-      responses.push(fixedStream([frame({error: "The model is unavailable"}, 8)]), restoredTail());
+    it("neither resumes nor sends the answer again after a legacy error frame with no started frame, and shows the saved ask", async () => {
+      histories.push(savedAsk());
+      responses.push(fixedStream([frame({error: "The model is unavailable"}, 8)]));
       const {result} = renderConversation();
       await openPendingAsk(result, "call_plan");
 
@@ -1899,14 +1917,17 @@ describe("useGptConversation", () => {
       });
 
       await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
+      // No turn of the answer's is named, so the chat's stream could show another turn: the
+      // saved chat carries the ask the error put back.
       expect(calls.map((call) => call.method)).toEqual(["POST", "GET"]);
+      expect(calls[1].url).toBe(`${BASE_URL}/gpt/histories/h1`);
       await waitFor(() => expect(result.current.isStreaming).toBe(false));
       expect(result.current.error?.message).toBe("The model is unavailable");
       expect(result.current.view?.pendingAsk?.toolCallId).toBe("call_plan");
     }, 8000);
   });
 
-  it("resumes an answer whose legacy response fails after an unnumbered error, and shows the restored ask", async () => {
+  it("settles an answer whose legacy response fails after an unnumbered error, and shows the saved ask", async () => {
     const ASK = {
       input: {options: [{label: "Team", value: "team"}], prompt: "Which plan?"},
       kind: "choice",
@@ -1919,17 +1940,29 @@ describe("useGptConversation", () => {
         failRead = (reason) => controller.error(reason);
       },
     });
-    responses.push(
-      {
-        response: new Response(body, {
-          headers: {"content-type": "text/event-stream"},
-          status: 200,
-        }),
-      },
-      fixedStream([
-        frame({ask: ASK, historyId: "h1"}),
-        frame({done: true, historyId: "h1", pendingAsk: {toolCallId: "call_plan"}}),
-      ])
+    responses.push({
+      response: new Response(body, {
+        headers: {"content-type": "text/event-stream"},
+        status: 200,
+      }),
+    });
+    // The saved chat carries the ask the failed answer put back.
+    histories.push(
+      jsonResponse(200, {
+        data: {
+          pendingAsk: {toolCallId: "call_plan"},
+          prompts: [
+            {text: "Plan it", type: "user"},
+            {
+              args: {},
+              ask: ASK,
+              toolCallId: "call_plan",
+              toolName: "ask_choice",
+              type: "tool-call",
+            },
+          ],
+        },
+      })
     );
     const {result} = renderConversation();
     await openPendingAsk(result, "call_plan");
@@ -1951,9 +1984,78 @@ describe("useGptConversation", () => {
 
     await waitFor(() => expect(calls).toHaveLength(2), {timeout: 4000});
     expect(calls.map((call) => call.method)).toEqual(["POST", "GET"]);
+    expect(calls[1].url).toBe(`${BASE_URL}/gpt/histories/h1`);
     await waitFor(() => expect(outcome).toBe("resolved"));
     expect(result.current.view?.pendingAsk?.toolCallId).toBe("call_plan");
   }, 8000);
+
+  it.each([
+    ["a numbered error and a clean close", true, "close"],
+    ["an unnumbered error and a failed connection", false, "fail"],
+  ] as const)(
+    "settles a legacy send whose response sent %s before naming its turn, never following the chat's latest turn",
+    async (_label, isNumbered, end) => {
+      // The chat's latest turn is another tab's: a stream with no turn named would show it.
+      const fake = globalThis.fetch;
+      globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+        if (String(input).includes("/stream")) {
+          responses.unshift(fixedStream([frame({text: "<other>"}, 20), frame({done: true}, 21)]));
+        }
+        return fake(input as RequestInfo, init);
+      }) as typeof fetch;
+      let failRead: ((reason: unknown) => void) | undefined;
+      const body = new ReadableStream<Uint8Array>({
+        start: (controller) => {
+          controller.enqueue(
+            encoder.encode(frame({error: "The model is unavailable"}, isNumbered ? 8 : undefined))
+          );
+          if (end === "close") {
+            controller.close();
+          } else {
+            failRead = (reason) => controller.error(reason);
+          }
+        },
+      });
+      responses.push({
+        response: new Response(body, {headers: {"content-type": "text/event-stream"}, status: 200}),
+      });
+      const {result} = renderConversation();
+      await act(async () => {
+        result.current.reset("h1", {messages: [{text: "earlier", type: "user"}]});
+      });
+
+      let outcome: unknown = "pending";
+      await act(async () => {
+        void result.current.send({prompt: "hello"}).then(
+          () => {
+            outcome = "resolved";
+          },
+          (caught: unknown) => {
+            outcome = caught;
+          }
+        );
+      });
+      await waitFor(() => expect(result.current.error?.message).toBe("The model is unavailable"));
+      await act(async () => {
+        failRead?.(new TypeError("network error"));
+      });
+
+      await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+      await waitFor(() => expect(outcome).toBe("resolved"));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      });
+      expect(calls.some((call) => call.url.includes("/stream"))).toBe(false);
+      expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+      expect(result.current.error?.message).toBe("The model is unavailable");
+      const view = result.current.view;
+      const shown = (view ? [...view.messages, ...streamingRows(view)] : []).map((row) =>
+        String(row.text ?? "")
+      );
+      expect(shown.some((text) => text.includes("<other>"))).toBe(false);
+    },
+    8000
+  );
 
   describe("a first send whose response opens but closes before any frame", () => {
     const answered = (): FakeResponse =>

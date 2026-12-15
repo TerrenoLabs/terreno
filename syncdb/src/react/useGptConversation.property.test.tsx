@@ -2837,6 +2837,12 @@ interface AcceptedNoTurnScript {
    * request fails, the server answers 503, or the body closes or fails before any frame.
    */
   firstLoss: "none" | "reject" | "5xx" | "emptyClose" | "emptyFail";
+  /**
+   * `legacy`: the response's `{error}` states no `refused` and names no turn (the legacy engine
+   * fails a turn before its first part so), numbered when `isNumbered`; it never queues.
+   */
+  engine: "durable" | "legacy";
+  isNumbered: boolean;
 }
 
 const makeAcceptedNoTurnScript = (rng: Rng): AcceptedNoTurnScript => {
@@ -2849,7 +2855,19 @@ const makeAcceptedNoTurnScript = (rng: Rng): AcceptedNoTurnScript => {
   const firstLoss = rng.chance(0.5)
     ? "none"
     : rng.pick(["reject", "5xx", "emptyClose", "emptyFail"] as const);
-  return {chat, end, firstLoss, hasError, isQueued};
+  // Drawn after the rest, so every earlier durable seed keeps its script.
+  const engine = rng.chance(0.3) ? "legacy" : "durable";
+  const isLegacy = engine === "legacy";
+  const isNumbered = isLegacy && rng.chance(0.5);
+  return {
+    chat,
+    end,
+    engine,
+    firstLoss,
+    hasError: hasError || isLegacy,
+    isNumbered,
+    isQueued: isQueued && !isLegacy,
+  };
 };
 
 /** A response that sends `chunks`, then fails its connection. */
@@ -2902,6 +2920,10 @@ const runAcceptedNoTurnScenario = async (seed: number): Promise<void> => {
       }
       if (script.firstLoss !== "none") {
         return script.firstLoss === "emptyClose" ? finishedBody([]) : failingBody([]);
+      }
+      if (script.engine === "legacy") {
+        const legacyError = sse({error: "turn-failed"}, script.isNumbered ? "11" : undefined);
+        return script.end === "close" ? finishedBody([legacyError]) : failingBody([legacyError]);
       }
       const frames = [
         ...(script.isQueued ? [sse({historyId, queued: true, requestId}, "10")] : []),
@@ -2965,8 +2987,15 @@ const runAcceptedNoTurnScenario = async (seed: number): Promise<void> => {
     if (posts.some((request) => request.headers["x-request-id"] !== probeId)) {
       failures.push("the send went out again under another request id");
     }
-    if (outcome !== "resolved") {
-      failures.push(`the accepted send ${outcome}: ${String(rejection)}`);
+    // A legacy error that named no turn: the legacy engine runs a repeat of such a turn again.
+    const isLegacyAnswer = script.engine === "legacy" && script.firstLoss === "none";
+    if (isLegacyAnswer && posts.length !== 1) {
+      failures.push(`a legacy send that failed before its turn went out ${posts.length} times`);
+    }
+    // An unnumbered legacy error in a body the server ended is a refusal before acceptance.
+    const isRefused = isLegacyAnswer && !script.isNumbered && script.end === "close";
+    if (isRefused ? outcome !== "rejected" : outcome !== "resolved") {
+      failures.push(`the send ${outcome}: ${String(rejection)}`);
     }
   } finally {
     unmount();
@@ -3088,7 +3117,7 @@ describe("useGptConversation frame-sequence properties", () => {
   }, 120_000);
 
   it("an accepted send whose response named no turn, or a send whose first try lost every frame, resumes by its own request id, never another turn", async () => {
-    for (const seed of seedsFor(13_000, 24)) {
+    for (const seed of seedsFor(13_000, 32)) {
       await runAcceptedNoTurnScenario(seed);
     }
     expectNoBrokenSeeds();

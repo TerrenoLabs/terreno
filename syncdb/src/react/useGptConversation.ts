@@ -880,8 +880,11 @@ const withoutLiveImages = (view: GptConversationView): GptConversationView => {
   return {...view, streaming: {...view.streaming, parts: kept}};
 };
 
-/** The saved rows of a history as the view shows them, from `GET /gpt/histories/:id`. */
-/** Whether two transcripts end their user messages at the same row, with the same text. */
+/**
+ * Whether two transcripts end their user messages at the same row, with the same text: a send
+ * takes a saved chat as its reply only while its own prompt is still the chat's latest, so
+ * another tab's later turn never shows as this send's reply.
+ */
 const isSameLatestUser = (
   shown: GptConversationMessage[],
   saved: GptConversationMessage[]
@@ -890,6 +893,7 @@ const isSameLatestUser = (
   return index === lastUserIndex(saved) && shown[index]?.text === saved[index]?.text;
 };
 
+/** The saved rows of a history as the view shows them, from `GET /gpt/histories/:id`. */
 const savedView = ({
   body,
   historyId,

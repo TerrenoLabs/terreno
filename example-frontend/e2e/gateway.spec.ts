@@ -19,8 +19,11 @@ test.skip(process.env.GATEWAY_FIXTURE !== "1", "Requires a dedicated gateway fix
 test("gateway enforces separate app and owner policies through consent and revocation", async ({
   page,
   playwright,
+  consoleGuard,
 }) => {
   test.setTimeout(240000);
+  // The stale save below is intentional and the browser logs its 409.
+  consoleGuard.allow(/savePolicy.*409/);
   const admin = {email: "admin@example.com", name: "Admin", password: "testpassword123"};
   const owner = {email: "test@example.com", name: "Test", password: "testpassword123"};
   const api = await playwright.request.newContext({

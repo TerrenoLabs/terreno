@@ -1,0 +1,5 @@
+---
+category: Fixed
+---
+
+`@terreno/ai`: a durable tool call's successful result, model output, streamed text, handoff note and staged documents are stored, traced and sent with the turn's API key redacted at any depth, as a tool's error already was. A conversation tool that returns `toolControl` with `fileData` gets the same download and the same file-free result, history and model JSON as a plain result. A tool that finishes after its chat's delete started keeps no file for it, so no file bytes come back for a deleted chat. A legacy `/gpt/prompt` send that lost its request claim to a retry on another instance saves nothing and ends with a 409 `send-superseded`, so a stalled instance never answers a send twice. A chat view resumed just before a model's inline image shows it once, and a resume whose `Last-Event-ID` is past the conversation's last event, or past its turn's end, ends with the turn's `done` (or follows the running turn from the last event) instead of staying open; an id with numbers past the safe integer range is treated as no cursor.

@@ -492,7 +492,7 @@ describe("useGptConversation", () => {
   });
 
   it("shows the saved first reply when the lost send was already answered", async () => {
-    histories.push(
+    const answeredChat = (): FakeResponse =>
       jsonResponse(200, {
         data: {
           prompts: [
@@ -500,8 +500,9 @@ describe("useGptConversation", () => {
             {status: "complete", text: "Saved answer", type: "assistant"},
           ],
         },
-      })
-    );
+      });
+    // Read once before the repeat (a saved reply means the repeat joins it) and once after it.
+    histories.push(answeredChat(), answeredChat());
     responses.push(
       {
         get response(): Response {
@@ -518,11 +519,9 @@ describe("useGptConversation", () => {
     });
 
     await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
-    expect(calls).toHaveLength(3);
-    expect(calls[1].method).toBe("POST");
-    expect(calls[1].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
-    expect(calls[2].method).toBe("GET");
-    expect(calls[2].url).toBe(`${BASE_URL}/gpt/histories/${calls[0].body?.historyId}`);
+    expect(calls.map((call) => call.method)).toEqual(["POST", "GET", "POST", "GET"]);
+    expect(calls[2].headers["x-request-id"]).toBe(calls[0].headers["x-request-id"]);
+    expect(calls[3].url).toBe(`${BASE_URL}/gpt/histories/${calls[0].body?.historyId}`);
     expect(result.current.error).toBeUndefined();
     expect(result.current.view?.messages.map((row) => [row.type, row.text])).toEqual([
       ["user", "hello"],
@@ -2063,6 +2062,72 @@ describe("useGptConversation", () => {
       expect(calls[1].body).toEqual(calls[0].body);
       expect(result.current.error).toBeUndefined();
       expect(result.current.view?.messages.at(-1)).toMatchObject({text: "Hi", type: "assistant"});
+    }, 8000);
+
+    it("does not post a legacy send again when its saved chat holds the prompt with no reply", async () => {
+      // The legacy engine saved the prompt, then failed before its first part and released the
+      // request: a repeat under the same request id would run the prompt a second time.
+      responses.push(fixedStream([]));
+      histories.push(jsonResponse(200, {_id: "h1", prompts: [{text: "hello", type: "user"}]}));
+      const {result} = renderConversation();
+
+      await act(async () => {
+        void result.current.send({prompt: "hello"});
+      });
+
+      await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+      expect(calls.map((call) => [call.method, call.url])).toEqual([
+        ["POST", `${BASE_URL}/gpt/prompt`],
+        ["GET", `${BASE_URL}/gpt/histories/h1`],
+      ]);
+      expect(result.current.error).toBeInstanceOf(GptConversationError);
+      expect(result.current.view?.messages.map((row) => [row.type, row.text])).toEqual([
+        ["user", "hello"],
+      ]);
+    }, 8000);
+
+    it("posts a send again when its saved chat runs on the durable engine", async () => {
+      responses.push(fixedStream([]), answered());
+      histories.push(
+        jsonResponse(200, {
+          _id: "h1",
+          conversationId: "c1",
+          prompts: [{text: "hello", type: "user"}],
+        })
+      );
+      const {result} = renderConversation();
+
+      await act(async () => {
+        void result.current.send({prompt: "hello"});
+      });
+
+      await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+      expect(calls.filter((call) => call.method === "POST")).toHaveLength(2);
+      expect(result.current.error).toBeUndefined();
+      expect(result.current.view?.messages.at(-1)).toMatchObject({text: "Hi", type: "assistant"});
+    }, 8000);
+
+    it("posts a legacy send again when its saved chat already holds its reply in flight", async () => {
+      // The claim is held while the turn runs, so the repeat joins it rather than running again.
+      responses.push(fixedStream([]), answered());
+      histories.push(
+        jsonResponse(200, {
+          _id: "h1",
+          prompts: [
+            {text: "hello", type: "user"},
+            {status: "streaming", streamId: "s1", text: "", type: "assistant"},
+          ],
+        })
+      );
+      const {result} = renderConversation();
+
+      await act(async () => {
+        void result.current.send({prompt: "hello"});
+      });
+
+      await waitFor(() => expect(result.current.isStreaming).toBe(false), {timeout: 4000});
+      expect(calls.filter((call) => call.method === "POST")).toHaveLength(2);
+      expect(result.current.error).toBeUndefined();
     }, 8000);
 
     it("keeps a resend unconfirmed when its response also closes before any frame", async () => {

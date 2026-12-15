@@ -2843,6 +2843,12 @@ interface AcceptedNoTurnScript {
    */
   engine: "durable" | "legacy";
   isNumbered: boolean;
+  /**
+   * On the legacy engine, a first try that lost every frame because the engine saved the prompt
+   * and failed its turn before the first part: the saved chat ends with the prompt, no reply row
+   * after it, and a repeat would run the prompt again.
+   */
+  isSavedFailedLegacy: boolean;
 }
 
 const makeAcceptedNoTurnScript = (rng: Rng): AcceptedNoTurnScript => {
@@ -2859,6 +2865,9 @@ const makeAcceptedNoTurnScript = (rng: Rng): AcceptedNoTurnScript => {
   const engine = rng.chance(0.3) ? "legacy" : "durable";
   const isLegacy = engine === "legacy";
   const isNumbered = isLegacy && rng.chance(0.5);
+  // Drawn last, so every earlier seed keeps the rest of its script.
+  const isSavedFailedLegacy =
+    isLegacy && firstLoss !== "none" && firstLoss !== "5xx" && rng.chance(0.6);
   return {
     chat,
     end,
@@ -2867,6 +2876,7 @@ const makeAcceptedNoTurnScript = (rng: Rng): AcceptedNoTurnScript => {
     hasError: hasError || isLegacy,
     isNumbered,
     isQueued: isQueued && !isLegacy,
+    isSavedFailedLegacy,
   };
 };
 
@@ -2903,6 +2913,14 @@ const runAcceptedNoTurnScenario = async (seed: number): Promise<void> => {
         sse({text: " more"}, "21"),
         sse({done: true}, "22"),
       ]);
+    }
+    if (request.method === "GET" && script.isSavedFailedLegacy && probeId !== undefined) {
+      // The legacy engine saved the prompt, then failed its turn before the first part.
+      const earlier = script.chat === "saved" ? [{text: "earlier", type: "user"}] : [];
+      return new Response(
+        JSON.stringify({data: {prompts: [...earlier, {text: "probe", type: "user"}]}}),
+        {headers: {"content-type": "application/json"}, status: 200}
+      );
     }
     if (request.method === "GET") {
       // The saved chat holds the other tab's turn after its prompt, past this send's.
@@ -3003,6 +3021,10 @@ const runAcceptedNoTurnScenario = async (seed: number): Promise<void> => {
     const isLegacyAnswer = script.engine === "legacy" && script.firstLoss === "none";
     if (isLegacyAnswer && posts.length !== 1) {
       failures.push(`a legacy send that failed before its turn went out ${posts.length} times`);
+    }
+    // Every frame lost, and the saved chat shows the legacy engine failed the turn it ran.
+    if (script.isSavedFailedLegacy && posts.length !== 1) {
+      failures.push(`a legacy send whose saved prompt failed went out ${posts.length} times`);
     }
     // An unnumbered legacy error in a body the server ended is a refusal before acceptance.
     const isRefused = isLegacyAnswer && !script.isNumbered && script.end === "close";

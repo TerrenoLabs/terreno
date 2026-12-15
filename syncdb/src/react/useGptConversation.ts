@@ -899,6 +899,33 @@ const isSameLatestUser = (
   return index === lastUserIndex(saved) && shown[index]?.text === saved[index]?.text;
 };
 
+/**
+ * Whether a saved chat shows that the legacy engine saved this send's prompt and then failed its
+ * turn before the first part: the chat runs on the legacy engine (it names no durable
+ * `conversationId`), and its last row is the user message the view shows last, at the same row
+ * with the same text, with no reply row after it. That engine released the send's request and
+ * saved no reply row naming it, so posting the send again would run the prompt a second time. A
+ * reply row in flight or saved means a repeat joins it, and a prompt not saved yet was never run.
+ */
+const isSavedAsFailedLegacySend = ({
+  body,
+  shown,
+}: {
+  body: unknown;
+  shown: GptConversationMessage[];
+}): boolean => {
+  const envelope = body as {data?: unknown} | null;
+  const history = (
+    envelope && typeof envelope === "object" && "data" in envelope ? envelope.data : body
+  ) as {conversationId?: unknown; prompts?: unknown} | null;
+  if (!history || history.conversationId || !Array.isArray(history.prompts)) {
+    return false;
+  }
+  const prompts = history.prompts as GptConversationMessage[];
+  const lastUser = lastUserIndex(prompts);
+  return lastUser >= 0 && lastUser === prompts.length - 1 && isSameLatestUser(shown, prompts);
+};
+
 /** The saved rows of a history as the view shows them, from `GET /gpt/histories/:id`. */
 const savedView = ({
   body,
@@ -2658,26 +2685,17 @@ export const useGptConversation = (
     []
   );
 
-  /**
-   * Shows the saved reply of a history whose stream ended without one, such as a first send
-   * whose response was lost after the server already answered it. A send's view takes it only
-   * while the send's turn is still the chat's latest.
-   */
-  const showSavedReply = useCallback(
+  /** The saved chat's body from `GET /gpt/histories/:id`, or undefined when it cannot be read. */
+  const loadSavedChat = useCallback(
     async ({
       historyId,
-      isCurrent = () => true,
       signal,
-      streamId,
       submission,
     }: {
       historyId: string;
-      /** False once a newer run or a chat switch let the caller go: the view is then left alone. */
-      isCurrent?: () => boolean;
       signal: AbortSignal;
-      streamId?: string;
       submission?: Submission;
-    }): Promise<void> => {
+    }): Promise<unknown> => {
       // The load is bounded as a whole, headers and body, so a stalled one never holds the run.
       const controller = new AbortController();
       const stop = (): void => controller.abort();
@@ -2702,34 +2720,61 @@ export const useGptConversation = (
         const body = await Promise.race([loading, stopped]).finally(() => {
           controller.signal.removeEventListener("abort", onStop);
         });
-        if (body === undefined || controller.signal.aborted) {
-          return;
-        }
-        const saved = savedView({body, historyId, streamId});
-        if (!saved || !isCurrent()) {
-          return;
-        }
-        // The saved pending ask names the same ask the frames carried; it keeps their card.
-        setView((prev) => {
-          // A send's saved chat is taken only while its own turn is the chat's latest: the latest
-          // user message is the one the view shows last. Past it, another tab may have sent a
-          // prompt whose turn the saved rows would show as this send's reply.
-          if (submission && !isSameLatestUser(prev?.messages ?? [], saved.messages)) {
-            return prev;
-          }
-          const kept = withUnsavedFiles(prev, saved);
-          return saved.pendingAsk
-            ? {...kept, pendingAsk: mergePendingAsk(prev?.pendingAsk, saved.pendingAsk)}
-            : kept;
-        });
+        return controller.signal.aborted ? undefined : body;
       } catch (loadError) {
         console.debug("Could not load the saved chat", errorKindOf(loadError));
+        return undefined;
       } finally {
         clearTimeout(timer);
         signal.removeEventListener("abort", stop);
       }
     },
     [baseUrl, buildHeaders, sendTimeoutMs]
+  );
+
+  /**
+   * Shows the saved reply of a history whose stream ended without one, such as a first send
+   * whose response was lost after the server already answered it. A send's view takes it only
+   * while the send's turn is still the chat's latest.
+   */
+  const showSavedReply = useCallback(
+    async ({
+      historyId,
+      isCurrent = () => true,
+      signal,
+      streamId,
+      submission,
+    }: {
+      historyId: string;
+      /** False once a newer run or a chat switch let the caller go: the view is then left alone. */
+      isCurrent?: () => boolean;
+      signal: AbortSignal;
+      streamId?: string;
+      submission?: Submission;
+    }): Promise<void> => {
+      const body = await loadSavedChat({historyId, signal, submission});
+      if (body === undefined) {
+        return;
+      }
+      const saved = savedView({body, historyId, streamId});
+      if (!saved || !isCurrent()) {
+        return;
+      }
+      // The saved pending ask names the same ask the frames carried; it keeps their card.
+      setView((prev) => {
+        // A send's saved chat is taken only while its own turn is the chat's latest: the latest
+        // user message is the one the view shows last. Past it, another tab may have sent a
+        // prompt whose turn the saved rows would show as this send's reply.
+        if (submission && !isSameLatestUser(prev?.messages ?? [], saved.messages)) {
+          return prev;
+        }
+        const kept = withUnsavedFiles(prev, saved);
+        return saved.pendingAsk
+          ? {...kept, pendingAsk: mergePendingAsk(prev?.pendingAsk, saved.pendingAsk)}
+          : kept;
+      });
+    },
+    [loadSavedChat]
   );
 
   /**
@@ -3050,6 +3095,34 @@ export const useGptConversation = (
               // a frame of that request's own response confirms it. The chat's stream, even a
               // chat this client just minted, can show another send's turn.
               const isResend: boolean = shouldResend || isUnconfirmed();
+              if (isUnconfirmed()) {
+                // No frame of the send's own response arrived, which also happens when the legacy
+                // engine failed the turn before its first part: a repeat would run it again, so
+                // the saved chat is read first (D82).
+                const savedChat = await loadSavedChat({
+                  historyId: id,
+                  signal: controller.signal,
+                  submission,
+                });
+                if (!isCurrent()) {
+                  return;
+                }
+                if (
+                  savedChat !== undefined &&
+                  isSavedAsFailedLegacySend({
+                    body: savedChat,
+                    shown: viewRef.current?.messages ?? [],
+                  })
+                ) {
+                  // Delivered, and its turn failed: the send resolves with that shown in its chat.
+                  state.phase = "done";
+                  releaseChat();
+                  setError(
+                    new GptConversationError({message: "The reply failed before it started"})
+                  );
+                  return;
+                }
+              }
               try {
                 if (isResend) {
                   shouldResend = false;
@@ -3190,7 +3263,16 @@ export const useGptConversation = (
         }
       }
     },
-    [baseUrl, buildHeaders, consume, queueOnChat, releasePrevious, sendTimeoutMs, showSavedReply]
+    [
+      baseUrl,
+      buildHeaders,
+      consume,
+      loadSavedChat,
+      queueOnChat,
+      releasePrevious,
+      sendTimeoutMs,
+      showSavedReply,
+    ]
   );
 
   /**

@@ -5,20 +5,49 @@ language js(typescript)
 // and the client only when it knows this package wrote them (D85). It knows by provenance: the
 // error came from `chatError` (safeLog.ts), whose title and code must be literal types. An error
 // built with `new APIError` (or one of its status classes) is a host's to it, and loses its text.
-`new $class($...)` as $built where {
-    $class <: or {
-        `APIError`,
-        `BadRequestError`,
-        `ConflictError`,
-        `ForbiddenError`,
-        `InternalServerError`,
-        `NotFoundError`,
-        `UnauthorizedError`,
-        `ValidationError`
+or {
+    `new $class($...)` as $built where {
+        $class <: or {
+            `APIError`,
+            `BadRequestError`,
+            `ConflictError`,
+            `ForbiddenError`,
+            `InternalServerError`,
+            `NotFoundError`,
+            `UnauthorizedError`,
+            `ValidationError`
+        },
+        register_diagnostic(
+            span = $built,
+            message = "Build an error in @terreno/ai with chatError from service/safeLog.ts, whose literal title and code publicChatFailure trusts by provenance (D85).",
+            severity = "error"
+        )
     },
-    register_diagnostic(
-        span = $built,
-        message = "Build an error in @terreno/ai with chatError from service/safeLog.ts, whose literal title and code publicChatFailure trusts by provenance (D85).",
-        severity = "error"
-    )
+    // `FixedText` is a type check, and a cast defeats it: `chatError({title: x as "Probe"})` or
+    // `publicDetail(x as "probe")` type-checks and marks run-time text as authored (N3). A title, code
+    // or detail handed to a provenance entry point is written as a literal, never cast to one.
+    `$value as $type` as $cast where {
+        $type <: or { TsStringLiteralType(), TsUnionType(), `never`, `any`, `unknown` },
+        or {
+            $cast <: within `publicDetail($...)`,
+            and {
+                $cast <: within or { `title: $_`, `detail: $_`, `code: $_` },
+                $cast <: within or {
+                    `chatError($...)`,
+                    `harnessError($...)`,
+                    `publicChatFailure($...)`,
+                    `publicErrorKinds($...)`,
+                    `publicRouteError($...)`,
+                    `safeHandler($...)`,
+                    `uploadToStorage($...)`,
+                    `publicModelRouter($...)`
+                }
+            }
+        },
+        register_diagnostic(
+            span = $cast,
+            message = "Write an error's title, code and detail as literals: a cast marks run-time text as this package's fixed text (D85).",
+            severity = "error"
+        )
+    }
 }

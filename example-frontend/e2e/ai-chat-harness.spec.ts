@@ -103,6 +103,23 @@ test.describe("AI chat on the durable engine", () => {
         const response = await originalFetch(input, init);
         const url =
           typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (/\/gpt\/histories\/[0-9a-f]{24}\/stream/.test(url) && response.ok) {
+          // Keeps each history stream's whole body, read from a copy as it arrives, so the test
+          // can check what a resume streamed (the browser keeps no body of a streamed response).
+          const holder = window as unknown as {__streamBodies?: Record<string, string>};
+          holder.__streamBodies = holder.__streamBodies ?? {};
+          const bodies = holder.__streamBodies;
+          void response
+            .clone()
+            .text()
+            .then(
+              (text) => {
+                bodies[url] = text;
+              },
+              () => {}
+            );
+          return response;
+        }
         if (!url.includes("/gpt/prompt") || !response.body) {
           return response;
         }
@@ -259,15 +276,38 @@ test.describe("AI chat on the durable engine", () => {
     await installStreamCutter(page);
     await page.reload();
     await page.getByTestId("gpt-input").waitFor({state: "visible"});
+    // Every prompt POST the page makes: a resume never posts the prompt again.
+    const promptPosts: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && /\/gpt\/prompt$/.test(new URL(request.url()).pathname)) {
+        promptPosts.push(request.url());
+      }
+    });
     await send(page, "Write something slow");
     await expectPartialSlowReply(page);
+    const chatTestId = await page
+      .getByTestId(/^gpt-history-[0-9a-f]{24}-clickable$/)
+      .first()
+      .getAttribute("data-testid");
+    const chatId = /^gpt-history-([0-9a-f]{24})-clickable$/.exec(chatTestId ?? "")?.[1];
+    expect(chatId).toBeTruthy();
 
-    // Cut the live stream and wait for the client's authenticated resume request, which is
-    // what proves it reconnected instead of the original stream simply finishing.
-    const resumed = page.waitForRequest(
-      (request) =>
-        /\/gpt\/histories\/[0-9a-f]{24}\/stream/.test(request.url()) && request.method() === "GET"
-    );
+    // Cut the live stream and wait for the client's resume of this chat's turn: a GET of its
+    // stream that names the turn the send started (`streamId`) and the last event it read
+    // (`Last-Event-ID`), answered 200. A follow of the chat's latest turn names neither.
+    const resumed = page.waitForResponse(async (response) => {
+      const request = response.request();
+      const url = new URL(response.url());
+      if (request.method() !== "GET" || url.pathname !== `/gpt/histories/${chatId}/stream`) {
+        return false;
+      }
+      const headers = await request.allHeaders();
+      return (
+        response.status() === 200 &&
+        Boolean(url.searchParams.get("streamId")) &&
+        Boolean(headers["last-event-id"])
+      );
+    });
     await context.setOffline(true);
     await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
     await page.evaluate(() =>
@@ -275,7 +315,30 @@ test.describe("AI chat on the durable engine", () => {
     );
     await context.setOffline(false);
     await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
-    await resumed;
+    const resume = await resumed;
+
+    // The resumed response itself streamed the rest of the reply and ended the turn: its body
+    // (copied in the page as it arrived) carries the reply's last chunk and the `{done}` frame,
+    // so the reply did not come from a separate read of the saved chat.
+    const resumeUrl = resume.url();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (url) =>
+            (window as unknown as {__streamBodies?: Record<string, string>}).__streamBodies?.[
+              url
+            ] ?? "",
+          resumeUrl
+        )
+      )
+      .toContain('"done":true');
+    const resumeBody = await page.evaluate(
+      (url) =>
+        (window as unknown as {__streamBodies?: Record<string, string>}).__streamBodies?.[url] ??
+        "",
+      resumeUrl
+    );
+    expect(resumeBody).toContain(SLOW_REPLY_END);
 
     // The same reply finishes, once: no second copy of the text, no stale part-written reply
     // beside it, and no stopped or error row.
@@ -285,6 +348,7 @@ test.describe("AI chat on the durable engine", () => {
     await expect(assistantRowsOf(page)).toHaveCount(1);
     await expect(assistantRowsOf(page).first()).toContainText(SLOW_REPLY);
     await expect(page.locator('[data-testid^="gpt-message-stopped-"]')).toHaveCount(0);
+    expect(promptPosts).toHaveLength(1);
   });
 
   test("two browsers see the same chat", async ({browser, page}) => {

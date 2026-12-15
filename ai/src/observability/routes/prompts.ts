@@ -48,6 +48,17 @@ const parsePromptVersionQuery = (value: unknown): number | undefined => {
   return parsed;
 };
 
+/** A prompt version's `type`, checked: `text` when left out, else `chat` or `text`. */
+const promptTypeOf = (value: unknown): "chat" | "text" => {
+  if (value === undefined) {
+    return "text";
+  }
+  if (value === "chat" || value === "text") {
+    return value;
+  }
+  throw chatError({status: 400, title: "type must be chat or text"});
+};
+
 const versionFieldsFromBody = (body: Record<string, unknown>): PromptVersionFields => {
   return {
     config: body.config as Record<string, unknown> | undefined,
@@ -57,7 +68,7 @@ const versionFieldsFromBody = (body: Record<string, unknown>): PromptVersionFiel
     sensitive: body.sensitive as boolean | undefined,
     system: body.system as string | undefined,
     template: body.template as string | undefined,
-    type: (body.type as "chat" | "text" | undefined) ?? "text",
+    type: promptTypeOf(body.type),
     variables: body.variables as PromptVersionFields["variables"],
   };
 };

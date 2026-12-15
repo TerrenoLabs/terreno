@@ -1037,7 +1037,7 @@ export class AIService {
         continue;
       }
 
-      const role = prompt.type as "user" | "assistant" | "system";
+      const role = prompt.type;
 
       if (prompt.content && prompt.content.length > 0 && role === "user") {
         const parts: Array<{

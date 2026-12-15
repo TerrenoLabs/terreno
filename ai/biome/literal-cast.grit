@@ -1,0 +1,25 @@
+engine biome(1.0)
+language js(typescript)
+
+// `FixedText` (safeLog.ts) proves by type that an error's title, code or detail is text this
+// package wrote. A cast to a string literal type defeats that wherever it is written, inside the
+// call or before it (`const title = value as "Probe"; chatError({title})`), so a value is never
+// cast to a string literal or a union of them in @terreno/ai: narrow it with a check instead (D85).
+or {
+    `$value as $type` as $cast where {
+        $type <: or { TsStringLiteralType(), TsUnionType(types = $members) where { $members <: some TsStringLiteralType() } },
+        register_diagnostic(
+            span = $cast,
+            message = "Narrow a value with a check, never a cast to a string literal type: a cast passes run-time text off as this package's fixed text (D85).",
+            severity = "error"
+        )
+    },
+    TsTypeAssertionExpression(ty = $type) as $cast where {
+        $type <: or { TsStringLiteralType(), TsUnionType(types = $members) where { $members <: some TsStringLiteralType() } },
+        register_diagnostic(
+            span = $cast,
+            message = "Narrow a value with a check, never a cast to a string literal type: a cast passes run-time text off as this package's fixed text (D85).",
+            severity = "error"
+        )
+    }
+}

@@ -63,7 +63,8 @@
       "plugins": [
         "./biome/error-content.grit",
         "./biome/error-cause-shorthand.grit",
-        "./biome/error-provenance.grit"
+        "./biome/error-provenance.grit",
+        "./biome/literal-cast.grit"
       ]
     },
     {

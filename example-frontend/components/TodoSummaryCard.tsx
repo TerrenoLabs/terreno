@@ -14,6 +14,7 @@ import type React from "react";
 import {useCallback, useMemo, useState} from "react";
 import {buildTodoSummaryInput} from "@/components/todoSummaryInput";
 import {getAiSessionId} from "@/lib/aiSession";
+import {chatFailureSummary} from "@/lib/gptHistoryChat";
 import {
   type PostAiObservabilityTracesByIdFeedbackArgs,
   postAiExampleSummarizeRequest,
@@ -133,7 +134,7 @@ export const TodoSummaryCard: React.FC<TodoSummaryCardProps> = ({dependencies}) 
       setIsKept(false);
       setIsDismissed(false);
     } catch (error) {
-      console.warn("example-summarize failed", error);
+      console.warn("example-summarize failed", chatFailureSummary(error));
       setSummary("");
       setTraceId(undefined);
       setSummaryError(errorTitle(error) ?? "Could not summarize your todos.");
@@ -149,7 +150,7 @@ export const TodoSummaryCard: React.FC<TodoSummaryCardProps> = ({dependencies}) 
       try {
         await sendFeedback({body, id: traceId}).unwrap();
       } catch (error) {
-        console.warn("Failed to record summary feedback", error);
+        console.warn("Failed to record summary feedback", chatFailureSummary(error));
       }
     },
     [sendFeedback, traceId]

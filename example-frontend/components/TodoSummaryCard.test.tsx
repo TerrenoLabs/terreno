@@ -182,6 +182,38 @@ describe("TodoSummaryCard", () => {
     assert.isTrue(hasText(root, "Two todos remain."));
   });
 
+  it("logs no todo text when the summary fails", async () => {
+    // A refusal's title and fields can quote the todo text sent to the model.
+    nextResponse = {
+      body: {
+        fields: [{field: "text", message: "secretTodo is too long"}],
+        title: "Refused secretTodo",
+      },
+      status: 400,
+    };
+    const logged: unknown[][] = [];
+    const {warn} = console;
+    Object.assign(console, {
+      warn: (...args: unknown[]): void => {
+        logged.push(args);
+      },
+    });
+    try {
+      const root = await renderCard({todos: [makeTodo("secretTodo")]});
+      await pressSummarize(root);
+    } finally {
+      Object.assign(console, {warn});
+    }
+    assert.lengthOf(logged, 1);
+    assert.notInclude(
+      logged
+        .flat()
+        .map((arg) => Bun.inspect(arg))
+        .join(" "),
+      "secretTodo"
+    );
+  });
+
   it("omits the key header when no key is saved", async () => {
     const root = await renderCard({todos: [makeTodo("Ship observability")]});
 

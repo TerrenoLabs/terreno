@@ -1,5 +1,9 @@
-import {afterEach, beforeAll, describe, expect, it, mock} from "bun:test";
-import {TerrenoApp} from "@terreno/api";
+import {afterEach, beforeAll, describe, expect, it, mock, spyOn} from "bun:test";
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import path from "node:path";
+import {logger, TerrenoApp} from "@terreno/api";
+import {waitUntil} from "@terreno/test";
 import type {LanguageModel} from "ai";
 import type express from "express";
 import supertest from "supertest";
@@ -474,5 +478,88 @@ describe("AiApp", () => {
       "multipart/form-data"
     );
     expect(res.body.paths["/gpt/prompt"]?.post).toBeDefined();
+  });
+  describe("builtInSkills", () => {
+    const makeStorage = (): FileStorageService =>
+      ({
+        delete: mock(async () => {}),
+        upload: mock(async () => ({
+          filename: "file",
+          gcsKey: "skills/file",
+          mimeType: "text/plain",
+          size: 0,
+          url: "https://gcs/file",
+        })),
+      }) as unknown as FileStorageService;
+
+    const writeSkillDir = (root: string, name: string, text: string): string => {
+      const dir = path.join(root, name);
+      mkdirSync(dir, {recursive: true});
+      writeFileSync(path.join(dir, "SKILL.md"), text);
+      return dir;
+    };
+
+    it("seeds a built-in global skill in the background on register", async () => {
+      const root = mkdtempSync(path.join(tmpdir(), "aiapp-builtin-"));
+      try {
+        await GptSkill.deleteMany({});
+        const dirA = writeSkillDir(
+          root,
+          "app-seeded",
+          '---\nname: app-seeded\ndescription: Use for app seeding\nversion: "1"\n---\n# Steps'
+        );
+        const plugin = new AiApp({
+          builtInSkills: [dirA],
+          fileStorageService: makeStorage(),
+          gcsBucket: "test-bucket",
+        });
+        new TerrenoApp({
+          configureApp: (router) => plugin.register(router as unknown as express.Application),
+          skipListen: true,
+          userModel: terrenoUserModel,
+        }).build();
+
+        await waitUntil(async () => (await GptSkill.countDocuments({name: "app-seeded"})) > 0, {
+          label: "built-in skill seeded",
+          timeoutMs: 3000,
+        });
+        const skill = await GptSkill.findOne({name: "app-seeded"});
+        expect(skill?.scope).toBe("global");
+        expect(skill?.source).toBe("builtIn");
+      } finally {
+        rmSync(root, {force: true, recursive: true});
+      }
+    });
+
+    it("does not throw on register and logs an error for a malformed built-in dir", async () => {
+      const root = mkdtempSync(path.join(tmpdir(), "aiapp-builtin-bad-"));
+      const error = spyOn(logger, "error").mockImplementation((() => {}) as never);
+      try {
+        const bad = writeSkillDir(root, "malformed-dir", "no frontmatter here");
+        const plugin = new AiApp({
+          builtInSkills: [bad],
+          fileStorageService: makeStorage(),
+          gcsBucket: "test-bucket",
+        });
+        expect(() =>
+          new TerrenoApp({
+            configureApp: (router) => plugin.register(router as unknown as express.Application),
+            skipListen: true,
+            userModel: terrenoUserModel,
+          }).build()
+        ).not.toThrow();
+
+        await waitUntil(() => error.mock.calls.length > 0, {
+          label: "logger.error called",
+          timeoutMs: 3000,
+        });
+        expect(error.mock.calls.some((call) => String(call[0]).includes("malformed-dir"))).toBe(
+          true
+        );
+      } finally {
+        error.mockRestore();
+        rmSync(root, {force: true, recursive: true});
+      }
+    });
   });
 });

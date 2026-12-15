@@ -26,6 +26,10 @@ pages for features that shipped without one, run the `backfill-user-guide` skill
 | ai | [chat.md](ai/chat.md) | user | Chat with the AI assistant |
 | ai | [skills.md](ai/skills.md) | user | Teach the AI assistant a skill |
 | ai | [generate-images.md](ai/generate-images.md) | user | Generate images in the AI chat |
+| ai | [artifacts.md](ai/artifacts.md) | user | Find and reuse your saved images and designs |
+| ai | [share-artifacts.md](ai/share-artifacts.md) | user | Share an image or design with other people |
+| ai | [templates.md](ai/templates.md) | user | Fill in a template to make a design |
+| ai | [characters.md](ai/characters.md) | user | Keep a character looking the same in every image |
 | documents | [files.md](documents/files.md) | user | Store and organize files |
 | todos | [manage-todos.md](todos/manage-todos.md) | user | Add, complete, rename, and delete todos |
 | todos | [summarize-todos.md](todos/summarize-todos.md) | user | Summarize your todos and rate the summary |

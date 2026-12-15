@@ -18,6 +18,7 @@ export * from "./AnnouncementNavigator";
 export type * from "./AnnouncementScreen";
 export * from "./AnnouncementScreen";
 export type * from "./AreaChart";
+export type * from "./ArtifactViewer";
 export type * from "./AttachmentPreview";
 export * from "./Avatar";
 export type * from "./asks/AskCard";
@@ -86,6 +87,7 @@ export {
   AIRequestExplorer,
   AiSuggestionBox,
   AreaChart,
+  ArtifactViewer,
   AskCard,
   AttachmentPreview,
   BarChart,
@@ -104,6 +106,7 @@ export {
   MarkdownEditorField,
   ProvisionalConsentSigner,
   Scorecard,
+  ShareArtifactModal,
   SparklineChart,
   UpgradeRequiredScreen,
 } from "./lazyBoundaries/heavyOptionalExports";
@@ -152,6 +155,7 @@ export * from "./SectionDivider";
 export * from "./SegmentedControl";
 export * from "./SelectBadge";
 export * from "./SelectField";
+export type * from "./ShareArtifactModal";
 export * from "./SidebarNavigation";
 export * from "./SideDrawer";
 export * from "./Signature";

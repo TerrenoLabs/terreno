@@ -36,7 +36,7 @@ supported and is convenient when startup cost is not material:
 import {Box, DataTable, Icon} from "@terreno/ui";
 ```
 
-Heavy optional widgets (`GPTChat`, `AskCard`, `BlocksView`, `EmojiSelector`, `MarkdownEditor`, consent flows, `ChartCard`, `Scorecard`, `SparklineChart`, `LineChart`, `BarChart`, `AreaChart`, `DonutChart`, and related admin tools) are
+Heavy optional widgets (`GPTChat`, `ArtifactViewer`, `ShareArtifactModal`, `AskCard`, `BlocksView`, `EmojiSelector`, `MarkdownEditor`, consent flows, `ChartCard`, `Scorecard`, `SparklineChart`, `LineChart`, `BarChart`, `AreaChart`, `DonutChart`, and related admin tools) are
 re-exported from the root entry through lazy boundaries. Importing them from `@terreno/ui` stays type-compatible, but
 their implementation modules load on first render instead of during the initial root import. `DashboardGrid` stays eager.
 `MarkdownView` and `DataTable` header info defer `react-native-markdown-display`;
@@ -956,6 +956,49 @@ the ask's `tool-call` message and pass `onAskSubmit`:
 The example AI screen, `example-frontend/app/(tabs)/ai.tsx`, handles the stream events, saved
 rows, answers, and errors. Steps: [Add agent asks to a chat](../how-to/agent-ui-asks.md).
 
+#### Artifacts
+
+An `artifact` content part (`ArtifactContentPart`) and an `artifact` block both render an
+artifact card (`gpt-artifact-card-{artifactId}`): a thumbnail when a `displayUrl` is known, the
+name, the kind, and `v<version>`. A block's card uses `alt` as the name and the version pinned in
+`ref` (`id@2`); the testID uses the bare id. Pressing a card opens `ArtifactViewer`:
+
+- At the desktop width (`isSupportedDesktopWidth`) and above, in a 360px right side panel
+  (`gpt-artifact-panel`) with a close control. The chat stays usable beside it.
+- Below it, in a full-screen sheet over the chat (`gpt-artifact-sheet`) with a **Back** control
+  (`gpt-artifact-sheet-back`). Revise closes the sheet so the composer shows.
+
+```tsx
+<GPTChat
+  {...chatProps}
+  onArtifactRevise={({artifactId}) => setRevising(artifactId)}
+  onArtifactShare={({artifactId, access, visibility}) =>
+    shareArtifact({access, id: artifactId, visibility}).unwrap()
+  }
+  resolveArtifact={async (ref) => loadArtifactForViewer(ref.artifactId)}
+/>
+```
+
+Without `resolveArtifact`, the viewer is built from the card alone: name, kind, and the part's
+`displayUrl`. It has no version strip, **Share** or **Revise**, and shows "Preview unavailable"
+when there is no `displayUrl` (signed URLs are not stored, so reloaded history has none). With
+it, the viewer shows a spinner, then the resolved artifact, its version strip, and its role line.
+A rejection shows "Couldn't load this artifact" with **Retry**. **Revise** (editors and owners)
+puts `Revise "<name>": ` in the composer. **Share** (owners, when `onArtifactShare` is set) opens
+`ShareArtifactModal`; a rejection keeps the modal open with the error.
+
+| Prop or field | Type | Description |
+| --- | --- | --- |
+| `ArtifactContentPart` | `{type: "artifact", artifactId, name, kind, displayUrl?, mimeType?, version?, versionId?}` | A saved artifact in `GPTChatMessage.contentParts`. A part with an unknown `type` renders nothing. |
+| `resolveArtifact` | `(ref: GPTChatArtifactRef) => Promise<{artifact, versions, role}>` | Loads the pressed artifact for the viewer. `artifact` and `versions` use the `ArtifactViewer` types. The version shown is the card's `versionId` or `version`, else `artifact.currentVersion`, else the latest. |
+| `onArtifactShare` | `(share: {artifactId, visibility, access}) => Promise<void>` | Saves the share dialog. Reject to show the error in the dialog. |
+| `onArtifactRevise` | `(ref: GPTChatArtifactRef) => void` | Called after **Revise** fills the composer. |
+| `artifactViewer` | `"panel" \| "none"` | Default `"panel"`. `"none"` opens no viewer and calls `onOpenArtifact`. |
+| `onOpenArtifact` | `(ref: GPTChatArtifactRef) => void` | Called with the pressed card when `artifactViewer` is `"none"`. |
+
+`BlocksView` takes `onOpenArtifact(artifact: {artifactId, name, version?})` for standalone use.
+Without it the card renders but is not pressable. Demo story: `GPTChat` → `Artifacts`.
+
 ### BlocksView
 
 `BlocksView` paints a whole-reply document from `@terreno/blocks`. Pass the assistant text
@@ -1101,6 +1144,98 @@ from 0).
 ```tsx
 <HtmlFrame height="md" html="<h1>Invoice</h1>" title="Invoice preview" />
 ```
+
+### ArtifactViewer
+
+`ArtifactViewer` shows one named AI artifact: its name, a kind badge, the current version's
+image, a version strip, the characters and template it was made with, a role line, and the
+actions the user's role allows. It fills its container, so the host decides whether it sits in a
+side panel or a full-screen sheet. It is a lazy heavy export.
+
+```tsx
+<ArtifactViewer
+  artifact={artifact}           // {_id, name, kind, visibility, access?, organizationId?, workspaceName?, currentVersion?, characters?, templateName?}
+  onClose={closePanel}          // optional; shows a Close control
+  onDownload={downloadVersion}  // (version) => void; every role
+  onRevise={reviseArtifact}     // optional; editor and owner
+  onSelectVersion={showVersion} // (version) => void; swap artifact.currentVersion to show it
+  onShare={shareArtifact}       // optional; owner only; ({visibility, access}) => Promise<void>
+  role="owner"                  // "viewer" | "editor" | "owner"
+  versions={versions}           // oldest first
+/>
+```
+
+| Prop | Type | Notes |
+| --- | --- | --- |
+| `artifact` | `ArtifactViewerArtifact` | `visibility` is `"workspace"` or `"restricted"` |
+| `versions` | `ArtifactViewerVersion[]` | `{_id, version, mimeType, displayUrl?, svg?}`; the strip shows only with two or more |
+| `role` | `ArtifactViewerRole` | Sets the role line and which actions show |
+| `loading` | `boolean` | Spinner in place of the image |
+| `onDownload` | `(version) => void` | Called with `artifact.currentVersion` |
+| `onSelectVersion` | `(version) => void` | Called with the pressed version |
+| `onRevise` / `onClose` | `() => void` | Each control is hidden when its handler is missing |
+| `onShare` | `(payload: ShareArtifactPayload) => Promise<void>` | Hidden when missing. **Share** opens `ShareArtifactModal`; its **Save** calls this. Reject to keep the modal open with the error |
+
+Behavior:
+
+- `image/svg+xml` versions with `svg` markup draw with `SvgFrame`; other versions draw
+  `displayUrl` with `Image`. A version with neither shows "Preview unavailable".
+- The characters and template line reads `Characters: Maya, Sam · Template: Event poster` and
+  drops whichever part is missing.
+- The role line reads "You can edit" (editor, owner) or "You can view only" (viewer), then
+  "Visible to everyone in <workspaceName>" or "Only people listed can see it".
+- No `currentVersion` shows "This artifact has no versions" and disables **Download**.
+
+| testID / label | Element |
+| --- | --- |
+| `artifact-viewer` | Root |
+| `artifact-viewer-image` / `artifact-viewer-svg` | Raster image / `SvgFrame` |
+| `artifact-viewer-version-<n>` | Version button, labelled "Version <n>" |
+| `artifact-viewer-download`, `artifact-viewer-revise`, `artifact-viewer-share` | Action buttons |
+| label "Close" | Close control (`DismissButton`) |
+| label "Loading" | Spinner while `loading` |
+
+### ShareArtifactModal
+
+`ShareArtifactModal` edits who can see an artifact. `ArtifactViewer` opens it from **Share**;
+render it directly to share from another screen. It is a lazy heavy export built on `Modal`.
+
+```tsx
+<ShareArtifactModal
+  artifact={artifact}     // {_id, name, visibility, access?, organizationId?, workspaceName?}
+  onDismiss={closeShare}  // Cancel, close, and after a successful save
+  onSave={async ({visibility, access}) => {
+    await shareArtifact({id: artifact._id, visibility, access}); // POST /gpt/artifacts/:id/share
+  }}
+  visible={isShareOpen}
+/>
+```
+
+| Prop | Type | Notes |
+| --- | --- | --- |
+| `artifact` | `ShareArtifactModalArtifact` | `access` is `[{email, role, userId?}]`, `role` `"editor"` or `"viewer"` |
+| `onSave` | `(payload: ShareArtifactPayload) => Promise<void>` | Gets `{visibility, access: [{email, role}]}`: the whole list, not a diff |
+| `onDismiss` | `() => void` | |
+| `visible` | `boolean` | The draft resets each time the modal opens |
+
+Behavior:
+
+- "Who can see it" ("Everyone in workspace" / "Only people listed") shows only for workspace
+  artifacts: those with `organizationId` or `workspaceName`. A personal artifact keeps its
+  `visibility` and shows only the people list.
+- **Add** stays disabled until the email is valid and not already listed. Emails are trimmed and
+  lowercased. New people get the role picked in the role field, Editor by default.
+- **Save** sends the list. If `onSave` rejects, the modal shows the error's `data.title` (an
+  `ApiError` from the request client), else its `message`, and stays open. On success it calls
+  `onDismiss`.
+
+| testID | Element |
+| --- | --- |
+| `share-visibility` | Visibility `SegmentedControl` |
+| `share-email`, `share-role`, `share-add` | Email field, role `SelectField`, Add button |
+| `share-remove-<email>` | Remove button, labelled "Remove <email>" |
+| `share-save`, `share-cancel` | Modal buttons |
+| `share-error` | Inline save error |
 
 ### AskCard
 

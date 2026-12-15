@@ -2,9 +2,9 @@ import {BLOCK_ERROR_CODES, type BlockError} from "./errors";
 import {BLOCK_LIMITS} from "./limits";
 
 /**
- * SVG elements an agent may draw with: shapes, text, gradients, and in-document reuse. Anything
- * else (`script`, `foreignObject`, `image`, `a`, `style`, animation) is not drawing and is
- * refused by lint and removed by host sanitizers.
+ * SVG elements an agent may draw with: shapes, text, gradients, in-document reuse, and `image`
+ * holding embedded raster data. Anything else (`script`, `foreignObject`, `a`, `style`,
+ * animation) is not drawing and is refused by lint and removed by host sanitizers.
  */
 export const SVG_ALLOWED_ELEMENTS = [
   "circle",
@@ -13,6 +13,7 @@ export const SVG_ALLOWED_ELEMENTS = [
   "desc",
   "ellipse",
   "g",
+  "image",
   "line",
   "linearGradient",
   "marker",
@@ -128,11 +129,30 @@ const ALLOWED_ATTRIBUTE_NAMES = new Set<string>(SVG_ALLOWED_ATTRIBUTES);
 const correctCasing = (name: string, allowed: readonly string[]): string | undefined =>
   allowed.find((candidate) => candidate.toLowerCase() === name.toLowerCase());
 
-/** True when an attribute value is safe: in-document `href`, and only `url(#id)` references. */
-export const isSafeSvgAttributeValue = (name: string, value: string): boolean => {
+/**
+ * A base64 PNG, JPEG, or WebP data URL. Raster only: an SVG data URL would nest a second document
+ * the allowlist never checked, and any other URL would make the drawing fetch from the network.
+ */
+const RASTER_DATA_URL = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+/** True when the value is a base64 PNG, JPEG, or WebP data URL an `<image>` may embed. */
+const isRasterDataUrl = (value: string): boolean => RASTER_DATA_URL.test(value.trim());
+
+/**
+ * True when an attribute value is safe: `href` points inside the document (`#id`), except on
+ * `<image>`, where it must be a raster data URL; and `url(...)` is only `url(#id)`. Pass the
+ * owning `element` name so `<image>` gets its rule.
+ */
+export const isSafeSvgAttributeValue = (name: string, value: string, element?: string): boolean => {
   const lowered = name.toLowerCase();
-  if ((lowered === "href" || lowered === "xlink:href") && !value.trim().startsWith("#")) {
-    return false;
+  if (lowered === "href" || lowered === "xlink:href") {
+    const trimmed = value.trim();
+    if (element === "image") {
+      return isRasterDataUrl(trimmed);
+    }
+    if (!trimmed.startsWith("#")) {
+      return false;
+    }
   }
   return !hasOutsideUrlReference(value);
 };
@@ -163,6 +183,21 @@ const hasOutsideUrlReference = (value: string): boolean => {
     start = lowered.indexOf("url(", index);
   }
   return false;
+};
+
+/** The name of the last element opened before `index`, which owns an attribute found there. */
+const enclosingElement = (
+  starts: Array<{index: number; name: string}>,
+  index: number
+): string | undefined => {
+  let owner: string | undefined;
+  for (const start of starts) {
+    if (start.index > index) {
+      break;
+    }
+    owner = start.name;
+  }
+  return owner;
 };
 
 const unsafe = (path: string, fix: string): BlockError => ({
@@ -203,8 +238,10 @@ export const svgMarkupIssues = (svg: string, path: string): BlockError[] => {
   if (/<!(DOCTYPE|ENTITY|\[CDATA)/i.test(trimmed)) {
     issues.push(unsafe(path, "Remove DOCTYPE, ENTITY, and CDATA sections from the svg."));
   }
+  const elementStarts: Array<{index: number; name: string}> = [];
   for (const match of trimmed.matchAll(/<\s*([a-zA-Z][\w:.-]*)/g)) {
     const name = match[1];
+    elementStarts.push({index: match.index ?? 0, name});
     if (ALLOWED_ELEMENT_NAMES.has(name)) {
       continue;
     }
@@ -221,6 +258,7 @@ export const svgMarkupIssues = (svg: string, path: string): BlockError[] => {
   for (const match of trimmed.matchAll(/\s([a-zA-Z_:][\w:.-]*)\s*=\s*("([^"]*)"|'([^']*)')/g)) {
     const name = match[1];
     const value = match[3] ?? match[4] ?? "";
+    const element = enclosingElement(elementStarts, match.index ?? 0);
     if (/^on/i.test(name)) {
       issues.push(unsafe(path, `Remove the ${name} event handler. An svg block runs no script.`));
     } else if (!ALLOWED_ATTRIBUTE_NAMES.has(name)) {
@@ -233,11 +271,13 @@ export const svgMarkupIssues = (svg: string, path: string): BlockError[] => {
             : `Remove the ${name} attribute. Use geometry and presentation attributes only; no style or class.`
         )
       );
-    } else if (!isSafeSvgAttributeValue(name, value)) {
+    } else if (!isSafeSvgAttributeValue(name, value, element)) {
       issues.push(
         unsafe(
           path,
-          `Point ${name} inside the svg (#id). An svg block loads nothing from outside itself.`
+          element === "image" && /href$/i.test(name)
+            ? `Set ${name} on <image> to a base64 PNG, JPEG, or WebP data URL (data:image/png;base64,...). An svg block loads nothing from outside itself and nests no other svg.`
+            : `Point ${name} inside the svg (#id). An svg block loads nothing from outside itself.`
         )
       );
     }

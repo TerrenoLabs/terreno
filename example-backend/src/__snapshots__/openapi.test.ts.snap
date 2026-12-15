@@ -8539,6 +8539,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           "_id": {
                             "type": "string",
                           },
+                          "builtInVersion": {
+                            "description": "Frontmatter version of the built-in skill last seeded; unset for other skills",
+                            "type": "string",
+                          },
                           "created": {
                             "description": "When this document was created",
                             "format": "date-time",
@@ -8614,6 +8618,15 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "enum": [
                               "user",
                               "global",
+                            ],
+                            "type": "string",
+                          },
+                          "source": {
+                            "description": "Who made the skill: builtIn (seeded from the app's skill folders), admin, or user; defaults by scope",
+                            "enum": [
+                              "builtIn",
+                              "admin",
+                              "user",
                             ],
                             "type": "string",
                           },
@@ -8724,6 +8737,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                   "_id": {
                     "type": "string",
                   },
+                  "builtInVersion": {
+                    "description": "Frontmatter version of the built-in skill last seeded; unset for other skills",
+                    "type": "string",
+                  },
                   "created": {
                     "description": "When this document was created",
                     "format": "date-time",
@@ -8802,6 +8819,15 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     ],
                     "type": "string",
                   },
+                  "source": {
+                    "description": "Who made the skill: builtIn (seeded from the app's skill folders), admin, or user; defaults by scope",
+                    "enum": [
+                      "builtIn",
+                      "admin",
+                      "user",
+                    ],
+                    "type": "string",
+                  },
                   "updated": {
                     "description": "When this document was last updated",
                     "format": "date-time",
@@ -8826,6 +8852,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                 "schema": {
                   "properties": {
                     "_id": {
+                      "type": "string",
+                    },
+                    "builtInVersion": {
+                      "description": "Frontmatter version of the built-in skill last seeded; unset for other skills",
                       "type": "string",
                     },
                     "created": {
@@ -8903,6 +8933,15 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                       "enum": [
                         "user",
                         "global",
+                      ],
+                      "type": "string",
+                    },
+                    "source": {
+                      "description": "Who made the skill: builtIn (seeded from the app's skill folders), admin, or user; defaults by scope",
+                      "enum": [
+                        "builtIn",
+                        "admin",
+                        "user",
                       ],
                       "type": "string",
                     },
@@ -9164,6 +9203,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "_id": {
                       "type": "string",
                     },
+                    "builtInVersion": {
+                      "description": "Frontmatter version of the built-in skill last seeded; unset for other skills",
+                      "type": "string",
+                    },
                     "created": {
                       "description": "When this document was created",
                       "format": "date-time",
@@ -9239,6 +9282,15 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                       "enum": [
                         "user",
                         "global",
+                      ],
+                      "type": "string",
+                    },
+                    "source": {
+                      "description": "Who made the skill: builtIn (seeded from the app's skill folders), admin, or user; defaults by scope",
+                      "enum": [
+                        "builtIn",
+                        "admin",
+                        "user",
                       ],
                       "type": "string",
                     },
@@ -9334,6 +9386,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                   "_id": {
                     "type": "string",
                   },
+                  "builtInVersion": {
+                    "description": "Frontmatter version of the built-in skill last seeded; unset for other skills",
+                    "type": "string",
+                  },
                   "created": {
                     "description": "When this document was created",
                     "format": "date-time",
@@ -9412,6 +9468,15 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     ],
                     "type": "string",
                   },
+                  "source": {
+                    "description": "Who made the skill: builtIn (seeded from the app's skill folders), admin, or user; defaults by scope",
+                    "enum": [
+                      "builtIn",
+                      "admin",
+                      "user",
+                    ],
+                    "type": "string",
+                  },
                   "updated": {
                     "description": "When this document was last updated",
                     "format": "date-time",
@@ -9436,6 +9501,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                 "schema": {
                   "properties": {
                     "_id": {
+                      "type": "string",
+                    },
+                    "builtInVersion": {
+                      "description": "Frontmatter version of the built-in skill last seeded; unset for other skills",
                       "type": "string",
                     },
                     "created": {
@@ -9513,6 +9582,15 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                       "enum": [
                         "user",
                         "global",
+                      ],
+                      "type": "string",
+                    },
+                    "source": {
+                      "description": "Who made the skill: builtIn (seeded from the app's skill folders), admin, or user; defaults by scope",
+                      "enum": [
+                        "builtIn",
+                        "admin",
+                        "user",
                       ],
                       "type": "string",
                     },
@@ -27696,6 +27774,2321 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
         ],
       },
     },
+    "/gpt/artifacts/": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "_id",
+            "schema": {
+              "properties": {
+                "$in": {
+                  "items": {
+                    "type": "string",
+                  },
+                  "type": "array",
+                },
+              },
+              "type": "object",
+            },
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "oneOf": [
+                {
+                  "description": "What the artifact is: image, design, template, or character",
+                  "enum": [
+                    "image",
+                    "design",
+                    "template",
+                    "character",
+                  ],
+                  "type": "string",
+                },
+                {
+                  "properties": {
+                    "$in": {
+                      "items": {
+                        "type": "string",
+                      },
+                      "type": "array",
+                    },
+                  },
+                  "type": "object",
+                },
+              ],
+            },
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string",
+            },
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "properties": {
+                          "_id": {
+                            "type": "string",
+                          },
+                          "access": {
+                            "description": "Users granted access beyond visibility; changed only through the share action",
+                            "items": {
+                              "properties": {
+                                "role": {
+                                  "description": "What the listed user may do: viewer reads, editor also renames and revises",
+                                  "enum": [
+                                    "viewer",
+                                    "editor",
+                                  ],
+                                  "type": "string",
+                                },
+                                "userId": {
+                                  "description": "The user this entry grants access to",
+                                  "format": "objectid",
+                                  "type": "string",
+                                },
+                              },
+                              "required": [
+                                "role",
+                                "userId",
+                              ],
+                              "type": "object",
+                            },
+                            "type": "array",
+                          },
+                          "appearance": {
+                            "description": "What a character looks like, added to prompts that name it; only meaningful for characters",
+                            "type": "string",
+                          },
+                          "created": {
+                            "description": "When this document was created",
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                          "currentVersionId": {
+                            "description": "The latest ArtifactVersion; unset only while the first version is generated",
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                          "deleted": {
+                            "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                            "type": "boolean",
+                          },
+                          "description": {
+                            "description": "Optional note on what the artifact is for",
+                            "type": "string",
+                          },
+                          "kind": {
+                            "description": "What the artifact is: image, design, template, or character",
+                            "enum": [
+                              "image",
+                              "design",
+                              "template",
+                              "character",
+                            ],
+                            "type": "string",
+                          },
+                          "name": {
+                            "description": "Name, unique per scope and kind (case-insensitive)",
+                            "type": "string",
+                          },
+                          "organizationId": {
+                            "description": "Workspace (organization) the artifact belongs to; null for a personal artifact",
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                          "ownerId": {
+                            "description": "The user who created the artifact",
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                          "scopeKey": {
+                            "description": "Name-uniqueness scope: org:<organizationId> or user:<ownerId>; derived on validate",
+                            "type": "string",
+                          },
+                          "sourceTemplateId": {
+                            "description": "The template a rendered design came from; only set on rendered designs",
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                          "updated": {
+                            "description": "When this document was last updated",
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                          "values": {
+                            "additionalProperties": {
+                              "type": "string",
+                            },
+                            "description": "Values a rendered design was filled with, by variable name; character values are names",
+                            "type": "object",
+                          },
+                          "variables": {
+                            "description": "Variables a template declares, read from its current SVG; only for templates",
+                            "items": {
+                              "properties": {
+                                "default": {
+                                  "description": "Value used when a render gives none",
+                                  "type": "string",
+                                },
+                                "kind": {
+                                  "description": "What the variable fills: text, color, image, or character",
+                                  "enum": [
+                                    "text",
+                                    "color",
+                                    "image",
+                                    "character",
+                                  ],
+                                  "type": "string",
+                                },
+                                "label": {
+                                  "description": "Human-readable label for the variable's form field",
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "description": "Variable name used in {{name}} placeholders and data-var markers",
+                                  "type": "string",
+                                },
+                              },
+                              "required": [
+                                "kind",
+                                "label",
+                                "name",
+                              ],
+                              "type": "object",
+                            },
+                            "type": "array",
+                          },
+                          "visibility": {
+                            "description": "workspace: every member of the org can view; restricted: only listed users",
+                            "enum": [
+                              "workspace",
+                              "restricted",
+                            ],
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "kind",
+                          "name",
+                          "ownerId",
+                          "_id",
+                          "created",
+                          "updated",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "limit": {
+                      "type": "number",
+                    },
+                    "more": {
+                      "type": "boolean",
+                    },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
+                    "page": {
+                      "type": "number",
+                    },
+                    "total": {
+                      "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful list",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "artifacts",
+        ],
+      },
+    },
+    "/gpt/artifacts/generate": {
+      "post": {
+        "description": "Creates a named artifact of any kind. image: PNG. design: PNG, SVG with format svg, or a deterministic render with templateId and values. template: the given svg, or SVG drawn by the model. character: a reference image from prompt and appearance. Image and design add named characters (characters and @mentions). Model-backed calls count toward the caller's hourly generation cap.",
+        "operationId": "artifacts_generate",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "appearance": {
+                    "description": "character only (required): what the character looks like",
+                    "maxLength": 2000,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "characters": {
+                    "description": "image and design: character names whose reference images and appearance to add",
+                    "items": {
+                      "maxLength": 120,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "maxItems": 20,
+                    "type": "array",
+                  },
+                  "description": {
+                    "description": "What the artifact is for",
+                    "maxLength": 2000,
+                    "type": "string",
+                  },
+                  "format": {
+                    "description": "design only: png (default) or svg; templates are always SVG",
+                    "enum": [
+                      "png",
+                      "svg",
+                    ],
+                    "type": "string",
+                  },
+                  "kind": {
+                    "description": "image (PNG), design (PNG or SVG), template (SVG with variables), or character",
+                    "enum": [
+                      "image",
+                      "design",
+                      "template",
+                      "character",
+                    ],
+                    "type": "string",
+                  },
+                  "name": {
+                    "description": "Unique per workspace (or personal library) and kind, ignoring case",
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "prompt": {
+                    "description": "What the artifact should show; required unless svg or templateId is given",
+                    "maxLength": 4000,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "svg": {
+                    "description": "template only: the template SVG to store instead of drawing one",
+                    "maxLength": 100000,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "templateId": {
+                    "description": "design only: render this template with values instead of drawing",
+                    "pattern": "^[a-f0-9]{24}$/i",
+                    "type": "string",
+                  },
+                  "values": {
+                    "additionalProperties": {
+                      "maxLength": 1000000,
+                      "type": "string",
+                    },
+                    "description": "Values by variable name: text, hex colors, PNG/JPEG/WebP data URLs for image slots, and character names (never image data) for character slots",
+                    "type": "object",
+                  },
+                },
+                "required": [
+                  "kind",
+                  "name",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "_id": {
+                          "type": "string",
+                        },
+                        "access": {
+                          "items": {
+                            "properties": {
+                              "email": {
+                                "type": "string",
+                              },
+                              "role": {
+                                "enum": [
+                                  "viewer",
+                                  "editor",
+                                ],
+                                "type": "string",
+                              },
+                              "userId": {
+                                "type": "string",
+                              },
+                            },
+                            "required": [
+                              "email",
+                              "role",
+                              "userId",
+                            ],
+                            "type": "object",
+                          },
+                          "type": "array",
+                        },
+                        "appearance": {
+                          "description": "characters: what the character looks like",
+                          "type": "string",
+                        },
+                        "currentVersion": {
+                          "nullable": true,
+                          "properties": {
+                            "_id": {
+                              "type": "string",
+                            },
+                            "characterIds": {
+                              "description": "Characters used in this version",
+                              "items": {
+                                "type": "string",
+                              },
+                              "type": "array",
+                            },
+                            "displayUrl": {
+                              "description": "Signed URL, valid for an hour; never stored",
+                              "type": "string",
+                            },
+                            "mimeType": {
+                              "type": "string",
+                            },
+                            "model": {
+                              "type": "string",
+                            },
+                            "prompt": {
+                              "type": "string",
+                            },
+                            "sourceTemplateId": {
+                              "description": "The template this version was rendered from",
+                              "type": "string",
+                            },
+                            "svg": {
+                              "description": "SVG markup, for SVG versions",
+                              "type": "string",
+                            },
+                            "version": {
+                              "type": "number",
+                            },
+                          },
+                          "required": [
+                            "_id",
+                            "mimeType",
+                            "model",
+                            "prompt",
+                            "version",
+                          ],
+                          "type": "object",
+                        },
+                        "description": {
+                          "type": "string",
+                        },
+                        "kind": {
+                          "enum": [
+                            "image",
+                            "design",
+                            "template",
+                            "character",
+                          ],
+                          "type": "string",
+                        },
+                        "name": {
+                          "type": "string",
+                        },
+                        "organizationId": {
+                          "nullable": true,
+                          "type": "string",
+                        },
+                        "ownerId": {
+                          "type": "string",
+                        },
+                        "sourceTemplateId": {
+                          "description": "rendered designs: the source template",
+                          "type": "string",
+                        },
+                        "values": {
+                          "additionalProperties": {
+                            "type": "string",
+                          },
+                          "description": "rendered designs: the values",
+                          "type": "object",
+                        },
+                        "variables": {
+                          "description": "templates: the declared variables",
+                          "items": {
+                            "properties": {
+                              "default": {
+                                "type": "string",
+                              },
+                              "kind": {
+                                "enum": [
+                                  "text",
+                                  "color",
+                                  "image",
+                                  "character",
+                                ],
+                                "type": "string",
+                              },
+                              "label": {
+                                "type": "string",
+                              },
+                              "name": {
+                                "type": "string",
+                              },
+                            },
+                            "required": [
+                              "kind",
+                              "label",
+                              "name",
+                            ],
+                            "type": "object",
+                          },
+                          "type": "array",
+                        },
+                        "visibility": {
+                          "enum": [
+                            "workspace",
+                            "restricted",
+                          ],
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "_id",
+                        "access",
+                        "currentVersion",
+                        "description",
+                        "kind",
+                        "name",
+                        "organizationId",
+                        "ownerId",
+                        "visibility",
+                      ],
+                      "type": "object",
+                    },
+                  },
+                  "required": [
+                    "data",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful response",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "Generate a named artifact from a prompt",
+        "tags": [
+          "artifacts",
+        ],
+      },
+    },
+    "/gpt/artifacts/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful delete",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "artifacts",
+        ],
+      },
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "_id": {
+                      "type": "string",
+                    },
+                    "access": {
+                      "description": "Users granted access beyond visibility; changed only through the share action",
+                      "items": {
+                        "properties": {
+                          "role": {
+                            "description": "What the listed user may do: viewer reads, editor also renames and revises",
+                            "enum": [
+                              "viewer",
+                              "editor",
+                            ],
+                            "type": "string",
+                          },
+                          "userId": {
+                            "description": "The user this entry grants access to",
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "role",
+                          "userId",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "appearance": {
+                      "description": "What a character looks like, added to prompts that name it; only meaningful for characters",
+                      "type": "string",
+                    },
+                    "created": {
+                      "description": "When this document was created",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "currentVersionId": {
+                      "description": "The latest ArtifactVersion; unset only while the first version is generated",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                    "deleted": {
+                      "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                      "type": "boolean",
+                    },
+                    "description": {
+                      "description": "Optional note on what the artifact is for",
+                      "type": "string",
+                    },
+                    "kind": {
+                      "description": "What the artifact is: image, design, template, or character",
+                      "enum": [
+                        "image",
+                        "design",
+                        "template",
+                        "character",
+                      ],
+                      "type": "string",
+                    },
+                    "name": {
+                      "description": "Name, unique per scope and kind (case-insensitive)",
+                      "type": "string",
+                    },
+                    "organizationId": {
+                      "description": "Workspace (organization) the artifact belongs to; null for a personal artifact",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                    "ownerId": {
+                      "description": "The user who created the artifact",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                    "scopeKey": {
+                      "description": "Name-uniqueness scope: org:<organizationId> or user:<ownerId>; derived on validate",
+                      "type": "string",
+                    },
+                    "sourceTemplateId": {
+                      "description": "The template a rendered design came from; only set on rendered designs",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                    "updated": {
+                      "description": "When this document was last updated",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "values": {
+                      "additionalProperties": {
+                        "type": "string",
+                      },
+                      "description": "Values a rendered design was filled with, by variable name; character values are names",
+                      "type": "object",
+                    },
+                    "variables": {
+                      "description": "Variables a template declares, read from its current SVG; only for templates",
+                      "items": {
+                        "properties": {
+                          "default": {
+                            "description": "Value used when a render gives none",
+                            "type": "string",
+                          },
+                          "kind": {
+                            "description": "What the variable fills: text, color, image, or character",
+                            "enum": [
+                              "text",
+                              "color",
+                              "image",
+                              "character",
+                            ],
+                            "type": "string",
+                          },
+                          "label": {
+                            "description": "Human-readable label for the variable's form field",
+                            "type": "string",
+                          },
+                          "name": {
+                            "description": "Variable name used in {{name}} placeholders and data-var markers",
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "kind",
+                          "label",
+                          "name",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "visibility": {
+                      "description": "workspace: every member of the org can view; restricted: only listed users",
+                      "enum": [
+                        "workspace",
+                        "restricted",
+                      ],
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "kind",
+                    "name",
+                    "ownerId",
+                    "_id",
+                    "created",
+                    "updated",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful read",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "artifacts",
+        ],
+      },
+      "patch": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "_id": {
+                    "type": "string",
+                  },
+                  "access": {
+                    "description": "Users granted access beyond visibility; changed only through the share action",
+                    "items": {
+                      "properties": {
+                        "role": {
+                          "description": "What the listed user may do: viewer reads, editor also renames and revises",
+                          "enum": [
+                            "viewer",
+                            "editor",
+                          ],
+                          "type": "string",
+                        },
+                        "userId": {
+                          "description": "The user this entry grants access to",
+                          "format": "objectid",
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "role",
+                        "userId",
+                      ],
+                      "type": "object",
+                    },
+                    "type": "array",
+                  },
+                  "appearance": {
+                    "description": "What a character looks like, added to prompts that name it; only meaningful for characters",
+                    "type": "string",
+                  },
+                  "created": {
+                    "description": "When this document was created",
+                    "format": "date-time",
+                    "type": "string",
+                  },
+                  "currentVersionId": {
+                    "description": "The latest ArtifactVersion; unset only while the first version is generated",
+                    "format": "objectid",
+                    "type": "string",
+                  },
+                  "deleted": {
+                    "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                    "type": "boolean",
+                  },
+                  "description": {
+                    "description": "Optional note on what the artifact is for",
+                    "type": "string",
+                  },
+                  "kind": {
+                    "description": "What the artifact is: image, design, template, or character",
+                    "enum": [
+                      "image",
+                      "design",
+                      "template",
+                      "character",
+                    ],
+                    "type": "string",
+                  },
+                  "name": {
+                    "description": "Name, unique per scope and kind (case-insensitive)",
+                    "type": "string",
+                  },
+                  "organizationId": {
+                    "description": "Workspace (organization) the artifact belongs to; null for a personal artifact",
+                    "format": "objectid",
+                    "type": "string",
+                  },
+                  "ownerId": {
+                    "description": "The user who created the artifact",
+                    "format": "objectid",
+                    "type": "string",
+                  },
+                  "scopeKey": {
+                    "description": "Name-uniqueness scope: org:<organizationId> or user:<ownerId>; derived on validate",
+                    "type": "string",
+                  },
+                  "sourceTemplateId": {
+                    "description": "The template a rendered design came from; only set on rendered designs",
+                    "format": "objectid",
+                    "type": "string",
+                  },
+                  "updated": {
+                    "description": "When this document was last updated",
+                    "format": "date-time",
+                    "type": "string",
+                  },
+                  "values": {
+                    "additionalProperties": {
+                      "type": "string",
+                    },
+                    "description": "Values a rendered design was filled with, by variable name; character values are names",
+                    "type": "object",
+                  },
+                  "variables": {
+                    "description": "Variables a template declares, read from its current SVG; only for templates",
+                    "items": {
+                      "properties": {
+                        "default": {
+                          "description": "Value used when a render gives none",
+                          "type": "string",
+                        },
+                        "kind": {
+                          "description": "What the variable fills: text, color, image, or character",
+                          "enum": [
+                            "text",
+                            "color",
+                            "image",
+                            "character",
+                          ],
+                          "type": "string",
+                        },
+                        "label": {
+                          "description": "Human-readable label for the variable's form field",
+                          "type": "string",
+                        },
+                        "name": {
+                          "description": "Variable name used in {{name}} placeholders and data-var markers",
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "kind",
+                        "label",
+                        "name",
+                      ],
+                      "type": "object",
+                    },
+                    "type": "array",
+                  },
+                  "visibility": {
+                    "description": "workspace: every member of the org can view; restricted: only listed users",
+                    "enum": [
+                      "workspace",
+                      "restricted",
+                    ],
+                    "type": "string",
+                  },
+                },
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "_id": {
+                      "type": "string",
+                    },
+                    "access": {
+                      "description": "Users granted access beyond visibility; changed only through the share action",
+                      "items": {
+                        "properties": {
+                          "role": {
+                            "description": "What the listed user may do: viewer reads, editor also renames and revises",
+                            "enum": [
+                              "viewer",
+                              "editor",
+                            ],
+                            "type": "string",
+                          },
+                          "userId": {
+                            "description": "The user this entry grants access to",
+                            "format": "objectid",
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "role",
+                          "userId",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "appearance": {
+                      "description": "What a character looks like, added to prompts that name it; only meaningful for characters",
+                      "type": "string",
+                    },
+                    "created": {
+                      "description": "When this document was created",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "currentVersionId": {
+                      "description": "The latest ArtifactVersion; unset only while the first version is generated",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                    "deleted": {
+                      "description": "Deleted objects are not returned in any find() or findOne() by default. Add {deleted: true} to find them.",
+                      "type": "boolean",
+                    },
+                    "description": {
+                      "description": "Optional note on what the artifact is for",
+                      "type": "string",
+                    },
+                    "kind": {
+                      "description": "What the artifact is: image, design, template, or character",
+                      "enum": [
+                        "image",
+                        "design",
+                        "template",
+                        "character",
+                      ],
+                      "type": "string",
+                    },
+                    "name": {
+                      "description": "Name, unique per scope and kind (case-insensitive)",
+                      "type": "string",
+                    },
+                    "organizationId": {
+                      "description": "Workspace (organization) the artifact belongs to; null for a personal artifact",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                    "ownerId": {
+                      "description": "The user who created the artifact",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                    "scopeKey": {
+                      "description": "Name-uniqueness scope: org:<organizationId> or user:<ownerId>; derived on validate",
+                      "type": "string",
+                    },
+                    "sourceTemplateId": {
+                      "description": "The template a rendered design came from; only set on rendered designs",
+                      "format": "objectid",
+                      "type": "string",
+                    },
+                    "updated": {
+                      "description": "When this document was last updated",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "values": {
+                      "additionalProperties": {
+                        "type": "string",
+                      },
+                      "description": "Values a rendered design was filled with, by variable name; character values are names",
+                      "type": "object",
+                    },
+                    "variables": {
+                      "description": "Variables a template declares, read from its current SVG; only for templates",
+                      "items": {
+                        "properties": {
+                          "default": {
+                            "description": "Value used when a render gives none",
+                            "type": "string",
+                          },
+                          "kind": {
+                            "description": "What the variable fills: text, color, image, or character",
+                            "enum": [
+                              "text",
+                              "color",
+                              "image",
+                              "character",
+                            ],
+                            "type": "string",
+                          },
+                          "label": {
+                            "description": "Human-readable label for the variable's form field",
+                            "type": "string",
+                          },
+                          "name": {
+                            "description": "Variable name used in {{name}} placeholders and data-var markers",
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "kind",
+                          "label",
+                          "name",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "visibility": {
+                      "description": "workspace: every member of the org can view; restricted: only listed users",
+                      "enum": [
+                        "workspace",
+                        "restricted",
+                      ],
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "kind",
+                    "name",
+                    "ownerId",
+                    "_id",
+                    "created",
+                    "updated",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful update",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "artifacts",
+        ],
+      },
+    },
+    "/gpt/artifacts/{id}/render": {
+      "post": {
+        "description": "Renders a template with values into a new design artifact in the caller's current workspace, with no model call. Character values are character names, resolved on the server with the same access rules. Viewers of the template may render it.",
+        "operationId": "artifacts_render",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "description": {
+                    "description": "What the design is for",
+                    "maxLength": 2000,
+                    "type": "string",
+                  },
+                  "name": {
+                    "description": "Name of the new design; unique per workspace and kind, ignoring case",
+                    "maxLength": 120,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "values": {
+                    "additionalProperties": {
+                      "maxLength": 1000000,
+                      "type": "string",
+                    },
+                    "description": "Values by variable name: text, hex colors, PNG/JPEG/WebP data URLs for image slots, and character names (never image data) for character slots",
+                    "type": "object",
+                  },
+                },
+                "required": [
+                  "name",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "_id": {
+                          "type": "string",
+                        },
+                        "access": {
+                          "items": {
+                            "properties": {
+                              "email": {
+                                "type": "string",
+                              },
+                              "role": {
+                                "enum": [
+                                  "viewer",
+                                  "editor",
+                                ],
+                                "type": "string",
+                              },
+                              "userId": {
+                                "type": "string",
+                              },
+                            },
+                            "required": [
+                              "email",
+                              "role",
+                              "userId",
+                            ],
+                            "type": "object",
+                          },
+                          "type": "array",
+                        },
+                        "appearance": {
+                          "description": "characters: what the character looks like",
+                          "type": "string",
+                        },
+                        "currentVersion": {
+                          "nullable": true,
+                          "properties": {
+                            "_id": {
+                              "type": "string",
+                            },
+                            "characterIds": {
+                              "description": "Characters used in this version",
+                              "items": {
+                                "type": "string",
+                              },
+                              "type": "array",
+                            },
+                            "displayUrl": {
+                              "description": "Signed URL, valid for an hour; never stored",
+                              "type": "string",
+                            },
+                            "mimeType": {
+                              "type": "string",
+                            },
+                            "model": {
+                              "type": "string",
+                            },
+                            "prompt": {
+                              "type": "string",
+                            },
+                            "sourceTemplateId": {
+                              "description": "The template this version was rendered from",
+                              "type": "string",
+                            },
+                            "svg": {
+                              "description": "SVG markup, for SVG versions",
+                              "type": "string",
+                            },
+                            "version": {
+                              "type": "number",
+                            },
+                          },
+                          "required": [
+                            "_id",
+                            "mimeType",
+                            "model",
+                            "prompt",
+                            "version",
+                          ],
+                          "type": "object",
+                        },
+                        "description": {
+                          "type": "string",
+                        },
+                        "kind": {
+                          "enum": [
+                            "image",
+                            "design",
+                            "template",
+                            "character",
+                          ],
+                          "type": "string",
+                        },
+                        "name": {
+                          "type": "string",
+                        },
+                        "organizationId": {
+                          "nullable": true,
+                          "type": "string",
+                        },
+                        "ownerId": {
+                          "type": "string",
+                        },
+                        "sourceTemplateId": {
+                          "description": "rendered designs: the source template",
+                          "type": "string",
+                        },
+                        "values": {
+                          "additionalProperties": {
+                            "type": "string",
+                          },
+                          "description": "rendered designs: the values",
+                          "type": "object",
+                        },
+                        "variables": {
+                          "description": "templates: the declared variables",
+                          "items": {
+                            "properties": {
+                              "default": {
+                                "type": "string",
+                              },
+                              "kind": {
+                                "enum": [
+                                  "text",
+                                  "color",
+                                  "image",
+                                  "character",
+                                ],
+                                "type": "string",
+                              },
+                              "label": {
+                                "type": "string",
+                              },
+                              "name": {
+                                "type": "string",
+                              },
+                            },
+                            "required": [
+                              "kind",
+                              "label",
+                              "name",
+                            ],
+                            "type": "object",
+                          },
+                          "type": "array",
+                        },
+                        "visibility": {
+                          "enum": [
+                            "workspace",
+                            "restricted",
+                          ],
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "_id",
+                        "access",
+                        "currentVersion",
+                        "description",
+                        "kind",
+                        "name",
+                        "organizationId",
+                        "ownerId",
+                        "visibility",
+                      ],
+                      "type": "object",
+                    },
+                  },
+                  "required": [
+                    "data",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful response",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "Render a template into a new design",
+        "tags": [
+          "artifacts",
+        ],
+      },
+    },
+    "/gpt/artifacts/{id}/revise": {
+      "post": {
+        "description": "Adds a version to an artifact of any kind. Images and characters send the current image as a reference; SVG designs and templates send the current SVG and store the edited SVG once it passes the allow-list. The new version becomes current once stored. Editors only; counts toward the caller's hourly generation cap.",
+        "operationId": "artifacts_revise",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "prompt": {
+                    "description": "How to change the current version; its image or SVG goes to the model with it",
+                    "maxLength": 4000,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "prompt",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "_id": {
+                          "type": "string",
+                        },
+                        "access": {
+                          "items": {
+                            "properties": {
+                              "email": {
+                                "type": "string",
+                              },
+                              "role": {
+                                "enum": [
+                                  "viewer",
+                                  "editor",
+                                ],
+                                "type": "string",
+                              },
+                              "userId": {
+                                "type": "string",
+                              },
+                            },
+                            "required": [
+                              "email",
+                              "role",
+                              "userId",
+                            ],
+                            "type": "object",
+                          },
+                          "type": "array",
+                        },
+                        "appearance": {
+                          "description": "characters: what the character looks like",
+                          "type": "string",
+                        },
+                        "currentVersion": {
+                          "nullable": true,
+                          "properties": {
+                            "_id": {
+                              "type": "string",
+                            },
+                            "characterIds": {
+                              "description": "Characters used in this version",
+                              "items": {
+                                "type": "string",
+                              },
+                              "type": "array",
+                            },
+                            "displayUrl": {
+                              "description": "Signed URL, valid for an hour; never stored",
+                              "type": "string",
+                            },
+                            "mimeType": {
+                              "type": "string",
+                            },
+                            "model": {
+                              "type": "string",
+                            },
+                            "prompt": {
+                              "type": "string",
+                            },
+                            "sourceTemplateId": {
+                              "description": "The template this version was rendered from",
+                              "type": "string",
+                            },
+                            "svg": {
+                              "description": "SVG markup, for SVG versions",
+                              "type": "string",
+                            },
+                            "version": {
+                              "type": "number",
+                            },
+                          },
+                          "required": [
+                            "_id",
+                            "mimeType",
+                            "model",
+                            "prompt",
+                            "version",
+                          ],
+                          "type": "object",
+                        },
+                        "description": {
+                          "type": "string",
+                        },
+                        "kind": {
+                          "enum": [
+                            "image",
+                            "design",
+                            "template",
+                            "character",
+                          ],
+                          "type": "string",
+                        },
+                        "name": {
+                          "type": "string",
+                        },
+                        "organizationId": {
+                          "nullable": true,
+                          "type": "string",
+                        },
+                        "ownerId": {
+                          "type": "string",
+                        },
+                        "sourceTemplateId": {
+                          "description": "rendered designs: the source template",
+                          "type": "string",
+                        },
+                        "values": {
+                          "additionalProperties": {
+                            "type": "string",
+                          },
+                          "description": "rendered designs: the values",
+                          "type": "object",
+                        },
+                        "variables": {
+                          "description": "templates: the declared variables",
+                          "items": {
+                            "properties": {
+                              "default": {
+                                "type": "string",
+                              },
+                              "kind": {
+                                "enum": [
+                                  "text",
+                                  "color",
+                                  "image",
+                                  "character",
+                                ],
+                                "type": "string",
+                              },
+                              "label": {
+                                "type": "string",
+                              },
+                              "name": {
+                                "type": "string",
+                              },
+                            },
+                            "required": [
+                              "kind",
+                              "label",
+                              "name",
+                            ],
+                            "type": "object",
+                          },
+                          "type": "array",
+                        },
+                        "visibility": {
+                          "enum": [
+                            "workspace",
+                            "restricted",
+                          ],
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "_id",
+                        "access",
+                        "currentVersion",
+                        "description",
+                        "kind",
+                        "name",
+                        "organizationId",
+                        "ownerId",
+                        "visibility",
+                      ],
+                      "type": "object",
+                    },
+                  },
+                  "required": [
+                    "data",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful response",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "Revise an artifact with a prompt",
+        "tags": [
+          "artifacts",
+        ],
+      },
+    },
+    "/gpt/artifacts/{id}/share": {
+      "post": {
+        "description": "Replaces the artifact's access list and optionally its visibility. Only the owner or an org admin can share. Every email must belong to a registered user (on an org artifact, an active member); any failure is one generic 400.",
+        "operationId": "artifacts_share",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "access": {
+                    "description": "The full access list; replaces the current one. Empty clears it.",
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "email": {
+                          "description": "Email of a registered user",
+                          "format": "email",
+                          "maxLength": 320,
+                          "type": "string",
+                        },
+                        "role": {
+                          "description": "viewer reads; editor also renames",
+                          "enum": [
+                            "viewer",
+                            "editor",
+                          ],
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "email",
+                        "role",
+                      ],
+                      "type": "object",
+                    },
+                    "maxItems": 100,
+                    "type": "array",
+                  },
+                  "visibility": {
+                    "description": "workspace: every org member can view; restricted: only listed users",
+                    "enum": [
+                      "workspace",
+                      "restricted",
+                    ],
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "access",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "properties": {
+                        "_id": {
+                          "type": "string",
+                        },
+                        "access": {
+                          "items": {
+                            "properties": {
+                              "email": {
+                                "type": "string",
+                              },
+                              "role": {
+                                "enum": [
+                                  "viewer",
+                                  "editor",
+                                ],
+                                "type": "string",
+                              },
+                              "userId": {
+                                "type": "string",
+                              },
+                            },
+                            "required": [
+                              "email",
+                              "role",
+                              "userId",
+                            ],
+                            "type": "object",
+                          },
+                          "type": "array",
+                        },
+                        "appearance": {
+                          "description": "characters: what the character looks like",
+                          "type": "string",
+                        },
+                        "currentVersion": {
+                          "nullable": true,
+                          "properties": {
+                            "_id": {
+                              "type": "string",
+                            },
+                            "characterIds": {
+                              "description": "Characters used in this version",
+                              "items": {
+                                "type": "string",
+                              },
+                              "type": "array",
+                            },
+                            "displayUrl": {
+                              "description": "Signed URL, valid for an hour; never stored",
+                              "type": "string",
+                            },
+                            "mimeType": {
+                              "type": "string",
+                            },
+                            "model": {
+                              "type": "string",
+                            },
+                            "prompt": {
+                              "type": "string",
+                            },
+                            "sourceTemplateId": {
+                              "description": "The template this version was rendered from",
+                              "type": "string",
+                            },
+                            "svg": {
+                              "description": "SVG markup, for SVG versions",
+                              "type": "string",
+                            },
+                            "version": {
+                              "type": "number",
+                            },
+                          },
+                          "required": [
+                            "_id",
+                            "mimeType",
+                            "model",
+                            "prompt",
+                            "version",
+                          ],
+                          "type": "object",
+                        },
+                        "description": {
+                          "type": "string",
+                        },
+                        "kind": {
+                          "enum": [
+                            "image",
+                            "design",
+                            "template",
+                            "character",
+                          ],
+                          "type": "string",
+                        },
+                        "name": {
+                          "type": "string",
+                        },
+                        "organizationId": {
+                          "nullable": true,
+                          "type": "string",
+                        },
+                        "ownerId": {
+                          "type": "string",
+                        },
+                        "sourceTemplateId": {
+                          "description": "rendered designs: the source template",
+                          "type": "string",
+                        },
+                        "values": {
+                          "additionalProperties": {
+                            "type": "string",
+                          },
+                          "description": "rendered designs: the values",
+                          "type": "object",
+                        },
+                        "variables": {
+                          "description": "templates: the declared variables",
+                          "items": {
+                            "properties": {
+                              "default": {
+                                "type": "string",
+                              },
+                              "kind": {
+                                "enum": [
+                                  "text",
+                                  "color",
+                                  "image",
+                                  "character",
+                                ],
+                                "type": "string",
+                              },
+                              "label": {
+                                "type": "string",
+                              },
+                              "name": {
+                                "type": "string",
+                              },
+                            },
+                            "required": [
+                              "kind",
+                              "label",
+                              "name",
+                            ],
+                            "type": "object",
+                          },
+                          "type": "array",
+                        },
+                        "visibility": {
+                          "enum": [
+                            "workspace",
+                            "restricted",
+                          ],
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "_id",
+                        "access",
+                        "currentVersion",
+                        "description",
+                        "kind",
+                        "name",
+                        "organizationId",
+                        "ownerId",
+                        "visibility",
+                      ],
+                      "type": "object",
+                    },
+                  },
+                  "required": [
+                    "data",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful response",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "Share an artifact by email",
+        "tags": [
+          "artifacts",
+        ],
+      },
+    },
+    "/gpt/artifacts/{id}/versions": {
+      "get": {
+        "description": "Every version of the artifact, newest first, each with a one-hour signed displayUrl.",
+        "operationId": "artifacts_versions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "properties": {
+                          "_id": {
+                            "type": "string",
+                          },
+                          "characterIds": {
+                            "description": "Characters used in this version",
+                            "items": {
+                              "type": "string",
+                            },
+                            "type": "array",
+                          },
+                          "created": {
+                            "description": "ISO timestamp",
+                            "type": "string",
+                          },
+                          "createdBy": {
+                            "description": "The user whose request produced the version",
+                            "type": "string",
+                          },
+                          "displayUrl": {
+                            "description": "Signed URL, valid for an hour; never stored",
+                            "type": "string",
+                          },
+                          "mimeType": {
+                            "type": "string",
+                          },
+                          "model": {
+                            "type": "string",
+                          },
+                          "prompt": {
+                            "type": "string",
+                          },
+                          "sourceTemplateId": {
+                            "description": "The template this version was rendered from",
+                            "type": "string",
+                          },
+                          "svg": {
+                            "description": "SVG markup, for SVG versions",
+                            "type": "string",
+                          },
+                          "version": {
+                            "type": "number",
+                          },
+                        },
+                        "required": [
+                          "_id",
+                          "mimeType",
+                          "model",
+                          "prompt",
+                          "version",
+                          "created",
+                          "createdBy",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                  },
+                  "required": [
+                    "data",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful response",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "List an artifact's versions",
+        "tags": [
+          "artifacts",
+        ],
+      },
+    },
     "/gpt/datasets/{id}": {
       "get": {
         "parameters": [
@@ -28080,6 +30473,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                                   "description": "Multipart content attached to this prompt",
                                   "items": {
                                     "properties": {
+                                      "artifactId": {
+                                        "description": "artifact parts: the artifact a chat tool made or changed",
+                                        "type": "string",
+                                      },
                                       "filename": {
                                         "description": "Original filename of the attached file",
                                         "type": "string",
@@ -28088,8 +30485,16 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                                         "description": "Durable storage key for an attachment uploaded through FileStorageService",
                                         "type": "string",
                                       },
+                                      "kind": {
+                                        "description": "artifact parts: the artifact's kind (image, design, template, or character)",
+                                        "type": "string",
+                                      },
                                       "mimeType": {
                                         "description": "MIME type of the content part",
+                                        "type": "string",
+                                      },
+                                      "name": {
+                                        "description": "artifact parts: the artifact's name when the tool ran",
                                         "type": "string",
                                       },
                                       "text": {
@@ -28102,11 +30507,16 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                                           "text",
                                           "image",
                                           "file",
+                                          "artifact",
                                         ],
                                         "type": "string",
                                       },
                                       "url": {
                                         "description": "URL pointing to the content resource",
+                                        "type": "string",
+                                      },
+                                      "versionId": {
+                                        "description": "artifact parts: the version the tool made; never a signed URL",
                                         "type": "string",
                                       },
                                     },
@@ -28426,6 +30836,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           "description": "Multipart content attached to this prompt",
                           "items": {
                             "properties": {
+                              "artifactId": {
+                                "description": "artifact parts: the artifact a chat tool made or changed",
+                                "type": "string",
+                              },
                               "filename": {
                                 "description": "Original filename of the attached file",
                                 "type": "string",
@@ -28434,8 +30848,16 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                                 "description": "Durable storage key for an attachment uploaded through FileStorageService",
                                 "type": "string",
                               },
+                              "kind": {
+                                "description": "artifact parts: the artifact's kind (image, design, template, or character)",
+                                "type": "string",
+                              },
                               "mimeType": {
                                 "description": "MIME type of the content part",
+                                "type": "string",
+                              },
+                              "name": {
+                                "description": "artifact parts: the artifact's name when the tool ran",
                                 "type": "string",
                               },
                               "text": {
@@ -28448,11 +30870,16 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                                   "text",
                                   "image",
                                   "file",
+                                  "artifact",
                                 ],
                                 "type": "string",
                               },
                               "url": {
                                 "description": "URL pointing to the content resource",
+                                "type": "string",
+                              },
+                              "versionId": {
+                                "description": "artifact parts: the version the tool made; never a signed URL",
                                 "type": "string",
                               },
                             },
@@ -28689,6 +31116,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "description": "Multipart content attached to this prompt",
                             "items": {
                               "properties": {
+                                "artifactId": {
+                                  "description": "artifact parts: the artifact a chat tool made or changed",
+                                  "type": "string",
+                                },
                                 "filename": {
                                   "description": "Original filename of the attached file",
                                   "type": "string",
@@ -28697,8 +31128,16 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                                   "description": "Durable storage key for an attachment uploaded through FileStorageService",
                                   "type": "string",
                                 },
+                                "kind": {
+                                  "description": "artifact parts: the artifact's kind (image, design, template, or character)",
+                                  "type": "string",
+                                },
                                 "mimeType": {
                                   "description": "MIME type of the content part",
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "description": "artifact parts: the artifact's name when the tool ran",
                                   "type": "string",
                                 },
                                 "text": {
@@ -28711,11 +31150,16 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                                     "text",
                                     "image",
                                     "file",
+                                    "artifact",
                                   ],
                                   "type": "string",
                                 },
                                 "url": {
                                   "description": "URL pointing to the content resource",
+                                  "type": "string",
+                                },
+                                "versionId": {
+                                  "description": "artifact parts: the version the tool made; never a signed URL",
                                   "type": "string",
                                 },
                               },
@@ -29332,6 +31776,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "description": "Multipart content attached to this prompt",
                             "items": {
                               "properties": {
+                                "artifactId": {
+                                  "description": "artifact parts: the artifact a chat tool made or changed",
+                                  "type": "string",
+                                },
                                 "filename": {
                                   "description": "Original filename of the attached file",
                                   "type": "string",
@@ -29340,8 +31788,16 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                                   "description": "Durable storage key for an attachment uploaded through FileStorageService",
                                   "type": "string",
                                 },
+                                "kind": {
+                                  "description": "artifact parts: the artifact's kind (image, design, template, or character)",
+                                  "type": "string",
+                                },
                                 "mimeType": {
                                   "description": "MIME type of the content part",
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "description": "artifact parts: the artifact's name when the tool ran",
                                   "type": "string",
                                 },
                                 "text": {
@@ -29354,11 +31810,16 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                                     "text",
                                     "image",
                                     "file",
+                                    "artifact",
                                   ],
                                   "type": "string",
                                 },
                                 "url": {
                                   "description": "URL pointing to the content resource",
+                                  "type": "string",
+                                },
+                                "versionId": {
+                                  "description": "artifact parts: the version the tool made; never a signed URL",
                                   "type": "string",
                                 },
                               },
@@ -29659,6 +32120,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           "description": "Multipart content attached to this prompt",
                           "items": {
                             "properties": {
+                              "artifactId": {
+                                "description": "artifact parts: the artifact a chat tool made or changed",
+                                "type": "string",
+                              },
                               "filename": {
                                 "description": "Original filename of the attached file",
                                 "type": "string",
@@ -29667,8 +32132,16 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                                 "description": "Durable storage key for an attachment uploaded through FileStorageService",
                                 "type": "string",
                               },
+                              "kind": {
+                                "description": "artifact parts: the artifact's kind (image, design, template, or character)",
+                                "type": "string",
+                              },
                               "mimeType": {
                                 "description": "MIME type of the content part",
+                                "type": "string",
+                              },
+                              "name": {
+                                "description": "artifact parts: the artifact's name when the tool ran",
                                 "type": "string",
                               },
                               "text": {
@@ -29681,11 +32154,16 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                                   "text",
                                   "image",
                                   "file",
+                                  "artifact",
                                 ],
                                 "type": "string",
                               },
                               "url": {
                                 "description": "URL pointing to the content resource",
+                                "type": "string",
+                              },
+                              "versionId": {
+                                "description": "artifact parts: the version the tool made; never a signed URL",
                                 "type": "string",
                               },
                             },
@@ -29922,6 +32400,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "description": "Multipart content attached to this prompt",
                             "items": {
                               "properties": {
+                                "artifactId": {
+                                  "description": "artifact parts: the artifact a chat tool made or changed",
+                                  "type": "string",
+                                },
                                 "filename": {
                                   "description": "Original filename of the attached file",
                                   "type": "string",
@@ -29930,8 +32412,16 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                                   "description": "Durable storage key for an attachment uploaded through FileStorageService",
                                   "type": "string",
                                 },
+                                "kind": {
+                                  "description": "artifact parts: the artifact's kind (image, design, template, or character)",
+                                  "type": "string",
+                                },
                                 "mimeType": {
                                   "description": "MIME type of the content part",
+                                  "type": "string",
+                                },
+                                "name": {
+                                  "description": "artifact parts: the artifact's name when the tool ran",
                                   "type": "string",
                                 },
                                 "text": {
@@ -29944,11 +32434,16 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                                     "text",
                                     "image",
                                     "file",
+                                    "artifact",
                                   ],
                                   "type": "string",
                                 },
                                 "url": {
                                   "description": "URL pointing to the content resource",
+                                  "type": "string",
+                                },
+                                "versionId": {
+                                  "description": "artifact parts: the version the tool made; never a signed URL",
                                   "type": "string",
                                 },
                               },
@@ -31084,6 +33579,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           "_id": {
                             "type": "string",
                           },
+                          "builtInVersion": {
+                            "description": "Frontmatter version of the built-in skill last seeded; unset for other skills",
+                            "type": "string",
+                          },
                           "created": {
                             "description": "When this document was created",
                             "format": "date-time",
@@ -31159,6 +33658,15 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "enum": [
                               "user",
                               "global",
+                            ],
+                            "type": "string",
+                          },
+                          "source": {
+                            "description": "Who made the skill: builtIn (seeded from the app's skill folders), admin, or user; defaults by scope",
+                            "enum": [
+                              "builtIn",
+                              "admin",
+                              "user",
                             ],
                             "type": "string",
                           },
@@ -31269,6 +33777,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                   "_id": {
                     "type": "string",
                   },
+                  "builtInVersion": {
+                    "description": "Frontmatter version of the built-in skill last seeded; unset for other skills",
+                    "type": "string",
+                  },
                   "created": {
                     "description": "When this document was created",
                     "format": "date-time",
@@ -31347,6 +33859,15 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     ],
                     "type": "string",
                   },
+                  "source": {
+                    "description": "Who made the skill: builtIn (seeded from the app's skill folders), admin, or user; defaults by scope",
+                    "enum": [
+                      "builtIn",
+                      "admin",
+                      "user",
+                    ],
+                    "type": "string",
+                  },
                   "updated": {
                     "description": "When this document was last updated",
                     "format": "date-time",
@@ -31371,6 +33892,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                 "schema": {
                   "properties": {
                     "_id": {
+                      "type": "string",
+                    },
+                    "builtInVersion": {
+                      "description": "Frontmatter version of the built-in skill last seeded; unset for other skills",
                       "type": "string",
                     },
                     "created": {
@@ -31448,6 +33973,15 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                       "enum": [
                         "user",
                         "global",
+                      ],
+                      "type": "string",
+                    },
+                    "source": {
+                      "description": "Who made the skill: builtIn (seeded from the app's skill folders), admin, or user; defaults by scope",
+                      "enum": [
+                        "builtIn",
+                        "admin",
+                        "user",
                       ],
                       "type": "string",
                     },
@@ -31752,6 +34286,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "_id": {
                       "type": "string",
                     },
+                    "builtInVersion": {
+                      "description": "Frontmatter version of the built-in skill last seeded; unset for other skills",
+                      "type": "string",
+                    },
                     "created": {
                       "description": "When this document was created",
                       "format": "date-time",
@@ -31827,6 +34365,15 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                       "enum": [
                         "user",
                         "global",
+                      ],
+                      "type": "string",
+                    },
+                    "source": {
+                      "description": "Who made the skill: builtIn (seeded from the app's skill folders), admin, or user; defaults by scope",
+                      "enum": [
+                        "builtIn",
+                        "admin",
+                        "user",
                       ],
                       "type": "string",
                     },
@@ -31922,6 +34469,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                   "_id": {
                     "type": "string",
                   },
+                  "builtInVersion": {
+                    "description": "Frontmatter version of the built-in skill last seeded; unset for other skills",
+                    "type": "string",
+                  },
                   "created": {
                     "description": "When this document was created",
                     "format": "date-time",
@@ -32000,6 +34551,15 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     ],
                     "type": "string",
                   },
+                  "source": {
+                    "description": "Who made the skill: builtIn (seeded from the app's skill folders), admin, or user; defaults by scope",
+                    "enum": [
+                      "builtIn",
+                      "admin",
+                      "user",
+                    ],
+                    "type": "string",
+                  },
                   "updated": {
                     "description": "When this document was last updated",
                     "format": "date-time",
@@ -32024,6 +34584,10 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                 "schema": {
                   "properties": {
                     "_id": {
+                      "type": "string",
+                    },
+                    "builtInVersion": {
+                      "description": "Frontmatter version of the built-in skill last seeded; unset for other skills",
                       "type": "string",
                     },
                     "created": {
@@ -32101,6 +34665,15 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                       "enum": [
                         "user",
                         "global",
+                      ],
+                      "type": "string",
+                    },
+                    "source": {
+                      "description": "Who made the skill: builtIn (seeded from the app's skill folders), admin, or user; defaults by scope",
+                      "enum": [
+                        "builtIn",
+                        "admin",
+                        "user",
                       ],
                       "type": "string",
                     },
@@ -40364,6 +42937,98 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
             "description": "The user is not allowed to perform this action on any document",
           },
         },
+        "tags": [
+          "users",
+        ],
+      },
+    },
+    "/users/workspaces": {
+      "get": {
+        "description": "The enabled organizations the caller is an active member of (any role), sorted by name. Clients offer them, plus Personal, as workspaces.",
+        "operationId": "users_workspaces",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "_id": {
+                            "description": "Organization id, sent as X-Organization-Id",
+                            "type": "string",
+                          },
+                          "name": {
+                            "description": "Organization name",
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "_id",
+                          "name",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                  },
+                  "required": [
+                    "data",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful response",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "List the caller's workspaces",
         "tags": [
           "users",
         ],

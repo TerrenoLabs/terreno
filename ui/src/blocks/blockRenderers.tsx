@@ -1,4 +1,5 @@
 import {
+  type ArtifactBlock,
   type Block,
   type BlockAction,
   type ButtonElement,
@@ -25,6 +26,7 @@ import {memo, useCallback, useEffect, useRef, useState} from "react";
 
 import {Accordion} from "../Accordion";
 import {AreaChart} from "../AreaChart";
+import {ArtifactCard} from "../ArtifactCard";
 import {Badge} from "../Badge";
 import {Banner} from "../Banner";
 import {BarChart} from "../BarChart";
@@ -32,7 +34,12 @@ import {Box} from "../Box";
 import {Button} from "../Button";
 import {Card} from "../Card";
 import {CheckBox} from "../CheckBox";
-import {type DataTableColumn, getSpacing, type LayoutChangeEvent} from "../Common";
+import {
+  type BlocksArtifactRef,
+  type DataTableColumn,
+  getSpacing,
+  type LayoutChangeEvent,
+} from "../Common";
 import {DataTable} from "../DataTable";
 import {DonutChart} from "../DonutChart";
 import {Heading} from "../Heading";
@@ -56,6 +63,8 @@ export interface BlockRenderContext {
   streaming?: boolean;
   loadingIds: ReadonlySet<string>;
   onAction?: (event: {action: BlockAction; blockId: string; elementId: string}) => void;
+  /** Opens an `artifact` block. Without it the artifact card is not pressable. */
+  onOpenArtifact?: (artifact: BlocksArtifactRef) => void;
   overrides?: Record<string, Block>;
   pendingElementIds?: ReadonlySet<string>;
   resolved: Record<string, InlineDataset | undefined>;
@@ -810,6 +819,36 @@ const CopyButton: React.FC<{
   );
 };
 
+/** Splits an artifact `ref` (`id` or `id@version`) into the id and the pinned version. */
+const artifactRefOf = (block: ArtifactBlock): BlocksArtifactRef => {
+  const [artifactId, versionText] = block.ref.split("@");
+  const version = versionText === undefined ? undefined : Number(versionText);
+  return {
+    artifactId,
+    name: block.alt,
+    ...(version !== undefined && Number.isFinite(version) ? {version} : {}),
+  };
+};
+
+const renderArtifact = (
+  block: ArtifactBlock,
+  path: string,
+  context: BlockRenderContext
+): React.ReactElement => {
+  const artifact = artifactRefOf(block);
+  const {onOpenArtifact} = context;
+  return (
+    <Box key={path} testID={path}>
+      <ArtifactCard
+        artifactId={artifact.artifactId}
+        name={artifact.name}
+        onPress={onOpenArtifact ? () => onOpenArtifact(artifact) : undefined}
+        version={artifact.version}
+      />
+    </Box>
+  );
+};
+
 /** Renders one catalog block with @terreno/ui components. */
 export const renderBlock = (
   block: Block,
@@ -896,6 +935,8 @@ export const renderBlock = (
         );
       }
       return <SvgFrame alt={block.alt} key={path} svg={block.svg} testID={path} />;
+    case "artifact":
+      return renderArtifact(block, path, context);
     case "details":
       return (
         <Accordion isCollapsed={false} key={path} title={block.title}>

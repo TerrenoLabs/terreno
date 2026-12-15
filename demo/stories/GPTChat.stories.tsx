@@ -521,3 +521,74 @@ export const GPTChatToolRows: React.FC = (): React.ReactElement => {
     </Box>
   );
 };
+
+const ARTIFACT_ID = "6710c2a4f1a2b3c4d5e6f701";
+
+const ARTIFACT_MESSAGES: GPTChatMessage[] = [
+  {content: "Make a bake sale poster with Maya holding a pie", role: "user"},
+  {
+    content: "Here is the poster.",
+    contentParts: [
+      {
+        artifactId: ARTIFACT_ID,
+        displayUrl: DEMO_IMAGE_URL,
+        kind: "image",
+        mimeType: "image/png",
+        name: "Bake sale poster",
+        type: "artifact",
+        version: 2,
+        versionId: "v2",
+      },
+    ],
+    role: "assistant",
+  },
+];
+
+const ARTIFACT_VERSIONS = [
+  {_id: "v1", displayUrl: DEMO_IMAGE_URL, mimeType: "image/png", version: 1},
+  {_id: "v2", displayUrl: DEMO_IMAGE_URL, mimeType: "image/png", version: 2},
+];
+
+// Stands in for a host that reads the artifact through its API.
+const resolveDemoArtifact: NonNullable<GPTChatProps["resolveArtifact"]> = async () => ({
+  artifact: {
+    _id: ARTIFACT_ID,
+    characters: ["Maya"],
+    kind: "image",
+    name: "Bake sale poster",
+    organizationId: "org1",
+    visibility: "workspace",
+    workspaceName: "Acme Studio",
+  },
+  role: "owner",
+  versions: ARTIFACT_VERSIONS,
+});
+
+const shareDemoArtifact = async (): Promise<void> => {};
+
+export const GPTChatArtifacts: React.FC = (): React.ReactElement => {
+  return (
+    <Box gap={2} width="100%">
+      <Heading size="sm">Artifacts</Heading>
+      <Text>
+        Press the card to open the artifact viewer: a side panel at desktop width, a full-screen
+        sheet below it. Revise puts the artifact name in the composer.
+      </Text>
+      <GPTChatFrame height={640}>
+        <GPTChat
+          currentHistoryId="h1"
+          currentMessages={ARTIFACT_MESSAGES}
+          histories={STATIC_HISTORIES}
+          onArtifactShare={shareDemoArtifact}
+          onCreateHistory={noop}
+          onDeleteHistory={noop}
+          onSelectHistory={noop}
+          onSubmit={noop}
+          resolveArtifact={resolveDemoArtifact}
+          showHistory={false}
+          testID="demo-gpt-chat-artifacts"
+        />
+      </GPTChatFrame>
+    </Box>
+  );
+};

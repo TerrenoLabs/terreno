@@ -7,6 +7,10 @@ image generation with Nano Banana (`gemini-3-pro-image`). Why they work this way
 
 PHI app? Read [HIPAA and PHI](#hipaa-and-phi) before step 3.
 
+Need named, versioned images, SVG templates, or characters on Nano Banana 3
+(`gemini-nano-banana-3`)? Finish this guide, then follow
+[Manage artifacts and templates](manage-artifacts-and-templates.md).
+
 ## 1. Mount the AI settings on your configuration model
 
 Add `aiConfigurationSchema` as the `ai` section of the model that uses `configurationPlugin`:
@@ -72,6 +76,10 @@ To let admins manage global skills in the admin panel, register `AIAdminApp` fro
 If `AdminApp` gets an RBAC `accessControl`, declare `adminGptSkill: ADMIN_MODEL_ACCESS` in your
 statements (as `example-backend/src/access.ts` does). Without it, RBAC hides Skills from every admin.
 
+To ship skills with the app instead of uploading them, pass their folders as
+`builtInSkills: [dir, ...]` ([Built-in skills](../reference/ai.md#built-in-skills)). The artifact
+library's three skills are exported as `BUILT_IN_ARTIFACT_SKILL_DIRS`.
+
 ## 3. Configure Nano Banana
 
 `imageGeneration.model` returns an image-output **language model** for each request, or
@@ -97,6 +105,9 @@ new AiApp({
 - Enable `gemini-3-pro-image` in the Vertex project. If you set an allow-list
   (`createVertexProvider({allowedModels})`), add the model id to it.
 - `maxCallsPerTurn` (default 4) caps image calls per turn. Each call makes one image and costs money.
+  The artifact tools share this limit.
+- For Nano Banana 3, set `IMAGE_MODEL_ID` to `gemini-nano-banana-3`. Keep image-output models out
+  of the chat model picker: they take no tools, so skills and artifact tools disappear.
 - With both `fileStorageService` and `gcsBucket`, images are stored under `generated/<userId>/` and survive reload.
   Without them, they are saved as `data:` URLs in the chat history.
 

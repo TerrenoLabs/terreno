@@ -1,6 +1,7 @@
 import type {AIRequestExplorer as AIRequestExplorerComponent} from "../AIRequestExplorer";
 import type {AiSuggestionBox as AiSuggestionBoxComponent} from "../AiSuggestionBox";
 import type {AreaChart as AreaChartComponent} from "../AreaChart";
+import type {ArtifactViewer as ArtifactViewerComponent} from "../ArtifactViewer";
 import type {AttachmentPreview as AttachmentPreviewComponent} from "../AttachmentPreview";
 import type {AskCard as AskCardComponent} from "../asks/AskCard";
 import type {BarChart as BarChartComponent} from "../BarChart";
@@ -20,6 +21,7 @@ import type {MarkdownEditor as MarkdownEditorComponent} from "../MarkdownEditor"
 import type {MarkdownEditorField as MarkdownEditorFieldComponent} from "../MarkdownEditorField";
 import type {ProvisionalConsentSigner as ProvisionalConsentSignerComponent} from "../ProvisionalConsentSigner";
 import type {Scorecard as ScorecardComponent} from "../Scorecard";
+import type {ShareArtifactModal as ShareArtifactModalComponent} from "../ShareArtifactModal";
 import type {SparklineChart as SparklineChartComponent} from "../SparklineChart";
 import type {UpgradeRequiredScreen as UpgradeRequiredScreenComponent} from "../UpgradeRequiredScreen";
 import {createLazyComponentExport, createLazyNamedExport} from "./createLazyComponentExport";
@@ -28,6 +30,7 @@ export const heavyOptionalModuleFactories = {
   AIRequestExplorer: () => import("../AIRequestExplorer"),
   AiSuggestionBox: () => import("../AiSuggestionBox"),
   AreaChart: () => import("../AreaChart"),
+  ArtifactViewer: () => import("../ArtifactViewer"),
   AskCard: () => import("../asks/AskCard"),
   AttachmentPreview: () => import("../AttachmentPreview"),
   BarChart: () => import("../BarChart"),
@@ -46,6 +49,7 @@ export const heavyOptionalModuleFactories = {
   MarkdownEditorField: () => import("../MarkdownEditorField"),
   ProvisionalConsentSigner: () => import("../ProvisionalConsentSigner"),
   Scorecard: () => import("../Scorecard"),
+  ShareArtifactModal: () => import("../ShareArtifactModal"),
   SparklineChart: () => import("../SparklineChart"),
   UpgradeRequiredScreen: () => import("../UpgradeRequiredScreen"),
 } as const;
@@ -70,6 +74,11 @@ export const AreaChart = createLazyNamedExport(
   heavyOptionalModuleFactories.AreaChart,
   "AreaChart"
 ) as unknown as typeof AreaChartComponent;
+
+export const ArtifactViewer = createLazyNamedExport(
+  heavyOptionalModuleFactories.ArtifactViewer,
+  "ArtifactViewer"
+) as unknown as typeof ArtifactViewerComponent;
 
 export const AiSuggestionBox = createLazyNamedExport(
   heavyOptionalModuleFactories.AiSuggestionBox,
@@ -164,6 +173,11 @@ export const Scorecard = createLazyNamedExport(
   heavyOptionalModuleFactories.Scorecard,
   "Scorecard"
 ) as unknown as typeof ScorecardComponent;
+
+export const ShareArtifactModal = createLazyNamedExport(
+  heavyOptionalModuleFactories.ShareArtifactModal,
+  "ShareArtifactModal"
+) as unknown as typeof ShareArtifactModalComponent;
 
 export const SparklineChart = createLazyNamedExport(
   heavyOptionalModuleFactories.SparklineChart,

@@ -1,5 +1,6 @@
 import {
   APIError,
+  authenticateMiddleware,
   defaultResponseHandler,
   getOpenApiSpecForModel,
   type JSONValue,
@@ -21,6 +22,7 @@ import {DateTime} from "luxon";
 import type mongoose from "mongoose";
 
 import {GptHistory} from "../models/gptHistory";
+import {artifactChatOrgMiddleware} from "../service/artifactTools";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
 import {resolveStoredAttachmentUrls, runBufferedChatTurn, staleAskError} from "../service/chatTurn";
 import type {
@@ -124,7 +126,7 @@ const storedGcsKeys = async (historyId: unknown): Promise<Set<string>> => {
   return new Set(
     (history?.prompts ?? []).flatMap((prompt) =>
       (prompt.content ?? []).flatMap((part) =>
-        part.type !== "text" && part.gcsKey ? [part.gcsKey] : []
+        (part.type === "image" || part.type === "file") && part.gcsKey ? [part.gcsKey] : []
       )
     )
   );
@@ -478,5 +480,10 @@ export const addGptHistoryRoutes = (
     sync: {scope: {field: "userId", type: "owner"}},
     validation: withCallerUserId(routerOptions.validation),
   });
+  const turnOrgMiddleware = artifactChatOrgMiddleware(headlessChat?.artifacts);
+  if (turnOrgMiddleware.length > 0) {
+    // The headless turn reads X-Organization-Id like /gpt/prompt, so artifact tools use the org.
+    router.use(`${GPT_HISTORIES_PATH}/:id/turn`, authenticateMiddleware(), ...turnOrgMiddleware);
+  }
   router.use(registration.path, registration.router);
 };

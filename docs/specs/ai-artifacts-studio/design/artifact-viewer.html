@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Artifact viewer — draft</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:24px;background:#f4f4f5;color:#18181b}
+h2{font-size:14px;text-transform:uppercase;letter-spacing:.05em;color:#52525b;margin:32px 0 8px}
+.frame{display:flex;border:1px solid #d4d4d8;border-radius:8px;background:#fff;height:460px;overflow:hidden}
+.hist{width:160px;border-right:1px solid #e4e4e7;padding:12px;font-size:13px;color:#71717a}
+.chat{flex:1;padding:16px;display:flex;flex-direction:column;gap:12px}
+.bubble{align-self:flex-end;background:#e0e7ff;padding:8px 12px;border-radius:12px;font-size:14px}
+.card{border:1px solid #d4d4d8;border-radius:8px;padding:10px;width:260px;font-size:13px}
+.card .thumb{height:110px;background:linear-gradient(135deg,#fde68a,#fca5a5);border-radius:6px;margin-top:6px}
+.card.active{outline:2px solid #4f46e5}
+.composer{margin-top:auto;border:1px solid #d4d4d8;border-radius:8px;padding:10px;color:#a1a1aa;font-size:13px}
+.panel{width:340px;border-left:1px solid #e4e4e7;padding:16px;display:flex;flex-direction:column;gap:10px;font-size:13px}
+.panel .img{height:200px;background:linear-gradient(135deg,#fde68a,#fca5a5);border-radius:6px}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.pill{border:1px solid #d4d4d8;border-radius:999px;padding:2px 10px}
+.pill.on{background:#18181b;color:#fff}
+.btn{border:1px solid #d4d4d8;border-radius:6px;padding:4px 10px;background:#fff}
+.btn.primary{background:#4f46e5;color:#fff;border-color:#4f46e5}
+.muted{color:#71717a}
+.modal{width:420px;border:1px solid #d4d4d8;border-radius:8px;background:#fff;padding:16px;font-size:13px;display:flex;flex-direction:column;gap:10px}
+.phone{width:300px;height:520px;border:1px solid #d4d4d8;border-radius:24px;background:#fff;padding:16px;display:flex;flex-direction:column;gap:10px;font-size:13px}
+</style></head><body>
+<h1>Artifact viewer — Draft (ai-artifacts-studio)</h1>
+<p class="muted">Sample content is invented. The answer chosen in chat: side panel on desktop, full-screen sheet on mobile.</p>
+
+<h2>Draft — GPTChat with artifact side panel (desktop)</h2>
+<div class="frame">
+  <div class="hist">History<br><br>Bake sale poster<br>Team avatars</div>
+  <div class="chat">
+    <div class="bubble">Make a bake sale poster with @Maya holding a pie</div>
+    <div>Here is the poster.</div>
+    <div class="card active"><b>Bake sale poster</b> · image · v3<div class="thumb"></div></div>
+    <div class="composer">Message…</div>
+  </div>
+  <div class="panel">
+    <div class="row"><b style="font-size:15px">Bake sale poster</b><span class="pill">image</span><span style="margin-left:auto" class="btn">✕</span></div>
+    <div class="img"></div>
+    <div class="row muted">Versions <span class="pill">v1</span><span class="pill">v2</span><span class="pill on">v3</span></div>
+    <div class="muted">Characters: Maya · Template: Event poster</div>
+    <div class="muted">You can edit · Visible to everyone in Acme Studio</div>
+    <div class="row"><span class="btn">Download</span><span class="btn">Revise</span><span class="btn primary">Share</span></div>
+  </div>
+</div>
+
+<h2>Draft — Share artifact (owner only)</h2>
+<div class="modal">
+  <b style="font-size:15px">Share "Bake sale poster"</b>
+  <div>Who can see it</div>
+  <div class="row"><span class="pill on">Everyone in workspace</span><span class="pill">Only people listed</span></div>
+  <div class="row"><span class="btn" style="flex:1;color:#a1a1aa">Email address</span><span class="btn">Editor ▾</span><span class="btn">Add</span></div>
+  <div class="row">alex@example.com <span class="muted" style="margin-left:auto">Editor</span><span class="btn">Remove</span></div>
+  <div class="row">sam@example.com <span class="muted" style="margin-left:auto">Viewer</span><span class="btn">Remove</span></div>
+  <div class="row" style="justify-content:flex-end"><span class="btn">Cancel</span><span class="btn primary">Save</span></div>
+</div>
+
+<h2>Draft — Mobile: full-screen sheet</h2>
+<div class="phone">
+  <div class="row"><span class="btn">‹ Back</span><b>Bake sale poster</b></div>
+  <div class="img" style="height:240px;background:linear-gradient(135deg,#fde68a,#fca5a5);border-radius:6px"></div>
+  <div class="row muted">Versions <span class="pill">v1</span><span class="pill">v2</span><span class="pill on">v3</span></div>
+  <div class="muted">You can view only</div>
+  <div class="row"><span class="btn">Download</span></div>
+</div>
+</body></html>

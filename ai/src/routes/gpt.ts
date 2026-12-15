@@ -16,6 +16,7 @@ import {GptHistory} from "../models/gptHistory";
 import {FEEDBACK_COMMENT_MAX_LENGTH, recordTraceFeedback} from "../observability/feedback";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
 import {configureAiDatasets} from "../service/aiDatasets";
+import {artifactChatOrgMiddleware} from "../service/artifactTools";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
 import {type ChatTurnSink, DEMO_RESPONSE, resolveAiService, runChatTurn} from "../service/chatTurn";
 import type {GptRouteOptions} from "../types";
@@ -95,6 +96,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
     "/gpt/prompt",
     [
       authenticateMiddleware(),
+      ...artifactChatOrgMiddleware(options.artifacts),
       createOpenApiBuilder(options.openApiOptions ?? {})
         .withTags(["gpt"])
         .withSummary("Stream a GPT chat response")

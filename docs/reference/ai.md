@@ -98,7 +98,7 @@ src/
 - **Models:** `AIRequest`, `AIDataset`, `GptHistory`, `FileAttachment`, `GptSkill` (plus `setSkillFileStorage`), `Project` (lazy; prefer `getProjectModel()`)
 - **Routes:** `addGptRoutes`, `addGptHistoryRoutes`, `addAiRequestsExplorerRoutes`, `addFileRoutes`, `addProjectRoutes`, `addMcpRoutes`, `addSkillRoutes`
 - **Configuration:** `aiConfigurationSchema`, `configurationPromptGetter` ([Default system prompt](#default-system-prompt))
-- **Skills and images:** `parseSkillPackage`, `createGenerateImageTool`, `GENERATE_IMAGE_TOOL_NAME`, types `SkillPackage`, `SkillPackageFile`, `GptSkillDocument`, `GptSkillFile`, `GptSkillModel`, `GptSkillScope`, `ImageGenerationOptions`, `ImageStylePrompt`, `DefaultSystemPrompt` ([Skills in chat](#skills-in-chat), [Image generation](#image-generation))
+- **Skills and images:** `parseSkillPackage`, `parseSkillDirectory`, `seedBuiltInSkills`, `createGenerateImageTool`, `GENERATE_IMAGE_TOOL_NAME`, types `SkillPackage`, `SkillPackageFile`, `GptSkillDocument`, `GptSkillFile`, `GptSkillModel`, `GptSkillScope`, `GptSkillSource`, `ImageGenerationOptions`, `ImageStylePrompt`, `DefaultSystemPrompt` ([Skills in chat](#skills-in-chat), [Image generation](#image-generation))
 - **Structured output:** `parseAiJson`, `normalizeLlmJsonTextForStructuredOutput`, re-exported `Output`, `jsonSchema`, `JSONValue`, `FlexibleSchema` from `ai`
 - **Gemini / Vertex:** `listGeminiApiModels`, `normalizeGeminiModelId`, `GEMINI_API_BASE_URL`, `createVertexProvider`, `listEnabledVertexModels`, `verifyVertexModelsEnabled`, `assertVertexModelsEnabled`, `isVertexModelAllowed`, `normalizeVertexModelId`, `DEFAULT_VERTEX_LOCATION`
 - **Prompts:** `COMPACT_SURFACE_SYSTEM_PROMPT`, `CONTENT_SUMMARY_PROMPT`, `DEFAULT_GPT_MEMORY`, `JSON_VALUE_SYSTEM_PROMPT`, `REMIX_PROMPT`, `TERRENO_ASKS_SYSTEM_PROMPT`, `TITLE_GENERATION_PROMPT`, `TRANSLATION_PROMPT`
@@ -276,6 +276,8 @@ A skill in Anthropic's `SKILL.md` shape: a name, a one-line description, markdow
 | `scope` | `"user"` \| `"global"` | Required. `user` skills are visible to their owner; `global` skills to every user |
 | `userId` | ObjectId? | Owner of a `user` skill (required then); unset on a `global` skill |
 | `enabled` | boolean | Default `true`. A disabled skill is left out of the catalog, `load_skill`, and `/name` |
+| `source` | `"builtIn"` \| `"admin"` \| `"user"` | Who made the skill. Defaults by scope (`global` → `admin`, `user` → `user`), also when reading rows saved before the field existed, so no backfill is needed. Only the [built-in seeder](#built-in-skills) writes `builtIn` |
+| `builtInVersion` | string? | Frontmatter `version` of the built-in skill last seeded; unset for other skills |
 
 **Plugins:** `createdUpdatedPlugin`, `isDeletedPlugin`. **Virtual:** `ownerId` aliases `userId`.
 
@@ -368,7 +370,7 @@ A host tool (route, request, or MCP) named `load_skill` or `generate_image` is r
 | `model` | `({req, modelId}) => LanguageModel \| undefined` | The image-output language model for this request (for example Nano Banana, `gemini-3-pro-image`). Called once per turn. `undefined` leaves the tool out of that turn. It is a `LanguageModel`, not an AI SDK `ImageModel`. |
 | `modelId` | string | Passed to `model`. |
 | `stylePrompt` | `string \| ({req}) => string \| undefined \| Promise<…>` | Put before every image prompt with a blank line between. Trimmed; empty adds nothing. A function that throws logs `logger.warn` and the image is made from the prompt alone. Use `configurationPromptGetter(AppConfig, "ai.imageStylePrompt")` to let admins edit it. |
-| `maxCallsPerTurn` | number | Default 4. Every call counts, failed ones included. |
+| `maxCallsPerTurn` | number | Default 4. Every call counts, failed ones included. The limit is shared with the image-producing [artifact chat tools](#artifact-chat-tools). |
 
 `generate_image` input is `{prompt: string (1–4000), references?: string[] (≤ 4)}`, validated at runtime with no extra keys allowed. An input outside that shape fails as an invalid tool call before any reference is downloaded or the image model is called. Each reference is one of:
 
@@ -472,6 +474,7 @@ With `asks` on, pass the same options to `addGptHistoryRoutes` as `chat` to add 
 | `{file}` | `{file: {filename, mimeType, url}}` | A host tool result had a `fileData` data URL. Sent before its `{toolResult}`. `filename` defaults to `document` and `mimeType` to `application/octet-stream`. |
 | `{toolResult}` | `{toolResult: {toolCallId, toolName, result}}` | A host tool returned. `fileData` is removed from `result`. For a tool whose approval was denied, `result` is `{approved: false, reason}`. Never sent for ask tools. |
 | `{image}` | `{image: {mimeType, url}}` | The model generated an image; `url` is a `data:` URL. Each data URL is sent once. |
+| `{artifact}` | `{artifact: {artifactId, versionId, name, kind, displayUrl?}}` | An [artifact chat tool](#artifact-chat-tools) made or changed an artifact. `displayUrl` is a one-hour signed URL, never stored. Artifacts only. |
 | `{ask}` | `{ask: {toolCallId, kind, input, simple, origin?, toolName?}, historyId}` | The turn paused on an ask. Sent after the turn is saved. `historyId` is the conversation that waits on the ask, so a new chat's ask can be answered before `{done}`. An [approval ask](agent-ui-asks.md#approval-asks) adds `origin: "approval"` and the host `toolName`. Asks only. |
 | `{error}` | `{error: string}` | The model stream reported an error, or the turn failed after the stream started. `{done}` still follows. |
 | `{interrupted}` | `{interrupted: true}` | Another prompt with `interrupt: true` stopped this turn. `{done}` follows; no `{error}` is sent. |
@@ -613,7 +616,98 @@ Upload rules (`parseSkillPackage({buffer, filename})`, exported):
 - Files are stored with `FileStorageService.storeObject` under `skills/<skillId>/<uploaderId>/`. They get no `FileAttachment`, so `/files` cannot list, read, or delete them: only deleting the skill removes them. The create is atomic: if any upload or the save fails, uploaded keys are deleted and nothing is saved (500 `Could not store the skill's files` for a storage failure).
 - Any other file type, scripts included, is rejected with 400 `Unsupported file type: <name>`. Nothing in a package is ever run.
 
+#### Built-in skills
+
+`AiApp({builtInSkills: [dir, ...]})` seeds skill folders shipped with the app as global skills when the plugin registers. Seeding runs in the background (`register` is synchronous); a failure is logged with `logger.error` and the app keeps running. Files are stored only when `AiApp` has both `fileStorageService` and `gcsBucket`.
+
+`BUILT_IN_ARTIFACT_SKILL_DIRS` (exported from `@terreno/ai`) lists the folders of the three artifact skills, `artifact-studio`, `svg-templates`, and `characters`: `AiApp({builtInSkills: BUILT_IN_ARTIFACT_SKILL_DIRS})`. Spread it into your own list to add app skills.
+
+Call the seeder yourself with `seedBuiltInSkills({dirs, fileStorageService?})` → `{created, updated, unchanged, skipped}` (skill names in `dirs` order). Each folder holds a `SKILL.md` whose frontmatter has `name`, `description`, and `version`, plus reference files under the same rules as a `.zip` upload (read with the exported `parseSkillDirectory({dir})`).
+
+- Every folder is parsed and checked first. A bad folder (no frontmatter, no `name`, no `version`, a disallowed file, two folders with one name, files without storage) throws an error naming the folder, and nothing is written.
+- No global skill with that name: created with `scope: "global"`, `source: "builtIn"`, `builtInVersion`.
+- A built-in skill with the same `builtInVersion`: unchanged.
+- A built-in skill with another version: description, instructions, and files are replaced (old files deleted from storage). `enabled` is kept, so an admin-disabled skill stays disabled. An admin edit to a built-in skill is allowed and lasts until the next version bump.
+- A global skill with that name that is not built-in (an admin made it): skipped, left unchanged, and a warning is logged.
+- A built-in skill an admin deleted (soft delete) is never recreated, whatever its version: skipped. Deleting is the strongest way to turn a built-in skill off.
+- A built-in skill whose folder is no longer listed is left alone.
+
 `AIAdminApp` (from `@terreno/ai/admin`) contributes `GptSkill` to the admin panel as **AI → Skills** at `/gpt/skills`: `adminFilter` limits it to `scope: "global"`, and `scope`, `userId`, and `files` are hidden, so an admin create saves a global skill and admins never see users' personal skills. With RBAC `accessControl` on `AdminApp`, the model's resource is `adminGptSkill`; declare it (`adminGptSkill: ADMIN_MODEL_ACCESS`) or the model is hidden.
+
+### addArtifactRoutes(router, options)
+
+The artifact library at `/gpt/artifacts`: named artifacts of four kinds, kept as immutable versions in GCS. Why it is built this way: [AI artifacts](../explanation/ai-artifacts.md). Setup with Nano Banana 3: [Manage artifacts and templates](../how-to/manage-artifacts-and-templates.md). `AiApp` calls it when `artifacts` is set and both `fileStorageService` and `gcsBucket` are present; without `artifacts` the routes are not mounted (404). Options: `artifacts` (`{maxGenerationsPerHour?, maxReferences?, organizations?, svgModel?}`), `fileStorageService` (a `FileStorageService` or a getter, like `addFileRoutes`: with a getter the routes stay mounted and in OpenAPI, and every route answers 503 `File storage is not configured` while it returns `undefined`; a body that fails validation is still 400, and PATCH, DELETE, and share check storage before changing anything), `imageGeneration` (the image model; `generate` is 503 `Image generation is not configured` without it), and `openApiOptions`. Every route needs a signed-in user (401). The path runs `orgContextMiddleware({required: false})`: with `artifacts.organizations: true` an `X-Organization-Id` header puts the artifact in that org; otherwise the header is ignored and the artifact is personal.
+
+#### Roles
+
+`resolveArtifactRole({user, artifact})` (exported from `ai/src/service/artifactAccess.ts`) gives every caller one role. Every artifact route and the list filter use it.
+
+| Role | Who gets it | Can |
+|------|-------------|-----|
+| `owner` | The creator; a superadmin (`admin: true`); an active org admin of the artifact's org | Everything, including share and delete |
+| `editor` | An `access` entry with `role: "editor"` | Read, rename, edit the description |
+| `viewer` | An `access` entry with `role: "viewer"`; an active member of the artifact's org when `visibility: "workspace"` | Read |
+| `none` | Everyone else (an org admin has no special role on a personal artifact) | Nothing: 403 |
+
+An access entry wins over workspace visibility, so a listed editor stays an editor. With an org context, a new artifact gets that `organizationId` and `visibility: "workspace"`. Without one it is personal and `restricted`.
+
+| Endpoint | Method | Who | Result |
+|----------|--------|-----|--------|
+| `/gpt/artifacts/generate` | POST | authenticated | Strict body `{name (1-120), kind, prompt? (1-4000), description?, format?, characters?, svg?, appearance?, templateId?, values?}`. See [Artifact kinds](#artifact-kinds). 201 `{_id, name, kind, description?, ownerId, organizationId, visibility, access: [], appearance?, variables?, sourceTemplateId?, values?, currentVersion: {_id, version: 1, mimeType, displayUrl, prompt, model, svg?, characterIds?, sourceTemplateId?}}`. Errors: 400 (body or kind rules, `Unknown character`, `Too many references`, `Template SVG is not allowed`, `The template could not be rendered`); 403 `Not allowed to use this template`; 404 `Template not found`; 409 `That name is already taken`; 429 `Generation limit reached, try again later`; 502 (`Image generation failed`, `The image model returned no image`, `The image model returned no SVG`, `The model returned SVG that isn't allowed`); 503 `Image generation is not configured`; 500 `Could not store the artifact`. |
+| `/gpt/artifacts` | GET | authenticated | Artifacts whose role is not `none`, same shape, newest first. With an org context, only that org's artifacts that are workspace-visible, owned by the caller, or list the caller (an org admin sees all of them). Without one, only personal artifacts the caller owns or is listed on. Query field: `kind`. |
+| `/gpt/artifacts/:id` | GET | viewer | Same shape. `access` is `[{userId, email, role}]`. Role `none` is 403; unknown or deleted is 404. |
+| `/gpt/artifacts/:id` | PATCH | editor | `name` and `description` only. Any other field (including `access` and `visibility`) is 400 `Field can't be updated`. |
+| `/gpt/artifacts/:id` | DELETE | owner | Soft delete; frees the name. |
+| `/gpt/artifacts/:id/share` | POST | owner | Strict body `{visibility?: "workspace" \| "restricted", access: [{email, role: "viewer" \| "editor"}]}`. Replaces the whole access list (`[]` clears it). 200 with the artifact, including `access: [{userId, email, role}]`. 400 `Couldn't share with that email`; 403 for anyone but the owner or an org admin. |
+| `/gpt/artifacts/:id/render` | POST | viewer of the template | Strict body `{name (1-120), values?: Record<string, string>, description?}`. Templates only (400 `Only templates can be rendered`). Renders with no model call into a new `design` in the caller's current scope (name uniqueness applies), with `sourceTemplateId` and `values`. A bad or missing value is 400 `The template could not be rendered` with the issues in `detail`; an unreadable character name is 400 `Unknown character: <value>`; a template with no SVG is 409 `The template has no SVG`; 409 `That name is already taken`; role `none` is 403. 201 with the design. |
+| `/gpt/artifacts/:id/revise` | POST | editor | Strict body `{prompt (1-4000)}`. Every kind: `image` and PNG `design` send the current image as a reference; `character` makes a new reference image with the previous one as a reference and its `appearance`; SVG `design` and `template` send the current SVG text to the [SVG path](#svg-output) and store the edited SVG. A revised template whose SVG has template issues (such as an undeclared variable) is 400 `Template SVG is not allowed`, and the current version stays. Counts toward `maxGenerationsPerHour` (429 before the model call). 201 with the artifact, `currentVersion.version` incremented. The new version becomes current only after its bytes are stored under `artifacts/<id>/v<n>.<ext>`; 502 `The image model returned no image` (or `Image generation failed`) stores nothing and leaves the current version unchanged. Version numbers are claimed through the unique `{artifactId, version}` index, so concurrent revisions get distinct numbers (409 `Another revision is in progress, try again` after repeated collisions). An artifact with nothing to revise is 409 (`The artifact has no version to revise`, `... no image to revise`, `... no SVG to revise`). A viewer is 403. |
+| `/gpt/artifacts/:id/versions` | GET | viewer | `{data: [{_id, version, mimeType, displayUrl, prompt, model, createdBy, created}]}`, newest first, each with its own one-hour signed `displayUrl`. Role `none` is 403; unknown is 404. |
+
+Status codes: 401 no token; 403 role too low (object-level); 404 unknown id; 400 bad body; 403 `Not a member of this organization` for an `X-Organization-Id` the caller doesn't belong to (org middleware).
+
+Sharing looks up each email, ignoring case. Every email must belong to a registered user, and on an org artifact to an active member of that org. Any failure is the same 400 `Couldn't share with that email`, so the response never reveals which emails are registered. A personal artifact can be shared with any registered user.
+
+- Names are unique per scope (the org, or the owner's personal library) and kind, ignoring case: 409 `That name is already taken`. This applies to artifacts the caller cannot see too; the 409 body holds only the title, never the other artifact's id or owner. A partial unique index on `{kind, name, scopeKey}` (collation strength 2, `deleted: false`) backs the check.
+- Bytes are stored with `FileStorageService.storeObject` under `artifacts/<artifactId>/v<n>.<ext>`. SVG is stored as `.svg` with `contentDisposition: "attachment"` (so the bucket never serves it inline) and also on the version as `svg` text. `displayUrl` is a one-hour signed URL made per response, never stored.
+- `artifacts.maxGenerationsPerHour` (default 60) caps each user's paid model calls in the last hour: generate, revise, and each `svgModel` fallback call (versions record `modelCalls`; renders and provided SVG record 0). Past it, 429 `Generation limit reached, try again later` before the model is called.
+- A model reply with no image is 502 `The image model returned no image`, and the artifact is removed.
+- Models: `Artifact` (collection `artifacts`; `access: [{userId, role}]`, indexes `{organizationId, visibility}` and `{"access.userId"}` back the list filter; `appearance` for characters, `variables` for templates, `sourceTemplateId` and `values` for rendered designs) and `ArtifactVersion` (collection `artifactversions`; the model id is stored as `aiModel`; `svg`, `characterIds`, `sourceTemplateId`, and `modelCalls`).
+
+#### Artifact kinds
+
+| Kind | `generate` | Output |
+| --- | --- | --- |
+| `image` | `prompt`, optional `characters` | PNG from the image model |
+| `design` | `prompt` with optional `format: "png" \| "svg"` and `characters`; or `templateId` + `values` (rendered like `render`, no model call) | PNG, or SVG with `format: "svg"` |
+| `template` | `svg` (stored as given, no model call), or `prompt` (drawn as SVG by the model) | SVG with declared variables; the response carries `variables` |
+| `character` | `prompt` + `appearance` (required) | A PNG reference image; `appearance` is stored |
+
+Fields that don't fit the kind are 400 (`svg is only for templates`, `appearance is only for characters`, `format is only for designs`, `templateId is only for designs`, `Characters can only be added to images and designs`); a model kind without `prompt` is 400 `A prompt is required`; a character without `appearance` is 400 `A character needs an appearance`.
+
+**Characters.** Image and design generation add each named character (`characters: ["Maya"]` and `@Maya` / `@"Two Words"` in the prompt) through `resolveCharacters`: its current reference image goes to the model, its appearance is added to the prompt, and the version records `characterIds`. Only characters the caller can read in the current scope resolve; any other name is 400 `Unknown character: <name>`. Characters plus explicit references are capped by `artifacts.maxReferences` (default 4): 400 `Too many references (max 4)`. In `render`, a `character` variable's value is a character name resolved on the server the same way, and its reference bytes fill the `<image>` as a data URL. A value that isn't a readable character name, including a `data:` URL, is 400 `Unknown character: <value>`. `image` variables take PNG, JPEG, or WebP data URLs.
+
+**Templates.** Given `svg` must pass `parseSvgTemplate` (declared variables plus the `@terreno/blocks` allow-list); otherwise 400 `Template SVG is not allowed` with the issues in `detail` and nothing saved.
+
+#### Artifact chat tools
+
+When `AiApp` mounts the artifact routes (`artifacts` with `fileStorageService` and `gcsBucket`), it passes `artifacts` to the chat too (`GptRouteOptions.artifacts`), and tool-capable turns get five built-in tools. They call the same service functions and `resolveArtifactRole` checks as the routes, so tools and routes agree. With `artifacts.organizations: true`, `/gpt/prompt` and `POST /gpt/histories/:id/turn` run `orgContextMiddleware({required: false})`, so `X-Organization-Id` puts the turn, and every tool call in it, in that workspace (D8); otherwise the header is ignored and the tools work on personal artifacts.
+
+| Tool | Input | Result |
+|------|-------|--------|
+| `list_artifacts` | `{kind?, query?}` | `{artifacts: [{_id, name, kind, description, version}]}`: artifacts the caller can read in the current workspace (the list filter of `GET /gpt/artifacts`), newest first, at most 50. `query` matches names, ignoring case. |
+| `create_artifact` | The `generate` body without `appearance`; `kind` is `image`, `design`, or `template` | `{artifact: {_id, name, kind, version}}` |
+| `revise_artifact` | `{artifactId, prompt}` | Same. A viewer gets `{error: "You can't edit <name>"}`; no role is `{error: "Artifact not found"}`. |
+| `render_template` | `{templateId, name, values?, description?}` | Same. No image model call. The caller must be a viewer of the template (`{error: "Template not found"}` otherwise). |
+| `create_character` | `{name, prompt, appearance, description?}` | Same, with `kind: "character"`. |
+
+- A failed call returns `{error: string}` (the route's error title, such as `That name is already taken`) and never fails the turn.
+- `create_artifact` (unless it stores given `svg` or renders `templateId`), `revise_artifact`, and `create_character` count toward `imageGeneration.maxCallsPerTurn` together with `generate_image`. Past it: `{error: "Image limit reached for this turn"}`. `artifacts.maxGenerationsPerHour` applies as on the routes.
+- Each artifact made or changed sends one SSE `{artifact: {artifactId, versionId, name, kind, displayUrl?}}` event and adds an `artifact` content part `{type: "artifact", artifactId, versionId, name, kind}` to the assistant reply. The part holds no URL; clients sign one through `GET /gpt/artifacts/:id`. History reads return the part. Tool results hold no URL either.
+- The system prompt gains `ARTIFACT_TOOLS_SYSTEM_PROMPT`. With `uiBlocks` on, it also gains `ARTIFACT_BLOCKS_SYSTEM_PROMPT`, and the blocks prompt is built with `blocksPromptSection({artifacts: true})`, so the model can show an artifact with an `artifact` block.
+
+#### SVG output
+
+`format: "svg"`, model-drawn templates, and SVG revisions ask the image model for SVG (an `image/svg+xml` file, or SVG in its text). The request shape lives in one helper (`svgOutputRequest`), because the Nano Banana 3 parameter for SVG output is not confirmed (D6). When the image model returns no SVG, `artifacts.svgModel` (a text `LanguageModel`, such as Gemini Flash) is called once and the first `<svg>...</svg>` in its reply is used. Without `svgModel`, that is 502 `The image model returned no SVG`. Every SVG version (native, fallback, template, render, revise) passes the `@terreno/blocks` allow-list before storage: model SVG that fails it is 502 `The model returned SVG that isn't allowed`, and no version is saved.
 
 ### addMcpRoutes(router, options)
 
@@ -672,8 +766,10 @@ new AiApp({
 | `systemPromptLabel` | Registry label read for `systemPromptName` (default `production`) |
 | `openApiOptions` | Passed to route OpenAPI builders. Defaults to the OpenAPI instance `TerrenoApp` passes to `register` |
 | `projects` | Default `true`. `false` skips the `/gpt/projects` routes, so `AiApp` never registers the `Project` model |
+| `builtInSkills` | Skill folder paths seeded as global built-in skills on register ([Built-in skills](#built-in-skills)). Runs in the background; failures are logged |
 | `skills` | `true` mounts [`/gpt/skills`](#addskillroutesrouter-options) and offers skills in chat ([Skills in chat](#skills-in-chat)). Default off |
 | `imageGeneration` | `{model, modelId, stylePrompt?, maxCallsPerTurn?}` adds the built-in `generate_image` tool ([Image generation](#image-generation)). Default off |
+| `artifacts` | `{maxGenerationsPerHour?, maxReferences?, organizations?, svgModel?}` mounts the [`/gpt/artifacts`](#addartifactroutesrouter-options) library. Needs `fileStorageService`, `gcsBucket`, and `imageGeneration`. Default off |
 
 ## Cost and abuse limits
 
@@ -713,6 +809,12 @@ Before exposing AI routes to users, do both:
 2. Set a budget, quota, or spend alert with the model provider (for example a Google Cloud
    budget alert and Vertex AI or Gemini API quotas), so a runaway caller or bug is caught by the
    provider even when the app's own limits are loose.
+
+Image calls are the expensive ones. `imageGeneration.maxCallsPerTurn` (default 4) caps
+`generate_image` and the image-producing artifact tools together in one turn, and
+`artifacts.maxGenerationsPerHour` (default 60) caps each user's paid artifact model calls per
+rolling hour (429). No limit covers a whole organization: many members can still add up, so the
+provider budget in step 2 matters most for artifacts.
 
 ## Observability
 
@@ -1013,7 +1115,7 @@ await storage.getSignedUrl(gcsKey);  // 1-hour v4 signed URL
 await storage.delete(gcsKey);        // GCS delete + soft-delete FileAttachment
 ```
 
-The key is `<keyPrefix>/<userId>/<ms>-<name>`. `keyPrefix` defaults to `uploads`. Skill files use `skills/<skillId>` and generated images use `generated`. Every upload creates a `FileAttachment` owned by `userId`.
+The key is `<keyPrefix>/<userId>/<ms>-<name>`. `keyPrefix` defaults to `uploads`. `storeObject` (no `FileAttachment`) takes the same params with `userId` optional: without one the key is `<keyPrefix>/<ms>-<name>` and no owner metadata is set, as for built-in skill files. Skill files use `skills/<skillId>` and generated images use `generated`. Every upload creates a `FileAttachment` owned by `userId`.
 
 ## getMCPTools
 

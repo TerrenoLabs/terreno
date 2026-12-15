@@ -50,7 +50,8 @@ const uiMocks = {
         onPress: disabled ? undefined : onClick,
         testID,
       },
-      text
+      // A host Text child so getByText finds a button by its label, as with the real Button.
+      React.createElement(require("react-native").Text, null, text)
     ),
   Card: createUiElement("Card"),
   DashboardGrid: createUiElement("DashboardGrid"),

@@ -194,6 +194,8 @@ export default defineConfig({
         BETTER_AUTH_URL: "http://localhost:4000",
         // harness-intake asserts the deterministic demo summarizer, never a real provider.
         CLINIC_DEMO_MODEL: "true",
+        // ai-artifacts*.spec.ts: the artifact library answers without a GCS bucket.
+        E2E_IN_MEMORY_FILE_STORAGE: "true",
         MONGO_URI: process.env.MONGO_URI ?? "mongodb://127.0.0.1/terreno-e2e",
         PORT: "4000",
         REFRESH_TOKEN_SECRET: process.env.REFRESH_TOKEN_SECRET ?? "e2e-refresh-secret-dev",

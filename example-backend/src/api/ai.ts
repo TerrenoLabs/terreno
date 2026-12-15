@@ -82,8 +82,8 @@ const getGoogleModule = (): GoogleModule | undefined => {
 
 const DEFAULT_MODEL = "gemini-3.8-flash";
 /**
- * Nano Banana 3, the chat app's `generate_image` and artifact model on Vertex and on Gemini keys.
- * Kept out of the chat model picker: an image-output chat model gets no tools.
+ * Nano Banana 3, used for `generate_image`, artifacts, and direct image replies in the chat model
+ * picker on Vertex and on Gemini keys.
  */
 const IMAGE_MODEL_ID = "gemini-nano-banana-3";
 /** Nano Banana 2.1, offered in the chat model picker for image replies. */
@@ -101,6 +101,7 @@ const DEFAULT_CHAT_MODEL_IDS = [
   "gemini-4-argon",
   "gemini-3.5-flash-lite",
   "gemini-3.1-pro-preview",
+  IMAGE_MODEL_ID,
   NANO_BANANA_MODEL_ID,
 ];
 

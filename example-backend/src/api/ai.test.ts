@@ -197,6 +197,7 @@ describe("example-backend AI wiring (default prompt, skills, image generation)",
       "gemini-4-argon",
       "gemini-3.5-flash-lite",
       "gemini-3.1-pro-preview",
+      "gemini-nano-banana-3",
       "gemini-nano-banana-2.1",
     ]);
   });
@@ -314,10 +315,10 @@ describe("example-backend AI artifacts studio wiring (T14), default env without 
 
   const user = useArtifactTestUser(() => app);
 
-  it("keeps gemini-nano-banana-3 out of the chat model picker", async () => {
+  it("lists gemini-nano-banana-3 in the chat model picker", async () => {
     const res = await user().get("/ai/models").expect(200);
     const models = res.body.data.models as {value: string}[];
-    expect(models.map((model) => model.value)).not.toContain("gemini-nano-banana-3");
+    expect(models.map((model) => model.value)).toContain("gemini-nano-banana-3");
   });
 
   it("mounts POST /gpt/artifacts/generate (400 on an invalid body, not 404)", async () => {

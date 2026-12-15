@@ -204,8 +204,9 @@ After `bun run backend:seed`, all accounts use password `testpassword123`:
 | `test@example.com` | Member of Alpha Workspace |
 | `admin@example.com` / `superadmin@example.com` | Existing example superadmin accounts |
 
-The seed creates Alpha Workspace and Beta Workspace plus two projects in Alpha
-Workspace. Membership rows, not fields on User, are the source of tenant access.
+The seed creates Alpha Workspace, Beta Workspace, and a team-wide Team Workspace
+(all seeded users are members, with `admin@example.com` as org admin), plus two
+projects in Alpha Workspace. Membership rows, not fields on User, are the source of tenant access.
 In-process Better Auth seeding sets `disableRateLimit: true` so production
 preview smoke tests can create all six accounts without hitting Better Auth's
 sign-up limiter.

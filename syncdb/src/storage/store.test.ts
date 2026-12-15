@@ -135,6 +135,30 @@ describe("upsertEntity / getEntity", () => {
     expect(store.getEntity({collection: "todos", id: "t1"})?.data).toBeNull();
   });
 
+  it("logs no payload text for a corrupt data cell", () => {
+    // A parser's message quotes the token it stopped at: a synced row's own text, which can be PHI.
+    const store = makeStore();
+    store.upsertEntity({collection: "todos", data: {title: "ok"}, id: "t1"});
+    store.raw.setCell("todos", "t1", "data", '{"title": secretdiagnosis');
+    const logged: unknown[][] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]): void => {
+      logged.push(args);
+    };
+    try {
+      expect(store.getEntity({collection: "todos", id: "t1"})?.data).toBeNull();
+    } finally {
+      console.warn = originalWarn;
+    }
+    expect(logged).toHaveLength(1);
+    expect(
+      logged
+        .flat()
+        .map((arg) => Bun.inspect(arg))
+        .join(" ")
+    ).not.toContain("secretdiagnosis");
+  });
+
   it("throws for an unknown collection", () => {
     const store = makeStore();
     expect(() => store.upsertEntity({collection: "nope", data: {}, id: "x"})).toThrow(

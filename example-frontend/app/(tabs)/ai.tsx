@@ -53,6 +53,7 @@ import {
   errorDetailFromBody,
 } from "@/lib/gptAsks";
 import {
+  chatFailureSummary,
   historyIdOf,
   isReplyLive,
   leftChatNotice,
@@ -176,7 +177,7 @@ const logSendFailure = (error: unknown): void => {
     console.info("The prompt was refused; its chat shows why.");
     return;
   }
-  console.error("Error sending prompt:", error);
+  console.error("Error sending prompt:", chatFailureSummary(error));
 };
 
 /** The key of a rating overlay: the chat and the message index it rates. */
@@ -509,7 +510,7 @@ const AiScreenBody: React.FC = () => {
       try {
         removeHistory({id});
       } catch (err) {
-        console.error("Error deleting history:", err);
+        console.error("Error deleting history:", chatFailureSummary(err));
         return;
       }
       deletedHistoryIdsRef.current.add(id);
@@ -530,7 +531,7 @@ const AiScreenBody: React.FC = () => {
       try {
         updateHistory({data: {title}, id});
       } catch (err) {
-        console.error("Error updating history title:", err);
+        console.error("Error updating history title:", chatFailureSummary(err));
       }
     },
     [isSyncDbReady, updateHistory]
@@ -570,7 +571,7 @@ const AiScreenBody: React.FC = () => {
           scope: "chat",
         });
       } catch (err) {
-        console.error("Error rating message:", err);
+        console.error("Error rating message:", chatFailureSummary(err));
       }
     },
     [currentHistoryId, currentSelection, rateHistory]
@@ -616,7 +617,7 @@ const AiScreenBody: React.FC = () => {
       sendTraceFeedback({body: {signal}, id: traceId})
         .unwrap()
         .catch((error: unknown) => {
-          console.warn("Failed to record copy signal", error);
+          console.warn("Failed to record copy signal", chatFailureSummary(error));
         });
     },
     [currentHistoryId, currentMessages, historyRows, sendTraceFeedback]
@@ -640,7 +641,7 @@ const AiScreenBody: React.FC = () => {
             }),
         });
       } catch (err) {
-        console.warn("Could not reload the conversation:", err);
+        console.warn("Could not reload the conversation:", chatFailureSummary(err));
       }
     },
     [apiClient, currentSelection, resetConversation]
@@ -686,12 +687,12 @@ const AiScreenBody: React.FC = () => {
       console.error("The reply ended with an error frame");
       content = `Error: ${failure.message}`;
     } else if (kind === "resume") {
-      console.error("Error resuming reply:", failure);
+      console.error("Error resuming reply:", chatFailureSummary(failure));
     } else if (kind === "answer") {
-      console.error("Error answering the question:", failure);
+      console.error("Error answering the question:", chatFailureSummary(failure));
       content = "Failed to send your answer. Please try again.";
     } else {
-      console.error("Error sending prompt:", failure);
+      console.error("Error sending prompt:", chatFailureSummary(failure));
     }
     setNotices((prev) => [...prev, {content, role: "assistant"}]);
   }, [conversationError, currentHistoryId, syncConversation]);
@@ -831,7 +832,10 @@ const AiScreenBody: React.FC = () => {
               prompt,
             });
           } catch (error) {
-            console.warn("Could not send the prompt to the chat it was typed in:", error);
+            console.warn(
+              "Could not send the prompt to the chat it was typed in:",
+              chatFailureSummary(error)
+            );
             setLeftChatError(leftChatSendFailure(prompt));
           }
           return;
@@ -931,7 +935,7 @@ const AiScreenBody: React.FC = () => {
         if (isShownInChat(error)) {
           console.info("The answer was refused; its chat shows why.");
         } else {
-          console.error("Error answering the question:", error);
+          console.error("Error answering the question:", chatFailureSummary(error));
         }
         const notice = leftChatNotice({
           failure: error,

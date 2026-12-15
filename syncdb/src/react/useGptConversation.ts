@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from "react";
-
 import {baseUrl as defaultBaseUrl} from "../config/baseUrl";
+import {errorKindOf} from "../errorKind";
 import {generateObjectId} from "../mutations/entityIds";
 import type {AuthProvider, AuthSnapshot} from "../types";
 import {gptConversationTestHooks} from "./gptConversationTestHooks";
@@ -2666,7 +2666,7 @@ export const useGptConversation = (
             : kept;
         });
       } catch (loadError) {
-        console.debug("Could not load the saved chat", loadError);
+        console.debug("Could not load the saved chat", errorKindOf(loadError));
       } finally {
         clearTimeout(timer);
         signal.removeEventListener("abort", stop);
@@ -2819,7 +2819,10 @@ export const useGptConversation = (
             }
             // A send goes out again under its request id, which alone can prove delivery; a
             // reconnect sends nothing, so its read is tried again within the same budget.
-            console.debug("Chat request failed before a response; retrying", startError);
+            console.debug(
+              "Chat request failed before a response; retrying",
+              errorKindOf(startError)
+            );
             response = placeholder();
           }
           // A newer run or a chat switch let this one go while its request was going out.
@@ -2871,7 +2874,7 @@ export const useGptConversation = (
                 return;
               }
               if (state.phase !== "done") {
-                console.debug("Chat stream read failed; resuming", readError);
+                console.debug("Chat stream read failed; resuming", errorKindOf(readError));
               }
             }
             if (!isUnconfirmed()) {

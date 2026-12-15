@@ -44,10 +44,12 @@ const authProvider = {
 mock.module("@/store/syncdb", () => ({authProvider, GPT_HISTORIES_COLLECTION: "gpt/histories"}));
 mock.module("@/hooks/useSyncDbReady", () => ({useSyncDbReady: (): boolean => true}));
 
+// One client for every render, as the provider gives one: the screen's callbacks depend on it.
+const apiClient = {invalidateTags: (): void => {}};
 const actualReact = await import("@terreno/syncdb/react");
 mock.module("@terreno/syncdb/react", () => ({
   ...actualReact,
-  useApiClient: () => ({invalidateTags: (): void => {}}),
+  useApiClient: () => apiClient,
   useMutate: () => ({remove: async (): Promise<void> => {}, update: async (): Promise<void> => {}}),
   useQuery: () => historyRows,
 }));
@@ -248,5 +250,163 @@ describe("AiScreen prompt routing", () => {
     expect(prompts.map((sent) => sent.prompt)).toEqual(["first", "second"]);
     expect(prompts[1]?.historyId).toBe(chatId);
     view.unmount();
+  });
+});
+
+/** Runs `body` with every console level recorded, and returns what it printed. */
+const capturingConsole = async (body: () => Promise<void>): Promise<string> => {
+  const logged: unknown[][] = [];
+  const record = (...args: unknown[]): void => {
+    logged.push(args);
+  };
+  const {debug, error, info, warn} = console;
+  Object.assign(console, {debug: record, error: record, info: record, warn: record});
+  try {
+    await body();
+  } finally {
+    Object.assign(console, {debug, error, info, warn});
+  }
+  return logged.map((args) => args.map((arg) => Bun.inspect(arg)).join(" ")).join("\n");
+};
+
+describe("AiScreen failure logging", () => {
+  afterAll(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it("logs no field data of a prompt the server refused", async () => {
+    const secret = "patient-name-secret";
+    installServer();
+    const acceptingFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: unknown, init?: RequestInit): Promise<Response> => {
+      if (String(input).endsWith("/gpt/prompt") && prompts.length > 0) {
+        return new Response(
+          JSON.stringify({
+            fields: [{field: "prompt", message: `${secret} is not allowed`}],
+            title: `Refused ${secret}`,
+          }),
+          {headers: {"content-type": "application/json"}, status: 400}
+        );
+      }
+      return acceptingFetch(input as string, init);
+    }) as typeof fetch;
+    historyRows = [];
+    const printed = await capturingConsole(async () => {
+      const view = render(<AiScreen />, {wrapper: Wrapper});
+      await settle();
+      await act(async () => {
+        void chat?.onSubmit("first");
+      });
+      await settle(80);
+      expect(prompts).toHaveLength(1);
+      await act(async () => {
+        void chat?.onSubmit(`hello ${secret}`);
+      });
+      await settle(80);
+      view.unmount();
+    });
+    expect(printed).toContain("Error sending prompt");
+    expect(printed).not.toContain(secret);
+  });
+
+  it("logs no field data of an answer refused after the user left its chat", async () => {
+    // A field message can quote what the user picked or uploaded, which is PHI.
+    const secret = "intake-diagnosis-secret.pdf";
+    const answerRefusal = deferred();
+    let answers = 0;
+    globalThis.fetch = (async (input: unknown, init?: RequestInit): Promise<Response> => {
+      const url = String(input);
+      if (!url.endsWith("/gpt/prompt")) {
+        return new Response(JSON.stringify({title: "Not found"}), {status: 404});
+      }
+      const body = JSON.parse(String(init?.body)) as {askResponse?: unknown; historyId?: string};
+      const requestId = new Headers(init?.headers).get("x-request-id");
+      if (body.askResponse) {
+        answers += 1;
+        await answerRefusal.promise;
+        return new Response(
+          JSON.stringify({
+            fields: [{field: "files", message: `${secret} could not be read`}],
+            title: `The answer named ${secret}`,
+          }),
+          {headers: {"content-type": "application/json"}, status: 400}
+        );
+      }
+      const frames = [
+        sse({historyId: body.historyId, requestId, started: true, streamId: "s-ask"}),
+        sse({
+          view: {
+            historyId: body.historyId,
+            messages: [
+              {text: "ask me", type: "user"},
+              {
+                args: {kind: "files", question: "Upload your form"},
+                ask: {kind: "files", status: "pending"},
+                text: "",
+                toolCallId: "call_ask",
+                toolName: "ask",
+                type: "tool-call",
+              },
+            ],
+            pendingAsk: {toolCallId: "call_ask", turnTaskId: "turn-ask"},
+            queued: 0,
+            savedCount: 2,
+            status: "idle",
+          },
+        }),
+        sse({done: true, historyId: body.historyId}),
+      ];
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start: (controller): void => {
+            for (const frame of frames) {
+              controller.enqueue(encoder.encode(frame));
+            }
+            controller.close();
+          },
+        }),
+        {headers: {"content-type": "text/event-stream"}, status: 200}
+      );
+    }) as typeof fetch;
+    historyRows = [];
+    const printed = await capturingConsole(async () => {
+      const view = render(<AiScreen />, {wrapper: Wrapper});
+      await settle();
+      await act(async () => {
+        void chat?.onSubmit("ask me");
+      });
+      await settle(80);
+      const askChat = chat as ChatProps & {
+        currentHistoryId?: string;
+        onAskSubmit?: (submission: unknown) => Promise<void>;
+      };
+      const historyId = askChat.currentHistoryId;
+      expect(historyId).toMatch(/^[0-9a-f]{24}$/);
+
+      // The user answers, then opens a new chat before the server refuses the answer.
+      let answering: Promise<void> | undefined;
+      await act(async () => {
+        answering = askChat.onAskSubmit?.({
+          historyId,
+          response: {files: [{id: "f1", name: secret}], kind: "files"},
+          toolCallId: "call_ask",
+          turnTaskId: "turn-ask",
+        });
+      });
+      await settle();
+      expect(answers).toBe(1);
+      await act(async () => {
+        chat?.onCreateHistory();
+      });
+      await settle();
+      answerRefusal.resolve();
+      await act(async () => {
+        await answering;
+      });
+      await settle(80);
+      view.unmount();
+    });
+    expect(printed).toContain("Error answering the question");
+    expect(printed).not.toContain(secret);
   });
 });

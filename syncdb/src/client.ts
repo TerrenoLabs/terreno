@@ -1,11 +1,11 @@
 import {DateTime} from "luxon";
 import type {AnyPersister} from "tinybase/persisters";
-
 import {createServerKeyProvider, DEFAULT_KEY_CACHE_DB_NAME} from "./crypto/keyProviders";
 import type {KeyProvider} from "./crypto/types";
 import {attachDebugChannel, type DebugChannelBridge} from "./debug/debugChannel";
 import {resolveDebugLog, type SyncDebugLog, type SyncDebugLogOptions} from "./debug/debugLog";
 import {registerSyncDbDevtools} from "./debug/devtools";
+import {errorKindOf} from "./errorKind";
 import {getConflict, listConflicts, pruneGhostConflicts} from "./mutations/conflicts";
 import {generateEntityId, isObjectIdHex, type SyncIdFormat} from "./mutations/entityIds";
 import {
@@ -780,7 +780,7 @@ export const createSyncDb = (config: SyncDbConfig): SyncDb => {
 
   const warn = (message: string): ((error: unknown) => void) => {
     return (error: unknown): void => {
-      console.warn(`[syncdb] ${message}`, error);
+      console.warn(`[syncdb] ${message}`, errorKindOf(error));
     };
   };
 
@@ -1559,7 +1559,10 @@ export const createSyncDb = (config: SyncDbConfig): SyncDb => {
     // attempts (a transient quota issue may clear once the user frees space).
     const onSaveFailure = (error: unknown): void => {
       persistenceMode = "error";
-      console.warn(`[syncdb] failed to persist local data for "${config.name}"`, error);
+      console.warn(
+        `[syncdb] failed to persist local data for "${config.name}"`,
+        errorKindOf(error)
+      );
       notifyStatusChange();
     };
     // Another tab's saved write was merged in. Raise the order counter past its

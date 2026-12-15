@@ -393,3 +393,21 @@ export const leftChatNotice = ({
   hasLeftChat: boolean;
   notice: string;
 }): string | undefined => (hasLeftChat && !isShownInChat(failure) ? notice : undefined);
+
+/** What the console may say about a failed chat request: its kind and status, never its text. */
+export interface ChatFailureSummary {
+  name: string;
+  status?: number;
+}
+
+/**
+ * The part of a failed chat request that is safe to log. A failure's message is the server's
+ * title and its body can hold field messages that quote a prompt, a file name or a chosen option
+ * (PHI), and the dev console logger sends what the console prints to the backend log, so only
+ * the error's kind and HTTP status are kept.
+ */
+export const chatFailureSummary = (failure: unknown): ChatFailureSummary => {
+  const name = failure instanceof Error ? failure.name : typeof failure;
+  const status = (failure as {status?: unknown} | null | undefined)?.status;
+  return typeof status === "number" ? {name, status} : {name};
+};

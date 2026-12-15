@@ -2801,6 +2801,40 @@ describe("useGptConversation", () => {
       expect(result.current.error?.message).toBe("The model is unavailable");
     });
 
+    it("logs no chat text when the saved chat after a legacy turn cannot be read", async () => {
+      // A saved chat cut mid-body: the parser's message quotes the text it stopped at.
+      const secret = "secretdiagnosis";
+      responses.push(
+        fixedStream([
+          frame({historyId: "h1", requestId: REQUEST_ID, streamId: "s1"}),
+          frame({text: "hi there"}),
+          frame({done: true}),
+        ])
+      );
+      histories.push({
+        response: new Response(`{"prompts": [${secret}`, {
+          headers: {"content-type": "application/json"},
+          status: 200,
+        }),
+      });
+      const logged: unknown[][] = [];
+      const originalDebug = console.debug;
+      console.debug = (...args: unknown[]): void => {
+        logged.push(args);
+      };
+      try {
+        const {result} = renderConversation();
+        await act(async () => {
+          await result.current.send({prompt: "hi"});
+        });
+      } finally {
+        console.debug = originalDebug;
+      }
+      const printed = logged.map((args) => args.map((arg) => Bun.inspect(arg)).join(" "));
+      expect(printed.some((line) => line.includes("Could not load the saved chat"))).toBe(true);
+      expect(printed.join("\n")).not.toContain(secret);
+    });
+
     it("resolves a legacy send whose turn failed before any part and still ended with done", async () => {
       responses.push(
         fixedStream([frame({error: "The model is unavailable"}), frame({done: true})])

@@ -1,5 +1,6 @@
 import {DateTime} from "luxon";
 import {createMergeableStore, type MergeableStore, type Row} from "tinybase";
+import {errorKindOf} from "../errorKind";
 
 import {buildTablesSchema, SYNC_SCHEMA_VERSION, SYNC_VALUES_SCHEMA} from "./schema";
 import {
@@ -24,7 +25,7 @@ const decodeData = <TData>(raw: string | undefined): TData => {
     return JSON.parse(raw) as TData;
   } catch (error) {
     // A single corrupt/legacy row must never take down a local-first list read.
-    console.warn("[syncdb] failed to decode entity payload; returning null", error);
+    console.warn("[syncdb] failed to decode entity payload; returning null", errorKindOf(error));
     return null as TData;
   }
 };

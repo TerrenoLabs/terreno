@@ -30,7 +30,11 @@ import {
   registerChatTurnFinalizer,
   runHarnessChatTurn,
 } from "../service/harnessChat";
-import {claimLegacyRequest, conversationBelongsTo} from "../service/harnessChatRequests";
+import {
+  claimLegacyRequest,
+  conversationBelongsTo,
+  legacyRequestClaimState,
+} from "../service/harnessChatRequests";
 import {listConversationTools, registerHarnessChatTools} from "../service/harnessChatTools";
 import {createFrameIds, parseEventCursor} from "../service/harnessTurnFrames";
 import {redactCredential} from "../service/keyedModel";
@@ -264,6 +268,10 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
       : (history.prompts.findLast((p) => p.status === "streaming") ??
         (latestReply?.status === "interrupted" ? latestReply : undefined));
     const streamId = reply?.streamId;
+    // A send whose claim another instance holds has no row until that holder's first part: follow
+    // its request id while the claim stays live, up to the stream's stale window (D86).
+    const awaitedStreamId = !reply && requestedStreamId ? requestedStreamId : undefined;
+    const awaitRowUntil = DateTime.now().plus({milliseconds: staleAfterMs});
 
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
@@ -280,14 +288,38 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
     let sentLength = offset;
     try {
       while (!isClosed) {
-        const current = streamId ? await GptHistory.findById(id) : history;
+        const followedId = streamId ?? awaitedStreamId;
+        const current = followedId ? await GptHistory.findById(id) : history;
         if (!current) {
           res.write(sseEvent({error: "History not found"}));
           break;
         }
-        const currentReply = streamId
-          ? current.prompts.find((p) => p.streamId === streamId)
+        const currentReply = followedId
+          ? current.prompts.find((p) => p.streamId === followedId)
           : undefined;
+        if (awaitedStreamId && !currentReply) {
+          const claim = await legacyRequestClaimState({
+            historyId: current._id,
+            requestId: awaitedStreamId,
+            userId: current.userId,
+          });
+          if (claim === "failed") {
+            const toolCallId = current.pendingAsk?.toolCallId;
+            res.write(sseEvent({error: PROMPT_FAILED_ERROR}));
+            res.write(
+              sseEvent({
+                done: true,
+                historyId: id,
+                ...(toolCallId ? {pendingAsk: {toolCallId}} : {}),
+              })
+            );
+            break;
+          }
+          if (claim === "live" && DateTime.now() < awaitRowUntil) {
+            await sleep(resumePollIntervalMs);
+            continue;
+          }
+        }
         const text = currentReply?.text ?? "";
 
         if (isInitialPoll && offset > 0) {

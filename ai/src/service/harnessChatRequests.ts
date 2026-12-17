@@ -396,6 +396,52 @@ const takeRequestClaim = async ({
   };
 };
 
+/** The claim key of a legacy request: its owner, history and `x-request-id`. */
+const legacyClaimKey = ({
+  chatId,
+  requestId,
+  userId,
+}: {
+  chatId: mongoose.Types.ObjectId;
+  requestId: string;
+  userId: mongoose.Types.ObjectId | undefined;
+}): string =>
+  // Its own key space: a legacy claim never stands for a durable request with the same id.
+  `legacy:${userId ? String(userId) : ""}:${chatId.toHexString()}:${requestId}`;
+
+/**
+ * Where a legacy request's claim stands, for a resume that follows the request before its turn
+ * saved a row (D86): `live` while a holder keeps it alive, `failed` while its failure marker
+ * stands, else `none` (released, gone stale, or expired).
+ */
+export const legacyRequestClaimState = async ({
+  historyId,
+  requestId,
+  staleAfter = DEFAULT_CLAIM_STALE_AFTER,
+  userId,
+}: {
+  historyId: mongoose.Types.ObjectId;
+  requestId: string;
+  staleAfter?: Duration;
+  userId: mongoose.Types.ObjectId | undefined;
+}): Promise<"failed" | "live" | "none"> => {
+  const now = DateTime.now();
+  // The key is unique, so this is the claim or none.
+  const [claim] = await GptRequestClaim.find({
+    key: legacyClaimKey({chatId: historyId, requestId, userId}),
+  })
+    .limit(1)
+    .lean();
+  if (!claim) {
+    return "none";
+  }
+  if (claim.failedAt) {
+    // Read as gone once expired: Mongo's TTL sweep runs about once a minute.
+    return claim.expiresAt > now.toJSDate() ? "failed" : "none";
+  }
+  return claim.claimedAt > now.minus(staleAfter).toJSDate() ? "live" : "none";
+};
+
 /** What a legacy `/gpt/prompt` with an `x-request-id` does: run, stream the reply, or stop. */
 export type LegacyRequestClaim =
   | ({kind: "first"} & HeldRequestClaim)
@@ -434,8 +480,7 @@ export const claimLegacyRequest = async ({
     return {kind: "unclaimed"};
   }
   const chatId = new mongoose.Types.ObjectId(historyId);
-  // Its own key space: a legacy claim never stands for a durable request with the same id.
-  const key = `legacy:${userId ? String(userId) : ""}:${chatId.toHexString()}:${requestId}`;
+  const key = legacyClaimKey({chatId, requestId, userId});
   const read = async (): Promise<LegacyRequestClaim | undefined> => {
     const owned = {_id: chatId, ...(userId ? {userId} : {})};
     const history = await GptHistory.findOneOrNone({...owned, "prompts.streamId": requestId});

@@ -1036,6 +1036,134 @@ describe("/gpt/prompt asks", () => {
       expect(model.doStream).toHaveBeenCalledTimes(2);
     });
 
+    describe("a resume that follows a send another instance holds before it saved a row", () => {
+      const resumeFrames = async (
+        agent: Agent,
+        historyId: string,
+        streamId: string
+      ): Promise<Record<string, unknown>[]> => {
+        const res = await agent
+          .get(`/gpt/histories/${historyId}/stream?streamId=${streamId}`)
+          .buffer(true)
+          .parse(((
+            response: NodeJS.ReadableStream,
+            callback: (error: null, body: string) => void
+          ) => {
+            let body = "";
+            response.on("data", (chunk: Buffer) => {
+              body += chunk.toString();
+            });
+            response.on("end", () => callback(null, body));
+          }) as never);
+        return (res.body as string)
+          .split("\n\n")
+          .filter((chunk) => chunk.startsWith("data: "))
+          .map((chunk) => JSON.parse(chunk.slice("data: ".length)) as Record<string, unknown>);
+      };
+
+      /** A chat and the claim another instance holds on one of its sends. */
+      const heldSend = async (
+        requestId: string,
+        claim: Record<string, unknown> = {}
+      ): Promise<{historyId: string}> => {
+        const owner = await UserModel.findOne({email: STANDARD_AI_TEST_USERS.notAdmin.email});
+        const history = await GptHistory.create({prompts: [], userId: owner?._id});
+        const now = new Date();
+        await GptRequestClaim.create({
+          claimedAt: now,
+          expiresAt: new Date(now.getTime() + 60 * 60 * 1000),
+          holder: "other-instance",
+          key: `legacy:${String(owner?._id)}:${String(history._id)}:${requestId}`,
+          ...claim,
+        });
+        return {historyId: String(history._id)};
+      };
+
+      it("waits for the holder's reply row and streams it", async () => {
+        const model = createScriptedModel({steps: []});
+        const agent = await authAsUser(
+          buildApp({model, streamResumePollIntervalMs: 20}),
+          "notAdmin"
+        );
+        const {historyId} = await heldSend("send-held");
+
+        const resumed = resumeFrames(agent, historyId, "send-held");
+        await Bun.sleep(200);
+        await GptHistory.updateOne(
+          {_id: historyId},
+          {
+            $push: {
+              prompts: {
+                $each: [
+                  {text: USER_PROMPT, type: "user"},
+                  {
+                    status: "complete",
+                    streamId: "send-held",
+                    text: "Hello there",
+                    type: "assistant",
+                  },
+                ],
+              },
+            },
+          }
+        );
+        const frames = await resumed;
+
+        expect(frames.some((frame) => frame.text === "Hello there")).toBe(true);
+        expect(frames.at(-1)?.done).toBe(true);
+        expect(frames.some((frame) => "error" in frame)).toBe(false);
+      });
+
+      it("answers with the failure once the holder's turn fails", async () => {
+        const model = createScriptedModel({steps: []});
+        const agent = await authAsUser(
+          buildApp({model, streamResumePollIntervalMs: 20}),
+          "notAdmin"
+        );
+        const {historyId} = await heldSend("send-held-fails");
+
+        const resumed = resumeFrames(agent, historyId, "send-held-fails");
+        await Bun.sleep(200);
+        await GptRequestClaim.updateMany({}, {$set: {failedAt: new Date()}, $unset: {holder: 1}});
+        const frames = await resumed;
+
+        expect(frames.slice(1)).toEqual(failedAnswer(historyId));
+      });
+
+      it("stops waiting once the stream's stale window passes", async () => {
+        const model = createScriptedModel({steps: []});
+        const agent = await authAsUser(
+          buildApp({model, streamResumePollIntervalMs: 20, streamStaleAfterMs: 150}),
+          "notAdmin"
+        );
+        const {historyId} = await heldSend("send-held-long");
+
+        const frames = await resumeFrames(agent, historyId, "send-held-long");
+
+        expect(frames.at(-1)).toEqual({done: true, historyId});
+      });
+
+      it("ends at once when no live claim holds the send", async () => {
+        const model = createScriptedModel({steps: []});
+        const agent = await authAsUser(
+          buildApp({model, streamResumePollIntervalMs: 20}),
+          "notAdmin"
+        );
+        const {historyId} = await heldSend("send-stale", {
+          claimedAt: new Date(Date.now() - 60 * 60 * 1000),
+        });
+
+        const started = Date.now();
+        const frames = await resumeFrames(agent, historyId, "send-stale");
+
+        expect(Date.now() - started).toBeLessThan(1000);
+        expect(frames).toEqual([
+          {historyId, resumed: true},
+          {done: true, historyId},
+        ]);
+      });
+    });
+
     it("leaves no marker for a send whose turn succeeded or that carried no request id", async () => {
       const model = createScriptedModel({steps: [textStep("one"), textStep("two")]});
       const agent = await authAsUser(buildApp({asks: true, model}), "notAdmin");

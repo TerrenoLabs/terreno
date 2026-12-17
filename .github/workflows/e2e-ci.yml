@@ -70,6 +70,7 @@ jobs:
           - reset-password
           - verify-email
           - document-sharing-owner
+          - document-sharing-recipient
           - ai-chat
           - realtime
           - pdf

@@ -162,6 +162,7 @@ export {
 } from "./orgs/useOrgContext";
 export {RequestFilesModal} from "./RequestFilesModal";
 export {ShareDocumentModal} from "./ShareDocumentModal";
+export {SharedDocumentScreen} from "./SharedDocumentScreen";
 export type {
   AdminCapabilities,
   AdminConfigResponse,

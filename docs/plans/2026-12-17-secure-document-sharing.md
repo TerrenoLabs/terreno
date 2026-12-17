@@ -454,7 +454,7 @@ Send files (public, /upload/<token>)
   - Docs: G3
   - Test skills: terreno-frontend-tests
 
-- [ ] **T20** — Recipient screen: verify the email and download
+- [x] **T20** — Recipient screen: verify the email and download
   - Depends on: T19
   - Why: shares `admin-frontend/src/index.tsx` and `docs/user-guide/README.md` with T18 and T19
   - Files: admin-frontend/src/SharedDocumentScreen.tsx, admin-frontend/src/LinkVerificationSteps.tsx, admin-frontend/src/SharedDocumentScreen.test.tsx, admin-frontend/src/index.tsx, example-frontend/app/share/[token].tsx, example-frontend/app/_layout.tsx, example-frontend/e2e/document-sharing-recipient.spec.ts, example-frontend/e2e/helpers/devOutbox.ts, docs/user-guide/documents/open-a-shared-file.md, docs/user-guide/README.md

@@ -34,7 +34,7 @@ No preview uploads the document or changes which files chat accepts.
 **Open externally** uses the Android viewer intent or the iOS share sheet.
 Web uses the picker's data URL and offers **Download**. PDF display on web depends
 on the browser's PDF support.
-See the [DOCX text preview](./images/viewer-docx.png) and [PDF preview](./images/viewer-pdf.png) on web.
+See the [DOCX text preview](https://github.com/TerrenoLabs/terreno/blob/master/docs/reference/images/viewer-docx.png) and [PDF preview](https://github.com/TerrenoLabs/terreno/blob/master/docs/reference/images/viewer-pdf.png) on web.
 
 Include `react-native-pdf-renderer` in the native app dependencies and rebuild
 both native apps before shipping this UI update. Expo Go lacks this native view.

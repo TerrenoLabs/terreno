@@ -14,9 +14,11 @@ import mongoose from "mongoose";
 import {access} from "../access";
 // terreno:example-start
 import {Todo} from "../models/todo";
-import {DEFAULT_USER_ROLE} from "../rbacRoles";
 // terreno:example-end
 import {User} from "../models/user";
+// terreno:example-start
+import {DEFAULT_USER_ROLE} from "../rbacRoles";
+// terreno:example-end
 import {buildBetterAuthConfig} from "../utils/betterAuthConfig";
 import {connectToMongoDB} from "../utils/database";
 

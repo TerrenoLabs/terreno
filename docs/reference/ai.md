@@ -1100,6 +1100,11 @@ none). Its tools' `fileData` results go through the chat's file adapter, like a 
 inside a `toolControl` result (the control keeps its handoff). A file a tool returns after its
 chat's delete started (the chat is closed or deleted) is dropped, so no bytes come back for a
 deleted chat (D86).
+A durable tool call that holds the turn's per-request key never passes it on: its successful
+result, model output, `output()` text, handoff note and staged documents are stored, traced and
+sent with the key redacted, an older result has it redacted when it is replayed for a model
+request or a compaction, a `data:` file whose bytes hold it is dropped, and it is redacted from a
+file's name and type before upload (D86; [`apiKey`](ai-harness.md#definetool)).
 API: [Chat on the harness](ai-harness.md#chat-on-the-harness).
 The chat view reducer (`createGptChatView`, `reduceGptChatView`, `viewEventOfFrame`) and
 `finalizeInterruptedTurn` (closes the reply a steered turn stopped) are exported from `@terreno/ai`

@@ -317,7 +317,7 @@ exports[`openApi gets the openapi.json 1`] = `
         ],
       },
       "patch": {
-        "description": "Partial update of the current user. Privileged fields (admin, roles, organizationIds, emailVerified, tokenEpoch) are ignored.",
+        "description": "Partial update of the current user. Privileged fields (admin, isAdmin, roles, organizationIds, emailVerified, tokenEpoch) are ignored.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3555,7 +3555,7 @@ exports[`openApi gets the openapi.json with custom endpoint 1`] = `
         ],
       },
       "patch": {
-        "description": "Partial update of the current user. Privileged fields (admin, roles, organizationIds, emailVerified, tokenEpoch) are ignored.",
+        "description": "Partial update of the current user. Privileged fields (admin, isAdmin, roles, organizationIds, emailVerified, tokenEpoch) are ignored.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -6842,7 +6842,7 @@ exports[`openApi populate gets the openapi.json with populate 1`] = `
         ],
       },
       "patch": {
-        "description": "Partial update of the current user. Privileged fields (admin, roles, organizationIds, emailVerified, tokenEpoch) are ignored.",
+        "description": "Partial update of the current user. Privileged fields (admin, isAdmin, roles, organizationIds, emailVerified, tokenEpoch) are ignored.",
         "requestBody": {
           "content": {
             "application/json": {

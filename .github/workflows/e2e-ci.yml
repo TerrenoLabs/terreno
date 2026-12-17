@@ -69,6 +69,7 @@ jobs:
           - forgot-password
           - reset-password
           - verify-email
+          - document-sharing-owner
           - ai-chat
           - realtime
           - pdf

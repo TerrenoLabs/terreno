@@ -419,7 +419,7 @@ Send files (public, /upload/<token>)
   - Rollout: provision `DOCUMENT_LINK_SECRET` (32+ random bytes) in each environment's secret store before turning the `document-sharing` flag on there; until then sharing stays off and nothing breaks
   - Test skills: terreno-backend-tests
 
-- [ ] **T18** — Share and Request files from the Documents browser
+- [x] **T18** — Share and Request files from the Documents browser
   - Depends on: T17
   - Files: admin-frontend/src/useDocumentLinksApi.ts, admin-frontend/src/ShareDocumentModal.tsx, admin-frontend/src/RequestFilesModal.tsx, admin-frontend/src/ShareDocumentModal.test.tsx, admin-frontend/src/RequestFilesModal.test.tsx, admin-frontend/src/DocumentStorageBrowser.tsx, admin-frontend/src/index.tsx, example-frontend/e2e/document-sharing-owner.spec.ts, docs/user-guide/documents/share-a-file.md, docs/user-guide/documents/request-files.md, docs/user-guide/README.md, docs/reference/admin-frontend.md
   - Criteria: each file row has **Share**; the browser header has **Request files**; each opens a form that creates the link and shows it with **Copy**. Verified by `bun test admin-frontend/src/ShareDocumentModal.test.tsx admin-frontend/src/RequestFilesModal.test.tsx` and E2.

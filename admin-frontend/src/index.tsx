@@ -159,6 +159,8 @@ export {
   useOptionalOrgContext,
   useOrgContext,
 } from "./orgs/useOrgContext";
+export {RequestFilesModal} from "./RequestFilesModal";
+export {ShareDocumentModal} from "./ShareDocumentModal";
 export type {
   AdminCapabilities,
   AdminConfigResponse,

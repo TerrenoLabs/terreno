@@ -17,6 +17,8 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {Platform} from "react-native";
 
 import {AdminScreenPage} from "./AdminScreenPage";
+import {RequestFilesModal} from "./RequestFilesModal";
+import {ShareDocumentModal} from "./ShareDocumentModal";
 import type {DocumentFile, DocumentListResponse, DocumentStorageBrowserProps} from "./types";
 import {useDocumentStorageApi} from "./useDocumentStorageApi";
 
@@ -63,6 +65,8 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
   const [newFolderName, setNewFolderName] = useState("");
   const [isCreatingFolder, setIsCreatingFolder] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [shareTarget, setShareTarget] = useState<{key: string; name: string} | null>(null);
+  const [showRequestModal, setShowRequestModal] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const {
@@ -277,6 +281,7 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
         filePath: string;
         isFolder: boolean;
       };
+      const fileName = filePath.split("/").filter(Boolean).pop() ?? filePath;
       if (isFolderItem) {
         if (!allowDelete) {
           return null;
@@ -306,6 +311,13 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
               variant="muted"
             />
           )}
+          <IconButton
+            accessibilityLabel="Share"
+            iconName="share-nodes"
+            onClick={() => setShareTarget({key: filePath, name: fileName})}
+            tooltipText="Share"
+            variant="muted"
+          />
           {allowDelete && (
             <IconButton
               accessibilityLabel="Delete"
@@ -417,6 +429,13 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
             variant="muted"
           />
         )}
+        <Button
+          iconName="envelope"
+          onClick={() => setShowRequestModal(true)}
+          testID="document-request-files-button"
+          text="Request files"
+          variant="muted"
+        />
         <IconButton
           accessibilityLabel="Refresh"
           iconName="rotate"
@@ -493,6 +512,19 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
         </Box>
       )}
       {renderContent()}
+
+      <ShareDocumentModal
+        basePath={basePath}
+        fileKey={shareTarget?.key ?? ""}
+        fileName={shareTarget?.name ?? ""}
+        onDismiss={() => setShareTarget(null)}
+        visible={shareTarget !== null}
+      />
+      <RequestFilesModal
+        basePath={basePath}
+        onDismiss={() => setShowRequestModal(false)}
+        visible={showRequestModal}
+      />
 
       <Modal
         onDismiss={handleNewFolderModalDismiss}

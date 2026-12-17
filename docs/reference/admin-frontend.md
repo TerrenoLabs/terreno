@@ -1151,3 +1151,33 @@ mount `HarnessApp` at another `basePath` or show runs outside admin chrome:
 `example-frontend/e2e/harness-runs.spec.ts` parks a clinical intake run `interrupted` in its
 `write` phase (an expired lease, as after a crash), resolves it with **Retry** on this
 screen, and checks that exactly one note is filed.
+
+## Document sharing modals
+
+`DocumentStorageBrowser` shows a **Share** icon on each file row and a **Request files**
+button in its header. Both open modals that are also exported on their own.
+
+```tsx
+import {RequestFilesModal, ShareDocumentModal} from "@terreno/admin-frontend";
+
+<ShareDocumentModal
+  basePath="/documents"
+  fileKey="note.txt"
+  fileName="note.txt"
+  onDismiss={() => setOpen(false)}
+  visible={open}
+/>
+<RequestFilesModal basePath="/documents" onDismiss={() => setOpen(false)} visible={open} />
+```
+
+- `ShareDocumentModal` posts `{key, recipientEmail, expiresInHours, maxDownloads, sendEmail, note?}`
+  to `/document-links/share`. **Single download** sets `maxDownloads` to 1, off sends `null`.
+- `RequestFilesModal` posts `{recipientEmail, expiresInHours, maxFiles, sendEmail, note?}` to
+  `/document-links/request`. **Most files** is 1–20.
+- Both validate **Recipient email** first (`Enter a valid email`), then show the created link
+  with **Copy**. The link is returned only once. The backend needs `DocumentStorageApp`
+  `sharing` options; without them the call fails and the modal shows the error.
+- testIDs: `share-modal`, `share-email-input`, `share-expiry-select`,
+  `share-single-download-checkbox`, `share-send-email-checkbox`, `share-note-input`,
+  `share-create-button`, `share-link-text`, `share-copy-button`, `share-error-text`; the
+  `request-*` equivalents, plus `request-max-files-input`.

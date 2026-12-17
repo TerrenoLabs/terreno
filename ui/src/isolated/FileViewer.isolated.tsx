@@ -68,13 +68,13 @@ mock.module("react-native-pdf-renderer", () => ({
 describe("PDF preview surfaces", () => {
   it("passes local PDF files to the embedded native view", async () => {
     const {PdfPreview} = await import("../PdfPreview.native");
-    UIManager.hasViewManagerConfig = () => true;
+    Object.assign(UIManager, {hasViewManagerConfig: () => true});
     const view = renderWithTheme(<PdfPreview onError={() => {}} uri="file:///local.pdf" />);
     await waitFor(() => expect(view.toJSON()).toMatchObject({children: ["file:///local.pdf"]}));
   });
   it("reports a missing native renderer for external handoff", async () => {
     const {PdfPreview} = await import("../PdfPreview.native");
-    UIManager.hasViewManagerConfig = () => false;
+    Object.assign(UIManager, {hasViewManagerConfig: () => false});
     const onError = mock(() => {});
     renderWithTheme(<PdfPreview onError={onError} uri="file:///local.pdf" />);
     expect(onError).toHaveBeenCalledTimes(1);

@@ -71,7 +71,7 @@ export const withoutStoredFile = (result: unknown): unknown => {
  * soft-delete filter cannot hide a tombstoned conversation. A conversation that does not exist is
  * not closed: nothing can read a file kept for it, and its pieces expire.
  */
-const isConversationClosed = async (
+export const isConversationClosed = async (
   conversationId: mongoose.Types.ObjectId | string
 ): Promise<boolean> =>
   (await registerHarnessConversation().collection.countDocuments(

@@ -1,8 +1,9 @@
-import {beforeEach, describe, expect, it} from "bun:test";
+import {beforeEach, describe, expect, it, spyOn} from "bun:test";
 import mongoose from "mongoose";
 
 import {dropTurnAttachments} from "../harness/commit";
 import {registerHarnessAttachmentPiece} from "../harness/models/harnessAttachmentPiece";
+import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessMessage} from "../harness/models/harnessMessage";
 import {FileAttachment} from "../models/fileAttachment";
 import type {GptRouteOptions} from "../types";
@@ -238,6 +239,96 @@ describe("harness chat model inputs", () => {
       // The answering turn's end deletes the pieces with the references to them.
       await dropTurnAttachments({models: {message: registerHarnessMessage()}, turnTaskId});
       expect(await registerHarnessAttachmentPiece().countDocuments({})).toBe(0);
+    });
+
+    describe("for a chat a delete has closed (D86)", () => {
+      /** A conversation in `state`, as a history delete leaves it. */
+      const conversationIn = async (
+        state: {closed?: boolean; deleted?: boolean} = {}
+      ): Promise<mongoose.Types.ObjectId> => {
+        const _id = new mongoose.Types.ObjectId();
+        await registerHarnessConversation().collection.insertOne({
+          _id,
+          agent: {name: "test.agent", version: 1},
+          ...state,
+        });
+        return _id;
+      };
+
+      it("refuses the answer's files and keeps no bytes for a chat that is closed or deleted", async () => {
+        for (const state of [{closed: true}, {closed: true, deleted: true}]) {
+          const conversationId = await conversationIn(state);
+          const uploads: string[] = [];
+          const storage = {
+            download: async (): Promise<Buffer> => Buffer.from(BYTES),
+            upload: async ({filename}: {filename: string}): Promise<never> => {
+              uploads.push(filename);
+              throw new Error("A closed chat's file must not be uploaded");
+            },
+          } as unknown as FileStorage;
+
+          for (const fileStorageService of [undefined, storage]) {
+            const failure = await storeAnswerFiles({
+              canUpload: true,
+              conversationId,
+              fileStorageService,
+              files: [PNG],
+              userId: ownerId,
+            }).catch((error: unknown) => error);
+
+            expect((failure as {status?: number}).status).toBe(404);
+            expect((failure as Error).message).toBe("Conversation not found");
+          }
+          expect(uploads).toEqual([]);
+          expect(await registerHarnessAttachmentPiece().countDocuments({conversationId})).toBe(0);
+        }
+      });
+
+      it("drops the pieces it kept and refuses when a delete closes the chat while they are written", async () => {
+        const conversationId = await conversationIn();
+        const pieces = registerHarnessAttachmentPiece();
+        const create = pieces.create.bind(pieces);
+        // The delete closes the chat and drops its pieces just before this answer's piece lands.
+        const racing = spyOn(pieces, "create").mockImplementation((async (doc: never) => {
+          await registerHarnessConversation().updateOne(
+            {_id: conversationId},
+            {$set: {closed: true}}
+          );
+          await pieces.deleteMany({conversationId});
+          return create(doc);
+        }) as never);
+        try {
+          const failure = await storeAnswerFiles({
+            canUpload: true,
+            conversationId,
+            fileStorageService: undefined,
+            files: [PNG],
+            userId: ownerId,
+          }).catch((error: unknown) => error);
+
+          expect((failure as {status?: number}).status).toBe(404);
+          expect(await pieces.countDocuments({conversationId})).toBe(0);
+        } finally {
+          racing.mockRestore();
+        }
+      });
+
+      it("keeps the answer's files for a chat that is open", async () => {
+        const conversationId = await conversationIn();
+
+        const result = await storeAnswerFiles({
+          canUpload: true,
+          conversationId,
+          fileStorageService: undefined,
+          files: [PNG],
+          userId: ownerId,
+        });
+
+        expect(result.attachments).toHaveLength(1);
+        expect(
+          await registerHarnessAttachmentPiece().countDocuments({conversationId})
+        ).toBeGreaterThan(0);
+      });
     });
   });
 

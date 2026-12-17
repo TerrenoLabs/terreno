@@ -2,7 +2,11 @@ import type {AskFileRef, AskResponse} from "@terreno/blocks";
 import type {JSONValue} from "ai";
 import type mongoose from "mongoose";
 
-import {keepAttachmentInPieces, loadAttachmentPieces} from "../harness/attachmentPieces";
+import {
+  dropAttachmentPieces,
+  keepAttachmentInPieces,
+  loadAttachmentPieces,
+} from "../harness/attachmentPieces";
 import {FileAttachment} from "../models/fileAttachment";
 import type {GptRouteOptions} from "../types";
 import {
@@ -22,8 +26,8 @@ import {
   withoutStoredImage,
 } from "./generateImageTool";
 import {unloadedAskUploadsNote} from "./prompts";
-import {aiLog, fileLogRef, logFailureRef, uploadToStorage} from "./safeLog";
-import {storedFileOf, withoutStoredFile} from "./toolFiles";
+import {aiLog, chatError, fileLogRef, logFailureRef, uploadToStorage} from "./safeLog";
+import {isConversationClosed, storedFileOf, withoutStoredFile} from "./toolFiles";
 
 type FileStorage = NonNullable<GptRouteOptions["fileStorageService"]>;
 
@@ -59,6 +63,11 @@ const uploadIdOf = async ({
  * Otherwise its bytes are kept in `HarnessAttachmentPiece` pieces, named beside the tool result
  * (never in it, so nothing projects or replays them), where only the answering turn's loader
  * reads them.
+ *
+ * A chat a delete has closed gets none of the files: the answer is refused as the closed chat's
+ * submit would refuse it, before any upload or pieces write. The check runs again after the
+ * pieces are written, since a delete closes the chat before it drops its pieces, so pieces
+ * written after that drop are always seen closed and dropped here (D86).
  */
 export const storeAnswerFiles = async ({
   canUpload,
@@ -77,10 +86,15 @@ export const storeAnswerFiles = async ({
 }): Promise<{attachments: HarnessFilePart[]; files: ResolvedAskFile[]}> => {
   const attachments: HarnessFilePart[] = [];
   const stored: ResolvedAskFile[] = [];
+  const closedChatError = (): Error => chatError({status: 404, title: "Conversation not found"});
   for (const file of files) {
     if (file.fileId !== undefined) {
       stored.push(file);
       continue;
+    }
+    if (await isConversationClosed(conversationId)) {
+      await dropAttachmentPieces({parts: attachments});
+      throw closedChatError();
     }
     if (canUpload && fileStorageService && "upload" in fileStorageService && userId) {
       const uploaded = await uploadToStorage({
@@ -107,6 +121,10 @@ export const storeAnswerFiles = async ({
       })
     );
     stored.push(file);
+  }
+  if (attachments.length > 0 && (await isConversationClosed(conversationId))) {
+    await dropAttachmentPieces({parts: attachments});
+    throw closedChatError();
   }
   return {attachments, files: stored};
 };

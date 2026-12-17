@@ -2270,6 +2270,57 @@ describe("/gpt/prompt asks", () => {
         expect(saved.prompts[1]?.status).toBe("complete");
       });
 
+      it("ends a holder that lost its claim while its first save failed as superseded, logging no failed save (D86)", async () => {
+        const model = createScriptedModel({steps: [textStep("never")]});
+        const agent = await authAsUser(buildApp({model}), "notAdmin");
+        const owner = await UserModel.findOne({email: STANDARD_AI_TEST_USERS.notAdmin.email});
+        const history = await GptHistory.create({prompts: [], userId: owner?._id});
+        const historyId = String(history._id);
+        const headers = {"x-request-id": "send-lost-while-saving"};
+        // The turn's first save fails (a failover) after another instance took its claim over, so
+        // its failure path runs without the claim.
+        const findOneAndUpdate = GptHistory.findOneAndUpdate.bind(GptHistory) as (
+          ...args: unknown[]
+        ) => unknown;
+        const appends = spyOn(GptHistory, "findOneAndUpdate").mockImplementation((async (
+          ...args: unknown[]
+        ) => {
+          if ((args[1] as {$push?: {prompts?: unknown}} | undefined)?.$push?.prompts) {
+            await GptRequestClaim.collection.updateMany(
+              {},
+              {$set: {claimedAt: new Date(), holder: "other-instance"}}
+            );
+            throw new mongoose.Error("Primary stepped down");
+          }
+          return findOneAndUpdate(...args);
+        }) as never);
+        const warns = spyOn(logger, "warn");
+        const errors = spyOn(logger, "error");
+        let stale: Awaited<ReturnType<typeof streamPrompt>>;
+        let logged: string[];
+        try {
+          stale = await streamPrompt(agent, {historyId, prompt: "Hi"}, headers);
+          logged = [...warns.mock.calls, ...errors.mock.calls].map((call) => String(call[0]));
+        } finally {
+          appends.mockRestore();
+          warns.mockRestore();
+          errors.mockRestore();
+        }
+        const claims = await GptRequestClaim.find({}).lean();
+        await GptRequestClaim.deleteMany({});
+
+        const staleErrors = stale.events.filter((event) => "error" in event);
+        expect(stale.status === 409 || staleErrors.length > 0).toBe(true);
+        expect(staleErrors.every((event) => event.error === "send-superseded")).toBe(true);
+        expect(stale.events.some((event) => event.done === true)).toBe(false);
+        expect(logged).not.toContain("Failed to save a failed turn's rows");
+        expect(claims.map((claim) => [claim.holder, claim.failedAt])).toEqual([
+          ["other-instance", undefined],
+        ]);
+        expect((await loadHistory(historyId)).prompts).toHaveLength(0);
+        expect(model.doStream).toHaveBeenCalledTimes(1);
+      });
+
       it("follows a repeat that spells the running send's history id in upper case", async () => {
         const release = deferred();
         const arrived = deferred();

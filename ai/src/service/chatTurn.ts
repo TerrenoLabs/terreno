@@ -2539,6 +2539,18 @@ const runRegisteredTurn = async ({
     isErrorSent: boolean;
   }): Promise<void> => {
     await stopPersisting();
+    // A request whose send another instance took over before this turn saved anything writes
+    // nothing and ends as superseded, not as a failure of the send the other request answers
+    // (D86). A claim that cannot be read is checked again by the first save.
+    if (!isSaved) {
+      try {
+        await assertClaimHeld();
+      } catch (claimError) {
+        if (isSupersededSendError(claimError)) {
+          throw claimError;
+        }
+      }
+    }
     // The streaming placeholder is not part of the answer. Remove it before putting the ask
     // back, which only applies while the row count is still what the answer stored. A turn that
     // saved nothing has no placeholder: a row with its stream id is another request's (D86).

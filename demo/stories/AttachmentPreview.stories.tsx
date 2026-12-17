@@ -1,4 +1,11 @@
-import {AttachmentPreview, Box, FilePickerButton, type SelectedFile, Text} from "@terreno/ui";
+import {
+  AttachmentPreview,
+  Box,
+  FilePickerButton,
+  fileViewerTypes,
+  type SelectedFile,
+  Text,
+} from "@terreno/ui";
 import type React from "react";
 import {useCallback, useState} from "react";
 import {Platform} from "react-native";
@@ -15,13 +22,7 @@ export const AttachmentPreviewDemo: React.FC = (): React.ReactElement => {
   return (
     <Box gap={2}>
       <FilePickerButton
-        documentTypes={[
-          "application/pdf",
-          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-          "text/*",
-          "image/*",
-          "application/json",
-        ]}
+        documentTypes={fileViewerTypes}
         includeImages={false}
         onFilesSelected={setAttachments}
         text="Choose files"

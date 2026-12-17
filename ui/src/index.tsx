@@ -60,6 +60,7 @@ export * from "./FeedbackCommentField";
 export * from "./Field";
 export * from "./FilePickerButton";
 export * from "./FileViewer";
+export * from "./FileViewerButton";
 export * from "./FilterAccordion";
 export * from "./FilterBoolean";
 export * from "./FilterChangesBadge";

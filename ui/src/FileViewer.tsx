@@ -4,7 +4,6 @@ import {SafeAreaView} from "react-native-safe-area-context";
 import {Box} from "./Box";
 import {Button} from "./Button";
 import type {SelectedFile} from "./FilePickerButton";
-import {FilePickerButton} from "./FilePickerButton";
 import {previewKind, readPreview} from "./filePreview";
 import {PdfPreview} from "./PdfPreview";
 import {Text} from "./Text";
@@ -61,7 +60,7 @@ const Content: React.FC<{file: SelectedFile}> = ({file}) => {
     return <PdfPreview onError={fail} uri={file.uri} />;
   }
   return (
-    <ScrollView>
+    <ScrollView style={{flex: 1}}>
       {kind === "docx" && <Text size="sm">Text preview</Text>}
       <Text>{body === undefined ? "Loading…" : body || "No readable text."}</Text>
     </ScrollView>
@@ -119,31 +118,5 @@ export const FileViewer: React.FC<FileViewerProps> = ({file, onDismiss}) => {
         </Box>
       </SafeAreaView>
     </Modal>
-  );
-};
-
-const viewerTypes = [
-  "application/pdf",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "image/*",
-  "text/*",
-  "application/json",
-];
-
-export const FileViewerButton: React.FC = () => {
-  const [file, setFile] = useState<SelectedFile>();
-  const select = useCallback(([picked]: SelectedFile[]): void => setFile(picked), []);
-  const dismiss = useCallback((): void => setFile(undefined), []);
-  return (
-    <>
-      <FilePickerButton
-        documentTypes={viewerTypes}
-        includeImages={false}
-        multiple={false}
-        onFilesSelected={select}
-        text="View a file"
-      />
-      {file && <FileViewer file={file} onDismiss={dismiss} />}
-    </>
   );
 };

@@ -370,7 +370,7 @@
       "categories": [
         "Component"
       ],
-      "description": "Thumbnails for attached files with remove.",
+      "description": "Tap a file to preview it, or use the remove button to discard it.",
       "hidden": false,
       "name": "AttachmentPreview",
       "route": "/demo/AttachmentPreview",

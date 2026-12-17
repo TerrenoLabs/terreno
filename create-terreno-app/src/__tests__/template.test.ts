@@ -131,7 +131,7 @@ describe("generated backend", () => {
   test(".env carries the replaced tokens", () => {
     const env = byPath("backend/.env");
     assert.include(env, "MONGO_URI=mongodb://127.0.0.1:27017/my_app?replicaSet=rs0");
-    assert.include(env, "BETTER_AUTH_SECRET=my-app-better-auth-secret-dev-only-32chars");
+    assert.match(env, /^BETTER_AUTH_SECRET=[a-f0-9]{64}$/m);
   });
 
   test("server.ts uses the display name", () => {

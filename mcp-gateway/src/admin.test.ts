@@ -209,6 +209,18 @@ describe("managed gateway policy", () => {
     expect(rejected.status).toBe(400);
   });
 
+  it("excludes disabled owners from access and subsequent admin saves", async () => {
+    await save(policy(0, {ownerIds: [adminId, otherId]}));
+    expect(await toolNames(otherId)).toEqual(["logs"]);
+    await UserModel.updateOne({_id: otherId}, {$set: {disabled: true}});
+    expect(await toolNames(otherId)).toEqual([]);
+    const {body} = await admin.get("/mcp-gateway/policy");
+    expect(body.data.ownerIds).toEqual([adminId]);
+    expect((await save(policy(body.data.revision, {ownerIds: body.data.ownerIds}))).status).toBe(
+      200
+    );
+  });
+
   it("registers a policy model that satisfies the strict-model rules", () => {
     const {schema} = PolicyModel;
     expect(schema.get("strict")).toBe("throw");

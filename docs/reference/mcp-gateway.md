@@ -65,4 +65,4 @@ Set `MCP_GATEWAY_UPSTREAM` to the private MCP endpoint, `MCP_GATEWAY_BEARER` to 
 | deployments.read | vercel_list_deployments |
 | builds.read | expo_list_builds |
 
-The example declares contracts only. The [infra backend](../implementationPlans/infra-mcp.md) is a separate implementation. Run `bun run --cwd mcp-gateway smoke` after compilation for a local test with a private fixture.
+The example declares contracts only. The [infra backend](https://github.com/TerrenoLabs/terreno/blob/47ce2eb57c386d38970a3ad119b8b8ebe9dd56ec/docs/implementationPlans/infra-mcp.md) is a separate implementation. Run `bun run --cwd mcp-gateway smoke` after compilation for a local test with a private fixture.

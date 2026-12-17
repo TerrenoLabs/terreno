@@ -1,5 +1,5 @@
 import {Client, StreamableHTTPClientTransport} from "@modelcontextprotocol/client";
-import type {MCPToolDefinition, MCPToolResult} from "@terreno/api";
+import {logger, type MCPToolDefinition, type MCPToolResult} from "@terreno/api";
 
 export interface Upstream {
   url: string;
@@ -74,8 +74,13 @@ export const createForwarder = (
       return {content};
     };
     try {
-      return await Promise.race([run(), expired]);
+      const result = await Promise.race([run(), expired]);
+      if (result.isError) {
+        logger.warn("MCP gateway rejected upstream credentials or response", {tool});
+      }
+      return result;
     } catch {
+      logger.warn("MCP gateway upstream request failed", {timedOut: signal.aborted, tool});
       return unavailable();
     } finally {
       try {

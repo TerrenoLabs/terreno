@@ -46,11 +46,20 @@ export const createManagedGateway = ({
   const load = async () => {
     // The policy is a single row keyed by issuer, so findById cannot match more than one document.
     const row = await Policy.findById(id).lean();
+    const owners = row?.ownerIds ?? [];
+    const activeIds = owners.length
+      ? await userModel.distinct("_id", {
+          _id: {$in: owners},
+          disabled: {$ne: true},
+          isDeleted: {$ne: true},
+        })
+      : [];
+    const active = new Set(activeIds.map(String));
     return {
       apps: row?.apps ?? [],
       enabledScopes: row?.enabledScopes ?? [],
       machines: row?.machines ?? [],
-      ownerIds: row?.ownerIds ?? [],
+      ownerIds: owners.filter((owner) => active.has(owner)),
       revision: row?.revision ?? 0,
     };
   };
@@ -161,8 +170,11 @@ export const createManagedGateway = ({
             throw new APIError({status: 400, title: "Unknown application or permission"});
           }
           if (
-            (await userModel.countDocuments({_id: {$in: ownerIds}, disabled: {$ne: true}})) !==
-            ownerIds.length
+            (await userModel.countDocuments({
+              _id: {$in: ownerIds},
+              disabled: {$ne: true},
+              isDeleted: {$ne: true},
+            })) !== ownerIds.length
           ) {
             throw new APIError({status: 400, title: "Choose distinct active users"});
           }

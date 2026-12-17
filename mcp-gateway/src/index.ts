@@ -5,6 +5,7 @@ import type {
   McpOAuthAppOption,
   McpOAuthGrant,
 } from "@terreno/api";
+import {logger} from "@terreno/api";
 import {z} from "zod";
 import {createForwarder, type Upstream} from "./http";
 
@@ -131,6 +132,7 @@ export const createMcpGateway = ({
       }
       return catalog.filter((tool) => tool.scope && allowed.includes(tool.scope));
     } catch {
+      logger.warn("MCP gateway policy lookup failed", {credential});
       return [];
     }
   };

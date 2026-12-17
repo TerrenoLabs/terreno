@@ -30,7 +30,7 @@ Elephant: An upstream can change what a tool means without changing its name or 
 
 Replace the process registry on this mount with a request provider. Keep existing API behavior elsewhere. Generate explicit grants from configured routes. Use the same filtered catalog for discovery and calls. Intersect exact OAuth scopes with current policy on each request. Deny missing grants and unrecognized credential kinds. Allow machine connections only by explicit token ID. Use strict local input schemas and approved read-only tool names. Use separate operator-configured HTTP destinations and credentials, no forwarded headers, redirects or retries. Record metadata without inputs or results. Fail closed on policy or transport errors.
 
-Start locally with a fake upstream, then stage the [infra backend](../implementationPlans/infra-mcp.md) on a private network. Revoke grants and remove the mount to roll back. Never publish a direct route to the backend. No token migration. Every tool set is bound to a versioned scope including its names, upstream URL, upstream names and strict input schemas. Broadening a set changes its scope. Operators must explicitly enable that version, then each owner must approve it. Never transfer an old approval to a new scope. Use a separate key for a change invisible to these fields.
+Start locally with a fake upstream, then stage the [infra backend](https://github.com/TerrenoLabs/terreno/blob/47ce2eb57c386d38970a3ad119b8b8ebe9dd56ec/docs/implementationPlans/infra-mcp.md) on a private network. Revoke grants and remove the mount to roll back. Never publish a direct route to the backend. No token migration. Every tool set is bound to a versioned scope including its names, upstream URL, upstream names and strict input schemas. Broadening a set changes its scope. Operators must explicitly enable that version, then each owner must approve it. Never transfer an old approval to a new scope. Use a separate key for a change invisible to these fields.
 
 Store one revisioned policy per issuer. The Owners screen selects permitted Terreno accounts. OAuth apps lists public authorization-code clients by ID and redirect URI, with individual scope toggles. Reject unknown IDs, duplicate owners, unknown scopes and stale saves. Start empty. Enforce admin permissions on server actions. Supply trusted tools, issuer, consent URL and secret resolvers at host installation. Never accept an arbitrary target with a server-held bearer from the browser. Connections selects trusted upstream tool groups. Service tokens grants individual permissions to specific machine credentials and requires an owner. All four screens govern day-to-day access without a redeploy. The [first-build catalog](../reference/mcp-gateway.md#run-the-example) specifies the seven independent search groups. Vendor implementations belong to the private backend. Read [authentication](../explanation/authentication.md) and [OAuth setup](../how-to/enable-mcp-oauth.md) first.
 
@@ -56,11 +56,11 @@ Canvas: none — local design files. Reuse TerrenoOAuthConsentScreen unchanged. 
 
 | Artboard | Task | State |
 | --- | --- | --- |
-| [Starting admin](../specs/mcp-gateway/design/current-admin.png) | T6 | Existing navigation |
-| [Connections](../specs/mcp-gateway/design/connections.png) | T6 | Enabled and paused groups |
-| [Service tokens](../specs/mcp-gateway/design/machines.png) | T6 | Empty state |
-| [Owners](../specs/mcp-gateway/design/owners.png) | T6 | Two owners saved |
-| [OAuth apps](../specs/mcp-gateway/design/apps.png) | T6 | One permission allowed |
+| [Starting admin](https://github.com/TerrenoLabs/terreno/blob/47ce2eb57c386d38970a3ad119b8b8ebe9dd56ec/docs/specs/mcp-gateway/design/current-admin.png) | T6 | Existing navigation |
+| [Connections](https://github.com/TerrenoLabs/terreno/blob/47ce2eb57c386d38970a3ad119b8b8ebe9dd56ec/docs/specs/mcp-gateway/design/connections.png) | T6 | Enabled and paused groups |
+| [Service tokens](https://github.com/TerrenoLabs/terreno/blob/47ce2eb57c386d38970a3ad119b8b8ebe9dd56ec/docs/specs/mcp-gateway/design/machines.png) | T6 | Empty state |
+| [Owners](https://github.com/TerrenoLabs/terreno/blob/47ce2eb57c386d38970a3ad119b8b8ebe9dd56ec/docs/specs/mcp-gateway/design/owners.png) | T6 | Two owners saved |
+| [OAuth apps](https://github.com/TerrenoLabs/terreno/blob/47ce2eb57c386d38970a3ad119b8b8ebe9dd56ec/docs/specs/mcp-gateway/design/apps.png) | T6 | One permission allowed |
 
 ## Tasks
 
@@ -144,7 +144,7 @@ None.
 
 ## Sign-off
 
-Status: approved 2026-12-14
+Status: implemented in [PR #1818](https://github.com/TerrenoLabs/terreno/pull/1818) after approval on 2026-12-14.
 
 Cut: 2 initial rounds and 1 structural revision, 14 findings. 13 addressed in the plan, Q1 resolved by approval of the recommendation in D5.
 

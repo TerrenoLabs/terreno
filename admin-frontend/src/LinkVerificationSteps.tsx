@@ -97,6 +97,15 @@ export const LinkVerificationSteps: React.FC<LinkVerificationStepsProps> = ({
         return;
       }
       if (status !== 200 || !data) {
+        // The wrong code that reaches the limit locks the link but is still answered as a plain
+        // failure; the status route says so, so the screen can end instead of inviting a retry.
+        const recheck = await postLinkJson({apiBaseUrl, body: {token}, path: "status"}).catch(
+          () => undefined
+        );
+        if (recheck?.status === 410 && recheck.refusal === "locked") {
+          onLocked(recheck.refusal);
+          return;
+        }
         setError("That code didn't work");
         return;
       }

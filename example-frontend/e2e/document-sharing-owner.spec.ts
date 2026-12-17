@@ -75,7 +75,7 @@ test.describe("Document sharing (owner)", () => {
 
     await page.goto("/documents?section=links");
     await page.getByTestId("links-list").waitFor({state: "visible"});
-    await page.getByTestId("links-list").getByText(recipient).first().click();
+    await page.locator('[data-testid^="links-row-"]').filter({hasText: recipient}).first().click();
     await page.getByTestId("link-detail").waitFor({state: "visible"});
     await expect(page.getByTestId("link-detail")).toContainText("Code sent");
     await expect(page.getByTestId("link-detail")).toContainText("Verified");
@@ -87,6 +87,7 @@ test.describe("Document sharing (owner)", () => {
     await expect(page.getByTestId("link-revoke-button")).toHaveCount(0);
 
     await page.goto(`/share/${token}`);
-    await expect(page.getByTestId("share-status-revoked")).toBeVisible();
+    // The dev server may still be bundling the share route on its first visit.
+    await expect(page.getByTestId("share-status-revoked")).toBeVisible({timeout: 30_000});
   });
 });

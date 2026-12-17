@@ -43,9 +43,15 @@ test.describe("Document requests", () => {
 
     const chooserPromise = recipientPage.waitForEvent("filechooser");
     await recipientPage.getByTestId("upload-pick-button").click();
-    const documentItem = recipientPage.getByText("Document", {exact: true});
-    if ((await documentItem.count()) > 0) {
-      await documentItem.first().click();
+    // On web the pick button may open a Photo Library / Document menu first; wait for either
+    // outcome instead of counting the menu item before it has rendered.
+    const documentItem = recipientPage.getByText("Document", {exact: true}).first();
+    await Promise.race([
+      documentItem.waitFor({state: "visible"}),
+      chooserPromise.then(() => undefined),
+    ]).catch(() => undefined);
+    if (await documentItem.isVisible()) {
+      await documentItem.click();
     }
     const chooser = await chooserPromise;
     await chooser.setFiles({
@@ -59,7 +65,7 @@ test.describe("Document requests", () => {
 
     // The owner sees the file under requests/ and the activity row.
     await page.goto("/documents?section=files");
-    await page.getByText("requests/").first().click();
+    await page.getByText("requests/").first().click({timeout: 30_000});
     await page
       .getByText(/^\d{4}-\d{2}-\d{2}-\w+\/$/)
       .first()

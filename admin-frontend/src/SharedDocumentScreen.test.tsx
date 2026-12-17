@@ -43,11 +43,13 @@ const installBackend = ({
   download = {body: "hello", status: 200},
   start = {body: {data: {sent: true}}, status: 202},
   status = {body: {data: {kind: "share", status: "active"}}, status: 200},
+  statusAfterVerify,
   verify = {body: {data: {link: verifiedLink, session: "sess-1"}}, status: 200},
 }: {
   download?: Reply;
   start?: Reply;
   status?: Reply;
+  statusAfterVerify?: Reply;
   verify?: Reply;
 } = {}): Backend => {
   const calls: FetchCall[] = [];
@@ -67,7 +69,8 @@ const installBackend = ({
     });
     let reply: Reply = {body: {title: "unexpected"}, status: 500};
     if (url.endsWith("/document-links/access/status")) {
-      reply = status;
+      const hasVerified = calls.some((c) => c.url.endsWith("/document-links/access/verify"));
+      reply = hasVerified && statusAfterVerify ? statusAfterVerify : status;
     } else if (url.endsWith("/document-links/access/start")) {
       reply = start;
     } else if (url.endsWith("/document-links/access/verify")) {
@@ -176,6 +179,18 @@ describe("SharedDocumentScreen", () => {
     expect(textOf(utils.getByTestId("share-error-text"))).toBe("That code didn't work");
     expect(utils.getByTestId("share-code-input")).toBeDefined();
     expect(utils.queryByTestId("share-download-button")).toBeNull();
+  });
+
+  it("shows the locked message when the failing code locked the link", async () => {
+    installBackend({
+      statusAfterVerify: refusal("locked", "Link locked"),
+      verify: {body: {title: "Invalid code"}, status: 400},
+    });
+    const utils = await renderScreen();
+    await submitEmail(utils, "r@example.com");
+    await submitCode(utils, "000000");
+    expect(utils.getByTestId("share-status-locked")).toBeDefined();
+    expect(utils.queryByTestId("share-code-input")).toBeNull();
   });
 
   it("shows the locked message and no form on a 410 verify", async () => {

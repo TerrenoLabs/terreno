@@ -1,3 +1,8 @@
+import {useDocumentLinksApi as useRealDocumentLinksApi} from "../useDocumentLinksApi";
+
+// Copied at load: `mock.module` rewrites live import bindings, which would make the double call itself.
+const realUseDocumentLinksApi = useRealDocumentLinksApi;
+
 // Shared double for `useDocumentLinksApi`. Test files register it with
 // `mock.module("../useDocumentLinksApi", ...)` so one state object serves every file in a run.
 export interface DocumentLinksMockState {
@@ -25,7 +30,10 @@ export const resetDocumentLinksMock = (): void => {
 };
 
 export const createDocumentLinksApiDouble = () => ({
-  useDocumentLinksApi: () => ({
+  // Keeps the real list, activity and revoke hooks: `mock.module` is process-wide, so other
+  // suites (DocumentLinksList) still resolve this module and need those hooks.
+  useDocumentLinksApi: (basePath: string) => ({
+    useActivityQuery: (id: string | null) => realUseDocumentLinksApi(basePath).useActivityQuery(id),
     useCreateRequestMutation: () => [
       (body: unknown) => ({
         unwrap: async () => {
@@ -44,5 +52,7 @@ export const createDocumentLinksApiDouble = () => ({
       }),
       {isLoading: documentLinksMock.isLoading},
     ],
+    useLinksQuery: () => realUseDocumentLinksApi(basePath).useLinksQuery(),
+    useRevokeMutation: () => realUseDocumentLinksApi(basePath).useRevokeMutation(),
   }),
 });

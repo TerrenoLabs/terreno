@@ -58,6 +58,9 @@ const claimUse = async (link: DocumentLinkDocument, req: express.Request): Promi
   }
 };
 
+const wrongLinkType = (): APIError =>
+  new APIError({disableExternalErrorTracking: true, status: 400, title: "Wrong link type"});
+
 const undoClaim = async (link: DocumentLinkDocument): Promise<void> => {
   await DocumentLink.updateOne({_id: link._id}, {$inc: {downloadCount: -1}});
 };
@@ -80,6 +83,9 @@ export const streamLinkedFile = async ({
   store: StorageAdapter;
 }): Promise<void> => {
   const link = await findLinkBySession(sessionFromRequest(req));
+  if (link.kind !== "share") {
+    throw wrongLinkType();
+  }
   await claimUse(link, req);
   try {
     const head = await store.head({key: link.storageKey});
@@ -114,5 +120,107 @@ export const streamLinkedFile = async ({
     if (!res.headersSent) {
       throw new APIError({status: 500, title: "Failed to stream file"});
     }
+  }
+};
+
+// A name already in the folder gets " (2)" before the extension, so nothing is overwritten.
+const freeName = async ({
+  folder,
+  name,
+  store,
+}: {
+  folder: string;
+  name: string;
+  store: StorageAdapter;
+}): Promise<string> => {
+  const dot = name.lastIndexOf(".");
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const extension = dot > 0 ? name.slice(dot) : "";
+  let candidate = name;
+  for (let attempt = 2; await store.head({key: `${folder}${candidate}`}); attempt += 1) {
+    candidate = `${stem} (${attempt})${extension}`;
+  }
+  return candidate;
+};
+
+const safeName = (original: string): string => {
+  const cleaned = original.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/^\.+/, "_");
+  return cleaned.length > 0 ? cleaned : "file";
+};
+
+// One atomic update claims a file slot, so parallel uploads cannot pass the limit.
+const claimSlot = async (link: DocumentLinkDocument, req: express.Request): Promise<void> => {
+  const claimed = await DocumentLink.findOneAndUpdate(
+    {
+      _id: link._id,
+      $expr: {$lt: ["$filesReceived", "$maxFiles"]},
+      expiresAt: {$gt: new Date()},
+      kind: "request",
+      lockedAt: null,
+      revokedAt: null,
+    },
+    {$inc: {filesReceived: 1}}
+  );
+  if (!claimed) {
+    const current = (await DocumentLink.findById(link._id)) ?? link;
+    await refuseLink({link: current, req, status: statusOf(current)});
+  }
+};
+
+export const receiveLinkedFile = async ({
+  assertUploadsEnabled,
+  parseUpload,
+  req,
+  res,
+  store,
+}: {
+  assertUploadsEnabled: () => Promise<void>;
+  parseUpload: (req: express.Request, res: express.Response) => Promise<void>;
+  req: express.Request;
+  res: express.Response;
+  store: StorageAdapter;
+}): Promise<void> => {
+  const link = await findLinkBySession(sessionFromRequest(req));
+  if (link.kind !== "request") {
+    throw wrongLinkType();
+  }
+  const status = statusOf(link);
+  if (status !== "active") {
+    await refuseLink({link, req, status});
+  }
+  await assertUploadsEnabled();
+  await parseUpload(req, res);
+  const file = (req as unknown as {file?: Express.Multer.File}).file;
+  if (!file) {
+    throw new APIError({status: 400, title: "No file provided"});
+  }
+  await claimSlot(link, req);
+  let key: string | undefined;
+  try {
+    const name = await freeName({
+      folder: link.storageKey,
+      name: safeName(file.originalname),
+      store,
+    });
+    key = `${link.storageKey}${name}`;
+    await store.put({body: file.buffer, contentType: file.mimetype, key});
+    await recordRequiredLinkEvent({
+      fileName: name,
+      linkId: String(link._id),
+      recipientEmail: link.recipientEmail,
+      req,
+      shareAction: "fileReceived",
+    });
+    res.status(201).json({data: {name, size: file.buffer.length}});
+  } catch (error: unknown) {
+    await DocumentLink.updateOne({_id: link._id}, {$inc: {filesReceived: -1}});
+    if (key) {
+      await store.delete({key}).catch((deleteError: unknown) => {
+        logger.warn("Could not remove an upload after a failure", {
+          error: deleteError instanceof Error ? deleteError.message : String(deleteError),
+        });
+      });
+    }
+    throw error;
   }
 };

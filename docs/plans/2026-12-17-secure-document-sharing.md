@@ -349,7 +349,7 @@ Send files (public, /upload/<token>)
   - Docs: none here; T22 writes the admin-backend reference for every link route
   - Test skills: terreno-backend-tests
 
-- [ ] **T15** — Request links: an outside person uploads files into the owner's Documents
+- [x] **T15** — Request links: an outside person uploads files into the owner's Documents
   - Depends on: T12, T13
   - Files: admin-backend/src/documentLinks/linkCreateActions.ts, admin-backend/src/documentLinks/linkAccessActions.ts, admin-backend/src/documentLinks/linkBytes.ts, admin-backend/src/documentLinks/linkRequests.test.ts
   - Criteria: an owner asks an email address for files; after the code, that person uploads up to the limit and each file appears in the owner's Documents. Verified by `bun test admin-backend/src/documentLinks/linkRequests.test.ts`.

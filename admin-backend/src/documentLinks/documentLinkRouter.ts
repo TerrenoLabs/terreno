@@ -4,7 +4,13 @@ import type express from "express";
 import {DocumentLink} from "./documentLinkModel";
 import type {DocumentLinkDocument} from "./documentLinkTypes";
 import {type AccessSettings, registerAccessRoutes} from "./linkAccessActions";
-import {createShareLink, type ShareSettings, shareBodySchema} from "./linkCreateActions";
+import {
+  createRequestLink,
+  createShareLink,
+  requestBodySchema,
+  type ShareSettings,
+  shareBodySchema,
+} from "./linkCreateActions";
 import {revokeLink} from "./linkRevoke";
 import {toLinkView} from "./linkView";
 
@@ -32,6 +38,25 @@ export const createDocumentLinkRouter = ({
 }: DocumentLinkRouterOptions): express.Router => {
   const router = modelRouter(DocumentLink, {
     collectionActions: {
+      request: {
+        body: requestBodySchema,
+        handler: async ({body, req, user}) => {
+          const userDoc = user as {_id?: unknown; id?: string; name?: string} | undefined;
+          const userId = userDoc?.id ?? String(userDoc?._id);
+          return createRequestLink({
+            body: requestBodySchema.parse(body),
+            ownerFolder: ownerFolderFor(req),
+            req,
+            senderName: userDoc?.name ?? "",
+            settings: share,
+            userId,
+          });
+        },
+        method: "POST",
+        permissions: [Permissions.IsAuthenticated],
+        status: 201,
+        summary: "Ask one recipient to upload files",
+      },
       share: {
         body: shareBodySchema,
         handler: async ({body, req, user}) => {

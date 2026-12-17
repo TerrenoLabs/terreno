@@ -31,6 +31,18 @@ export const shareBodySchema = z
   })
   .strict();
 
+export const requestBodySchema = z
+  .object({
+    expiresInHours: z.number().int().min(1).max(720).optional(),
+    maxFiles: z.number().int().min(1).max(20).optional(),
+    note: z.string().max(1000).optional(),
+    recipientEmail: z.string().trim().min(3).max(320).email(),
+    sendEmail: z.boolean().optional(),
+  })
+  .strict();
+
+const DEFAULT_MAX_FILES = 10;
+
 export interface ShareResult {
   link: DocumentLinkView & {emailError?: string};
   url: string;
@@ -102,6 +114,58 @@ export const createShareLink = async ({
     tokenDigest: sha256(token),
   });
   const url = `${settings.appBaseUrl.replace(/\/$/, "")}/share/${token}`;
+  const view: ShareResult["link"] = toLinkView(link);
+  if (body.sendEmail) {
+    const failed = await sendLinkEmail({link, req, senderName, settings, url});
+    if (failed) {
+      view.emailError = "Email could not be sent";
+    }
+  }
+  return {link: view, url};
+};
+
+// Uploads land under the owner's own folder, in a folder per request. The key holds no email,
+// because keys appear in logged URL paths.
+export const createRequestLink = async ({
+  body,
+  ownerFolder,
+  req,
+  senderName,
+  settings,
+  userId,
+}: Omit<CreateShareArgs, "body" | "store"> & {
+  body: z.infer<typeof requestBodySchema>;
+}): Promise<ShareResult> => {
+  if (settings.canShare && !(await settings.canShare(req))) {
+    throw new APIError({status: 403, title: "Sharing is not enabled"});
+  }
+  const token = newSecret();
+  const recipientEmail = normalizeEmail(body.recipientEmail);
+  const _id = new mongoose.Types.ObjectId();
+  const folderName = `${DateTime.now().toUTC().toISODate()}-${String(_id).slice(-6)}`;
+  await recordRequiredLinkEvent({
+    actorId: userId,
+    linkId: String(_id),
+    recipientEmail,
+    req,
+    shareAction: "created",
+  });
+  const link = await DocumentLink.create({
+    _id,
+    expiresAt: DateTime.now()
+      .plus({hours: body.expiresInHours ?? DEFAULT_EXPIRY_HOURS})
+      .toJSDate(),
+    fileName: "requests",
+    kind: "request",
+    maxFiles: body.maxFiles ?? DEFAULT_MAX_FILES,
+    note: body.note,
+    ownerId: new mongoose.Types.ObjectId(userId),
+    recipientEmail,
+    senderName,
+    storageKey: `${ownerFolder}requests/${folderName}/`,
+    tokenDigest: sha256(token),
+  });
+  const url = `${settings.appBaseUrl.replace(/\/$/, "")}/upload/${token}`;
   const view: ShareResult["link"] = toLinkView(link);
   if (body.sendEmail) {
     const failed = await sendLinkEmail({link, req, senderName, settings, url});

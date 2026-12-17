@@ -19,7 +19,7 @@ import {DateTime} from "luxon";
 import multer from "multer";
 import {createDocumentLinkRouter} from "./documentLinks/documentLinkRouter";
 import type {AccessRateLimit} from "./documentLinks/linkAccessActions";
-import {streamLinkedFile} from "./documentLinks/linkBytes";
+import {receiveLinkedFile, streamLinkedFile} from "./documentLinks/linkBytes";
 import type {LinkMail, LinkTemplates} from "./documentLinks/linkEmails";
 import {revokeLinksForStorage} from "./documentLinks/linkRevoke";
 import {assertFileUploadsEnabled, type FileUploadsEnabled} from "./fileUploadsGate";
@@ -233,6 +233,28 @@ export class DocumentStorageApp implements TerrenoPlugin {
       storage: multer.memoryStorage(),
     });
 
+    // Multer reports its own limit error, which this answers as 413.
+    const parseUpload = (req: express.Request, res: express.Response): Promise<void> =>
+      new Promise((resolve, reject) => {
+        upload.single("file")(req, res, (error: unknown) => {
+          if (error && (error as {code?: string}).code === "LIMIT_FILE_SIZE") {
+            reject(
+              new APIError({
+                disableExternalErrorTracking: true,
+                status: 413,
+                title: "File too large",
+              })
+            );
+            return;
+          }
+          if (error) {
+            reject(error);
+            return;
+          }
+          resolve();
+        });
+      });
+
     const isOpenToUsers = this.options.access === "authenticated";
     const accessGuard = [
       authenticateMiddleware(),
@@ -290,6 +312,19 @@ export class DocumentStorageApp implements TerrenoPlugin {
         `${basePath}/links/download`,
         asyncHandler(async (req: express.Request, res: express.Response) => {
           await streamLinkedFile({req, res, store: this.store});
+        })
+      );
+      app.post(
+        `${basePath}/links/upload`,
+        asyncHandler(async (req: express.Request, res: express.Response) => {
+          await receiveLinkedFile({
+            assertUploadsEnabled: () =>
+              assertFileUploadsEnabled(req, this.options.fileUploadsEnabled),
+            parseUpload,
+            req,
+            res,
+            store: this.store,
+          });
         })
       );
     }

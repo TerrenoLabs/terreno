@@ -219,13 +219,28 @@ export const registerAccessRoutes = ({
       link.codeDigest = null;
       link.codeExpiresAt = null;
       await link.save();
-      const head = await settings.store.head({key: link.storageKey});
+      const head =
+        link.kind === "request" ? null : await settings.store.head({key: link.storageKey});
       await recordLinkEvent({
         linkId: String(link._id),
         recipientEmail: link.recipientEmail,
         req,
         shareAction: "verified",
       });
+      if (link.kind === "request") {
+        return res.json({
+          data: {
+            link: {
+              expiresAt: DateTime.fromJSDate(link.expiresAt).toUTC().toISO(),
+              filesLeft: Math.max(0, (link.maxFiles ?? 0) - link.filesReceived),
+              note: link.note ?? null,
+              senderName: link.senderName,
+            },
+            session,
+            sessionExpiresAt: sessionExpiresAt.toUTC().toISO(),
+          },
+        });
+      }
       return res.json({
         data: {
           link: {

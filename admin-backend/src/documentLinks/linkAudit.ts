@@ -13,6 +13,7 @@ type ShareAction =
   | "codeSent"
   | "verified"
   | "downloaded"
+  | "fileReceived"
   | "refused"
   | "emailed"
   | "revoked"
@@ -22,6 +23,7 @@ interface LinkAuditArgs {
   actorId?: string;
   detail?: {status: string};
   failed?: boolean;
+  fileName?: string;
   linkId: string;
   reason?: string;
   recipientEmail: string;
@@ -34,6 +36,7 @@ const VERB_BY_ACTION: Record<ShareAction, AuditEventVerb> = {
   created: "created",
   downloaded: "viewed",
   emailed: "updated",
+  fileReceived: "created",
   locked: "updated",
   opened: "viewed",
   refused: "viewed",
@@ -52,6 +55,7 @@ const buildWrite = ({
   actorId,
   detail,
   failed,
+  fileName,
   linkId,
   reason,
   recipientEmail,
@@ -68,6 +72,7 @@ const buildWrite = ({
       userAgent: req.get("user-agent") ?? "unknown",
       ...(detail ? {detail} : {}),
       ...(failed ? {failed: true} : {}),
+      ...(fileName ? {fileName} : {}),
       ...(reason ? {reason} : {}),
     },
     modelName: "DocumentLink",

@@ -6,7 +6,11 @@ export const statusOf = (link: DocumentLinkDocument, now = DateTime.now()): Docu
   if (link.revokedAt) {
     return "revoked";
   }
-  if (link.maxDownloads != null && link.downloadCount >= link.maxDownloads) {
+  const isSpent =
+    link.kind === "request"
+      ? link.maxFiles != null && link.filesReceived >= link.maxFiles
+      : link.maxDownloads != null && link.downloadCount >= link.maxDownloads;
+  if (isSpent) {
     return "used";
   }
   if (DateTime.fromJSDate(link.expiresAt) <= now) {

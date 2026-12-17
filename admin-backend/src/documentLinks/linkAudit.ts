@@ -14,13 +14,15 @@ type ShareAction =
   | "verified"
   | "downloaded"
   | "refused"
-  | "emailed";
+  | "emailed"
+  | "revoked";
 
 interface LinkAuditArgs {
   actorId?: string;
   detail?: {status: string};
   failed?: boolean;
   linkId: string;
+  reason?: string;
   recipientEmail: string;
   req: express.Request;
   shareAction: ShareAction;
@@ -33,6 +35,7 @@ const VERB_BY_ACTION: Record<ShareAction, AuditEventVerb> = {
   emailed: "updated",
   opened: "viewed",
   refused: "viewed",
+  revoked: "updated",
   verified: "updated",
 };
 
@@ -48,6 +51,7 @@ const buildWrite = ({
   detail,
   failed,
   linkId,
+  reason,
   recipientEmail,
   req,
   shareAction,
@@ -62,6 +66,7 @@ const buildWrite = ({
       userAgent: req.get("user-agent") ?? "unknown",
       ...(detail ? {detail} : {}),
       ...(failed ? {failed: true} : {}),
+      ...(reason ? {reason} : {}),
     },
     modelName: "DocumentLink",
     operation:

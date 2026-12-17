@@ -282,7 +282,7 @@ Send files (public, /upload/<token>)
   - Docs: none here; T22 writes the admin-backend reference for every link route
   - Test skills: terreno-backend-tests
 
-- [ ] **T11** — Revoke a link, and revoke a file's links when the file is deleted
+- [x] **T11** — Revoke a link, and revoke a file's links when the file is deleted
   - Depends on: T10
   - Files: admin-backend/src/documentLinks/documentLinkRouter.ts, admin-backend/src/documentLinks/linkRevoke.ts, admin-backend/src/documentLinks/linkRevoke.test.ts, admin-backend/src/documentStorageApp.ts
   - Criteria: an owner stops a link at once; deleting a file or folder stops every link to it. Verified by `bun test admin-backend/src/documentLinks/linkRevoke.test.ts`.

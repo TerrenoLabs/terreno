@@ -21,6 +21,7 @@ import multer from "multer";
 import {createDocumentLinkRouter} from "./documentLinks/documentLinkRouter";
 import {streamLinkedFile} from "./documentLinks/linkBytes";
 import type {LinkMail, LinkTemplates} from "./documentLinks/linkEmails";
+import {revokeLinksForStorage} from "./documentLinks/linkRevoke";
 import {assertFileUploadsEnabled, type FileUploadsEnabled} from "./fileUploadsGate";
 
 export interface DocumentSharingOptions {
@@ -459,10 +460,16 @@ export class DocumentStorageApp implements TerrenoPlugin {
           throw new APIError({status: 400, title: "Folder path is required"});
         }
 
-        const folderPrefix = this.keyFor(req, folderPath);
+        const folderPrefix = this.keyFor(
+          req,
+          folderPath.endsWith("/") ? folderPath : `${folderPath}/`
+        );
         const store = this.store;
         const {objects} = await store.list({prefix: folderPrefix});
         await Promise.all(objects.map((object) => store.delete({key: object.key})));
+        if (this.options.sharing) {
+          await revokeLinksForStorage({folderPrefix, req, userId: userIdOf(req)});
+        }
 
         return res.json({success: true});
       })
@@ -478,7 +485,11 @@ export class DocumentStorageApp implements TerrenoPlugin {
           throw new APIError({status: 400, title: "File path is required"});
         }
 
-        await this.store.delete({key: this.keyFor(req, filePath)});
+        const fileKey = this.keyFor(req, filePath);
+        await this.store.delete({key: fileKey});
+        if (this.options.sharing) {
+          await revokeLinksForStorage({key: fileKey, req, userId: userIdOf(req)});
+        }
 
         return res.json({success: true});
       })

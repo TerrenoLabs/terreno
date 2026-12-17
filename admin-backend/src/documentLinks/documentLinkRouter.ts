@@ -5,6 +5,7 @@ import {DocumentLink} from "./documentLinkModel";
 import type {DocumentLinkDocument} from "./documentLinkTypes";
 import {type AccessSettings, registerAccessRoutes} from "./linkAccessActions";
 import {createShareLink, type ShareSettings, shareBodySchema} from "./linkCreateActions";
+import {revokeLink} from "./linkRevoke";
 import {toLinkView} from "./linkView";
 
 export interface DocumentLinkRouterOptions {
@@ -53,6 +54,18 @@ export const createDocumentLinkRouter = ({
       },
     },
     endpoints: (linkRouter) => registerAccessRoutes({router: linkRouter, settings: access}),
+    instanceActions: {
+      revoke: {
+        handler: async ({doc, req, user}) => {
+          const userDoc = user as {_id?: unknown; id?: string} | undefined;
+          const userId = userDoc?.id ?? String(userDoc?._id);
+          return toLinkView(await revokeLink({link: doc, req, userId}));
+        },
+        method: "POST",
+        permissions: [Permissions.IsAuthenticated, isOwnerOr404 as PermissionMethod<unknown>],
+        summary: "Revoke a link so it stops working",
+      },
+    },
     permissions: {
       create: [],
       delete: [],

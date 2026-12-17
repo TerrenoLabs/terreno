@@ -489,7 +489,7 @@ Send files (public, /upload/<token>)
   - Docs: G4 (upload half), G5
   - Test skills: terreno-frontend-tests
 
-- [ ] **T22** — Write the developer docs for secure sharing
+- [x] **T22** — Write the developer docs for secure sharing
   - Depends on: T19, T21
   - Files: docs/explanation/secure-document-sharing.md, docs/explanation/README.md, docs/how-to/share-documents-securely.md, docs/how-to/README.md, docs/reference/admin-backend.md, docs/regression/documents.md, docs/regression/README.md, changelog/unreleased/secure-document-sharing.md
   - Criteria: a developer can enable sharing in a new app from the how-to alone; the explanation states the threat model (what the code protects against and what it does not, prefetch safety, single-download semantics, why bytes stream through the API, PHI: no file name in email, and that `AuditApp({retentionDays})` must be unset or at least 2,190 days (6 years) in a HIPAA app because the audit log is the accounting of disclosures); the regression suite file holds DOCSHARE-new-1 and -2. Verified by `bun run check:regression-suites`, `bun run check:user-guide`, and the docs link check.

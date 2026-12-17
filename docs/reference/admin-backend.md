@@ -359,6 +359,47 @@ Pair it with `DocumentStorageBrowser` from `@terreno/admin-frontend`. Pass `back
 
 Example-backend deploys set `GCS_BUCKET` to the example documents bucket. PR previews also set `GCS_FOLDER_PREFIX` to `pr-<number>/`. Unset `GCS_BUCKET` is the only path that returns 503 `Storage not configured`. A bucket GCS reports as missing lists as an empty folder.
 
+## Document links
+
+`sharing` on `DocumentStorageApp` mounts share and request links. Guide: [Share documents securely](../how-to/share-documents-securely.md). Design and threat model: [Secure document sharing](../explanation/secure-document-sharing.md).
+
+| `sharing` option | Default | Notes |
+| --- | --- | --- |
+| `appBaseUrl` | required | Public web origin. Share URLs are `${appBaseUrl}/share/<token>`, request URLs `${appBaseUrl}/upload/<token>` |
+| `codeSecret` | required | HMAC key for verification codes |
+| `sendMail` | required | `(mail: {to, subject, text, html?}) => Promise<void>`; throw to report a failure |
+| `appName` | `"Terreno"` | Shown in emails |
+| `canShare` | everyone with Documents access | `(req) => boolean`; false answers 403 on create |
+| `accessRateLimit` | 30 per 15 min per IP | One bucket across `access/status`, `access/start`, `access/verify` |
+| `templates` | plain text | `{shareLink, requestLink, code}`; none receives a file name or note |
+
+Needs `AuditApp`. Without `sharing`, none of these routes exist.
+
+**Owner routes** (signed in; each user sees only their own links, another user's answers 404):
+
+| Route | Notes |
+| --- | --- |
+| `POST /document-links/share` | Body `{key, recipientEmail, expiresInHours?, maxDownloads?, note?, sendEmail?}`. `key` is relative to the caller's folder. Hours 1 to 720 (default 168), downloads 1 to 100 or `null` for unlimited, note up to 1000 characters. Returns 201 `{link, url}`; `link.emailError` is set when the email failed |
+| `POST /document-links/request` | Body `{recipientEmail, expiresInHours?, maxFiles?, note?, sendEmail?}`. `maxFiles` 1 to 20 (default 10). Files land in `users/<id>/requests/<date>-<id>/` |
+| `GET /document-links` | The caller's links, newest first. Never holds a digest or storage key |
+| `GET /document-links/:id` | One link |
+| `GET /document-links/:id/activity` | Audit activity for the link, newest first |
+| `POST /document-links/:id/revoke` | Stops the link at once |
+
+Deleting a file or folder through the browser revokes the links that point at it.
+
+**Recipient routes** (no sign-in; the token, email and code go in the body, the session in an `Authorization: DocumentLink <session>` header):
+
+| Route | Notes |
+| --- | --- |
+| `POST /document-links/access/status` | `{token}` returns `{kind, status}` and records **Opened** |
+| `POST /document-links/access/start` | `{token, email}` always 202. Sends a code only for the link's address |
+| `POST /document-links/access/verify` | `{token, email, code}` returns link details and a 30-minute session. Five wrong codes lock the link |
+| `POST {basePath}/links/download` | Streams the file. Claims one use before the first byte |
+| `POST {basePath}/links/upload` | Multipart `file`. Claims one file slot. Only types with a byte check; never SVG or HTML |
+
+Link status is `active`, `expired`, `revoked`, `used` or `locked`. Audit rows use the actions `created`, `emailed`, `opened`, `codeSent`, `verified`, `downloaded`, `fileReceived`, `refused`, `locked` and `revoked`. In a HIPAA app keep them at least 2,190 days (`AuditApp({retentionDays})` unset or at least that).
+
 ## Best Practices
 
 - Add `description` to all model fields — flows through to admin UI

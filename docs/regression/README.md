@@ -23,6 +23,8 @@ for how this tier fits with the automated ones.
 | [syncdb.md](syncdb.md) | `SYNC` | Offline writes, persistence across an app kill, and account switches on a device |
 | [docs.md](docs.md) | `DOCS` | Tutorials followed word for word on a clean machine produce a working app |
 | [ui-native.md](ui-native.md) | `NATIVE` | Notification permission prompts, finger-drawn signatures, and keyboard behavior on iOS and Android |
+| [documents.md](documents.md) | `DOCSHARE` | Share-link email and code delivery to a real inbox, and a mail scanner not using up a single-download link |
+
 
 ## Suite format
 

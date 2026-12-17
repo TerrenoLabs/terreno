@@ -55,6 +55,10 @@ export const authAsUser = async (
   return authAsUserWithCredentials(app, {email, password});
 };
 
+export {
+  type StorageAdapterContractCase,
+  storageAdapterContractCases,
+} from "./storage/adapterContract";
 export {loadTestData} from "./tests/mongoTestSetup";
 export {
   type DocumentedResponseOptions,

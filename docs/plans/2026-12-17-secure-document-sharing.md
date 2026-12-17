@@ -193,7 +193,7 @@ Send files (public, /upload/<token>)
   - Spec: 2026-11-13 plan T4, unchanged.
   - Test skills: terreno-backend-tests
 
-- [ ] **T5** — Export the storage adapters from `@terreno/api` and document them
+- [x] **T5** — Export the storage adapters from `@terreno/api` and document them
   - Depends on: T2, T3, T4
   - Files: api/src/index.ts, api/src/tests.ts, api/package.json, knip.jsonc, bun.lock, api/e2e/smoke.ts, docs/reference/storage.md, docs/reference/api.md, docs/reference/README.md, changelog/unreleased/storage-adapters.md, docs/plans/2026-11-13-storage-and-email-adapters.md
   - Spec: 2026-11-13 plan T5, with two changes: it does not wait for that plan's T16 (the mail adapters stay there; whichever of the two lands second rebases its `knip.jsonc` and `bun.lock` edits), and it annotates the 2026-11-13 plan: its T1–T7 each gain "Moved to 2026-12-17-secure-document-sharing", and its T8 depends on this plan's T5.

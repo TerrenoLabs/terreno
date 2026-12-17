@@ -6,6 +6,10 @@
  * The parent then checks over real HTTP that `/health` answers, a user can sign up, and that
  * user can create and list a document. Exits non-zero on the first failed check.
  */
+
+import {mkdtemp, rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import path from "node:path";
 import {
   freePort,
   type SpawnedProcess,
@@ -13,6 +17,7 @@ import {
   spawnUntilReady,
   stopSmokeMongo,
 } from "@terreno/test";
+
 import type express from "express";
 import {DateTime} from "luxon";
 import type {Schema} from "mongoose";
@@ -151,6 +156,34 @@ const runNoLegacyChecks = async (): Promise<void> => {
   }
 };
 
+/**
+ * Storage exports: the built package exposes LocalDiskStorageAdapter and the contract cases
+ * without any vendor SDK installed.
+ */
+const runStorageChecks = async (): Promise<void> => {
+  const {LocalDiskStorageAdapter} = await import("@terreno/api");
+  const {storageAdapterContractCases} = await import("@terreno/api/testing");
+  const rootDir = await mkdtemp(path.join(tmpdir(), "api-smoke-storage-"));
+  try {
+    const adapter = new LocalDiskStorageAdapter({
+      publicBaseUrl: "http://127.0.0.1:0",
+      rootDir,
+      signingSecret: "api-smoke-storage-secret",
+    });
+    await adapter.put({body: Buffer.from("smoke"), key: "smoke.txt"});
+    const bytes = await adapter.get({key: "smoke.txt"});
+    if (bytes.toString() !== "smoke") {
+      throw new Error("LocalDiskStorageAdapter: read back different bytes");
+    }
+    if (storageAdapterContractCases().length < 9) {
+      throw new Error("storageAdapterContractCases: fewer than 9 cases");
+    }
+    console.info("✅ LocalDiskStorageAdapter writes and reads back bytes");
+  } finally {
+    await rm(rootDir, {force: true, recursive: true});
+  }
+};
+
 /** Parent: boots the child and walks the happy path over HTTP. */
 const run = async (): Promise<void> => {
   const startedAt = DateTime.now();
@@ -221,6 +254,7 @@ const run = async (): Promise<void> => {
     }
     console.info("✅ GET /widgets lists it");
 
+    await runStorageChecks();
     await runNoLegacyChecks();
   } catch (error: unknown) {
     if (server) {

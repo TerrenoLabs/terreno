@@ -49,6 +49,10 @@ REST API framework built on Express and Mongoose. Provides modelRouter (CRUD end
 - Notifiers: `sendToSlack`, `formatSlackUserMention`, `lookupSlackUserIdByEmail`, `createSlackPrivateChannel`, `inviteSlackUsersToChannel`, `postSlackMessage`, `findSlackChannelByName`, `sendToGoogleChat`, `sendToZoom`
 - HTTP client: `createAuthenticatedClient`, `withApiErrorHandling`, `normalizeApiError`, `markRetryUnsafe`
 
+## Storage adapters
+
+`StorageAdapter`, `MemoryStorageAdapter`, `LocalDiskStorageAdapter`, `LocalStorageApp`, `GcsStorageAdapter`, `S3StorageAdapter`, `StorageNotFoundError` and `assertValidStorageKey` are exported from the package root; `storageAdapterContractCases` is in `@terreno/api/testing`. See [Storage adapters](storage.md).
+
 ## Registering your user type
 
 `@terreno/api` types `user` in modelRouter actions, `queryFilter`, permission functions, and the lifecycle hooks as `RegisteredUser`. Without registration that is the framework `User`. Register your own type once and every callback sees it, with no cast:

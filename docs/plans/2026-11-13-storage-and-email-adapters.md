@@ -137,7 +137,7 @@ None — no canvas. `FileUploadField` (T11) composes `FilePickerButton`, `Text`,
 
 ## Tasks
 
-- [ ] **T1** — Add the storage adapter contract, a memory adapter and conformance cases
+- [ ] **T1** — Moved to 2026-12-17-secure-document-sharing: Add the storage adapter contract, a memory adapter and conformance cases
   - Depends on: none
   - Files: api/src/storage/types.ts, api/src/storage/memoryAdapter.ts, api/src/storage/memoryAdapter.test.ts, api/src/storage/adapterContract.ts, api/src/storage/keys.ts, api/src/storage/keys.test.ts
   - Criteria: `StorageAdapter`, `StorageObject` and `StorageNotFoundError` exist as in "The idea"; `MemoryStorageAdapter` passes every conformance case; `assertValidStorageKey` rejects unsafe keys. Verified by `bun test api/src/storage/memoryAdapter.test.ts api/src/storage/keys.test.ts`.
@@ -158,7 +158,7 @@ None — no canvas. `FileUploadField` (T11) composes `FilePickerButton`, `Text`,
   - Docs: none in this task; T5 writes the reference page once the adapters exist
   - Test skills: terreno-backend-tests
 
-- [ ] **T2** — Add a local disk storage adapter with signed read and write URLs
+- [ ] **T2** — Moved to 2026-12-17-secure-document-sharing: Add a local disk storage adapter with signed read and write URLs
   - Depends on: T1
   - Files: api/src/storage/localDiskAdapter.ts, api/src/storage/localDiskAdapter.test.ts, api/src/storage/localStorageApp.ts, api/src/storage/localStorageApp.test.ts
   - Criteria: files persist under a root directory; signed URLs work through a `TerrenoPlugin`; a URL that is expired, altered, or used for the wrong action is refused. Verified by `bun test api/src/storage/localDiskAdapter.test.ts api/src/storage/localStorageApp.test.ts`.
@@ -182,7 +182,7 @@ None — no canvas. `FileUploadField` (T11) composes `FilePickerButton`, `Text`,
   - Docs: none in this task; T5
   - Test skills: terreno-backend-tests
 
-- [ ] **T3** — Add a Google Cloud Storage adapter
+- [ ] **T3** — Moved to 2026-12-17-secure-document-sharing: Add a Google Cloud Storage adapter
   - Depends on: T1
   - Files: api/src/storage/gcsAdapter.ts, api/src/storage/gcsAdapter.test.ts
   - Criteria: the adapter passes every conformance case against the shared GCS mock (`registerGcsMock`) and produces the same object URL `FileStorageService` stores today. Verified by `bun test api/src/storage/gcsAdapter.test.ts`.
@@ -200,7 +200,7 @@ None — no canvas. `FileUploadField` (T11) composes `FilePickerButton`, `Text`,
   - Docs: none in this task; T5
   - Test skills: terreno-backend-tests
 
-- [ ] **T4** — Add an S3-compatible storage adapter
+- [ ] **T4** — Moved to 2026-12-17-secure-document-sharing: Add an S3-compatible storage adapter
   - Depends on: T1
   - Files: api/src/storage/s3Adapter.ts, api/src/storage/s3Adapter.test.ts
   - Criteria: the adapter passes every conformance case against an in-memory client double and builds its default client for AWS S3, R2 and MinIO from options. Verified by `bun test api/src/storage/s3Adapter.test.ts`.
@@ -218,7 +218,7 @@ None — no canvas. `FileUploadField` (T11) composes `FilePickerButton`, `Text`,
   - Docs: none in this task; T5
   - Test skills: terreno-backend-tests
 
-- [ ] **T5** — Export the storage adapters from `@terreno/api` and document them
+- [ ] **T5** — Moved to 2026-12-17-secure-document-sharing: Export the storage adapters from `@terreno/api` and document them
   - Depends on: T2, T3, T4, T16 (T16 only because both edit `knip.jsonc` and `bun.lock`)
   - Files: api/src/index.ts, api/src/tests.ts, api/package.json, knip.jsonc, bun.lock, api/e2e/smoke.ts, docs/reference/storage.md, docs/reference/api.md, docs/reference/README.md, changelog/unreleased/storage-adapters.md
   - Criteria: a consumer imports the contract, the four adapters and `LocalStorageApp` from `@terreno/api`, and `storageAdapterContractCases` from `@terreno/api/testing`; the three vendor SDKs are optional peers; `bun run check:knip` reports zero findings; the reference page documents every option and the "write your own adapter" steps. Verified by `bun run --cwd api smoke`, `bun run check:knip`, and `bun run check:no-barrel-imports`.
@@ -232,7 +232,7 @@ None — no canvas. `FileUploadField` (T11) composes `FilePickerButton`, `Text`,
   - Docs: new `docs/reference/storage.md` (contract, each adapter's options, signed URL lifetimes, bucket CORS for browser uploads, key rules, how to write and prove a custom adapter with `storageAdapterContractCases`); link it from `docs/reference/api.md` and the reference index; `Added` changelog fragment
   - Test skills: terreno-backend-tests
 
-- [ ] **T6** — Let `FileStorageService` use any storage adapter
+- [ ] **T6** — Moved to 2026-12-17-secure-document-sharing: Let `FileStorageService` use any storage adapter
   - Depends on: T5
   - Files: ai/src/service/fileStorage.ts, ai/src/service/fileStorage.test.ts, ai/src/service/fileStorageAdapter.test.ts, docs/reference/ai.md
   - Criteria: `new FileStorageService({adapter})` works with any adapter; `new FileStorageService({bucketName, storageOptions})` behaves exactly as before; the existing ai file suites pass with no change to their assertions. Verified by `bun test ai/src/service ai/src/routes/files.test.ts ai/src/routes/gptFiles.test.ts`.
@@ -249,7 +249,7 @@ None — no canvas. `FileUploadField` (T11) composes `FilePickerButton`, `Text`,
   - Docs: `docs/reference/ai.md` file storage section gains the `adapter` option and a link to `storage.md`
   - Test skills: terreno-backend-tests
 
-- [ ] **T7** — Let `DocumentStorageApp` use any storage adapter
+- [ ] **T7** — Moved to 2026-12-17-secure-document-sharing: Let `DocumentStorageApp` use any storage adapter
   - Depends on: T5
   - Files: admin-backend/src/documentStorageApp.ts, admin-backend/src/documentStorageApp.test.ts, admin-backend/src/documentStorageAdapter.test.ts, docs/reference/admin-backend.md
   - Criteria: every route of `DocumentStorageApp` works on any adapter; `bucketName` alone still works; the existing suite passes with no change to its assertions. Verified by `bun test admin-backend/src/documentStorageApp.test.ts admin-backend/src/documentStorageAdapter.test.ts`.
@@ -272,7 +272,7 @@ None — no canvas. `FileUploadField` (T11) composes `FilePickerButton`, `Text`,
   - Test skills: terreno-backend-tests
 
 - [ ] **T8** — Add the uploads router: start and complete a signed upload
-  - Depends on: T5
+  - Depends on: T5 (now T5 of 2026-12-17-secure-document-sharing)
   - Files: api/src/storage/storedFileModel.ts, api/src/types/storedFile.ts, api/src/storage/uploadsRouter.ts, api/src/storage/uploadsRouter.test.ts, api/src/index.ts, docs/reference/storage.md
   - Criteria: a signed-in user can start an upload, send bytes to the returned URL, and complete it; limits and permissions hold. Verified by `bun test api/src/storage/uploadsRouter.test.ts`.
   - Seam: HTTP routes of `createUploadsRouter` (supertest, `MemoryStorageAdapter` and, for the PUT step, `LocalDiskStorageAdapter` + `LocalStorageApp`)

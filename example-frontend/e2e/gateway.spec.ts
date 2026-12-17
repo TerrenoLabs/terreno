@@ -22,8 +22,6 @@ test("gateway enforces separate app and owner policies through consent and revoc
   consoleGuard,
 }) => {
   test.setTimeout(240000);
-  // The stale save below is intentional and the browser logs its 409.
-  consoleGuard.allow(/savePolicy.*409/);
   const admin = {email: "admin@example.com", name: "Admin", password: "testpassword123"};
   const owner = {email: "test@example.com", name: "Test", password: "testpassword123"};
   const api = await playwright.request.newContext({
@@ -107,7 +105,15 @@ test("gateway enforces separate app and owner policies through consent and revoc
     // Another admin saves first, so this page holds a stale revision.
     await save(policy);
     await page.getByTestId(`gateway-owner-remove-${ownerIds[1]}`).click();
+    const conflict = page.waitForResponse(
+      (response) => response.url() === `${url}/savePolicy` && response.request().method() === "POST"
+    );
     await page.getByTestId("gateway-save-button").click();
+    expect((await conflict).status()).toBe(409);
+    // Chromium puts the URL in the location field. The guard matches only the message text.
+    consoleGuard.allow(
+      /^Failed to load resource: the server responded with a status of 409 \(Conflict\)$/
+    );
     await expect(page.getByTestId("gateway-message")).toContainText("Could not save");
     await page.reload();
     await expect(page.getByTestId(`gateway-owner-${ownerIds[1]}`)).toBeVisible({timeout: 60000});

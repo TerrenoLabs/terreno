@@ -343,7 +343,7 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
             await GptHistory.updateOne(
               onLegacyEngine({
                 _id: current._id,
-                prompts: {$elemMatch: {status: "streaming", streamId}},
+                prompts: {$elemMatch: {status: "streaming", streamId: followedId}},
               }),
               {$set: {"prompts.$.status": "error"}}
             );

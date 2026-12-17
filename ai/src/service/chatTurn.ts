@@ -2642,13 +2642,16 @@ const runRegisteredTurn = async ({
         ]);
       }
     } catch (saveErr) {
-      logFailureRef({
-        context: {
-          historyId: logToken(history._id.toString()),
-        },
-        error: saveErr,
-        message: "Failed to save a failed turn's rows",
-      });
+      // A claim lost after the check above is another request's send: nothing failed to save.
+      if (!isSupersededSendError(saveErr)) {
+        logFailureRef({
+          context: {
+            historyId: logToken(history._id.toString()),
+          },
+          error: saveErr,
+          message: "Failed to save a failed turn's rows",
+        });
+      }
     }
     sink.emit({
       done: true,

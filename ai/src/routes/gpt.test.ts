@@ -1130,6 +1130,49 @@ describe("/gpt/prompt asks", () => {
         expect(frames.slice(1)).toEqual(failedAnswer(historyId));
       });
 
+      it("marks the holder's reply an error when it goes stale while followed", async () => {
+        const model = createScriptedModel({steps: []});
+        const agent = await authAsUser(
+          buildApp({model, streamResumePollIntervalMs: 20, streamStaleAfterMs: 1000}),
+          "notAdmin"
+        );
+        const {historyId} = await heldSend("send-held-stalls");
+
+        const resumed = resumeFrames(agent, historyId, "send-held-stalls");
+        await Bun.sleep(200);
+        // The holder saved its streaming row, then stopped updating it.
+        await GptHistory.collection.updateOne(
+          {_id: new mongoose.Types.ObjectId(historyId)},
+          {
+            $push: {
+              prompts: {
+                $each: [
+                  {content: [], text: USER_PROMPT, type: "user"},
+                  {
+                    content: [],
+                    status: "streaming",
+                    streamId: "send-held-stalls",
+                    text: "",
+                    type: "assistant",
+                  },
+                ],
+              },
+            } as never,
+            $set: {updated: new Date(Date.now() - 60 * 60 * 1000)},
+          }
+        );
+        const frames = await resumed;
+
+        expect(frames.slice(-2)).toEqual([
+          {error: "The reply was interrupted before it finished"},
+          {done: true, historyId},
+        ]);
+        const reply = (await loadHistory(historyId)).prompts.find(
+          (prompt) => prompt.streamId === "send-held-stalls"
+        );
+        expect(reply?.status).toBe("error");
+      });
+
       it("stops waiting once the stream's stale window passes", async () => {
         const model = createScriptedModel({steps: []});
         const agent = await authAsUser(

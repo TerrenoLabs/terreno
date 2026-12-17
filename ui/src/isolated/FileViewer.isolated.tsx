@@ -1,9 +1,9 @@
 import {afterEach, describe, expect, it, mock} from "bun:test";
 import {act, fireEvent, waitFor} from "@testing-library/react-native";
 import {Platform} from "react-native";
-import {FilePickerButton} from "./FilePickerButton";
-import {FileViewer, FileViewerButton} from "./FileViewer";
-import {renderWithTheme} from "./test-utils";
+import {FilePickerButton} from "../FilePickerButton";
+import {FileViewer, FileViewerButton} from "../FileViewer";
+import {renderWithTheme} from "../test-utils";
 
 const preview = mock(async () => {});
 const shareAsync = mock(async () => {});
@@ -57,5 +57,27 @@ describe("FileViewer", () => {
         expect.objectContaining({dialogTitle: "Open with"})
       )
     );
+  });
+});
+
+mock.module("react-native-pdf-renderer", () => ({
+  default: ({source}: {source: string}) => <span>{source}</span>,
+}));
+
+describe("PDF preview surfaces", () => {
+  it("passes local PDF files to the embedded native view", async () => {
+    const {PdfPreview} = await import("../PdfPreview.native");
+    const view = renderWithTheme(<PdfPreview onError={() => {}} uri="file:///local.pdf" />);
+    expect(view.toJSON()).toMatchObject({children: ["file:///local.pdf"]});
+  });
+  it("embeds only PDF data URLs on web", async () => {
+    const {PdfPreview} = await import("../PdfPreview");
+    const uri = "data:application/pdf;base64,JVBERi0=";
+    const view = renderWithTheme(<PdfPreview onError={() => {}} uri={uri} />);
+    expect(view.toJSON()).toMatchObject({props: {src: uri}});
+    const invalid = renderWithTheme(
+      <PdfPreview onError={() => {}} uri="data:text/html;base64,AAAA" />
+    );
+    expect(invalid.getByText("PDF preview unavailable.")).toBeTruthy();
   });
 });

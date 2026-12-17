@@ -966,6 +966,42 @@ describe("/gpt/prompt asks", () => {
       expect(history.prompts.filter((row) => row.type === "tool-result")).toHaveLength(0);
     });
 
+    it("answers a repeat of a turn that failed before saving its prompt with the failure, not a run that saves it", async () => {
+      const model = createScriptedModel({steps: [textStep("once"), textStep("again")]});
+      const agent = await authAsUser(buildApp({asks: true, model}), "notAdmin");
+      const owner = await UserModel.findOne({email: STANDARD_AI_TEST_USERS.notAdmin.email});
+      const history = await GptHistory.create({prompts: [], userId: owner?._id});
+      const historyId = String(history._id);
+      const headers = {"x-request-id": "send-failed-unsaved"};
+      // Every append of the turn's rows fails (a failover), so the prompt is never saved: neither
+      // by the turn's first save nor by the failed turn's own save of what it has.
+      const findOneAndUpdate = GptHistory.findOneAndUpdate.bind(GptHistory) as (
+        ...args: unknown[]
+      ) => unknown;
+      const appends = spyOn(GptHistory, "findOneAndUpdate").mockImplementation(((
+        ...args: unknown[]
+      ) => {
+        if ((args[1] as {$push?: {prompts?: unknown}} | undefined)?.$push?.prompts) {
+          throw new mongoose.Error("Primary stepped down");
+        }
+        return findOneAndUpdate(...args);
+      }) as never);
+      let first: Awaited<ReturnType<typeof streamPrompt>>;
+      try {
+        first = await streamPrompt(agent, {historyId, prompt: USER_PROMPT}, headers);
+      } finally {
+        appends.mockRestore();
+      }
+      expect(first.events).toEqual([{error: "Primary stepped down"}, {done: true, historyId}]);
+      expect((await loadHistory(historyId)).prompts).toHaveLength(0);
+
+      const repeat = await streamPrompt(agent, {historyId, prompt: USER_PROMPT}, headers);
+
+      expect(repeat.events).toEqual(failedAnswer(historyId));
+      expect(model.doStream).toHaveBeenCalledTimes(1);
+      expect((await loadHistory(historyId)).prompts).toHaveLength(0);
+    });
+
     it("answers a repeat on another instance with the failure", async () => {
       const model = createScriptedModel({
         steps: [failingTextStep("Setting up", "Connection reset"), textStep("again")],

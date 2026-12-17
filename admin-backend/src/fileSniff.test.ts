@@ -1,0 +1,130 @@
+import {describe, expect, it} from "bun:test";
+
+import {checkUploadBytes} from "./fileSniff";
+
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46]);
+const GIF = Buffer.from("GIF89a\x01\x00\x01\x00", "binary");
+const WEBP = Buffer.concat([
+  Buffer.from("RIFF"),
+  Buffer.from([4, 0, 0, 0]),
+  Buffer.from("WEBPVP8 "),
+]);
+const PDF = Buffer.from("%PDF-1.7\n%%EOF");
+const OLE = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0]);
+const zipWith = (entryName: string, padding = 30): Buffer =>
+  Buffer.concat([
+    Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+    Buffer.alloc(padding, 0),
+    Buffer.from(entryName),
+    Buffer.alloc(40, 0),
+  ]);
+
+const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const DOC = "application/msword";
+const XLS = "application/vnd.ms-excel";
+
+describe("checkUploadBytes", () => {
+  it("accepts each image signature under its own type", () => {
+    expect(checkUploadBytes({buffer: PNG, mimeType: "image/png"})).toEqual({ok: true});
+    expect(checkUploadBytes({buffer: JPEG, mimeType: "image/jpeg"})).toEqual({ok: true});
+    expect(checkUploadBytes({buffer: GIF, mimeType: "image/gif"})).toEqual({ok: true});
+    expect(checkUploadBytes({buffer: WEBP, mimeType: "image/webp"})).toEqual({ok: true});
+  });
+
+  it("refuses PNG bytes declared as a PDF or another image", () => {
+    const res = checkUploadBytes({buffer: PNG, mimeType: "application/pdf"});
+    expect(res.ok).toBe(false);
+    expect(checkUploadBytes({buffer: PNG, mimeType: "image/jpeg"}).ok).toBe(false);
+  });
+
+  it("gives a reason when refusing", () => {
+    const res = checkUploadBytes({buffer: PNG, mimeType: "application/pdf"});
+    expect(res.ok === false && res.reason.length > 0).toBe(true);
+  });
+
+  it("accepts a PDF header and refuses plain text declared as a PDF", () => {
+    expect(checkUploadBytes({buffer: PDF, mimeType: "application/pdf"})).toEqual({ok: true});
+    expect(
+      checkUploadBytes({buffer: Buffer.from("just text"), mimeType: "application/pdf"}).ok
+    ).toBe(false);
+  });
+
+  it("accepts a ZIP with [Content_Types].xml as docx and xlsx", () => {
+    expect(checkUploadBytes({buffer: zipWith("[Content_Types].xml"), mimeType: DOCX})).toEqual({
+      ok: true,
+    });
+    expect(checkUploadBytes({buffer: zipWith("[Content_Types].xml"), mimeType: XLSX})).toEqual({
+      ok: true,
+    });
+  });
+
+  it("refuses text declared as docx", () => {
+    expect(checkUploadBytes({buffer: Buffer.from("hello world"), mimeType: DOCX}).ok).toBe(false);
+  });
+
+  it("refuses a ZIP without [Content_Types].xml declared as docx", () => {
+    expect(checkUploadBytes({buffer: zipWith("other.xml"), mimeType: DOCX}).ok).toBe(false);
+    expect(checkUploadBytes({buffer: zipWith("other.xml"), mimeType: XLSX}).ok).toBe(false);
+  });
+
+  it("refuses a ZIP whose [Content_Types].xml entry starts after the first 2 KB", () => {
+    expect(
+      checkUploadBytes({buffer: zipWith("[Content_Types].xml", 3000), mimeType: DOCX}).ok
+    ).toBe(false);
+  });
+
+  it("accepts OLE bytes as doc and xls and refuses a ZIP declared as doc", () => {
+    expect(checkUploadBytes({buffer: OLE, mimeType: DOC})).toEqual({ok: true});
+    expect(checkUploadBytes({buffer: OLE, mimeType: XLS})).toEqual({ok: true});
+    expect(checkUploadBytes({buffer: zipWith("[Content_Types].xml"), mimeType: DOC}).ok).toBe(
+      false
+    );
+  });
+
+  it("accepts valid UTF-8 as text/plain and text/csv", () => {
+    expect(checkUploadBytes({buffer: Buffer.from("héllo, wörld"), mimeType: "text/plain"})).toEqual(
+      {ok: true}
+    );
+    expect(checkUploadBytes({buffer: Buffer.from("a,b\n1,2\n"), mimeType: "text/csv"})).toEqual({
+      ok: true,
+    });
+  });
+
+  it("refuses invalid UTF-8 and binary declared as text", () => {
+    expect(
+      checkUploadBytes({buffer: Buffer.from([0xff, 0xfe, 0xfd]), mimeType: "text/plain"}).ok
+    ).toBe(false);
+    expect(checkUploadBytes({buffer: PNG, mimeType: "text/csv"}).ok).toBe(false);
+  });
+
+  it("accepts JSON that parses and refuses JSON that does not", () => {
+    expect(
+      checkUploadBytes({buffer: Buffer.from('{"a":1}'), mimeType: "application/json"})
+    ).toEqual({ok: true});
+    expect(checkUploadBytes({buffer: Buffer.from('{"a":'), mimeType: "application/json"}).ok).toBe(
+      false
+    );
+  });
+
+  it("accepts an SVG containing <svg and refuses text without it", () => {
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+    expect(checkUploadBytes({buffer: svg, mimeType: "image/svg+xml"})).toEqual({ok: true});
+    expect(checkUploadBytes({buffer: Buffer.from("hello"), mimeType: "image/svg+xml"}).ok).toBe(
+      false
+    );
+  });
+
+  it("refuses an empty buffer for every checked type", () => {
+    for (const mimeType of ["image/png", "application/pdf", DOCX, DOC, "application/json"]) {
+      expect(checkUploadBytes({buffer: Buffer.alloc(0), mimeType}).ok).toBe(false);
+    }
+  });
+
+  it("matches the declared type ignoring case and parameters", () => {
+    expect(
+      checkUploadBytes({buffer: Buffer.from("hi"), mimeType: "Text/Plain; charset=utf-8"})
+    ).toEqual({ok: true});
+  });
+});

@@ -369,7 +369,7 @@ Send files (public, /upload/<token>)
   - Docs: none here; T22 writes the admin-backend reference for every link route
   - Test skills: terreno-backend-tests
 
-- [ ] **T16** — Check every upload's bytes against its declared type
+- [x] **T16** — Check every upload's bytes against its declared type
   - Depends on: T15, T11
   - Files: admin-backend/src/fileSniff.ts, admin-backend/src/fileSniff.test.ts, admin-backend/src/documentStorageApp.ts, admin-backend/src/documentStorageApp.test.ts, admin-backend/src/documentLinks/linkBytes.ts, admin-backend/package.json, changelog/unreleased/document-upload-content-checks.md
   - Criteria: owner uploads and request-link uploads are refused when the bytes do not match the type; SVG and HTML are never accepted from a request link. Verified by `bun test admin-backend/src/fileSniff.test.ts admin-backend/src/documentLinks`.

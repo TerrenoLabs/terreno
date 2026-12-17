@@ -22,6 +22,7 @@ import type {AccessRateLimit} from "./documentLinks/linkAccessActions";
 import {receiveLinkedFile, streamLinkedFile} from "./documentLinks/linkBytes";
 import type {LinkMail, LinkTemplates} from "./documentLinks/linkEmails";
 import {revokeLinksForStorage} from "./documentLinks/linkRevoke";
+import {checkUploadBytes, hasByteCheck, MISMATCH_TITLE} from "./fileSniff";
 import {assertFileUploadsEnabled, type FileUploadsEnabled} from "./fileUploadsGate";
 
 export interface DocumentSharingOptions {
@@ -388,6 +389,18 @@ export class DocumentStorageApp implements TerrenoPlugin {
         const file = (req as unknown as {file?: Express.Multer.File}).file;
         if (!file) {
           throw new APIError({status: 400, title: "No file provided"});
+        }
+
+        if (hasByteCheck(file.mimetype)) {
+          const check = checkUploadBytes({buffer: file.buffer, mimeType: file.mimetype});
+          if (!check.ok) {
+            throw new APIError({
+              detail: check.reason,
+              disableExternalErrorTracking: true,
+              status: 400,
+              title: MISMATCH_TITLE,
+            });
+          }
         }
 
         const targetPrefix = (req.body.prefix as string) ?? "";

@@ -2,6 +2,7 @@ import {pipeline} from "node:stream/promises";
 import {APIError, logger, type StorageAdapter} from "@terreno/api";
 import type express from "express";
 
+import {checkUploadBytes, hasByteCheck, MISMATCH_TITLE} from "../fileSniff";
 import {DocumentLink} from "./documentLinkModel";
 import type {DocumentLinkDocument} from "./documentLinkTypes";
 import {recordRequiredLinkEvent, refuseLink} from "./linkAudit";
@@ -167,6 +168,21 @@ const claimSlot = async (link: DocumentLinkDocument, req: express.Request): Prom
   }
 };
 
+// An outside person's upload is stricter than an owner's: only types with a byte check, and
+// never SVG or HTML, which a browser can run as a page.
+const assertLinkUploadBytes = (file: Express.Multer.File): void => {
+  const refused = (detail: string): APIError =>
+    new APIError({detail, disableExternalErrorTracking: true, status: 400, title: MISMATCH_TITLE});
+  const type = file.mimetype.split(";")[0].trim().toLowerCase();
+  if (type === "image/svg+xml" || type === "text/html" || !hasByteCheck(type)) {
+    throw refused(`Files of type ${type} cannot be uploaded to a request link`);
+  }
+  const check = checkUploadBytes({buffer: file.buffer, mimeType: type});
+  if (!check.ok) {
+    throw refused(check.reason);
+  }
+};
+
 export const receiveLinkedFile = async ({
   assertUploadsEnabled,
   parseUpload,
@@ -194,6 +210,7 @@ export const receiveLinkedFile = async ({
   if (!file) {
     throw new APIError({status: 400, title: "No file provided"});
   }
+  assertLinkUploadBytes(file);
   await claimSlot(link, req);
   let key: string | undefined;
   try {

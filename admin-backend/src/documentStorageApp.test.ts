@@ -183,7 +183,7 @@ describe("DocumentStorageApp", () => {
 
       const res = await adminAgent
         .post("/documents/")
-        .attach("file", Buffer.from("hello"), {
+        .attach("file", Buffer.from("%PDF-hello"), {
           contentType: "application/pdf",
           filename: "my doc!.pdf",
         })
@@ -193,7 +193,97 @@ describe("DocumentStorageApp", () => {
       expect(res.body.name).toBe("my_doc_.pdf");
       expect(res.body.fullPath).toBe("archive/my_doc_.pdf");
       expect(saved.path).toBe("tenant/archive/my_doc_.pdf");
-      expect(saved.body?.toString()).toBe("hello");
+      expect(saved.body?.toString()).toBe("%PDF-hello");
+    });
+
+    describe("content checks", () => {
+      const MISMATCH = "File content does not match its type";
+      const trackSaves = (): string[] => {
+        const saved: string[] = [];
+        bucketBehavior.fileFactory = (path: string) =>
+          ({
+            createReadStream: mock(() => new PassThrough()),
+            delete: mock(async () => [{}]),
+            getMetadata: mock(async () => [{}]),
+            metadata: {},
+            name: path,
+            save: mock(async () => {
+              saved.push(path);
+            }),
+          }) as unknown as MockedFile;
+        return saved;
+      };
+
+      it("rejects text declared application/pdf with 400 and stores nothing", async () => {
+        const saved = trackSaves();
+        const res = await adminAgent
+          .post("/documents/")
+          .attach("file", Buffer.from("plain text"), {
+            contentType: "application/pdf",
+            filename: "fake.pdf",
+          })
+          .expect(400);
+        expect(res.body.title).toBe(MISMATCH);
+        expect(saved).toEqual([]);
+      });
+
+      it("rejects PNG bytes declared application/pdf", async () => {
+        const saved = trackSaves();
+        const res = await adminAgent
+          .post("/documents/")
+          .attach("file", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), {
+            contentType: "application/pdf",
+            filename: "fake.pdf",
+          })
+          .expect(400);
+        expect(res.body.title).toBe(MISMATCH);
+        expect(saved).toEqual([]);
+      });
+
+      it("rejects invalid JSON declared application/json", async () => {
+        app = buildApp({
+          allowedMimeTypes: ["application/json"],
+          bucketName: "test-bucket",
+        });
+        const agent = await authAsUser(app, "admin");
+        const saved = trackSaves();
+        const res = await agent
+          .post("/documents/")
+          .attach("file", Buffer.from('{"a":'), {
+            contentType: "application/json",
+            filename: "a.json",
+          })
+          .expect(400);
+        expect(res.body.title).toBe(MISMATCH);
+        expect(saved).toEqual([]);
+      });
+
+      it("still accepts a real SVG declared image/svg+xml", async () => {
+        app = buildApp({
+          allowedMimeTypes: ["image/svg+xml"],
+          bucketName: "test-bucket",
+        });
+        const agent = await authAsUser(app, "admin");
+        trackSaves();
+        await agent
+          .post("/documents/")
+          .attach("file", Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>'), {
+            contentType: "image/svg+xml",
+            filename: "a.svg",
+          })
+          .expect(200);
+      });
+
+      it("accepts a real PDF header", async () => {
+        trackSaves();
+        await adminAgent
+          .post("/documents/")
+          .attach("file", Buffer.from("%PDF-1.7\n"), {
+            contentType: "application/pdf",
+            filename: "ok.pdf",
+          })
+          .expect(200);
+      });
     });
 
     it("rejects uploads when file uploads are disabled", async () => {

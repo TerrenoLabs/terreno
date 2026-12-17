@@ -28,6 +28,7 @@
       "dependencies": {
         "@google-cloud/storage": "catalog:",
         "@terreno/api": "workspace:*",
+        "@terreno/blocks": "workspace:*",
         "@terreno/jobs": "workspace:*",
         "express": "catalog:",
         "luxon": "catalog:",

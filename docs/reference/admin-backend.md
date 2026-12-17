@@ -344,6 +344,8 @@ See [RBAC user identity writes](api.md#rbac-user-identity-writes).
 | `allowedMimeTypes`, `maxFileSize` | images, PDF, text, Office; 10 MB | Upload filter |
 | `fileUploadsEnabled` | `true` | `false` or `(req) => boolean` rejects uploads; list, download, delete stay on |
 
+Every upload also has its bytes checked against its declared type (`checkUploadBytes`): images and PDF by signature, text and CSV as UTF-8, JSON must parse, docx/xlsx must be a ZIP with `[Content_Types].xml` in the first 2 KB, doc/xls must be OLE. A mismatch answers 400 `File content does not match its type` and stores nothing. Owners may still list a type with no check in `allowedMimeTypes`; request links refuse those, plus SVG and HTML.
+
 ```typescript
 new DocumentStorageApp({
   access: "authenticated",

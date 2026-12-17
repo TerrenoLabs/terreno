@@ -84,9 +84,14 @@ const uploadFile = (
   body: Buffer | string,
   contentType = "application/pdf"
 ): supertest.Test => {
+  const bytes = Buffer.from(body);
+  const withHeader =
+    contentType === "application/pdf" && !bytes.subarray(0, 5).equals(Buffer.from("%PDF-"))
+      ? Buffer.concat([Buffer.from("%PDF-"), bytes])
+      : bytes;
   const req = supertest(app)
     .post("/documents/links/upload")
-    .attach("file", Buffer.from(body), {contentType, filename: name});
+    .attach("file", withHeader, {contentType, filename: name});
   return session ? req.set("Authorization", `DocumentLink ${session}`) : req;
 };
 
@@ -218,14 +223,14 @@ describe("document links: request links", () => {
     it("stores the file under requests/<date>-<id suffix>/ in the owner's folder and lists it", async () => {
       freezeTime(NOW);
       const {id, session} = await requestOk();
-      const res = await uploadFile(h.app, session, "form.pdf", "pdf-bytes");
+      const res = await uploadFile(h.app, session, "form.pdf", "%PDF-1.4\n");
       expect(res.status).toBe(201);
       expect(res.body.data).toEqual({name: "form.pdf", size: 9});
 
       const folder = `users/${ownerId}/requests/2026-12-17-${id.slice(-6)}/`;
       expect(await keysUnder(`users/${ownerId}/`)).toEqual([`${folder}form.pdf`]);
       const stored = await h.adapter.get({key: `${folder}form.pdf`});
-      expect(stored.toString("utf8")).toBe("pdf-bytes");
+      expect(stored.toString("utf8")).toBe("%PDF-1.4\n");
 
       const root = await owner.get("/documents/?prefix=requests/").expect(200);
       expect(root.body.folders).toEqual([`requests/2026-12-17-${id.slice(-6)}/`]);
@@ -341,6 +346,89 @@ describe("document links: request links", () => {
         title: "Link locked",
       });
       expect(await keysUnder("")).toHaveLength(0);
+    });
+
+    describe("content checks", () => {
+      const MISMATCH = {status: 400, title: "File content does not match its type"};
+      const ZIP_DOCX = Buffer.concat([
+        Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+        Buffer.alloc(30),
+        Buffer.from("[Content_Types].xml"),
+      ]);
+      const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+      it("accepts a real PNG declared image/png", async () => {
+        const {session} = await requestOk();
+        const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
+        await uploadFile(h.app, session, "p.png", png, "image/png").expect(201);
+      });
+
+      it("accepts a docx-shaped ZIP declared docx", async () => {
+        const {session} = await requestOk();
+        await uploadFile(h.app, session, "d.docx", ZIP_DOCX, DOCX).expect(201);
+      });
+
+      it("answers 400 for text declared application/pdf, storing nothing", async () => {
+        const {session} = await requestOk();
+        const res = await supertest(h.app)
+          .post("/documents/links/upload")
+          .set("Authorization", `DocumentLink ${session}`)
+          .attach("file", Buffer.from("not a pdf"), {
+            contentType: "application/pdf",
+            filename: "x.pdf",
+          });
+        expectAPIError(res, MISMATCH);
+        expect(await keysUnder("")).toHaveLength(0);
+      });
+
+      it("answers 400 for PNG bytes declared application/pdf", async () => {
+        const {session} = await requestOk();
+        const res = await supertest(h.app)
+          .post("/documents/links/upload")
+          .set("Authorization", `DocumentLink ${session}`)
+          .attach("file", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), {
+            contentType: "application/pdf",
+            filename: "x.pdf",
+          });
+        expectAPIError(res, MISMATCH);
+        expect(await keysUnder("")).toHaveLength(0);
+      });
+
+      it("answers 400 for text declared docx", async () => {
+        const {session} = await requestOk();
+        const res = await uploadFile(h.app, session, "d.docx", "plain text", DOCX);
+        expectAPIError(res, MISMATCH);
+        expect(await keysUnder("")).toHaveLength(0);
+      });
+
+      it("answers 400 for invalid JSON declared application/json", async () => {
+        const {session} = await requestOk();
+        const res = await uploadFile(h.app, session, "a.json", '{"a":', "application/json");
+        expectAPIError(res, MISMATCH);
+        expect(await keysUnder("")).toHaveLength(0);
+      });
+
+      it("refuses SVG and HTML even when allowedMimeTypes lists them", async () => {
+        await setup({allowedMimeTypes: ["image/svg+xml", "text/html"]});
+        const {session} = await requestOk();
+        const svg = await uploadFile(
+          h.app,
+          session,
+          "a.svg",
+          '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+          "image/svg+xml"
+        );
+        expect(svg.status).toBe(400);
+        const html = await uploadFile(
+          h.app,
+          session,
+          "a.html",
+          "<html><script>1</script></html>",
+          "text/html"
+        );
+        expect(html.status).toBe(400);
+        expect(await keysUnder("")).toHaveLength(0);
+      });
     });
 
     it("answers 400 Wrong link type when a share link is used to upload", async () => {

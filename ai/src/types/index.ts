@@ -682,6 +682,11 @@ export interface GptRequestClaimDocument extends mongoose.Document<mongoose.Type
   claimedAt: Date;
   /** When Mongo removes the claim; by then the request's turn answers a retry on its own. */
   expiresAt: Date;
+  /**
+   * Set when a legacy request's turn failed with nothing saved under its request id: until
+   * `expiresAt`, a repeat of that request is answered with the failure instead of running (D86).
+   */
+  failedAt?: Date;
   /** The request holding the claim: only it keeps the claim alive or releases it. */
   holder?: string;
   /** `<userId>:<historyId>:<requestId>`. */

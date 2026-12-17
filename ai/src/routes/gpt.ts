@@ -214,6 +214,29 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
   };
 
   /**
+   * Answers a repeat of a legacy request whose turn failed with nothing saved under its id (D86):
+   * the fixed failure text, then `{done}` with the chat and any ask it waits on, the frames a
+   * client already reads as a send that was accepted and then failed. The original error is not
+   * kept, since a provider's message can quote the conversation.
+   */
+  const sendFailedRequest = ({
+    history,
+    sink,
+  }: {
+    history: GptHistoryDocument | null;
+    sink: SseSink;
+  }): void => {
+    sink.open();
+    sink.emit({error: PROMPT_FAILED_ERROR});
+    const toolCallId = history?.pendingAsk?.toolCallId;
+    sink.emit({
+      done: true,
+      ...(history ? {historyId: String(history._id)} : {}),
+      ...(toolCallId ? {pendingAsk: {toolCallId}} : {}),
+    });
+  };
+
+  /**
    * Streams a legacy reply from its persisted rows: the reply `requestedStreamId` names, else the
    * one still streaming (or the latest, when the user stopped it). Polls until it is done.
    */
@@ -414,16 +437,47 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
             });
             return;
           }
+          if (claim.kind === "failed") {
+            if (claim.history?.conversationId) {
+              throw durableEngineError();
+            }
+            sendFailedRequest({history: claim.history, sink});
+            res.end();
+            return;
+          }
+          // A turn that sent `{error}` failed, whether it then ended through its failure path or
+          // finished after a stream error part.
+          let isFailed = false;
+          const turnSink: SseSink = {
+            ...sink,
+            emit: (event, meta) => {
+              if ("error" in event && typeof event.error === "string") {
+                isFailed = true;
+              }
+              sink.emit(event, meta);
+            },
+          };
           try {
             await runChatTurn({
               body,
               ...(claim.kind === "first" ? {isClaimHeld: claim.isHeld} : {}),
               options,
               req,
-              sink,
+              sink: turnSink,
             });
           } finally {
             if (claim.kind === "first") {
+              // Marked before the claim is freed, so a repeat waiting on the claim finds the
+              // failure, not a free claim to run the send again under (D86).
+              if (isFailed) {
+                await claim.fail().catch((error: unknown) => {
+                  logFailureRef({
+                    error,
+                    level: "warn",
+                    message: "Could not record a failed legacy request",
+                  });
+                });
+              }
               await claim.release();
             }
           }

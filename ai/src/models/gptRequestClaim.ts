@@ -14,6 +14,11 @@ const gptRequestClaimSchema = new mongoose.Schema<GptRequestClaimDocument, GptRe
       required: true,
       type: Date,
     },
+    failedAt: {
+      description:
+        "When the legacy request's turn failed; until expiry a repeat of it gets the failure",
+      type: Date,
+    },
     holder: {
       description:
         "Id of the request holding the claim; only it keeps the claim alive or releases it",

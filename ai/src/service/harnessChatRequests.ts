@@ -16,6 +16,11 @@ import {chatError} from "./safeLog";
 /** How long a claim is kept; by then the request's turn (or queue entry) answers a retry. */
 const CLAIM_TTL = Duration.fromObject({days: 1});
 /**
+ * How long a legacy request whose turn failed answers its repeats with the failure (D86): long
+ * enough to cover a client's retries and off-screen deliveries of one send, which reuse its id.
+ */
+const FAILED_REQUEST_TTL = Duration.fromObject({minutes: 10});
+/**
  * A claim its holder has not kept alive in this long belongs to a request that died; a retry
  * takes over. A live holder keeps it alive every third of this, however slow its first part is.
  */
@@ -74,6 +79,7 @@ export const conversationBelongsTo = async ({
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 const unclaimed: ChatRequestClaim = {
+  fail: async () => false,
   isHeld: async () => true,
   kind: "first",
   release: async () => {},
@@ -249,6 +255,12 @@ export interface HeldRequestClaim {
    * process) can be taken over by a retry, which then runs the request's effects in its place.
    */
   isHeld: () => Promise<boolean>;
+  /**
+   * Turns the claim into a short-lived failure marker (`failedAt`) while this request still holds
+   * it: a repeat of the request gets the failure instead of running (D86). False when another
+   * request took the claim over, which then answers the send.
+   */
+  fail: () => Promise<boolean>;
   /** Stops keeping the claim alive and frees it, for a request that failed before acceptance. */
   release: () => Promise<void>;
   /** Stops keeping the claim alive and leaves it, for a request whose acceptance answers retries. */
@@ -320,9 +332,17 @@ const takeRequestClaim = async ({
     }
   }
   if (!isTaken) {
+    // A failure marker is never taken over while it stands; one past its expiry that Mongo's TTL
+    // sweep has not removed yet is taken over and stops being a marker.
     const takenOver = await GptRequestClaim.findOneAndUpdate(
-      {claimedAt: {$lte: now.minus(staleAfter).toJSDate()}, key},
-      {$set: {claimedAt, expiresAt, holder}}
+      {
+        $or: [
+          {claimedAt: {$lte: now.minus(staleAfter).toJSDate()}, failedAt: {$exists: false}},
+          {expiresAt: {$lte: claimedAt}, failedAt: {$exists: true}},
+        ],
+        key,
+      },
+      {$set: {claimedAt, expiresAt, holder}, $unset: {failedAt: 1}}
     );
     if (!takenOver) {
       return undefined;
@@ -349,6 +369,23 @@ const takeRequestClaim = async ({
     clearInterval(heartbeat);
   };
   return {
+    fail: async (): Promise<boolean> => {
+      stop();
+      const failedAt = DateTime.now();
+      const marked = await GptRequestClaim.updateOne(
+        {holder, key},
+        {
+          $set: {
+            claimedAt: failedAt.toJSDate(),
+            expiresAt: failedAt.plus(FAILED_REQUEST_TTL).toJSDate(),
+            failedAt: failedAt.toJSDate(),
+          },
+          // No holder: nothing keeps the marker alive or releases it; it expires.
+          $unset: {holder: 1},
+        }
+      );
+      return marked.matchedCount > 0;
+    },
     isHeld: async (): Promise<boolean> => Boolean(await GptRequestClaim.exists({holder, key})),
     release: async (): Promise<void> => {
       stop();
@@ -363,6 +400,11 @@ const takeRequestClaim = async ({
 export type LegacyRequestClaim =
   | ({kind: "first"} & HeldRequestClaim)
   | {history: GptHistoryDocument; kind: "reply"}
+  /**
+   * The request's turn failed with nothing saved under its id, within `FAILED_REQUEST_TTL`: the
+   * repeat is answered with the failure, not run again (D86). `history` is the chat, if saved.
+   */
+  | {history: GptHistoryDocument | null; kind: "failed"}
   | {kind: "closed"}
   | {kind: "unclaimed"};
 
@@ -371,7 +413,9 @@ export type LegacyRequestClaim =
  * anything, so two instances retrying one submission run it once (D53). A request that finds
  * the claim taken waits for the reply row the holder saves (keyed by `streamId`) and streams it;
  * when the holder failed (it released the claim) or died (it stopped keeping the claim alive and
- * it went stale), it runs (D57).
+ * it went stale), it runs (D57). A request whose turn failed leaves a marker instead of a reply
+ * (`HeldRequestClaim.fail`): until it expires a repeat gets `failed`, since a failed legacy turn
+ * keeps no row under the request id and would otherwise run again (D86).
  */
 export const claimLegacyRequest = async ({
   historyId,
@@ -393,12 +437,18 @@ export const claimLegacyRequest = async ({
   // Its own key space: a legacy claim never stands for a durable request with the same id.
   const key = `legacy:${userId ? String(userId) : ""}:${chatId.toHexString()}:${requestId}`;
   const read = async (): Promise<LegacyRequestClaim | undefined> => {
-    const history = await GptHistory.findOneOrNone({
-      _id: chatId,
-      "prompts.streamId": requestId,
-      ...(userId ? {userId} : {}),
+    const owned = {_id: chatId, ...(userId ? {userId} : {})};
+    const history = await GptHistory.findOneOrNone({...owned, "prompts.streamId": requestId});
+    if (history) {
+      return {history, kind: "reply"};
+    }
+    // Read as gone once expired: Mongo's TTL sweep runs about once a minute.
+    const isFailed = await GptRequestClaim.exists({
+      expiresAt: {$gt: DateTime.now().toJSDate()},
+      failedAt: {$exists: true},
+      key,
     });
-    return history ? {history, kind: "reply"} : undefined;
+    return isFailed ? {history: await GptHistory.findOneOrNone(owned), kind: "failed"} : undefined;
   };
   while (!isClosed()) {
     const found = await claimUnlessFound({key, read, staleAfter});

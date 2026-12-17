@@ -884,6 +884,138 @@ describe("/gpt/prompt asks", () => {
     });
   });
 
+  // A failed legacy turn leaves no row under its request id, so without a marker a repeat of that
+  // send (an off-screen delivery, a retry after a drop) runs it again (D86).
+  describe("a repeat of a send whose turn failed (D86)", () => {
+    afterEach(async () => {
+      await GptRequestClaim.deleteMany({});
+    });
+
+    /** The frames the server answers a repeat of a failed send with: fixed text, then `{done}`. */
+    const failedAnswer = (historyId: string, extra: Record<string, unknown> = {}) => [
+      {error: "prompt-failed"},
+      {done: true, historyId, ...extra},
+    ];
+
+    it("answers a repeat of a turn that failed after saving its prompt with the failure, not a second run", async () => {
+      const model = createScriptedModel({
+        steps: [failingTextStep("Setting up", "Connection reset"), textStep("again")],
+      });
+      const agent = await authAsUser(buildApp({asks: true, model}), "notAdmin");
+      const headers = {"x-request-id": "send-failed-mid-reply"};
+      const historyId = new mongoose.Types.ObjectId().toString();
+
+      const first = await streamPrompt(agent, {historyId, prompt: USER_PROMPT}, headers);
+      expect(first.events).toEqual([{error: "Connection reset"}, {done: true, historyId}]);
+
+      const repeat = await streamPrompt(agent, {historyId, prompt: USER_PROMPT}, headers);
+
+      expect(repeat.status).toBe(200);
+      expect(repeat.events).toEqual(failedAnswer(historyId));
+      expect(model.doStream).toHaveBeenCalledTimes(1);
+      expect(rowsOf(await loadHistory(historyId))).toEqual([{text: USER_PROMPT, type: "user"}]);
+    });
+
+    it("answers a repeat of a turn that failed before its first part with the failure, not a second prompt", async () => {
+      const model = createScriptedModel({steps: [textStep("again")]});
+      model.doStream.mockImplementationOnce(async () => {
+        throw new Error("The model is overloaded");
+      });
+      const agent = await authAsUser(buildApp({asks: true, model}), "notAdmin");
+      const headers = {"x-request-id": "send-failed-before-part"};
+      const historyId = new mongoose.Types.ObjectId().toString();
+
+      const first = await streamPrompt(agent, {historyId, prompt: USER_PROMPT}, headers);
+      expect(first.events).toEqual([{error: "The model is overloaded"}, {done: true, historyId}]);
+
+      const repeat = await streamPrompt(agent, {historyId, prompt: USER_PROMPT}, headers);
+
+      expect(repeat.events).toEqual(failedAnswer(historyId));
+      expect(model.doStream).toHaveBeenCalledTimes(1);
+      expect(rowsOf(await loadHistory(historyId))).toEqual([{text: USER_PROMPT, type: "user"}]);
+    });
+
+    it("answers a repeat of a failed answer that put its ask back with the failure, leaving the ask pending", async () => {
+      const model = createScriptedModel({
+        steps: [toolCallStep(PLAN_ASK_CALL), textStep("Setting up the Team plan.")],
+      });
+      const agent = await authAsUser(buildApp({asks: true, model}), "notAdmin");
+      const historyId = await pauseOnPlanAsk(agent);
+      const pausedAsk = pendingAskOf(await loadHistory(historyId));
+      model.doStream.mockImplementationOnce(async () => {
+        throw new Error("The model is overloaded");
+      });
+      const answer = {askResponse: {toolCallId: "call_plan", ...TEAM_ANSWER}, historyId};
+      const headers = {"x-request-id": "send-failed-answer"};
+
+      const first = await streamPrompt(agent, answer, headers);
+      expect(first.events.at(-1)).toEqual({
+        done: true,
+        historyId,
+        pendingAsk: {toolCallId: "call_plan"},
+      });
+
+      const repeat = await streamPrompt(agent, answer, headers);
+
+      expect(repeat.events).toEqual(
+        failedAnswer(historyId, {pendingAsk: {toolCallId: "call_plan"}})
+      );
+      expect(model.doStream).toHaveBeenCalledTimes(2);
+      const history = await loadHistory(historyId);
+      expect(pendingAskOf(history)).toEqual(pausedAsk);
+      expect(history.prompts.filter((row) => row.type === "tool-result")).toHaveLength(0);
+    });
+
+    it("answers a repeat on another instance with the failure", async () => {
+      const model = createScriptedModel({
+        steps: [failingTextStep("Setting up", "Connection reset"), textStep("again")],
+      });
+      const first = await authAsUser(buildApp({asks: true, model}), "notAdmin");
+      const second = await authAsUser(buildApp({asks: true, model}), "notAdmin");
+      const headers = {"x-request-id": "send-failed-two-instances"};
+      const historyId = new mongoose.Types.ObjectId().toString();
+      await streamPrompt(first, {historyId, prompt: USER_PROMPT}, headers);
+
+      const repeat = await streamPrompt(second, {historyId, prompt: USER_PROMPT}, headers);
+
+      expect(repeat.events).toEqual(failedAnswer(historyId));
+      expect(model.doStream).toHaveBeenCalledTimes(1);
+    });
+
+    it("runs a repeat again once the failure's marker expired", async () => {
+      const model = createScriptedModel({
+        steps: [failingTextStep("Setting up", "Connection reset"), textStep("again")],
+      });
+      const agent = await authAsUser(buildApp({asks: true, model}), "notAdmin");
+      const headers = {"x-request-id": "send-failed-expired"};
+      const historyId = new mongoose.Types.ObjectId().toString();
+      await streamPrompt(agent, {historyId, prompt: USER_PROMPT}, headers);
+      // Mongo's TTL sweep lags its expiry, so the marker is read as gone once it expired.
+      await GptRequestClaim.updateMany({}, {$set: {expiresAt: new Date(Date.now() - 1000)}});
+
+      const repeat = await streamPrompt(agent, {historyId, prompt: USER_PROMPT}, headers);
+
+      expect(repeat.events.at(-1)?.done).toBe(true);
+      expect(repeat.events.some((event) => "error" in event)).toBe(false);
+      expect(model.doStream).toHaveBeenCalledTimes(2);
+    });
+
+    it("leaves no marker for a send whose turn succeeded or that carried no request id", async () => {
+      const model = createScriptedModel({steps: [textStep("one"), textStep("two")]});
+      const agent = await authAsUser(buildApp({asks: true, model}), "notAdmin");
+
+      const historyId = new mongoose.Types.ObjectId().toString();
+      await streamPrompt(
+        agent,
+        {historyId, prompt: USER_PROMPT},
+        {"x-request-id": "send-succeeded"}
+      );
+      await streamPrompt(agent, {prompt: USER_PROMPT});
+
+      expect(await GptRequestClaim.countDocuments({})).toBe(0);
+    });
+  });
+
   describe("select many with Other", () => {
     const TOPPINGS_ASK_INPUT = {
       allowOther: true,

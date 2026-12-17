@@ -187,7 +187,7 @@ Send files (public, /upload/<token>)
   - Spec: 2026-11-13 plan T3, unchanged.
   - Test skills: terreno-backend-tests
 
-- [ ] **T4** — Add an S3-compatible storage adapter
+- [x] **T4** — Add an S3-compatible storage adapter
   - Depends on: T1
   - Files: api/src/storage/s3Adapter.ts, api/src/storage/s3Adapter.test.ts
   - Spec: 2026-11-13 plan T4, unchanged.

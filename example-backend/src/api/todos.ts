@@ -179,6 +179,7 @@ export const todoRouter = modelRouter("/todos", Todo, {
   },
   queryFields: ["completed", "created", "ownerId"],
   queryFilter: OwnerQueryFilter,
+  queryOperators: {created: ["$gte"]},
   sort: "-created",
   // Local-first sync (@terreno/syncdb): stream = todos|owner:{ownerId}.
   sync: {adminBroadcast: true, scope: {type: "owner"}},

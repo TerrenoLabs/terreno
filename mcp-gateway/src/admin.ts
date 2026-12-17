@@ -43,17 +43,17 @@ export const createManagedGateway = ({
 }: Omit<GatewayOptions, "auth"> & {userModel: TerrenoUserModel}) => {
   const Policy = mongoose.model("McpGatewayPolicy", schema);
   const id = new URL(options.issuer).origin;
+  // distinct does not run the find middleware installed by isDeletedPlugin.
+  const activeOwners = (ids: string[]) => ({
+    _id: {$in: ids},
+    deleted: {$ne: true},
+    disabled: {$ne: true},
+  });
   const load = async () => {
     // The policy is a single row keyed by issuer, so findById cannot match more than one document.
     const row = await Policy.findById(id).lean();
     const owners = row?.ownerIds ?? [];
-    const activeIds = owners.length
-      ? await userModel.distinct("_id", {
-          _id: {$in: owners},
-          disabled: {$ne: true},
-          isDeleted: {$ne: true},
-        })
-      : [];
+    const activeIds = owners.length ? await userModel.distinct("_id", activeOwners(owners)) : [];
     const active = new Set(activeIds.map(String));
     return {
       apps: row?.apps ?? [],
@@ -169,13 +169,7 @@ export const createManagedGateway = ({
           ) {
             throw new APIError({status: 400, title: "Unknown application or permission"});
           }
-          if (
-            (await userModel.countDocuments({
-              _id: {$in: ownerIds},
-              disabled: {$ne: true},
-              isDeleted: {$ne: true},
-            })) !== ownerIds.length
-          ) {
+          if ((await userModel.countDocuments(activeOwners(ownerIds))) !== ownerIds.length) {
             throw new APIError({status: 400, title: "Choose distinct active users"});
           }
           try {

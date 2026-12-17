@@ -34,6 +34,41 @@ list: the user has answered it.
 When a form is republished, every user's earlier answer is for an older version, so the new
 version reappears in their gate.
 
+### Showing what changed
+
+Each pending form carries `previousVersion` when the user has answered an earlier version of
+the same slug: `{version, agreed, respondedAt, defaultLocale, content, checkboxes}`. It comes
+from the user's latest own response (highest `agreedAt`, never a provisional one) whose form
+has the same `slug` and a lower version than the pending form. Skipped versions and declined
+answers count. The old form is loaded even when it is soft-deleted. A response whose form
+document no longer exists is ignored, because a response has no slug of its own.
+
+With `auditTrail`, the response's `contentSnapshot` is the text the user actually saw. It
+replaces the old form's text under the locale it was served in: the response locale when the
+old form has that locale, otherwise the old form's `defaultLocale`. Without a snapshot,
+`content` is the old form's content as stored. Set `showChanges: false` on `ConsentApp` to
+leave `previousVersion` out of every item.
+
+## Announcing a new version
+
+Every new active version (publish, admin create, `syncConsents`) records
+`versionEvent: {status: "pending", notify}` on the form. `ConsentApp` dispatches pending events
+in the background: it claims one atomically (`processing`), walks the users who still owe the
+form in batches of `audienceBatchSize` (default 500), calls `onConsentVersionPublished` once per
+batch with a stable `eventId` (`<formId>:<version>`), then marks it `done`. A version replaced by a
+newer active one is marked `done` without dispatch. Forms with no `versionEvent` are never
+dispatched.
+
+When the event's `notify` is true and `notifications.sendMail` / `sendPushToUser` are set, each
+user also gets a generic email and push. The default copy never names the form, because titles
+can reveal treatment; `notifications.buildMessage(form)` overrides it. Hook and sender errors are
+logged as a stable reason label and the user id only (never the error text) and never fail publish.
+
+A sweep runs at register and every `dispatchIntervalMs` (default 60000, unref'd). A `processing`
+event whose `claimedAt` heartbeat is older than 15 minutes is reclaimed, so a crash can repeat a
+batch: dedupe on `eventId`. Each claim carries a random `claimToken`; refreshes and completion only apply for that token, so a worker that was reclaimed stops sending. A form deactivated or soft-deleted while queued is closed without announcing it. The audience and the resolver see the same inputs as `GET /consents/pending`: the ordered active forms, a hydrated user, and an exact document-and-version answer match. `versionEvent` is server-owned: client writes on create and update are dropped. On hosts with CPU only during requests, set `dispatchIntervalMs: 0`
+and call the exported `dispatchPendingConsentVersions({userModel, ...})` from a cron.
+
 ## Provisional signatures
 
 Some consent is given before the user ever opens the app. A guardian may agree on the phone

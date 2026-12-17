@@ -123,6 +123,15 @@ export interface AdminConfig {
   fieldOrder?: string[];
   readonlyFields?: string[];
   excludeFields?: string[];
+  /**
+   * Runs on admin create bodies after protected fields are stripped. Use it to stamp
+   * server-owned state; the returned body is what is stored.
+   */
+  beforeCreate?: (
+    body: Record<string, unknown>
+  ) => Record<string, unknown> | Promise<Record<string, unknown>>;
+  /** Runs after an admin create stored the document. */
+  afterCreate?: (doc: unknown) => void | Promise<void>;
   hiddenFields?: string[];
   autocompleteFields?: string[];
   fieldOverrides?: Record<string, AdminFieldOverride>;

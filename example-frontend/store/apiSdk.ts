@@ -271,6 +271,34 @@ export const useCommsTestPushMutation = (
     ...options,
   });
 
+export type ConsentformsPublishArgs = {
+  id: string;
+  body: {
+    notify?: boolean;
+  };
+};
+
+export type ConsentformsPublishRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const consentformsPublishRequest = (arg: ConsentformsPublishArgs): ApiRequestArgs => ({
+  body: arg.body,
+  method: "POST",
+  url: `/consent-forms/${encodeURIComponent(String(arg.id))}/publish`,
+});
+
+/** Publish a new version of a consent form */
+export const useConsentformsPublishMutation = (
+  options: UseApiMutationOptions<ConsentformsPublishArgs, ConsentformsPublishRes> = {}
+): UseApiMutationResult<ConsentformsPublishArgs, ConsentformsPublishRes> =>
+  useApiMutation<ConsentformsPublishArgs, ConsentformsPublishRes>(consentformsPublishRequest, {
+    invalidatesTags: ["consentforms"],
+    ...options,
+  });
+
 export type ConsentresponsesProvisionalArgs = {
   consentFormId: string;
   locale?: string;
@@ -737,6 +765,23 @@ export const useDeleteCommsPushTokensByIdMutation = (
   useApiMutation<DeleteCommsPushTokensByIdArgs, DeleteCommsPushTokensByIdRes>(
     deleteCommsPushTokensByIdRequest,
     {invalidatesTags: ["comms"], ...options}
+  );
+
+export type DeleteConsentFormsByIdArgs = string;
+
+export type DeleteConsentFormsByIdRes = null;
+
+export const deleteConsentFormsByIdRequest = (arg: DeleteConsentFormsByIdArgs): ApiRequestArgs => ({
+  method: "DELETE",
+  url: `/consent-forms/${encodeURIComponent(String(arg))}`,
+});
+
+export const useDeleteConsentFormsByIdMutation = (
+  options: UseApiMutationOptions<DeleteConsentFormsByIdArgs, DeleteConsentFormsByIdRes> = {}
+): UseApiMutationResult<DeleteConsentFormsByIdArgs, DeleteConsentFormsByIdRes> =>
+  useApiMutation<DeleteConsentFormsByIdArgs, DeleteConsentFormsByIdRes>(
+    deleteConsentFormsByIdRequest,
+    {invalidatesTags: ["consentforms"], ...options}
   );
 
 export type DeleteFeatureFlagsFlagsByIdArgs = string;
@@ -1969,6 +2014,12 @@ export type GetAdminConsentFormsRes = {
     title: string;
     type: "agreement" | "privacy" | "hipaa" | "research" | "terms" | "custom";
     version: number;
+    versionEvent?: {
+      claimedAt?: string;
+      completedAt?: string;
+      notify?: boolean;
+      status?: "pending" | "processing" | "done";
+    };
     _id: string;
     updated: string;
     created: string;
@@ -2044,6 +2095,12 @@ export type GetAdminConsentFormsByIdRes = {
   title: string;
   type: "agreement" | "privacy" | "hipaa" | "research" | "terms" | "custom";
   version: number;
+  versionEvent?: {
+    claimedAt?: string;
+    completedAt?: string;
+    notify?: boolean;
+    status?: "pending" | "processing" | "done";
+  };
   _id: string;
   updated: string;
   created: string;
@@ -2499,6 +2556,9 @@ export type GetAdminGptSkillsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminGptSkillsRes = {
@@ -2532,22 +2592,27 @@ export type GetAdminGptSkillsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminGptSkillsRequest = (arg: GetAdminGptSkillsArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     description: arg.description,
     enabled: arg.enabled,
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     scope: arg.scope,
     sort: arg.sort,
+    totalMode: arg.totalMode,
     updated: arg.updated,
   },
   url: `/admin/gpt/skills/`,
@@ -4319,6 +4384,14 @@ export type GetAiObservabilityTracesArgs = {
   thumbs?: "up" | "down";
   signal?: "accepted" | "dismissed" | "copied" | "edited" | "regenerated";
   hasComment?: boolean;
+  costMin?: number;
+  costMax?: number;
+  latencyMsMin?: number;
+  latencyMsMax?: number;
+  inputTokensMin?: number;
+  inputTokensMax?: number;
+  outputTokensMin?: number;
+  outputTokensMax?: number;
   sort?:
     | "cost"
     | "-cost"
@@ -4349,7 +4422,15 @@ export const getAiObservabilityTracesRequest = (
 ): ApiRequestArgs => ({
   method: "GET",
   params: {
+    costMax: arg.costMax,
+    costMin: arg.costMin,
     hasComment: arg.hasComment,
+    inputTokensMax: arg.inputTokensMax,
+    inputTokensMin: arg.inputTokensMin,
+    latencyMsMax: arg.latencyMsMax,
+    latencyMsMin: arg.latencyMsMin,
+    outputTokensMax: arg.outputTokensMax,
+    outputTokensMin: arg.outputTokensMin,
     prompt: arg.prompt,
     promptVersion: arg.promptVersion,
     scope: arg.scope,
@@ -5072,6 +5153,176 @@ export const useLazyGetCommsStatsQuery = (
     toRequest: getCommsStatsRequest,
   });
 
+export type GetConsentFormsArgs = {
+  _id?: {
+    $in?: string[];
+  };
+  slug?:
+    | string
+    | {
+        $in?: string[];
+      };
+  type?:
+    | ("agreement" | "privacy" | "hipaa" | "research" | "terms" | "custom")
+    | {
+        $in?: string[];
+      };
+  active?:
+    | boolean
+    | {
+        $in?: boolean[];
+      };
+  version?:
+    | number
+    | {
+        $gt?: number;
+        $gte?: number;
+        $lt?: number;
+        $lte?: number;
+      };
+  page?: number;
+  sort?: string;
+  limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
+};
+
+export type GetConsentFormsRes = {
+  data?: {
+    active?: boolean;
+    agreeButtonText?: string;
+    allowDecline?: boolean;
+    captureSignature?: boolean;
+    checkboxes?: {
+      confirmationPrompt?: string;
+      label: string;
+      required?: boolean;
+      _id?: string;
+    }[];
+    content: Record<string, string>;
+    declineButtonText?: string;
+    defaultLocale?: string;
+    order: number;
+    required?: boolean;
+    requireScrollToBottom?: boolean;
+    slug: string;
+    title: string;
+    type: "agreement" | "privacy" | "hipaa" | "research" | "terms" | "custom";
+    version: number;
+    versionEvent?: {
+      claimedAt?: string;
+      completedAt?: string;
+      notify?: boolean;
+      status?: "pending" | "processing" | "done";
+    };
+    _id: string;
+    updated: string;
+    created: string;
+    deleted?: boolean;
+  }[];
+  limit?: number;
+  more?: boolean;
+  nextCursor?: string | null;
+  page?: number;
+  total?: number;
+  totalCapped?: boolean;
+};
+
+export const getConsentFormsRequest = (arg: GetConsentFormsArgs): ApiRequestArgs => ({
+  method: "GET",
+  params: {
+    _id: arg._id,
+    active: arg.active,
+    after: arg.after,
+    limit: arg.limit,
+    page: arg.page,
+    pagination: arg.pagination,
+    slug: arg.slug,
+    sort: arg.sort,
+    totalMode: arg.totalMode,
+    type: arg.type,
+    version: arg.version,
+  },
+  url: `/consent-forms/`,
+});
+
+export const useGetConsentFormsQuery = (
+  arg: GetConsentFormsArgs,
+  options: ApiSdkQueryOptions<GetConsentFormsRes> = {}
+): UseApiQueryResult<GetConsentFormsRes> =>
+  useApiQuery<GetConsentFormsRes>(getConsentFormsRequest(arg), {
+    ...options,
+    providesTags: ["consentforms"],
+  });
+
+export const useLazyGetConsentFormsQuery = (
+  options: ApiSdkLazyOptions<GetConsentFormsRes> = {}
+): UseLazyApiQueryResult<GetConsentFormsRes, GetConsentFormsArgs> =>
+  useLazyApiQuery<GetConsentFormsRes, GetConsentFormsArgs>({
+    ...options,
+    providesTags: ["consentforms"],
+    toRequest: getConsentFormsRequest,
+  });
+
+export type GetConsentFormsByIdArgs = string;
+
+export type GetConsentFormsByIdRes = {
+  active?: boolean;
+  agreeButtonText?: string;
+  allowDecline?: boolean;
+  captureSignature?: boolean;
+  checkboxes?: {
+    confirmationPrompt?: string;
+    label: string;
+    required?: boolean;
+    _id?: string;
+  }[];
+  content: Record<string, string>;
+  declineButtonText?: string;
+  defaultLocale?: string;
+  order: number;
+  required?: boolean;
+  requireScrollToBottom?: boolean;
+  slug: string;
+  title: string;
+  type: "agreement" | "privacy" | "hipaa" | "research" | "terms" | "custom";
+  version: number;
+  versionEvent?: {
+    claimedAt?: string;
+    completedAt?: string;
+    notify?: boolean;
+    status?: "pending" | "processing" | "done";
+  };
+  _id: string;
+  updated: string;
+  created: string;
+  deleted?: boolean;
+};
+
+export const getConsentFormsByIdRequest = (arg: GetConsentFormsByIdArgs): ApiRequestArgs => ({
+  method: "GET",
+  url: `/consent-forms/${encodeURIComponent(String(arg))}`,
+});
+
+export const useGetConsentFormsByIdQuery = (
+  arg: GetConsentFormsByIdArgs,
+  options: ApiSdkQueryOptions<GetConsentFormsByIdRes> = {}
+): UseApiQueryResult<GetConsentFormsByIdRes> =>
+  useApiQuery<GetConsentFormsByIdRes>(getConsentFormsByIdRequest(arg), {
+    ...options,
+    providesTags: ["consentforms"],
+  });
+
+export const useLazyGetConsentFormsByIdQuery = (
+  options: ApiSdkLazyOptions<GetConsentFormsByIdRes> = {}
+): UseLazyApiQueryResult<GetConsentFormsByIdRes, GetConsentFormsByIdArgs> =>
+  useLazyApiQuery<GetConsentFormsByIdRes, GetConsentFormsByIdArgs>({
+    ...options,
+    providesTags: ["consentforms"],
+    toRequest: getConsentFormsByIdRequest,
+  });
+
 export type GetConsentResponsesArgs = {
   _id?: {
     $in?: string[];
@@ -5255,6 +5506,17 @@ export type GetConsentsPendingRes = {
   created?: string;
   deleted?: boolean;
   id: string;
+  previousVersion?: {
+    agreed: boolean;
+    checkboxes: {
+      label: string;
+      required: boolean;
+    }[];
+    content: Record<string, string>;
+    defaultLocale: string;
+    respondedAt: string;
+    version: number;
+  };
 }[];
 
 export const getConsentsPendingRequest = (): ApiRequestArgs => ({
@@ -5548,6 +5810,9 @@ export type GetGptSkillsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetGptSkillsRes = {
@@ -5581,20 +5846,25 @@ export type GetGptSkillsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getGptSkillsRequest = (arg: GetGptSkillsArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     enabled: arg.enabled,
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
+    pagination: arg.pagination,
     scope: arg.scope,
     sort: arg.sort,
+    totalMode: arg.totalMode,
   },
   url: `/gpt/skills/`,
 });
@@ -5871,10 +6141,15 @@ export type GetHarnessConversationsRes = {
       outputSchema?: string;
       tools?: string[];
     };
+    compactionTaskId?: string;
     ownerKey?: string;
     ownership?: {
       id?: string;
       kind?: "root" | "task";
+    };
+    parent?: {
+      conversationId?: string;
+      seq?: number;
     };
     queued?: {
       content?: unknown;
@@ -5952,10 +6227,15 @@ export type GetHarnessConversationsByIdRes = {
     outputSchema?: string;
     tools?: string[];
   };
+  compactionTaskId?: string;
   ownerKey?: string;
   ownership?: {
     id?: string;
     kind?: "root" | "task";
+  };
+  parent?: {
+    conversationId?: string;
+    seq?: number;
   };
   queued?: {
     content?: unknown;
@@ -6050,6 +6330,7 @@ export type GetHarnessTasksRes = {
     };
     phase: string;
     requestId?: string;
+    requestIdAliases?: string[];
     retry?: {
       backoffMs?: number;
       maxAttempts?: number;
@@ -6147,6 +6428,7 @@ export type GetHarnessTasksByIdRes = {
   };
   phase: string;
   requestId?: string;
+  requestIdAliases?: string[];
   retry?: {
     backoffMs?: number;
     maxAttempts?: number;
@@ -7458,6 +7740,12 @@ export type PatchAdminConsentFormsByIdRes = {
   title: string;
   type: "agreement" | "privacy" | "hipaa" | "research" | "terms" | "custom";
   version: number;
+  versionEvent?: {
+    claimedAt?: string;
+    completedAt?: string;
+    notify?: boolean;
+    status?: "pending" | "processing" | "done";
+  };
   _id: string;
   updated: string;
   created: string;
@@ -7986,6 +8274,83 @@ export const usePatchAuthMeMutation = (
     invalidatesTags: ["auth"],
     ...options,
   });
+
+export type PatchConsentFormsByIdArgs = {
+  id: string;
+  body: {
+    active?: boolean;
+    agreeButtonText?: string;
+    allowDecline?: boolean;
+    captureSignature?: boolean;
+    checkboxes?: {
+      confirmationPrompt?: string;
+      label: string;
+      required?: boolean;
+      _id?: string;
+    }[];
+    content?: Record<string, string>;
+    declineButtonText?: string;
+    defaultLocale?: string;
+    order?: number;
+    required?: boolean;
+    requireScrollToBottom?: boolean;
+    slug?: string;
+    title?: string;
+    type?: "agreement" | "privacy" | "hipaa" | "research" | "terms" | "custom";
+    version?: number;
+    _id?: string;
+    updated?: string;
+    created?: string;
+    deleted?: boolean;
+  };
+};
+
+export type PatchConsentFormsByIdRes = {
+  active?: boolean;
+  agreeButtonText?: string;
+  allowDecline?: boolean;
+  captureSignature?: boolean;
+  checkboxes?: {
+    confirmationPrompt?: string;
+    label: string;
+    required?: boolean;
+    _id?: string;
+  }[];
+  content: Record<string, string>;
+  declineButtonText?: string;
+  defaultLocale?: string;
+  order: number;
+  required?: boolean;
+  requireScrollToBottom?: boolean;
+  slug: string;
+  title: string;
+  type: "agreement" | "privacy" | "hipaa" | "research" | "terms" | "custom";
+  version: number;
+  versionEvent?: {
+    claimedAt?: string;
+    completedAt?: string;
+    notify?: boolean;
+    status?: "pending" | "processing" | "done";
+  };
+  _id: string;
+  updated: string;
+  created: string;
+  deleted?: boolean;
+};
+
+export const patchConsentFormsByIdRequest = (arg: PatchConsentFormsByIdArgs): ApiRequestArgs => ({
+  body: arg.body,
+  method: "PATCH",
+  url: `/consent-forms/${encodeURIComponent(String(arg.id))}`,
+});
+
+export const usePatchConsentFormsByIdMutation = (
+  options: UseApiMutationOptions<PatchConsentFormsByIdArgs, PatchConsentFormsByIdRes> = {}
+): UseApiMutationResult<PatchConsentFormsByIdArgs, PatchConsentFormsByIdRes> =>
+  useApiMutation<PatchConsentFormsByIdArgs, PatchConsentFormsByIdRes>(
+    patchConsentFormsByIdRequest,
+    {invalidatesTags: ["consentforms"], ...options}
+  );
 
 export type PatchFeatureFlagsFlagsByIdArgs = {
   id: string;
@@ -8634,6 +8999,12 @@ export type PostAdminConsentFormsRes = {
   title: string;
   type: "agreement" | "privacy" | "hipaa" | "research" | "terms" | "custom";
   version: number;
+  versionEvent?: {
+    claimedAt?: string;
+    completedAt?: string;
+    notify?: boolean;
+    status?: "pending" | "processing" | "done";
+  };
   _id: string;
   updated: string;
   created: string;
@@ -10240,6 +10611,80 @@ export const usePostCommsPushTokensMutation = (
 ): UseApiMutationResult<PostCommsPushTokensArgs, PostCommsPushTokensRes> =>
   useApiMutation<PostCommsPushTokensArgs, PostCommsPushTokensRes>(postCommsPushTokensRequest, {
     invalidatesTags: ["comms"],
+    ...options,
+  });
+
+export type PostConsentFormsArgs = {
+  active?: boolean;
+  agreeButtonText?: string;
+  allowDecline?: boolean;
+  captureSignature?: boolean;
+  checkboxes?: {
+    confirmationPrompt?: string;
+    label: string;
+    required?: boolean;
+    _id?: string;
+  }[];
+  content?: Record<string, string>;
+  declineButtonText?: string;
+  defaultLocale?: string;
+  order?: number;
+  required?: boolean;
+  requireScrollToBottom?: boolean;
+  slug?: string;
+  title?: string;
+  type?: "agreement" | "privacy" | "hipaa" | "research" | "terms" | "custom";
+  version?: number;
+  _id?: string;
+  updated?: string;
+  created?: string;
+  deleted?: boolean;
+};
+
+export type PostConsentFormsRes = {
+  active?: boolean;
+  agreeButtonText?: string;
+  allowDecline?: boolean;
+  captureSignature?: boolean;
+  checkboxes?: {
+    confirmationPrompt?: string;
+    label: string;
+    required?: boolean;
+    _id?: string;
+  }[];
+  content: Record<string, string>;
+  declineButtonText?: string;
+  defaultLocale?: string;
+  order: number;
+  required?: boolean;
+  requireScrollToBottom?: boolean;
+  slug: string;
+  title: string;
+  type: "agreement" | "privacy" | "hipaa" | "research" | "terms" | "custom";
+  version: number;
+  versionEvent?: {
+    claimedAt?: string;
+    completedAt?: string;
+    notify?: boolean;
+    status?: "pending" | "processing" | "done";
+  };
+  _id: string;
+  updated: string;
+  created: string;
+  deleted?: boolean;
+};
+
+export const postConsentFormsRequest = (arg: PostConsentFormsArgs): ApiRequestArgs => ({
+  body: arg,
+  method: "POST",
+  url: `/consent-forms/`,
+});
+
+export const usePostConsentFormsMutation = (
+  options: UseApiMutationOptions<PostConsentFormsArgs, PostConsentFormsRes> = {}
+): UseApiMutationResult<PostConsentFormsArgs, PostConsentFormsRes> =>
+  useApiMutation<PostConsentFormsArgs, PostConsentFormsRes>(postConsentFormsRequest, {
+    invalidatesTags: ["consentforms"],
     ...options,
   });
 

@@ -2494,6 +2494,11 @@ new TerrenoApp({userModel: User})
 | Option | Default | Description |
 | --- | --- | --- |
 | `accessControl` | — | RBAC access control. When set, roles granting `consentResponse:signOnBehalf` may sign provisionally for other users. When unset, only `user.admin` may, and register logs a warning |
+| `showChanges` | `true` | Add `previousVersion` (`{version, agreed, respondedAt, defaultLocale, content, checkboxes}`, from the user's latest own answer to an earlier version of the same slug) to `GET /consents/pending` items. `false` leaves the key out |
+| `onConsentVersionPublished` | none | `(event) => void \| Promise<void>`, called once per audience batch for each new version. `event`: `{eventId, form, previousForm, notify, users, batch: {index, isLast}}` |
+| `notifications` | none | `{sendMail?, sendPushToUser?, buildMessage?}`. Sends only when the version event's `notify` is true. Default copy never names the form |
+| `audienceBatchSize` | `500` | Users per hook call |
+| `dispatchIntervalMs` | `60000` | Sweep interval for pending or stale (15 min) version events. `0` turns the timer off; call `dispatchPendingConsentVersions()` from a cron. `ConsentApp.stopDispatch()` clears the timer on shutdown. A running dispatch heartbeats its claim, so a slow hook never loses it |
 | `auditTrail` | `false` | Store IP address, user agent, and content snapshots on responses, and mount `GET /consents/audit/:userId` |
 | `resolveConsentForms` | — | `(user, forms) => forms` narrows the active forms that apply to a user |
 | `supportedLocales` | — | Accepted for app configuration; `ConsentApp` does not read it |
@@ -2509,7 +2514,7 @@ new TerrenoApp({userModel: User})
 | `POST /consent-responses/provisional` | sign-on-behalf | Record a provisional signature for another user |
 | `GET /consent-responses/status?userId=` | sign-on-behalf | Consent status of each form that applies to a user |
 | `POST /consent-responses/:id/void` | sign-on-behalf | Void a provisional signature made in error |
-| `GET /consents/pending` | user | Active forms the user has not answered themselves at the current version |
+| `GET /consents/pending` | user | Active forms the user has not answered themselves at the current version. Each item may carry `previousVersion` (see `showChanges`) |
 | `POST /consents/respond` | user | `{consentFormId, agreed, locale, checkboxValues?, signature?}` |
 | `GET /consents/my` | user | The user's own responses with form data |
 | `GET /consents/audit/:userId` | admin | Full audit history (only with `auditTrail`) |

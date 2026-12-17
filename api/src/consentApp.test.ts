@@ -1,5 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it, spyOn} from "bun:test";
-import type express from "express";
+import express from "express";
+import {DateTime} from "luxon";
 import mongoose, {type HydratedDocument} from "mongoose";
 import supertest from "supertest";
 import type TestAgent from "supertest/lib/agent";
@@ -17,13 +18,26 @@ import {authAsUser, setupDb, type User, UserModel} from "./tests";
 import {expectDocumentedResponse} from "./tests/openApiResponseSchema";
 import type {ConsentFormDocument} from "./types/consentForm";
 
-const buildApp = (consentAppOptions: ConsentAppOptions = {}): express.Application =>
-  new TerrenoApp({
+// Every app built here is stopped after its test, so a periodic sweep never outlives its test
+// and claims events that a later test expects to dispatch itself. Timers are off unless asked for.
+const builtConsentApps: ConsentApp[] = [];
+
+afterEach(() => {
+  for (const consentApp of builtConsentApps.splice(0)) {
+    consentApp.stopDispatch();
+  }
+});
+
+const buildApp = (consentAppOptions: ConsentAppOptions = {}): express.Application => {
+  const consentApp = new ConsentApp({dispatchIntervalMs: 0, ...consentAppOptions});
+  builtConsentApps.push(consentApp);
+  return new TerrenoApp({
     skipListen: true,
     userModel: UserModel as unknown as UserMongooseModel,
   })
-    .register(new ConsentApp(consentAppOptions))
+    .register(consentApp)
     .build();
+};
 
 describe("ConsentApp", () => {
   it("contributes consent form and response admin metadata", () => {
@@ -39,6 +53,9 @@ describe("ConsentApp", () => {
       content: {widget: "locale-content"},
       defaultLocale: {widget: "locale-default"},
     });
+    // Dispatch state is server-owned, so the generic admin router never shows or writes it.
+    expect(contribution.models?.[0]?.admin.excludeFields).toEqual(["versionEvent"]);
+    expect(contribution.models?.[0]?.admin.hiddenFields).toEqual(["versionEvent"]);
     expect(contribution.models?.[1]?.admin.adminPermissions).toEqual({
       create: [],
       delete: [],
@@ -463,6 +480,264 @@ describe("ConsentApp", () => {
     it("requires authentication", async () => {
       const app = buildApp();
       await supertest(app).get("/consents/pending").expect(401);
+    });
+  });
+
+  describe("GET /consents/pending previousVersion", () => {
+    interface PreviousVersion {
+      agreed: boolean;
+      checkboxes: Array<{label: string; required: boolean}>;
+      content: Record<string, string>;
+      defaultLocale: string;
+      respondedAt: string;
+      version: number;
+    }
+
+    const makeForm = async (
+      version: number,
+      options: {active?: boolean; content?: Record<string, string>; slug?: string} = {}
+    ): Promise<ConsentFormDocument> =>
+      ConsentForm.create({
+        active: options.active ?? false,
+        content: new Map(Object.entries(options.content ?? {en: `v${version}`})),
+        defaultLocale: "en",
+        order: 1,
+        slug: options.slug ?? "terms",
+        title: "Terms",
+        type: "terms",
+        version,
+      });
+
+    const respond = async (
+      form: ConsentFormDocument,
+      options: {
+        agreed?: boolean;
+        agreedAt?: Date;
+        contentSnapshot?: string;
+        locale?: string;
+        provisional?: boolean;
+      } = {}
+    ): Promise<Date> => {
+      const agreedAt = options.agreedAt ?? new Date("2026-03-03T12:00:00Z");
+      await ConsentResponse.create({
+        agreed: options.agreed ?? true,
+        agreedAt,
+        consentFormId: form._id,
+        contentSnapshot: options.contentSnapshot,
+        formVersionSnapshot: form.version,
+        locale: options.locale ?? "en",
+        userId: notAdmin._id,
+        ...(options.provisional
+          ? {
+              provisional: true,
+              provisionalNote: "Signed by phone",
+              provisionalSignedBy: admin._id,
+            }
+          : {}),
+      });
+      return agreedAt;
+    };
+
+    const getPrevious = async (
+      agent: TestAgent = userAgent
+    ): Promise<PreviousVersion | undefined> => {
+      const res = await agent.get("/consents/pending").expect(200);
+      expect(res.body.data).toHaveLength(1);
+      return res.body.data[0].previousVersion;
+    };
+
+    it("carries the user's last answer to the earlier version", async () => {
+      const v1 = await makeForm(1, {content: {en: "A"}});
+      await makeForm(2, {active: true, content: {en: "B"}});
+      const agreedAt = await respond(v1);
+
+      const previous = await getPrevious();
+      expect(previous).toMatchObject({
+        agreed: true,
+        checkboxes: [],
+        content: {en: "A"},
+        defaultLocale: "en",
+        version: 1,
+      });
+      expect(previous?.respondedAt).toBe(agreedAt.toISOString());
+    });
+
+    it("uses the version the user last answered when versions were skipped", async () => {
+      const v1 = await makeForm(1);
+      await makeForm(2);
+      await makeForm(3, {active: true});
+      await respond(v1);
+
+      expect((await getPrevious())?.version).toBe(1);
+    });
+
+    it("uses the latest answer even when it was a decline", async () => {
+      const v1 = await makeForm(1);
+      const v2 = await makeForm(2);
+      await makeForm(3, {active: true});
+      await respond(v1, {agreedAt: new Date("2026-01-01T00:00:00Z")});
+      await respond(v2, {agreed: false, agreedAt: new Date("2026-02-01T00:00:00Z")});
+
+      const previous = await getPrevious();
+      expect(previous?.version).toBe(2);
+      expect(previous?.agreed).toBe(false);
+    });
+
+    it("picks the highest agreedAt even when it was an answer to an older version", async () => {
+      const v1 = await makeForm(1);
+      const v2 = await makeForm(2);
+      await makeForm(3, {active: true});
+      await respond(v2, {agreedAt: new Date("2026-01-01T00:00:00Z")});
+      await respond(v1, {agreedAt: new Date("2026-01-02T00:00:00Z")});
+
+      expect((await getPrevious())?.version).toBe(1);
+    });
+
+    it("keys the snapshot under the served locale, never the device locale", async () => {
+      const v1 = await makeForm(1, {content: {en: "A"}});
+      await makeForm(2, {active: true, content: {en: "B"}});
+      await respond(v1, {contentSnapshot: "A-seen", locale: "en-US"});
+
+      expect((await getPrevious())?.content).toEqual({en: "A-seen"});
+    });
+
+    it("replaces only the served locale's text with the snapshot", async () => {
+      const v1 = await makeForm(1, {content: {en: "A", es: "A-es"}});
+      await makeForm(2, {active: true, content: {en: "B", es: "B-es"}});
+      await respond(v1, {contentSnapshot: "A-seen", locale: "es"});
+
+      expect((await getPrevious())?.content).toEqual({en: "A", es: "A-seen"});
+    });
+
+    it("ignores provisional signatures", async () => {
+      const v1 = await makeForm(1);
+      await makeForm(2, {active: true});
+      await respond(v1, {provisional: true});
+
+      expect(await getPrevious()).toBeUndefined();
+    });
+
+    it("omits previousVersion for a first-time user", async () => {
+      await makeForm(1, {active: true});
+
+      const res = await userAgent.get("/consents/pending").expect(200);
+      expect(res.body.data).toHaveLength(1);
+      expect("previousVersion" in res.body.data[0]).toBe(false);
+    });
+
+    it("still includes an earlier version that was soft-deleted", async () => {
+      const v1 = await makeForm(1, {content: {en: "A"}});
+      await makeForm(2, {active: true});
+      await respond(v1);
+      await ConsentForm.collection.updateOne({_id: v1._id}, {$set: {deleted: true}});
+
+      const previous = await getPrevious();
+      expect(previous?.version).toBe(1);
+      expect(previous?.content).toEqual({en: "A"});
+    });
+
+    it("omits previousVersion when the earlier form document is gone", async () => {
+      const v1 = await makeForm(1);
+      await makeForm(2, {active: true});
+      await respond(v1);
+      await ConsentForm.collection.deleteOne({_id: v1._id});
+
+      expect(await getPrevious()).toBeUndefined();
+    });
+
+    it("ignores answers to other slugs", async () => {
+      const other = await makeForm(1, {slug: "privacy"});
+      await makeForm(1, {active: true, slug: "terms"});
+      await respond(other);
+
+      expect(await getPrevious()).toBeUndefined();
+    });
+
+    it("leaves the key out of every item when showChanges is false", async () => {
+      const v1 = await makeForm(1);
+      await makeForm(2, {active: true});
+      await respond(v1);
+      const offAgent = await authAsUser(buildApp({showChanges: false}), "notAdmin");
+
+      const res = await offAgent.get("/consents/pending").expect(200);
+      expect(res.body.data).toHaveLength(1);
+      expect("previousVersion" in res.body.data[0]).toBe(false);
+    });
+
+    it("rejects an unauthenticated request", async () => {
+      await supertest(buildApp()).get("/consents/pending").expect(401);
+    });
+
+    it("carries the earlier version's checkboxes as label and required only", async () => {
+      const v1 = await ConsentForm.create({
+        active: false,
+        checkboxes: [{label: "I am the guardian", required: true}],
+        content: new Map([["en", "A"]]),
+        defaultLocale: "en",
+        order: 1,
+        slug: "terms",
+        title: "Terms",
+        type: "terms",
+        version: 1,
+      });
+      await makeForm(2, {active: true});
+      await respond(v1);
+
+      const previous = await getPrevious();
+      expect(previous?.checkboxes).toEqual([{label: "I am the guardian", required: true}]);
+    });
+
+    it("prefers an empty audit snapshot over the earlier form's edited content", async () => {
+      const v1 = await makeForm(1, {content: {en: "Edited after signing"}});
+      await makeForm(2, {active: true});
+      await respond(v1, {contentSnapshot: ""});
+
+      const previous = await getPrevious();
+      expect(previous?.content.en).toBe("");
+    });
+
+    it("documents previousVersion in the OpenAPI response", async () => {
+      const app = buildApp();
+      const docRes = await supertest(app).get("/openapi.json").expect(200);
+      const v1 = await makeForm(1);
+      await makeForm(2, {active: true});
+      await respond(v1);
+      const agent = await authAsUser(app, "notAdmin");
+
+      const res = await agent.get("/consents/pending").expect(200);
+      expect(res.body.data[0].previousVersion.version).toBe(1);
+      expectDocumentedResponse({
+        method: "get",
+        path: "/consents/pending",
+        response: res,
+        spec: docRes.body,
+      });
+      const items =
+        docRes.body.paths["/consents/pending"].get.responses["200"].content["application/json"]
+          .schema.properties.data.items;
+      expect(Object.keys(items.properties)).toContain("previousVersion");
+      const previousSchema = items.properties.previousVersion;
+      expect([...previousSchema.required].sort()).toEqual([
+        "agreed",
+        "checkboxes",
+        "content",
+        "defaultLocale",
+        "respondedAt",
+        "version",
+      ]);
+      expect(previousSchema.properties.checkboxes.items.required).toEqual(["label", "required"]);
+      expect(items.required).not.toContain("previousVersion");
+    });
+
+    it("never returns the dispatch claim token", async () => {
+      const v1 = await makeForm(1);
+      const v2 = await makeForm(2, {active: true});
+      await ConsentForm.updateOne({_id: v2._id}, {"versionEvent.claimToken": "secret-token"});
+      await respond(v1);
+
+      const res = await userAgent.get("/consents/pending").expect(200);
+      expect(JSON.stringify(res.body)).not.toContain("secret-token");
+      expect(JSON.stringify(res.body)).not.toContain("claimToken");
     });
   });
 
@@ -1035,6 +1310,63 @@ describe("ConsentApp", () => {
         | undefined;
       return response?.content?.["application/json"]?.schema;
     };
+
+    it("keeps dispatch ownership out of the spec and server-owned state out of write bodies", async () => {
+      const res = await supertest(buildApp()).get("/openapi.json").expect(200);
+      expect(JSON.stringify(res.body)).not.toContain("claimToken");
+
+      const forms = res.body.paths["/consent-forms/"];
+      const created = forms.post.requestBody.content["application/json"].schema.properties;
+      expect(created.versionEvent).toBeUndefined();
+      expect(created.slug).toBeDefined();
+      const read = forms.post.responses["201"].content["application/json"].schema.properties;
+      expect(Object.keys(read.versionEvent.properties).sort()).toEqual([
+        "claimedAt",
+        "completedAt",
+        "notify",
+        "status",
+      ]);
+      const patched =
+        res.body.paths["/consent-forms/{id}"].patch.requestBody.content["application/json"].schema
+          .properties;
+      expect(patched.versionEvent).toBeUndefined();
+
+      const pending = responseSchema(res.body.paths, "/consents/pending", "get");
+      expect(pending?.properties?.data?.items?.properties?.versionEvent).toBeUndefined();
+    });
+
+    it("never shows dispatch state to a user on the pending route", async () => {
+      const app = buildApp();
+      await ConsentForm.create({
+        active: true,
+        content: new Map([["en", "# T"]]),
+        order: 1,
+        slug: "dispatch-state",
+        title: "T",
+        type: "terms",
+        version: 1,
+        versionEvent: {claimToken: "secret", status: "done"},
+      });
+      const agent = await authAsUser(app, "notAdmin");
+      const res = await agent.get("/consents/pending").expect(200);
+      expect(JSON.stringify(res.body)).not.toContain("secret");
+      expect(res.body.data[0].versionEvent).toBeUndefined();
+    });
+
+    it("stamps a pending event on admin-created active forms from the cast value", async () => {
+      const [model] = new ConsentApp().adminContribution().models ?? [];
+      const {beforeCreate} = model.admin;
+      expect(await beforeCreate?.({active: "true", slug: "x"})).toEqual({
+        active: "true",
+        slug: "x",
+        versionEvent: {notify: false, status: "pending"},
+      });
+      expect(await beforeCreate?.({active: "nope", slug: "x"})).toEqual({
+        active: "nope",
+        slug: "x",
+      });
+      expect(await beforeCreate?.({slug: "x"})).toEqual({slug: "x"});
+    });
 
     it("documents GET /consents/pending and POST /consents/respond", async () => {
       const res = await supertest(buildApp()).get("/openapi.json").expect(200);
@@ -1961,5 +2293,395 @@ describe("ConsentApp", () => {
         });
       });
     });
+  });
+});
+
+describe("ConsentApp versionEvent", () => {
+  let agents: {admin: TestAgent; user: TestAgent};
+
+  // A legacy active form: activated by an update, so it never got an announcement event.
+  const createV1 = async (slug: string): Promise<ConsentFormDocument> => {
+    const form = await ConsentForm.create({
+      active: false,
+      content: new Map([["en", "# Terms v1"]]),
+      order: 1,
+      slug,
+      title: "Terms v1",
+      type: "terms",
+      version: 1,
+    });
+    await ConsentForm.updateOne({_id: form._id}, {active: true});
+    return (await ConsentForm.findById(form._id)) as ConsentFormDocument;
+  };
+
+  beforeEach(async () => {
+    await setupDb();
+    await Promise.all([ConsentForm.deleteMany({}), ConsentResponse.deleteMany({})]);
+    const app = buildApp();
+    agents = {admin: await authAsUser(app, "admin"), user: await authAsUser(app, "notAdmin")};
+  });
+
+  afterEach(async () => {
+    await Promise.all([ConsentForm.deleteMany({}), ConsentResponse.deleteMany({})]);
+  });
+
+  describe("POST /consent-forms/:id/publish", () => {
+    it("records a pending event with notify false when no body is sent", async () => {
+      const form = await createV1("ve-nobody");
+      const res = await agents.admin.post(`/consent-forms/${form._id}/publish`).expect(200);
+
+      // The response is built before the background sweep, so it shows the initial state.
+      expect(res.body.data.versionEvent.status).toBe("pending");
+      expect(res.body.data.versionEvent.notify).toBe(false);
+      expect(res.body.data.versionEvent.claimedAt).toBeUndefined();
+      const created = await ConsentForm.findById(res.body.data._id);
+      expect(created?.version).toBe(2);
+      expect(created?.versionEvent?.notify).toBe(false);
+    });
+
+    it("records notify true when the body opts in", async () => {
+      const form = await createV1("ve-notify");
+      const res = await agents.admin
+        .post(`/consent-forms/${form._id}/publish`)
+        .send({notify: true})
+        .expect(200);
+
+      const created = await ConsentForm.findById(res.body.data._id);
+      expect(created?.versionEvent?.status).toBeOneOf(["pending", "processing", "done"]);
+      expect(created?.versionEvent?.notify).toBe(true);
+    });
+
+    it("rejects a non-boolean notify with 400 and publishes nothing", async () => {
+      const form = await createV1("ve-badnotify");
+      await agents.admin
+        .post(`/consent-forms/${form._id}/publish`)
+        .send({notify: "yes"})
+        .expect(400);
+      expect(await ConsentForm.countDocuments({slug: "ve-badnotify"})).toBe(1);
+    });
+
+    it("rejects unknown body keys with 400", async () => {
+      const form = await createV1("ve-badkey");
+      await agents.admin.post(`/consent-forms/${form._id}/publish`).send({foo: 1}).expect(400);
+      expect(await ConsentForm.countDocuments({slug: "ve-badkey"})).toBe(1);
+    });
+
+    it("rejects non-admins with 403", async () => {
+      const form = await createV1("ve-nonadmin");
+      await agents.user.post(`/consent-forms/${form._id}/publish`).send({notify: true}).expect(403);
+    });
+
+    it("leaves the old version without a versionEvent", async () => {
+      const form = await createV1("ve-old");
+      const res = await agents.admin.post(`/consent-forms/${form._id}/publish`).expect(200);
+
+      const created = await ConsentForm.findById(res.body.data._id);
+      expect(created?.versionEvent?.status).toBeOneOf(["pending", "processing", "done"]);
+      const old = await ConsentForm.findById(form._id);
+      expect(old?.versionEvent?.status).toBeUndefined();
+    });
+  });
+
+  describe("POST /consent-forms (admin create)", () => {
+    const body = {
+      content: {en: "# Privacy"},
+      order: 2,
+      slug: "ve-create",
+      title: "Privacy",
+      type: "privacy",
+      version: 1,
+    };
+
+    it("records a pending event with notify false for an active form", async () => {
+      const res = await agents.admin
+        .post("/consent-forms")
+        .send({...body, active: true})
+        .expect(201);
+
+      const created = await ConsentForm.findById(res.body.data._id);
+      expect(created?.versionEvent?.status).toBeOneOf(["pending", "processing", "done"]);
+      expect(created?.versionEvent?.notify).toBe(false);
+    });
+
+    it("records no event for an inactive form", async () => {
+      const inactive = await agents.admin
+        .post("/consent-forms")
+        .send({...body, active: false})
+        .expect(201);
+      const active = await agents.admin
+        .post("/consent-forms")
+        .send({...body, active: true, slug: "ve-create-active"})
+        .expect(201);
+
+      const created = await ConsentForm.findById(inactive.body.data._id);
+      expect(created?.versionEvent?.status).toBeUndefined();
+      const activeDoc = await ConsentForm.findById(active.body.data._id);
+      expect(activeDoc?.versionEvent?.status).toBeOneOf(["pending", "processing", "done"]);
+    });
+
+    it("strips a client-sent versionEvent", async () => {
+      const res = await agents.admin
+        .post("/consent-forms")
+        .send({
+          ...body,
+          active: false,
+          versionEvent: {notify: true, status: "done"},
+        })
+        .expect(201);
+
+      const created = await ConsentForm.findById(res.body.data._id);
+      expect(created?.versionEvent?.status).toBeUndefined();
+      expect(created?.versionEvent?.notify).toBeUndefined();
+    });
+
+    it("drops dotted versionEvent paths on create and still records the pending event", async () => {
+      const res = await agents.admin
+        .post("/consent-forms")
+        .send({
+          ...body,
+          active: true,
+          "versionEvent.notify": true,
+          "versionEvent.status": "done",
+        })
+        .expect(201);
+
+      const created = await ConsentForm.findById(res.body.data._id);
+      expect(created?.versionEvent?.status).toBeOneOf(["pending", "processing", "done"]);
+      expect(created?.versionEvent?.notify).toBe(false);
+    });
+
+    it("records an event when a non-boolean active value is cast to true", async () => {
+      const res = await agents.admin
+        .post("/consent-forms")
+        .send({...body, active: "true"})
+        .expect(201);
+
+      const created = await ConsentForm.findById(res.body.data._id);
+      expect(created?.active).toBe(true);
+      expect(created?.versionEvent?.status).toBeOneOf(["pending", "processing", "done"]);
+    });
+
+    it("overrides a client-sent versionEvent on an active form with the server's", async () => {
+      const res = await agents.admin
+        .post("/consent-forms")
+        .send({...body, active: true, versionEvent: {notify: true, status: "done"}})
+        .expect(201);
+
+      const created = await ConsentForm.findById(res.body.data._id);
+      expect(created?.versionEvent?.status).toBeOneOf(["pending", "processing", "done"]);
+      expect(created?.versionEvent?.notify).toBe(false);
+    });
+  });
+
+  describe("PATCH /consent-forms/:id versionEvent", () => {
+    it("ignores client writes to versionEvent, nested or dotted, but applies normal edits", async () => {
+      const form = await createV1("ve-patch");
+      await agents.admin
+        .patch(`/consent-forms/${form._id}`)
+        .send({title: "Edited", versionEvent: {notify: true, status: "pending"}});
+      await agents.admin
+        .patch(`/consent-forms/${form._id}`)
+        .send({"versionEvent.notify": true, "versionEvent.status": "pending"});
+
+      const stored = await ConsentForm.findById(form._id);
+      expect(stored?.title).toBe("Edited");
+      expect(stored?.versionEvent?.status).toBeUndefined();
+      expect(stored?.versionEvent?.notify).toBeUndefined();
+    });
+  });
+
+  describe("direct registration", () => {
+    it("logs a failed sweep instead of throwing when no user model resolves", async () => {
+      const errorSpy = spyOn(logger, "error");
+      const stub = {
+        getUserModel: () => {
+          throw new Error("no User model registered");
+        },
+      } as unknown as TerrenoApp;
+
+      new ConsentApp({dispatchIntervalMs: 0}).register(express(), undefined, stub);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      const logged = JSON.stringify(errorSpy.mock.calls);
+      errorSpy.mockRestore();
+      expect(logged).toContain("Consent version sweep failed");
+    });
+  });
+
+  describe("GET /consent-forms/:id", () => {
+    it("returns versionEvent to admins", async () => {
+      const form = await createV1("ve-read");
+      const published = await agents.admin
+        .post(`/consent-forms/${form._id}/publish`)
+        .send({notify: true})
+        .expect(200);
+
+      const res = await agents.admin.get(`/consent-forms/${published.body.data._id}`).expect(200);
+      expect(res.body.data.versionEvent.status).toBeOneOf(["pending", "processing", "done"]);
+      expect(res.body.data.versionEvent.notify).toBe(true);
+    });
+  });
+});
+
+describe("ConsentApp version event dispatch", () => {
+  const events: Array<{eventId: string; users: unknown[]; notify: boolean}> = [];
+  const hook = async (event: {eventId: string; users: unknown[]; notify: boolean}) => {
+    events.push(event);
+  };
+
+  const pollUntil = async (check: () => boolean | Promise<boolean>): Promise<void> => {
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline) {
+      if (await check()) {
+        return;
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    throw new Error("pollUntil timed out");
+  };
+
+  beforeEach(async () => {
+    await setupDb();
+    await Promise.all([ConsentForm.deleteMany({}), ConsentResponse.deleteMany({})]);
+    events.length = 0;
+  });
+
+  afterEach(async () => {
+    await Promise.all([ConsentForm.deleteMany({}), ConsentResponse.deleteMany({})]);
+  });
+
+  it("calls onConsentVersionPublished after an active admin create without a restart", async () => {
+    const app = buildApp({
+      dispatchIntervalMs: 0,
+      onConsentVersionPublished: hook,
+    } as ConsentAppOptions);
+    const adminAgent = await authAsUser(app, "admin");
+
+    const res = await adminAgent
+      .post("/consent-forms")
+      .send({
+        active: true,
+        content: {en: "# Dispatch on create"},
+        order: 1,
+        slug: "dispatch-create",
+        title: "Dispatch create",
+        type: "terms",
+        version: 1,
+      })
+      .expect(201);
+
+    await pollUntil(() => events.length > 0);
+    expect(events[0].eventId).toBe(`${res.body.data._id}:1`);
+    expect(events[0].users.length).toBeGreaterThan(0);
+  });
+
+  it("calls the hook after publish with notify carried through", async () => {
+    const app = buildApp({
+      dispatchIntervalMs: 0,
+      onConsentVersionPublished: hook,
+    } as ConsentAppOptions);
+    const adminAgent = await authAsUser(app, "admin");
+    const form = await ConsentForm.create({
+      active: true,
+      content: new Map([["en", "# v1"]]),
+      order: 1,
+      slug: "dispatch-publish",
+      title: "Dispatch publish",
+      type: "terms",
+      version: 1,
+    });
+
+    await adminAgent.post(`/consent-forms/${form._id}/publish`).send({notify: true}).expect(200);
+
+    await pollUntil(() => events.length > 0);
+    expect(events[0].notify).toBe(true);
+    expect(events[0].eventId.endsWith(":2")).toBe(true);
+  });
+
+  it("dispatches an event created before register on startup", async () => {
+    const form = await ConsentForm.create({
+      active: true,
+      content: new Map([["en", "# pre-registered"]]),
+      order: 1,
+      slug: "dispatch-register",
+      title: "Dispatch register",
+      type: "terms",
+      version: 1,
+      versionEvent: {notify: false, status: "pending"},
+    });
+
+    buildApp({dispatchIntervalMs: 0, onConsentVersionPublished: hook} as ConsentAppOptions);
+
+    await pollUntil(() => events.length > 0);
+    expect(events[0].eventId).toBe(`${form._id}:1`);
+  });
+
+  it("sweeps a stale processing event on the interval timer", async () => {
+    const claimedAt = DateTime.now().minus({minutes: 20}).toJSDate();
+    const form = await ConsentForm.create({
+      active: true,
+      content: new Map([["en", "# stale"]]),
+      order: 1,
+      slug: "dispatch-stale",
+      title: "Dispatch stale",
+      type: "terms",
+      version: 1,
+      versionEvent: {claimedAt, notify: false, status: "processing"},
+    });
+
+    buildApp({dispatchIntervalMs: 50, onConsentVersionPublished: hook} as ConsentAppOptions);
+
+    await pollUntil(() => events.some((event) => event.eventId === `${form._id}:1`));
+  });
+
+  it("responds to publish with 200 before the hook resolves", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const slowHook = async (event: {eventId: string; users: unknown[]; notify: boolean}) => {
+      await gate;
+      events.push(event);
+    };
+    const app = buildApp({
+      dispatchIntervalMs: 0,
+      onConsentVersionPublished: slowHook,
+    } as ConsentAppOptions);
+    const adminAgent = await authAsUser(app, "admin");
+    const form = await ConsentForm.create({
+      active: true,
+      content: new Map([["en", "# v1"]]),
+      order: 1,
+      slug: "dispatch-deferred",
+      title: "Dispatch deferred",
+      type: "terms",
+      version: 1,
+    });
+
+    await adminAgent.post(`/consent-forms/${form._id}/publish`).send({notify: true}).expect(200);
+
+    expect(events).toHaveLength(0);
+    release();
+    // A sweep left over from an earlier test's app may claim the event with its own hook, so
+    // wait on the shared events list rather than on this app's hook having started.
+    await pollUntil(() => events.length > 0);
+    expect(events[0].notify).toBe(true);
+  });
+
+  it("creates no interval timer when dispatchIntervalMs is 0", async () => {
+    const spy = spyOn(globalThis, "setInterval");
+    buildApp({dispatchIntervalMs: 0, onConsentVersionPublished: hook} as ConsentAppOptions);
+    const zeroCalls = spy.mock.calls.length;
+    spy.mockClear();
+    const timedApp = buildApp({
+      dispatchIntervalMs: 12345,
+      onConsentVersionPublished: hook,
+    } as ConsentAppOptions);
+    const timedCalls = spy.mock.calls.filter((call) => call[1] === 12345).length;
+    spy.mockRestore();
+
+    expect(timedApp).toBeDefined();
+    expect(timedCalls).toBe(1);
+    expect(zeroCalls).toBe(0);
   });
 });

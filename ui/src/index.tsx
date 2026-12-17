@@ -36,6 +36,7 @@ export type * from "./ChartCard";
 export * from "./CheckBox";
 export * from "./Common";
 export type * from "./ConflictSheet";
+export * from "./ConsentChangesPanel";
 export type * from "./ConsentFormScreen";
 export type * from "./ConsentNavigator";
 export * from "./Constants";

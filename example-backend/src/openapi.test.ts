@@ -86,6 +86,21 @@ describe("OpenAPI spec generation", () => {
     expect(res.body.paths["/admin/audit-events/{id}"].delete).toBeUndefined();
   });
 
+  it("keeps server-owned consent dispatch state out of admin write bodies", async () => {
+    const server = supertest(app);
+    const res = await server.get("/openapi.json").expect(200);
+
+    const createBody =
+      res.body.paths["/admin/consent-forms/"].post.requestBody.content["application/json"].schema
+        .properties;
+    const patchBody =
+      res.body.paths["/admin/consent-forms/{id}"].patch.requestBody.content["application/json"]
+        .schema.properties;
+    expect(createBody.slug).toBeDefined();
+    expect(createBody.versionEvent).toBeUndefined();
+    expect(patchBody.versionEvent).toBeUndefined();
+  });
+
   it("includes admin user routes", async () => {
     const server = supertest(app);
     const res = await server.get("/openapi.json").expect(200);

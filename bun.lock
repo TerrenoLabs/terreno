@@ -24,7 +24,7 @@
     },
     "admin-backend": {
       "name": "@terreno/admin-backend",
-      "version": "58.3.2",
+      "version": "58.4.1",
       "dependencies": {
         "@google-cloud/storage": "catalog:",
         "@terreno/api": "workspace:*",
@@ -51,7 +51,7 @@
     },
     "admin-frontend": {
       "name": "@terreno/admin-frontend",
-      "version": "58.3.2",
+      "version": "58.4.1",
       "dependencies": {
         "@terreno/syncdb": "workspace:*",
         "@terreno/ui": "workspace:*",
@@ -86,7 +86,7 @@
     },
     "admin-spa": {
       "name": "@terreno/admin-spa",
-      "version": "58.3.2",
+      "version": "58.4.1",
       "dependencies": {
         "@better-auth/expo": "^1.6.25",
         "@expo/vector-icons": "catalog:",
@@ -138,7 +138,7 @@
     },
     "ai": {
       "name": "@terreno/ai",
-      "version": "58.3.2",
+      "version": "58.4.1",
       "dependencies": {
         "@ai-sdk/mcp": "catalog:",
         "@google-cloud/storage": "catalog:",
@@ -185,7 +185,7 @@
     },
     "announcements": {
       "name": "@terreno/announcements",
-      "version": "58.3.2",
+      "version": "58.4.1",
       "dependencies": {
         "@terreno/api": "workspace:*",
         "express": "catalog:",
@@ -208,7 +208,7 @@
     },
     "api": {
       "name": "@terreno/api",
-      "version": "58.3.2",
+      "version": "58.4.1",
       "bin": {
         "terreno-migrate": "./src/migrations/cli.ts",
       },
@@ -293,7 +293,7 @@
     },
     "api-health": {
       "name": "@terreno/api-health",
-      "version": "58.3.2",
+      "version": "58.4.1",
       "dependencies": {
         "@terreno/api": "workspace:*",
         "express": "catalog:",
@@ -310,7 +310,7 @@
     },
     "blocks": {
       "name": "@terreno/blocks",
-      "version": "58.3.2",
+      "version": "58.4.1",
       "bin": {
         "terreno-blocks": "./dist/cli.js",
       },
@@ -327,7 +327,7 @@
     },
     "cli": {
       "name": "@terreno/cli",
-      "version": "58.3.2",
+      "version": "58.4.1",
       "bin": {
         "terreno": "./dist/bin.js",
       },
@@ -348,7 +348,7 @@
     },
     "comms": {
       "name": "@terreno/comms",
-      "version": "58.3.2",
+      "version": "58.4.1",
       "dependencies": {
         "@terreno/api": "workspace:*",
         "libphonenumber-js": "catalog:",
@@ -379,7 +379,7 @@
     },
     "create-terreno-app": {
       "name": "create-terreno-app",
-      "version": "58.3.2",
+      "version": "58.4.1",
       "bin": {
         "create-terreno-app": "./dist/cli.js",
       },
@@ -649,7 +649,7 @@
     },
     "feature-flags": {
       "name": "@terreno/feature-flags",
-      "version": "58.3.2",
+      "version": "58.4.1",
       "dependencies": {
         "@openfeature/server-sdk": "catalog:",
         "@terreno/api": "workspace:*",
@@ -676,7 +676,7 @@
     },
     "jobs": {
       "name": "@terreno/jobs",
-      "version": "58.3.2",
+      "version": "58.4.1",
       "dependencies": {
         "@terreno/api": "workspace:*",
         "cron": "^4.3.4",
@@ -706,7 +706,7 @@
     },
     "mcp-server": {
       "name": "@terreno/mcp",
-      "version": "58.3.2",
+      "version": "58.4.1",
       "bin": {
         "terreno-mcp": "./dist/index.js",
         "terreno-mcp-local": "./dist/local/index.js",
@@ -736,7 +736,7 @@
     },
     "syncdb": {
       "name": "@terreno/syncdb",
-      "version": "58.3.2",
+      "version": "58.4.1",
       "bin": {
         "terreno-syncdb-codegen": "./src/codegen/cli.ts",
       },
@@ -815,7 +815,7 @@
     },
     "test": {
       "name": "@terreno/test",
-      "version": "58.3.2",
+      "version": "58.4.1",
       "bin": {
         "terreno-test-hygiene": "./dist/cli/testHygieneCli.js",
         "terreno-test-shard": "./dist/cli/testShardCli.js",
@@ -864,7 +864,7 @@
     },
     "ui": {
       "name": "@terreno/ui",
-      "version": "58.3.2",
+      "version": "58.4.1",
       "dependencies": {
         "@expo-google-fonts/caveat": "^0.4.2",
         "@expo-google-fonts/dancing-script": "^0.4.2",
@@ -882,6 +882,7 @@
         "@terreno/blocks": "workspace:*",
         "d3-scale": "^4.0.2",
         "d3-shape": "^3.2.0",
+        "diff": "catalog:",
         "emoji-datasource": "^16.0.0",
         "expo-clipboard": "catalog:",
         "expo-constants": "catalog:",
@@ -1060,6 +1061,7 @@
     "better-auth": "^1.7.7",
     "chai": "^6.2.2",
     "csv-parse": "^7.0.3",
+    "diff": "^9.0.0",
     "expo": "~58.0.14",
     "expo-build-properties": "~58.0.11",
     "expo-clipboard": "~58.0.3",
@@ -3234,6 +3236,8 @@
     "devlop": ["devlop@1.1.0", "", { "dependencies": { "dequal": "^2.0.0" } }, "sha512-RWmIqhcFf1lRYBvNmr7qTNuyCt/7/ns2jbpp1+PalgE/rDQcBT0fioSMUpJ93irlUhC5hrg4cYqe6U+0ImW0rA=="],
 
     "dezalgo": ["dezalgo@1.0.4", "", { "dependencies": { "asap": "^2.0.0", "wrappy": "1" } }, "sha512-rXSP0bf+5n0Qonsb+SVVfNfIsimO4HEtmnIpPHY8Q1UCzKlQrDMfdobr8nJOOsRgWCyMRqeSBQzmWUMq7zvVig=="],
+
+    "diff": ["diff@9.0.0", "", {}, "sha512-svtcdpS8CgJyqAjEQIXdb3OjhFVVYjzGAPO8WGCmRbrml64SPw/jJD4GoE98aR7r25A0XcgrK3F02yw9R/vhQw=="],
 
     "diffie-hellman": ["diffie-hellman@5.0.3", "", { "dependencies": { "bn.js": "^4.1.0", "miller-rabin": "^4.0.0", "randombytes": "^2.0.0" } }, "sha512-kqag/Nl+f3GwyK25fhUMYj81BUOrZ9IuJsjIcDE5icNM9FJHAVm3VcUDxdLPoQtTuUylWm6ZIknYJwwaPxsUzg=="],
 

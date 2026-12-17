@@ -4,6 +4,7 @@ import type express from "express";
 import {DocumentLink} from "./documentLinkModel";
 import type {DocumentLinkDocument} from "./documentLinkTypes";
 import {type AccessSettings, registerAccessRoutes} from "./linkAccessActions";
+import {listLinkActivity} from "./linkActivity";
 import {
   createRequestLink,
   createShareLink,
@@ -80,6 +81,12 @@ export const createDocumentLinkRouter = ({
     },
     endpoints: (linkRouter) => registerAccessRoutes({router: linkRouter, settings: access}),
     instanceActions: {
+      activity: {
+        handler: async ({doc}) => listLinkActivity(String(doc._id)),
+        method: "GET",
+        permissions: [Permissions.IsAuthenticated, isOwnerOr404 as PermissionMethod<unknown>],
+        summary: "List what happened on a link, newest first",
+      },
       revoke: {
         handler: async ({doc, req, user}) => {
           const userDoc = user as {_id?: unknown; id?: string} | undefined;

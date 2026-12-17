@@ -334,7 +334,7 @@ Send files (public, /upload/<token>)
   - Docs: none here; T22 writes the admin-backend reference for every link route
   - Test skills: terreno-backend-tests
 
-- [ ] **T14** — Let an owner read a link's activity
+- [x] **T14** — Let an owner read a link's activity
   - Depends on: T11
   - Files: admin-backend/src/documentLinks/documentLinkRouter.ts, admin-backend/src/documentLinks/linkActivity.ts, admin-backend/src/documentLinks/linkActivity.test.ts
   - Criteria: the owner sees what happened to their link, newest first. Verified by `bun test admin-backend/src/documentLinks/linkActivity.test.ts`.

@@ -24,6 +24,7 @@ const SENSITIVE_KEY_FRAGMENTS = [
   "apikey",
   "authorization",
   "credential",
+  "email",
   "passcode",
   "passphrase",
   "passwd",

@@ -1,4 +1,4 @@
-import {afterEach, beforeEach, describe, it, spyOn} from "bun:test";
+import {afterEach, beforeEach, describe, it, mock, spyOn} from "bun:test";
 import {assert} from "chai";
 import type express from "express";
 import mongoose from "mongoose";
@@ -17,6 +17,7 @@ import {
   maybeRecordAdminAudit,
   maybeRecordModelRouterAudit,
   recordAuditEvent,
+  recordRequiredAuditEvent,
   resetAuditRecorderForTests,
   snapshotAuditBefore,
 } from "./record";
@@ -413,5 +414,108 @@ describe("audit record helpers", () => {
     });
     assert.equal(queued.length, 1);
     assert.equal(await mongoose.connection.collection("auditevents").countDocuments(), 0);
+  });
+});
+
+describe("recordRequiredAuditEvent", () => {
+  const shareWrite = {
+    after: {
+      ip: "1.2.3.4",
+      recipientEmail: "r@example.com",
+      shareAction: "downloaded",
+      userAgent: "ua",
+    },
+    modelName: "DocumentLink",
+    operation: "read" as const,
+    recordId: "link-1",
+    source: "share" as const,
+    verb: "viewed" as const,
+  };
+
+  beforeEach(async () => {
+    deleteAuditEventModel();
+    resetAuditRecorderForTests();
+    await setupDb();
+    await mongoose.connection.collection("auditevents").deleteMany({});
+  });
+
+  afterEach(() => {
+    resetAuditRecorderForTests();
+    deleteAuditEventModel();
+  });
+
+  it("resolves after the share row exists with after stored exactly", async () => {
+    registerAuditApp();
+    await recordRequiredAuditEvent(shareWrite);
+    const events = await mongoose.connection.collection("auditevents").find({}).toArray();
+    assert.equal(events.length, 1);
+    assert.equal(events[0].source, "share");
+    assert.equal(events[0].modelName, "DocumentLink");
+    assert.equal(events[0].recordId, "link-1");
+    assert.deepEqual(events[0].after, shareWrite.after);
+  });
+
+  it("stores organizationId and detail when given", async () => {
+    registerAuditApp();
+    const organizationId = new mongoose.Types.ObjectId().toString();
+    await recordRequiredAuditEvent({
+      ...shareWrite,
+      after: {...shareWrite.after, detail: "file.pdf"},
+      organizationId,
+    });
+    const event = await mongoose.connection.collection("auditevents").findOne({});
+    assert.equal(String(event?.organizationId), organizationId);
+    assert.equal(event?.after.detail, "file.pdf");
+  });
+
+  it("rejects 503 Audit log unavailable when no recorder is installed", async () => {
+    assert.isFalse(isAuditRecorderInstalled());
+    let caught: {status?: number; title?: string} | undefined;
+    try {
+      await recordRequiredAuditEvent(shareWrite);
+    } catch (error: unknown) {
+      caught = error as {status?: number; title?: string};
+    }
+    assert.equal(caught?.status, 503);
+    assert.equal(caught?.title, "Audit log unavailable");
+  });
+
+  it("rejects 503 and writes no row when the insert throws", async () => {
+    registerAuditApp();
+    const model = createAuditEventModel(mongoose.connection);
+    const createSpy = spyOn(model, "create").mockRejectedValue(new Error("insert failed"));
+    let caught: {status?: number; title?: string} | undefined;
+    try {
+      await recordRequiredAuditEvent(shareWrite);
+    } catch (error: unknown) {
+      caught = error as {status?: number; title?: string};
+    } finally {
+      createSpy.mockRestore();
+    }
+    assert.equal(caught?.status, 503);
+    assert.equal(caught?.title, "Audit log unavailable");
+    assert.equal(await mongoose.connection.collection("auditevents").countDocuments(), 0);
+  });
+
+  it("never uses the enqueue path, even when one is configured", async () => {
+    const model = createAuditEventModel(mongoose.connection);
+    const enqueue = mock(async (): Promise<void> => undefined);
+    installAuditRecorder(model, {enqueue});
+    await recordRequiredAuditEvent(shareWrite);
+    assert.equal(enqueue.mock.calls.length, 0);
+    assert.equal(await mongoose.connection.collection("auditevents").countDocuments(), 1);
+  });
+
+  it("keeps recordAuditEvent best-effort when the insert throws", async () => {
+    registerAuditApp();
+    const model = createAuditEventModel(mongoose.connection);
+    const createSpy = spyOn(model, "create").mockRejectedValue(new Error("insert failed"));
+    const errorSpy = spyOn(logger, "error").mockImplementation(() => undefined as never);
+    try {
+      await recordAuditEvent(shareWrite);
+    } finally {
+      createSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
   });
 });

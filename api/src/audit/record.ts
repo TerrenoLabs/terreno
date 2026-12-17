@@ -1,6 +1,7 @@
 import type {Request} from "express";
 import mongoose from "mongoose";
 
+import {APIError} from "../errors";
 import {logger} from "../logger";
 import {getOrgContext, ORGANIZATION_ID_HEADER} from "../orgs/orgContext";
 import type {
@@ -290,6 +291,22 @@ export const recordAuditEvent = (write: AuditEventWrite): Promise<void> => {
     inflightWrites.delete(run);
   });
   return run;
+};
+
+/**
+ * Fail-closed audit write: waits for the Mongo insert and rejects with 503 when it cannot be made.
+ * Never uses the enqueue path, because a queued write cannot prove the row exists.
+ */
+export const recordRequiredAuditEvent = async (write: AuditEventWrite): Promise<void> => {
+  if (!auditEventModel) {
+    throw new APIError({status: 503, title: "Audit log unavailable"});
+  }
+  try {
+    await persistAuditEvent(write);
+  } catch (error: unknown) {
+    logger.error("Failed to persist required AuditEvent", error);
+    throw new APIError({status: 503, title: "Audit log unavailable"});
+  }
 };
 
 export const maybeRecordModelRouterAudit = async ({

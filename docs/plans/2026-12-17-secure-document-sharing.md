@@ -211,7 +211,7 @@ Send files (public, /upload/<token>)
   - Spec: 2026-11-13 plan T7, unchanged. `@google-cloud/storage` stays a regular dependency of `@terreno/admin-backend`, so apps that pass only `bucketName` keep working without installing anything (no breaking change).
   - Test skills: terreno-backend-tests
 
-- [ ] **T8** — Add the `share` audit source and a required (fail-closed) audit write
+- [x] **T8** — Add the `share` audit source and a required (fail-closed) audit write
   - Depends on: T5
   - Why: both edit `api/src/index.ts`
   - Files: api/src/audit/auditEventModel.ts, api/src/audit/auditEventModel.test.ts, api/src/audit/record.ts, api/src/audit/record.test.ts, api/src/index.ts, api/src/expressServer.ts, api/src/expressServer.test.ts, docs/how-to/audit-log.md, changelog/unreleased/redact-email-in-request-logs.md

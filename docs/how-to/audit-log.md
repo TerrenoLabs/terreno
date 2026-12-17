@@ -65,10 +65,17 @@ unless `AuditApp` is registered (or you pass `audit: false`).
 | `modelRouter` | `modelRouter` with `audit` | Model / document id | Changed fields |
 | `rbac` | `createAccess({auditSink: persistRbacAuditToAuditEvent})` | RBAC target | Role change |
 | `security` | `AccountSecurityApp` recovery actions (2FA reset and later actions) | `User` / target user id | `{securityAction, organizationId?}` |
+| `share` | Document sharing links (`recordAuditEvent`, or `recordRequiredAuditEvent` for downloads) | `DocumentLink` / link id | `{shareAction, recipientEmail, ip, userAgent, detail?}` |
 
 A recovery call that changes nothing (resetting 2FA that is already off) writes no row. List
 one user's security history with `GET /audit-events?source=security&recordId=<userId>`. Routes
 and action names: [Account security reference](../reference/account-security.md).
+
+`recordAuditEvent` is best-effort: a failed write is logged and the request goes on. When the
+action must not happen without its audit row (a download), call `recordRequiredAuditEvent`. It
+awaits the insert, skips the Cloud Tasks `enqueue` path, and rejects with a 503
+`Audit log unavailable` when no recorder is installed or the insert fails. Undo the action and
+return that error.
 
 `organizationId` is copied onto the event when `req.organization` is set (`id` or `_id`), otherwise from the request org AsyncLocalStorage, then `X-Organization-Id`, then the mutated document's `organizationId` string. Socket admin-window mutates attach `organizationId` on the payload so non-tenant models still land in the selected organization's audit log. The field is omitted when none of those exist. Admin list/read for `AuditEvent` is not organization-scoped, so unscoped rows stay visible when no organization is selected.
 

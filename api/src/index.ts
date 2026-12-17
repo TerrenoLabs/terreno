@@ -44,6 +44,7 @@ export {
   maybeRecordAdminAudit,
   persistEnqueuedAuditEvent,
   recordAuditEvent,
+  recordRequiredAuditEvent,
   resetAuditRecorderForTests,
 } from "./audit/record";
 export * from "./auth";

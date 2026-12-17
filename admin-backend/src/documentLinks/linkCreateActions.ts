@@ -1,11 +1,12 @@
-import {APIError, type StorageAdapter, z} from "@terreno/api";
+import {APIError, logger, type StorageAdapter, z} from "@terreno/api";
 import type express from "express";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
 
 import {DocumentLink} from "./documentLinkModel";
 import type {DocumentLinkView} from "./documentLinkTypes";
-import {recordRequiredLinkEvent} from "./linkAudit";
+import {recordLinkEvent, recordRequiredLinkEvent} from "./linkAudit";
+import {buildLinkMail, type LinkMail, type LinkTemplates} from "./linkEmails";
 import {newSecret, normalizeEmail, sha256} from "./linkSecrets";
 import {toLinkView} from "./linkView";
 
@@ -13,7 +14,10 @@ const DEFAULT_EXPIRY_HOURS = 168;
 
 export interface ShareSettings {
   appBaseUrl: string;
+  appName?: string;
   canShare?: (req: express.Request) => boolean | Promise<boolean>;
+  sendMail: (mail: LinkMail) => Promise<void>;
+  templates?: LinkTemplates;
 }
 
 export const shareBodySchema = z
@@ -23,11 +27,12 @@ export const shareBodySchema = z
     maxDownloads: z.number().int().min(1).max(100).nullable().optional(),
     note: z.string().max(1000).optional(),
     recipientEmail: z.string().trim().min(3).max(320).email(),
+    sendEmail: z.boolean().optional(),
   })
   .strict();
 
 export interface ShareResult {
-  link: DocumentLinkView;
+  link: DocumentLinkView & {emailError?: string};
   url: string;
 }
 
@@ -96,5 +101,56 @@ export const createShareLink = async ({
     storageKey,
     tokenDigest: sha256(token),
   });
-  return {link: toLinkView(link), url: `${settings.appBaseUrl.replace(/\/$/, "")}/share/${token}`};
+  const url = `${settings.appBaseUrl.replace(/\/$/, "")}/share/${token}`;
+  const view: ShareResult["link"] = toLinkView(link);
+  if (body.sendEmail) {
+    const failed = await sendLinkEmail({link, req, senderName, settings, url});
+    if (failed) {
+      view.emailError = "Email could not be sent";
+    }
+  }
+  return {link: view, url};
+};
+
+// A mail that fails must not undo the link: the owner still has the url to pass on by hand.
+const sendLinkEmail = async ({
+  link,
+  req,
+  senderName,
+  settings,
+  url,
+}: {
+  link: {_id: unknown; expiresAt: Date; kind: "share" | "request"; recipientEmail: string};
+  req: express.Request;
+  senderName: string;
+  settings: ShareSettings;
+  url: string;
+}): Promise<boolean> => {
+  let failed = false;
+  try {
+    await settings.sendMail(
+      buildLinkMail({
+        appName: settings.appName,
+        expiresAt: link.expiresAt,
+        kind: link.kind,
+        senderName,
+        templates: settings.templates,
+        to: link.recipientEmail,
+        url,
+      })
+    );
+  } catch (error) {
+    failed = true;
+    logger.warn("Document link email failed", {
+      error: error instanceof Error ? error.message : "unknown",
+    });
+  }
+  await recordLinkEvent({
+    failed,
+    linkId: String(link._id),
+    recipientEmail: link.recipientEmail,
+    req,
+    shareAction: "emailed",
+  });
+  return failed;
 };

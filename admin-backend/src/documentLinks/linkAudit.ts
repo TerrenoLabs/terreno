@@ -7,11 +7,19 @@ import {
 } from "@terreno/api";
 import type express from "express";
 
-type ShareAction = "created" | "opened" | "codeSent" | "verified" | "downloaded" | "refused";
+type ShareAction =
+  | "created"
+  | "opened"
+  | "codeSent"
+  | "verified"
+  | "downloaded"
+  | "refused"
+  | "emailed";
 
 interface LinkAuditArgs {
   actorId?: string;
   detail?: {status: string};
+  failed?: boolean;
   linkId: string;
   recipientEmail: string;
   req: express.Request;
@@ -22,6 +30,7 @@ const VERB_BY_ACTION: Record<ShareAction, AuditEventVerb> = {
   codeSent: "updated",
   created: "created",
   downloaded: "viewed",
+  emailed: "updated",
   opened: "viewed",
   refused: "viewed",
   verified: "updated",
@@ -37,6 +46,7 @@ const organizationIdFromContext = (): string | undefined => {
 const buildWrite = ({
   actorId,
   detail,
+  failed,
   linkId,
   recipientEmail,
   req,
@@ -51,6 +61,7 @@ const buildWrite = ({
       shareAction,
       userAgent: req.get("user-agent") ?? "unknown",
       ...(detail ? {detail} : {}),
+      ...(failed ? {failed: true} : {}),
     },
     modelName: "DocumentLink",
     operation:

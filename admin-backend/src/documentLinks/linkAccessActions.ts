@@ -5,7 +5,7 @@ import {DateTime} from "luxon";
 import {DocumentLink} from "./documentLinkModel";
 import type {DocumentLinkDocument} from "./documentLinkTypes";
 import {recordLinkEvent, refuseLink} from "./linkAudit";
-import {buildCodeMail, type LinkMail} from "./linkEmails";
+import {buildCodeMail, type LinkMail, type LinkTemplates} from "./linkEmails";
 import {
   CODE_TTL_MINUTES,
   digestCode,
@@ -19,9 +19,11 @@ import {
 import {statusOf} from "./linkView";
 
 export interface AccessSettings {
+  appName?: string;
   codeSecret: string;
   sendMail: (mail: LinkMail) => Promise<void>;
   store: StorageAdapter;
+  templates?: LinkTemplates;
 }
 
 const tokenBody = z.object({token: z.string().min(1).max(200)});
@@ -81,7 +83,16 @@ export const registerAccessRoutes = ({
         link.codeDigest = digestCode({code, secret: settings.codeSecret});
         link.codeExpiresAt = DateTime.now().plus({minutes: CODE_TTL_MINUTES}).toJSDate();
         await link.save();
-        await settings.sendMail(buildCodeMail({code, to: link.recipientEmail}));
+        await settings.sendMail(
+          buildCodeMail({
+            appName: settings.appName,
+            code,
+            expiresAt: link.codeExpiresAt,
+            senderName: link.senderName,
+            templates: settings.templates,
+            to: link.recipientEmail,
+          })
+        );
         await recordLinkEvent({
           linkId: String(link._id),
           recipientEmail: link.recipientEmail,

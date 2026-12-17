@@ -319,7 +319,7 @@ Send files (public, /upload/<token>)
   - Docs: none here; T22 writes the admin-backend reference for every link route
   - Test skills: terreno-backend-tests
 
-- [ ] **T13** — Email the link when the owner asks, with overridable templates
+- [x] **T13** — Email the link when the owner asks, with overridable templates
   - Depends on: T10
   - Files: admin-backend/src/documentLinks/linkEmails.ts, admin-backend/src/documentLinks/linkCreateActions.ts, admin-backend/src/documentLinks/linkEmails.test.ts
   - Criteria: an owner can have the link emailed; emails never name the file or carry the note. Verified by `bun test admin-backend/src/documentLinks/linkEmails.test.ts`.

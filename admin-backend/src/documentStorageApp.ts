@@ -20,18 +20,22 @@ import multer from "multer";
 
 import {createDocumentLinkRouter} from "./documentLinks/documentLinkRouter";
 import {streamLinkedFile} from "./documentLinks/linkBytes";
-import type {LinkMail} from "./documentLinks/linkEmails";
+import type {LinkMail, LinkTemplates} from "./documentLinks/linkEmails";
 import {assertFileUploadsEnabled, type FileUploadsEnabled} from "./fileUploadsGate";
 
 export interface DocumentSharingOptions {
+  /** Name shown in link emails. Defaults to "Terreno". */
+  appName?: string;
   /** Public origin of the web app. Share links are `${appBaseUrl}/share/<token>`. */
   appBaseUrl: string;
   /** When it answers `false`, creating a link is refused with 403. Recipient routes are unaffected. */
   canShare?: (req: express.Request) => boolean | Promise<boolean>;
   /** HMAC key for verification codes. */
   codeSecret: string;
-  /** Delivers the verification code. */
+  /** Delivers link emails and verification codes. */
   sendMail: (mail: LinkMail) => Promise<void>;
+  /** Replaces the default plain-text emails. */
+  templates?: LinkTemplates;
 }
 
 export interface DocumentStorageOptions {
@@ -253,11 +257,13 @@ export class DocumentStorageApp implements TerrenoPlugin {
         "/document-links",
         createDocumentLinkRouter({
           access: {
+            appName: sharing.appName,
             codeSecret: sharing.codeSecret,
             sendMail: sharing.sendMail,
             get store() {
               return documentStorage.store;
             },
+            templates: sharing.templates,
           },
           ownerFolderFor: (req) => {
             const userId = userIdOf(req);
@@ -266,7 +272,13 @@ export class DocumentStorageApp implements TerrenoPlugin {
             }
             return `${withTrailingSlash(this.options.folderPrefix)}users/${userId}/`;
           },
-          share: {appBaseUrl: sharing.appBaseUrl, canShare: sharing.canShare},
+          share: {
+            appBaseUrl: sharing.appBaseUrl,
+            appName: sharing.appName,
+            canShare: sharing.canShare,
+            sendMail: sharing.sendMail,
+            templates: sharing.templates,
+          },
         })
       );
       // The recipient's session is its own credential, so this route skips the sign-in guard.

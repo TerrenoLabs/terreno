@@ -15,6 +15,11 @@ describe("local file previews", () => {
       await readPreview({...file, uri: `data:;base64,${Buffer.from(bytes).toString("base64")}`})
     ).toBe("One & two\nThree!\n東京");
   });
+  it("keeps visible runs and skips field instructions, deleted text and arbitrary tags", () => {
+    const xml =
+      '<w:p><w:instrText>LINK</w:instrText><w:delText>hidden</w:delText><w:t xml:space="preserve">A &lt; B</w:t><w:tab/><script>ignored</script><w:t>C</w:t></w:p>';
+    expect(documentText(zipSync({"word/document.xml": strToU8(xml)}))).toBe("A < B\tC");
+  });
   it("rejects invalid archives and remote paths", async () => {
     expect(() => documentText(zipSync({}))).toThrow();
     await expect(readPreview({...file, uri: "https://example.com/private"})).rejects.toThrow();

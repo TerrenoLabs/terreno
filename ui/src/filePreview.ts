@@ -13,10 +13,14 @@ export const documentText = (bytes: Uint8Array): string => {
   if (!xml) {
     throw new Error("Missing document body");
   }
-  return strFromU8(xml)
-    .replace(/<w:(?:br|cr)\b[^>]*>|<\/w:p>/g, "\n")
-    .replace(/<w:tab\b[^>]*>|<\/w:tc>/g, "\t")
-    .replace(/<[^>]*>/g, "")
+  // Only Word text runs contribute content. Skip field instructions and deleted text.
+  const tokens = /<w:t(?:\s[^<>]*)?>([^<]*)<\/w:t>|<w:(br|cr|tab)\b[^<>]*>|<\/w:(p|tc)>/g;
+  const parts: string[] = [];
+  for (const [, text, control, end] of strFromU8(xml).matchAll(tokens)) {
+    parts.push(text ?? (control === "tab" || end === "tc" ? "\t" : "\n"));
+  }
+  return parts
+    .join("")
     .replace(
       /&(amp|lt|gt|quot|apos|#x[\da-fA-F]+|#\d+);/g,
       (_, key: string) =>

@@ -226,7 +226,7 @@ describe("auth tests", () => {
     expect(updateRes.body.data.name).toBe("PeasAndCarrots");
   });
 
-  it("signup with extra data", async () => {
+  it("signup ignores extra model fields", async () => {
     const res = await agent
       .post("/auth/signup")
       .send({age: 25, email: "new@example.com", password: "123"})
@@ -237,7 +237,7 @@ describe("auth tests", () => {
     expect(refreshToken).toBeDefined();
 
     const user = await UserModel.findOne({email: "new@example.com"});
-    expect(user?.age).toBe(25);
+    expect(user?.age).not.toBe(25);
   });
 
   it("login failure", async () => {
@@ -1036,6 +1036,11 @@ describe("privileged user fields", () => {
   it("lists admin, roles, organizationIds, emailVerified, and tokenEpoch as privileged", () => {
     expect([...PRIVILEGED_USER_FIELDS]).toEqual([
       "admin",
+      "isAdmin",
+      "isStaff",
+      "isSuperuser",
+      "permissions",
+      "role",
       "roles",
       "organizationIds",
       "emailVerified",
@@ -1073,9 +1078,13 @@ describe("privileged user fields", () => {
       admin: true,
       roles: ["superadmin"],
     });
-    expect(omitUserRolesFromWriteBody("User", undefined, {roles: ["superadmin"]})).toEqual({
-      roles: ["superadmin"],
-    });
+    expect(
+      omitUserRolesFromWriteBody("User", undefined, [
+        {admin: true, isAdmin: true, name: "Sam", roles: ["superadmin"]},
+        {hash: "private", "isAdmin.x": true, "roles.0": "admin", salt: "private"},
+      ])
+    ).toEqual([{name: "Sam"}, {}]);
+    expect(stripPrivilegedUserFields({isAdmin: true, "isAdmin.x": true}, "signup")).toEqual({});
   });
 
   it("does not let anonymous signup self-assign admin or organizations", async () => {
@@ -1453,6 +1462,7 @@ describe("PATCH /auth/me email change step-up", () => {
 });
 
 interface IdentityUser {
+  isAdmin?: boolean;
   admin: boolean;
   betterAuthId?: string;
   email?: string;
@@ -1471,6 +1481,7 @@ const identityUserSchema = new Schema<IdentityUser>({
   admin: {default: false, description: "Admin flag", type: Boolean},
   betterAuthId: {description: "Better Auth user id", type: String},
   email: {description: "Email", type: String},
+  isAdmin: {default: false, type: Boolean},
   name: {description: "Name", type: String},
   oauthProvider: {description: "Social provider", type: String},
   tokenEpoch: {default: 0, description: "Refresh token epoch", type: Number},
@@ -1506,8 +1517,52 @@ describe("self-service identity and credential fields", () => {
       configureApp: () => {},
       skipListen: true,
       userModel: IdentityUserModel as unknown as AuthUserModel,
-    }).build();
+    })
+      .register(
+        modelRouter("/users", IdentityUserModel, {
+          permissions: {
+            create: [],
+            delete: [],
+            list: [],
+            read: [],
+            update: [Permissions.IsAuthenticated],
+          },
+        })
+      )
+      .build();
     agent = supertest.agent(app);
+  });
+
+  it("protects a custom user model on signup and on ordinary updates without RBAC", async () => {
+    const email = "protected@example.com";
+    const signup = await agent
+      .post("/auth/signup")
+      .send({email, isAdmin: true, password: "Password123!"})
+      .expect(200);
+    const before = await IdentityUserModel.findOne({email}).select("+hash +salt").lean();
+    expect(before?.isAdmin).toBe(false);
+    await agent
+      .patch(`/users/${before?._id}`)
+      .set("authorization", `Bearer ${signup.body.data.token}`)
+      .send({
+        ...identityFields,
+        admin: true,
+        email: "changed@example.com",
+        isAdmin: true,
+        name: "Renamed",
+      })
+      .expect(200);
+    const after = await IdentityUserModel.findById(before?._id).select("+hash +salt").lean();
+    expect(after).toMatchObject({
+      admin: false,
+      email,
+      hash: before?.hash,
+      isAdmin: false,
+      name: "Renamed",
+      salt: before?.salt,
+    });
+    expect(after?.betterAuthId).toBeUndefined();
+    expect(after?.githubId).toBeUndefined();
   });
 
   it("drops identity-binding and credential fields from self-service bodies", () => {

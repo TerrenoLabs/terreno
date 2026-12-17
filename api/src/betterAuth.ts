@@ -112,8 +112,8 @@ export interface BetterAuthPasskeyConfig {
  */
 export interface BetterAuthSignUpConfig {
   /**
-   * - `open` (default): anyone can sign up.
-   * - `closed`: email sign-up is refused, and a social or generic OAuth sign-in for an unknown
+   * - `open` (default in development and test): anyone can sign up.
+   * - `closed` (production default): email sign-up is refused, and a social or generic OAuth sign-in for an unknown
    *   email fails with `signup_disabled`, even with `requestSignUp: true`.
    *
    * `closed` covers email and password, `socialProviders`, and every OAuth provider in Better
@@ -278,7 +278,7 @@ export interface BetterAuthConfig {
   /** Passkey sign-in and registration. Unset by default. */
   passkey?: BetterAuthPasskeyConfig;
 
-  /** Open or closed sign-up. Defaults to `{mode: "open"}`. */
+  /** Sign-up defaults to closed outside development and test. */
   signUp?: BetterAuthSignUpConfig;
 
   /**

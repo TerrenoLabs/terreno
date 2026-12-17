@@ -59,7 +59,11 @@ The credential type that won is recorded as `getCurrentRequestContext()?.credent
 
 The resolved user is what permission checks run against, so an LLM never sees more than that user could see over REST. Mint and paste a static key with [Connect an MCP client with a service token](connect-mcp-service-token.md).
 
-`initialize` and `tools/list` are the unauthenticated catalog (unless `mcpOAuth` is enabled, which makes every unauthenticated `/mcp` request a 401 challenge). Identity is enforced on `tools/call`. To close the catalog too, set `mcpRequireAuth: true` on `TerrenoApp`: every `/mcp` request without a valid credential then gets `401` (`{title: "Authentication required"}`, or the OAuth challenge when `mcpOAuth` is active). GET `/mcp` is Streamable HTTP **405** (`Method not allowed.`) — there is no GET SSE stream; Perplexity still uses that 405 as a successful probe.
+Outside development and test, TerrenoApp and `mountMCPServer` require credentials for the whole `/mcp` endpoint,
+including `initialize` and `tools/list`. Set `mcpRequireAuth: true` for the same behavior in
+development. Without credentials the server returns 401. Explicit `mcpRequireAuth: false`
+allows anonymous catalog access when OAuth is off. Active OAuth always sends a challenge.
+GET `/mcp` is Streamable HTTP **405** (`Method not allowed.`) — there is no GET SSE stream; Perplexity still uses that 405 as a successful probe.
 
 Authentication is required by default, matching REST. A tool call with no resolvable user is refused before any permission check unless the model router sets `allowAnonymous: true` — the same flag REST passes to `authenticateMiddleware`. That matters for read-only helpers like `IsAuthenticatedOrReadOnly`, which would otherwise pass for an anonymous `list`. Disabled accounts are refused too, as they are over HTTP. Service tokens are MCP-only: they are rejected on `/mcp/service-tokens` and are not accepted on REST, sync, or admin.
 
@@ -97,13 +101,13 @@ mcp: {toolPrefix: "people"} // person_list -> people_list
 
 ## Filtering list results
 
-Only fields listed in `queryFields` can be filtered, exactly as in REST. A filter value may be an exact value or an operator object:
+Only fields listed in `queryFields` can be filtered, exactly as in REST. Scalar filters work by default. Add `queryOperators: {title: ["$in"]}` to the router to enable this example.
 
 ```json
 {"completed": false, "title": {"$in": ["Buy milk", "Walk dog"]}}
 ```
 
-Allowed operators are `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$all`, `$size`, `$exists`, and `$regex` (with `$options`). Operators that can execute code or ignore indexes — `$where`, `$expr`, `$function`, `$accumulator`, `$jsonSchema`, `$text` — are rejected with an error rather than silently dropped, so the model can correct itself.
+Operators available for explicit opt-in are `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$all`, `$size`, `$exists`, and `$regex` (with `$options`). Operators that can execute code or ignore indexes — `$where`, `$expr`, `$function`, `$accumulator`, `$jsonSchema`, `$text` — are rejected with an error rather than silently dropped, so the model can correct itself.
 
 Filters can be combined with `and` / `or` (arrays of filter objects, which may nest), whose branches are validated against `queryFields` too. The server turns them into Mongo `$and` / `$or`:
 

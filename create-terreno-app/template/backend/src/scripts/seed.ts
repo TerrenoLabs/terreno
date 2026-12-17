@@ -14,10 +14,15 @@ import mongoose from "mongoose";
 import {access} from "../access";
 // terreno:example-start
 import {Todo} from "../models/todo";
+import {DEFAULT_USER_ROLE} from "../rbacRoles";
 // terreno:example-end
 import {User} from "../models/user";
 import {buildBetterAuthConfig} from "../utils/betterAuthConfig";
 import {connectToMongoDB} from "../utils/database";
+
+if (process.env.NODE_ENV === "production") {
+  throw new Error("Development seed users cannot be created in production");
+}
 
 const SEED_USERS = [
   {
@@ -65,7 +70,7 @@ const seedSteps: SeedStep[] = [
       }
       // Sign-up stays open on the seed's own instance, so AUTH_SIGN_UP=closed still seeds users.
       const auth = createBetterAuth({
-        config: {...config, signUp: undefined},
+        config: {...config, signUp: {mode: "open"}},
         mongoClient: getMongoClientFromMongoose(),
         userModel: User,
       });
@@ -77,6 +82,11 @@ const seedSteps: SeedStep[] = [
         });
         user.admin = definition.admin;
         const roles = user.roles ?? [];
+        // terreno:example-start
+        if (!definition.admin && !roles.includes(DEFAULT_USER_ROLE)) {
+          user.roles = [...roles, DEFAULT_USER_ROLE];
+        }
+        // terreno:example-end
         if (definition.admin && !roles.includes("operator")) {
           user.roles = [...roles, "operator"];
         }

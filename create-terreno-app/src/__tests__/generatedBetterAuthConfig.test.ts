@@ -84,7 +84,7 @@ describe("generated buildBetterAuthConfig", () => {
     const config = generatedConfig.buildBetterAuthConfig();
 
     assert.deepEqual(config?.accountLinking, {mode: "verified-email"});
-    assert.deepEqual(config?.signUp, {mode: "open"});
+    assert.deepEqual(config?.signUp, {mode: "closed"});
     assert.deepEqual(config?.twoFactor, {issuer: "Config App", trustDeviceDays: 30});
     assert.isTrue(config?.lastLoginMethod);
     assert.deepEqual(config?.multiSession, {});
@@ -102,6 +102,7 @@ describe("generated buildBetterAuthConfig", () => {
 
     const config = generatedConfig.buildBetterAuthConfig();
 
+    assert.deepEqual(config?.signUp, {mode: "closed"});
     assert.notProperty(config, "passkey");
     assert.deepEqual(config?.twoFactor, {issuer: "Config App", trustDeviceDays: 30});
   });

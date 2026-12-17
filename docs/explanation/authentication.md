@@ -25,6 +25,19 @@ Both systems can run in parallel during migration (`AUTH_PROVIDER` selects the p
 
 **Setup:** [Configure Better Auth](../how-to/configure-better-auth.md). **Data layer:** migrate auth before or with syncdb — see [Upgrade from @terreno/rtk to @terreno/syncdb](../how-to/migrate-rtk-to-syncdb.md) §3–4.
 
+## Production defaults
+
+Set `signupEnabled: false` on `TerrenoApp` to close public registration across the built-in
+providers. [Registration and schema access](../reference/api.md#registration-and-schema-access)
+covers the flag and the OpenAPI permission options. Outside development and test, Better Auth closes email and social
+registration by default. Legacy Passport separately omits `POST /auth/signup` and
+refuses unknown GitHub identities. Existing linked users can still sign in. To accept
+new users, open only the intended provider in [the auth configuration](../how-to/configure-better-auth.md).
+Review any sign-in plugins that create their own users and any runtime `signUp.isOpen` policy.
+
+Terreno checks cookie sessions against the database by default, so a signed-out cookie
+cannot continue authenticating from a cached session. This costs a database lookup.
+
 ## Authentication Strategies
 
 ### Better Auth (default)
@@ -94,7 +107,7 @@ a strict Content-Security-Policy. See
 - `sync:auth-expired` socket event when the session is no longer valid
 
 **Endpoints (when enabled):**
-- `POST /api/auth/signup/email` — Email/password signup
+- `POST /api/auth/sign-up/email` — Email/password signup when registration is open
 - `POST /api/auth/signin/email` — Email/password signin
 - `GET /api/auth/signin/{provider}` — Initiate OAuth flow (google, github, apple)
 - `GET /api/auth/callback/{provider}` — OAuth callback handler
@@ -348,6 +361,17 @@ the move):
 - `AUTH_TOKEN` — Access token
 - `REFRESH_TOKEN` — Refresh token
 
+## User writes
+
+On first registration Terreno sets admin flags to false and initializes roles and organization
+IDs to empty arrays on schemas that declare them. Subsequent logins preserve explicit grants.
+Signup and self-service updates ignore authority and credential fields, including
+`admin`, `isAdmin`, `roles`, `hash`, and `salt`. The shared REST, sync and MCP write
+handlers protect these fields on the registered user model even without RBAC.
+For non-admin users without RBAC they also ignore identity bindings and email changes
+on ordinary updates. Use the dedicated account flows for those changes. Allowlist
+application-specific profile fields in your transformer.
+
 ## Permission System
 
 Permissions control access to modelRouter endpoints.
@@ -362,6 +386,13 @@ Permissions control access to modelRouter endpoints.
 | `IsOwner` | Requires admin or `obj.ownerId === user.id` |
 | `IsAuthenticatedOrReadOnly` | Auth required for writes, anyone can read |
 | `IsOwnerOrReadOnly` | Owner or admin for writes, anyone can read |
+
+`IsAuthenticated`, `IsOwner`, and `IsOrganizationMember` reject anonymous users
+even before a document exists. `IsOwnerOrReadOnly` still allows public reads.
+Pair owner-scoped lists with `OwnerQueryFilter` and assign `ownerId` from the
+authenticated user in `preCreate`. Custom permissions must check the caller on
+create. Use `IsAdmin` or an explicit resource policy for shared administrative
+writes. Limit profile access to `/auth/me` or check the target user ID explicitly.
 
 ### Permission Evaluation
 

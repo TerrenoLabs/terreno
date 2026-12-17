@@ -56,6 +56,69 @@ describe("TerrenoApp", () => {
       expect(res.body.requestId).toBeUndefined();
     });
 
+    it("keeps registration and schema endpoints private in production unless opted in", async () => {
+      process.env.NODE_ENV = "production";
+      Reflect.deleteProperty(process.env, "SIGNUP_DISABLED");
+      process.env.ENABLE_SWAGGER = "true";
+      await setupDb();
+      const app = new TerrenoApp({userModel: typedUserModel}).build();
+      const server = supertest(app);
+      const admin = await authAsUser(app, "admin");
+      const regular = await authAsUser(app, "notAdmin");
+      for (const path of [
+        "/openapi.json",
+        "/openapi.yaml",
+        "/openapi.yml",
+        "/openapi/validate",
+        "/swagger/",
+      ]) {
+        await server.get(path).expect(401);
+        await regular.get(path).expect(403);
+      }
+      await admin.get("/openapi.json").expect("Cache-Control", "private, no-store").expect(200);
+      await admin.get("/openapi.yaml").expect(200);
+      await server.post("/auth/signup").send({}).expect(404);
+      const published = new TerrenoApp({
+        openApiAccess: "public",
+        userModel: typedUserModel,
+      }).build();
+      await supertest(published).get("/openapi.json").expect(200);
+    });
+
+    it("checks authenticated and custom OpenAPI access before serving any document", async () => {
+      await setupDb();
+      const app = new TerrenoApp({
+        openApiAccess: "authenticated",
+        userModel: typedUserModel,
+      }).build();
+      await supertest(app).get("/openapi.json").expect(401);
+      await (await authAsUser(app, "notAdmin")).get("/openapi.json").expect(200);
+      const scoped = new TerrenoApp({
+        openApiAccess: [
+          async (method, user) => method === "read" && user?.email === "notAdmin@example.com",
+        ],
+        userModel: typedUserModel,
+      }).build();
+      await (await authAsUser(scoped, "notAdmin")).get("/openapi.json").expect(200);
+      await (await authAsUser(scoped, "admin")).get("/OPENAPI.JSON/").expect(403);
+      const disabled = new TerrenoApp({
+        openApiAccess: "disabled",
+        userModel: typedUserModel,
+      }).build();
+      await supertest(disabled).get("/openapi.json").expect(404);
+    });
+
+    it("honors the signup flag for legacy registration in either environment", async () => {
+      const closed = new TerrenoApp({signupEnabled: false, userModel: typedUserModel}).build();
+      await supertest(closed).post("/auth/signup").send({}).expect(404);
+      process.env.NODE_ENV = "production";
+      const enabled = new TerrenoApp({signupEnabled: true, userModel: typedUserModel}).build();
+      await supertest(enabled)
+        .post("/auth/signup")
+        .send({email: "open-signup@example.com", password: "password1234"})
+        .expect(200);
+    });
+
     it("creates server with custom corsOrigin", () => {
       const app = new TerrenoApp({
         corsOrigin: "https://example.com",

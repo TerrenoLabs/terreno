@@ -72,9 +72,9 @@ const getAccountLinkingMode = (): BetterAuthAccountLinkingMode => {
   return mode;
 };
 
-/** `AUTH_SIGN_UP`: `open` (default) or `closed`. */
+/** `AUTH_SIGN_UP`: `open` or `closed` (default). */
 const getSignUpMode = (): "open" | "closed" => {
-  const value = process.env.AUTH_SIGN_UP || "open";
+  const value = process.env.AUTH_SIGN_UP || "closed";
   const mode = SIGN_UP_MODES.find((candidate) => candidate === value);
   if (!mode) {
     throw new APIError({status: 500, title: "AUTH_SIGN_UP must be open or closed"});
@@ -149,7 +149,7 @@ export const buildBetterAuthConfig = (): BetterAuthConfig | undefined => {
   }
 
   const secret = process.env.BETTER_AUTH_SECRET;
-  if (!secret) {
+  if (!secret || (process.env.NODE_ENV === "production" && secret.endsWith("-dev-only-32chars"))) {
     throw new Error("BETTER_AUTH_SECRET is required when AUTH_PROVIDER=better-auth");
   }
 

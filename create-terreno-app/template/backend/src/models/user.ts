@@ -1,6 +1,5 @@
 import {rbacUserPlugin} from "@terreno/api";
 import mongoose from "mongoose";
-import {DEFAULT_USER_ROLE} from "../rbacRoles";
 import type {UserDocument, UserModel} from "../types/models/userTypes";
 import {addDefaultPlugins} from "./modelPlugins";
 
@@ -35,14 +34,8 @@ const userSchema = new mongoose.Schema<UserDocument, UserModel>(
   {strict: "throw", toJSON: {virtuals: true}, toObject: {virtuals: true}}
 );
 
-// terreno:example-start
-// `roles` holds the user's RBAC role names (access.ts). New users get the `todoUser` role (rbacRoles.ts);
-// terreno:example-end
-// terreno:minimal-start
-// // `roles` holds the user's RBAC role names (access.ts). New users get the `appUser` role (rbacRoles.ts);
-// terreno:minimal-end
-// the seed adds `operator` to the admin, which grants the /users/:id/security recovery routes.
-userSchema.plugin(rbacUserPlugin, {defaultRoles: [DEFAULT_USER_ROLE]});
+// Only trusted provisioning assigns roles.
+userSchema.plugin(rbacUserPlugin);
 
 addDefaultPlugins(userSchema);
 

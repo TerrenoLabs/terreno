@@ -8,7 +8,6 @@ import express, {type NextFunction, type Request, type Response} from "express";
 import cloneDeep from "lodash/cloneDeep";
 import {DateTime} from "luxon";
 import mongoose, {type Document, type Model} from "mongoose";
-
 import {
   assertNoActionCollisions,
   type CollectionActionConfig,
@@ -48,6 +47,7 @@ import {
   encodeListCursor,
   parseCursorSort,
 } from "./listCursor";
+import {invalidFieldFilter, MAX_LIST_OFFSET, type QueryOperators} from "./listFilters";
 import {logger} from "./logger";
 import {registerMCPActionModel, registerMCPModel, updateMCPRegistryOptions} from "./mcp/registry";
 import type {MCPConfig} from "./mcp/types";
@@ -276,6 +276,8 @@ export interface ModelRouterOptions<T> {
    *  ?foo=2022-07-23T02:34:07.118Z // date query (should first be encoded for query params, not shown here)
    * Note: `limit` and `page` are automatically supported and are reserved. */
   queryFields?: string[];
+  /** REST and MCP field filters accept scalars unless operators are enabled per field. */
+  queryOperators?: QueryOperators;
   /**
    * queryFilter is a function to parse the query params and see if the query should be allowed.
    * This can be used for permissioning to make sure less privileged users are not making
@@ -617,17 +619,30 @@ const checkQueryParamAllowed = (
   queryParam: string,
   queryParamValue: unknown,
   queryFields: string[] = [],
-  modelName = "this model"
-) => {
-  // Cast for iteration through complex query values
-  const complexValue = queryParamValue as Array<Record<string, unknown>>;
-  // Check the values of each of the complex query params. We don't support recursive queries here,
-  // just one level of and/or
+  modelName = "this model",
+  operators?: ModelRouterOptions<unknown>["queryOperators"]
+): void => {
+  const invalidFilter = (): BadRequestError =>
+    new BadRequestError({
+      code: "invalid-query-filter",
+      source: {parameter: queryParam},
+      title: "Invalid query filter",
+    });
   if (COMPLEX_QUERY_PARAMS.includes(queryParam)) {
-    // Complex query of the form `$and: [{key1: value1}, {key2: value2}]`
-    for (const subQuery of complexValue) {
-      for (const subKey of Object.keys(subQuery)) {
-        checkQueryParamAllowed(subKey, subQuery[subKey], queryFields, modelName);
+    if (!Array.isArray(queryParamValue) || !queryParamValue.length) {
+      throw invalidFilter();
+    }
+    for (const clause of queryParamValue) {
+      if (
+        !clause ||
+        typeof clause !== "object" ||
+        Array.isArray(clause) ||
+        !Object.keys(clause).length
+      ) {
+        throw invalidFilter();
+      }
+      for (const [key, value] of Object.entries(clause)) {
+        checkQueryParamAllowed(key, value, queryFields, modelName, operators);
       }
     }
     return;
@@ -645,6 +660,32 @@ const checkQueryParamAllowed = (
       title: "Query parameter not allowed",
     });
   }
+  if (invalidFieldFilter(queryParam, queryParamValue, operators)) {
+    throw invalidFilter();
+  }
+};
+
+const positiveListInteger = (
+  parameter: "limit" | "page",
+  value: unknown,
+  fallback: number
+): number => {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (
+    typeof value !== "string" ||
+    !/^[1-9]\d*$/.test(value) ||
+    !Number.isSafeInteger(Number(value))
+  ) {
+    throw new BadRequestError({
+      code: `invalid-${parameter}`,
+      detail: `Invalid ${parameter}: ${typeof value === "string" ? value : "expected a positive integer"}`,
+      source: {parameter},
+      title: `Invalid ${parameter}`,
+    });
+  }
+  return Number(value);
 };
 
 // Sorting by a field discloses its order even when responses hide it, so list sorts are
@@ -1067,7 +1108,8 @@ const _buildModelRouter = <T>(
             queryParam,
             req.query[queryParam],
             options.queryFields,
-            model.modelName
+            model.modelName,
+            options.queryOperators
           );
         }
         next();
@@ -1088,7 +1130,8 @@ const _buildModelRouter = <T>(
           queryParam,
           req.query[queryParam],
           options.queryFields,
-          model.modelName
+          model.modelName,
+          options.queryOperators
         );
 
         // Not sure if this is necessary or if mongoose does the right thing.
@@ -1112,9 +1155,18 @@ const _buildModelRouter = <T>(
         mongoose.connection.db?.collection(model.collection.collectionName);
       }
 
-      let limit = options.defaultLimit ?? 100;
-      if (Number(req.query.limit)) {
-        limit = Math.min(Number(req.query.limit), options.maxLimit ?? 500);
+      const limit = Math.min(
+        positiveListInteger("limit", req.query.limit, options.defaultLimit ?? 100),
+        options.maxLimit ?? 500
+      );
+      const page = positiveListInteger("page", req.query.page, 1);
+      const offset = (page - 1) * limit;
+      if (offset > MAX_LIST_OFFSET) {
+        throw new BadRequestError({
+          code: "invalid-page",
+          source: {parameter: "page"},
+          title: "Page exceeds maximum offset",
+        });
       }
 
       const isCursorMode = isListCursorRequest(req.query);
@@ -1202,16 +1254,8 @@ const _buildModelRouter = <T>(
       }
 
       let builtQuery = model.find(findQuery).limit(limit + 1);
-      if (req.query.page) {
-        if (Number(req.query.page) === 0 || Number.isNaN(Number(req.query.page))) {
-          throw new BadRequestError({
-            code: "invalid-page",
-            detail: `Invalid page: ${req.query.page}`,
-            source: {parameter: "page"},
-            title: "Invalid page",
-          });
-        }
-        builtQuery = builtQuery.skip((Number(req.query.page) - 1) * limit);
+      if (offset > 0) {
+        builtQuery = builtQuery.skip(offset);
       }
 
       // Query param sort takes precedence over options.sort.
@@ -1676,7 +1720,8 @@ const _buildModelRouter = <T>(
       model.modelName,
       options.accessControl,
       body,
-      (req as Request & {terrenoAllowUserAdminWrite?: boolean}).terrenoAllowUserAdminWrite === true
+      (req as Request & {terrenoAllowUserAdminWrite?: boolean}).terrenoAllowUserAdminWrite === true,
+      {actor: req.user, model, update: true}
     ) as typeof body;
 
     if (options.access && options.accessControl && body && typeof body === "object") {

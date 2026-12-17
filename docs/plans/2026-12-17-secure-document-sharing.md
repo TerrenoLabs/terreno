@@ -264,7 +264,7 @@ Send files (public, /upload/<token>)
   - Docs: none here; T22 writes the admin-backend "Document links" reference (T7 is the other task editing that file)
   - Test skills: terreno-backend-tests, mongoose-schema-safety
 
-- [ ] **T10** — Expire links and limit downloads, without counting link prefetches
+- [x] **T10** — Expire links and limit downloads, without counting link prefetches
   - Depends on: T9
   - Files: admin-backend/src/documentLinks/linkCreateActions.ts, admin-backend/src/documentLinks/linkAccessActions.ts, admin-backend/src/documentLinks/linkBytes.ts, admin-backend/src/documentLinks/linkLimits.test.ts
   - Criteria: an owner picks an expiry and a download limit; past either, the recipient is refused with a reason. Verified by `bun test admin-backend/src/documentLinks/linkLimits.test.ts`.

@@ -18,7 +18,9 @@ export interface ShareSettings {
 
 export const shareBodySchema = z
   .object({
+    expiresInHours: z.number().int().min(1).max(720).optional(),
     key: z.string().min(1),
+    maxDownloads: z.number().int().min(1).max(100).nullable().optional(),
     note: z.string().max(1000).optional(),
     recipientEmail: z.string().trim().min(3).max(320).email(),
   })
@@ -81,10 +83,12 @@ export const createShareLink = async ({
   });
   const link = await DocumentLink.create({
     _id,
-    expiresAt: DateTime.now().plus({hours: DEFAULT_EXPIRY_HOURS}).toJSDate(),
+    expiresAt: DateTime.now()
+      .plus({hours: body.expiresInHours ?? DEFAULT_EXPIRY_HOURS})
+      .toJSDate(),
     fileName: storageKey.split("/").pop() ?? storageKey,
     kind: "share",
-    maxDownloads: null,
+    maxDownloads: body.maxDownloads ?? null,
     note: body.note,
     ownerId: new mongoose.Types.ObjectId(userId),
     recipientEmail,

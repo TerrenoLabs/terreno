@@ -4,7 +4,7 @@ import type express from "express";
 
 import {DocumentLink} from "./documentLinkModel";
 import type {DocumentLinkDocument} from "./documentLinkTypes";
-import {recordRequiredLinkEvent} from "./linkAudit";
+import {recordRequiredLinkEvent, refuseLink} from "./linkAudit";
 import {sha256} from "./linkSecrets";
 import {statusOf} from "./linkView";
 
@@ -41,19 +41,8 @@ const findLinkBySession = async (session: string | undefined): Promise<DocumentL
   return link;
 };
 
-const refusalFor = (link: DocumentLinkDocument): APIError => {
-  const status = statusOf(link);
-  const title =
-    status === "revoked"
-      ? "Link revoked"
-      : status === "used"
-        ? "Link already used"
-        : "Link expired";
-  return new APIError({disableExternalErrorTracking: true, status: 410, title});
-};
-
 // One atomic update claims a use, so two downloads racing for the last use cannot both win.
-const claimUse = async (link: DocumentLinkDocument): Promise<void> => {
+const claimUse = async (link: DocumentLinkDocument, req: express.Request): Promise<void> => {
   const claimed = await DocumentLink.findOneAndUpdate(
     {
       _id: link._id,
@@ -64,7 +53,8 @@ const claimUse = async (link: DocumentLinkDocument): Promise<void> => {
     {$inc: {downloadCount: 1}}
   );
   if (!claimed) {
-    throw refusalFor((await DocumentLink.findById(link._id)) ?? link);
+    const current = (await DocumentLink.findById(link._id)) ?? link;
+    await refuseLink({link: current, req, status: statusOf(current)});
   }
 };
 
@@ -90,7 +80,7 @@ export const streamLinkedFile = async ({
   store: StorageAdapter;
 }): Promise<void> => {
   const link = await findLinkBySession(sessionFromRequest(req));
-  await claimUse(link);
+  await claimUse(link, req);
   try {
     const head = await store.head({key: link.storageKey});
     if (!head) {

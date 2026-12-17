@@ -4,7 +4,7 @@ import {DateTime} from "luxon";
 
 import {DocumentLink} from "./documentLinkModel";
 import type {DocumentLinkDocument} from "./documentLinkTypes";
-import {recordLinkEvent} from "./linkAudit";
+import {recordLinkEvent, refuseLink} from "./linkAudit";
 import {buildCodeMail, type LinkMail} from "./linkEmails";
 import {
   CODE_TTL_MINUTES,
@@ -71,8 +71,12 @@ export const registerAccessRoutes = ({
       const body = startBody.parse(req.body);
       const link = await findByToken(body.token);
       // The answer is the same for every email, so it cannot reveal who the recipient is.
+      const status = statusOf(link);
+      if (status !== "active") {
+        return refuseLink({link, req, status});
+      }
       const matches = normalizeEmail(body.email) === link.recipientEmail;
-      if (matches && statusOf(link) === "active") {
+      if (matches) {
         const code = newCode();
         link.codeDigest = digestCode({code, secret: settings.codeSecret});
         link.codeExpiresAt = DateTime.now().plus({minutes: CODE_TTL_MINUTES}).toJSDate();
@@ -94,6 +98,10 @@ export const registerAccessRoutes = ({
     asyncHandler(async (req: express.Request, res: express.Response) => {
       const body = verifyBody.parse(req.body);
       const link = await findByToken(body.token);
+      const status = statusOf(link);
+      if (status !== "active") {
+        return refuseLink({link, req, status});
+      }
       const isCodeLive =
         link.codeDigest != null &&
         link.codeExpiresAt != null &&
@@ -105,7 +113,7 @@ export const registerAccessRoutes = ({
           link.codeDigest ?? "",
           digestCode({code: body.code.trim(), secret: settings.codeSecret})
         );
-      if (!isMatch || statusOf(link) !== "active") {
+      if (!isMatch) {
         throw invalidCode();
       }
       const session = newSecret();

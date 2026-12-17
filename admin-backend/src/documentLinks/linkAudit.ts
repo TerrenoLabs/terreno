@@ -1,4 +1,5 @@
 import {
+  APIError,
   type AuditEventVerb,
   getOrgContext,
   recordAuditEvent,
@@ -6,11 +7,11 @@ import {
 } from "@terreno/api";
 import type express from "express";
 
-type ShareAction = "created" | "opened" | "codeSent" | "verified" | "downloaded";
+type ShareAction = "created" | "opened" | "codeSent" | "verified" | "downloaded" | "refused";
 
 interface LinkAuditArgs {
   actorId?: string;
-  detail?: string;
+  detail?: {status: string};
   linkId: string;
   recipientEmail: string;
   req: express.Request;
@@ -22,6 +23,7 @@ const VERB_BY_ACTION: Record<ShareAction, AuditEventVerb> = {
   created: "created",
   downloaded: "viewed",
   opened: "viewed",
+  refused: "viewed",
   verified: "updated",
 };
 
@@ -65,3 +67,37 @@ export const recordLinkEvent = (args: LinkAuditArgs): Promise<void> =>
 
 export const recordRequiredLinkEvent = (args: LinkAuditArgs): Promise<void> =>
   recordRequiredAuditEvent(buildWrite(args));
+
+const REFUSAL_TITLES: Record<string, string> = {
+  expired: "Link expired",
+  revoked: "Link revoked",
+  used: "Link already used",
+};
+
+// A refused request is recorded once, then answered 410 with the reason in `meta.status`.
+export const refuseLink = async ({
+  link,
+  req,
+  status,
+}: {
+  link: {_id: unknown; recipientEmail: string};
+  req: express.Request;
+  status: string;
+}): Promise<never> => {
+  await recordAuditEvent(
+    buildWrite({
+      detail: {status},
+      linkId: String(link._id),
+      recipientEmail: link.recipientEmail,
+      req,
+      shareAction: "refused",
+    })
+  );
+  throw new APIError({
+    detail: status,
+    disableExternalErrorTracking: true,
+    meta: {status},
+    status: 410,
+    title: REFUSAL_TITLES[status] ?? "Link expired",
+  });
+};

@@ -622,6 +622,20 @@
       "path": "api/src/api.ts",
       "reason": "won't fix",
       "comment": "modelRouter list filters accept operator objects and $and/$or from the query string by design; field names are restricted to the router's queryFields allowlist (api/src/api.ts list middleware). Restricting values to scalars would break the public filter API."
+    },
+    {
+      "alert": 371,
+      "rule": "js/missing-rate-limiting",
+      "path": "api/src/terrenoApp.ts",
+      "reason": "false positive",
+      "comment": "TerrenoApp mounts createRateLimitMiddleware before the OpenAPI guard. OpenAPI and Swagger now use the API bucket. The regression test in api/src/rateLimit/rateLimit.test.ts verifies 429 on the second anonymous request with apiMax 1."
+    },
+    {
+      "alert": 372,
+      "rule": "js/missing-rate-limiting",
+      "path": "api/src/terrenoApp.ts",
+      "reason": "false positive",
+      "comment": "TerrenoApp mounts createRateLimitMiddleware before the OpenAPI guard. OpenAPI and Swagger now use the API bucket. The regression test in api/src/rateLimit/rateLimit.test.ts verifies 429 on the second anonymous request with apiMax 1."
     }
   ]
 }

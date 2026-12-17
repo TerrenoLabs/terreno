@@ -1,4 +1,5 @@
 import type {ToolResultPart} from "ai";
+import {redactCredentialInData} from "../service/keyedModel";
 import {aiLog, clientIdToken, logToken} from "../service/safeLog";
 import type {AnyHarnessToolDefinition, HarnessToolResultPart} from "../types/harness";
 
@@ -62,11 +63,17 @@ export type ReplayedToolOutputs = ReadonlyMap<object, ModelOutput>;
  * its result answers (`inputsOfToolResults`). Results whose tool is unknown or has no serializer
  * are left out. Both the request builder and compaction read old results through this, so neither
  * drops a successful async conversion.
+ *
+ * Each output has `apiKey` (the key of the turn or compaction the request runs under) redacted, as
+ * `recordToolModelOutput`'s output is when a call commits: a serializer can quote the key, and an
+ * older result's output is serialized again on every request (D86).
  */
 export const replayToolModelOutputs = async ({
+  apiKey,
   history,
   tools,
 }: {
+  apiKey: string | undefined;
   history: ReadonlyArray<StoredToolMessage>;
   tools: ReadonlyMap<string, AnyHarnessToolDefinition> | undefined;
 }): Promise<ReplayedToolOutputs> => {
@@ -88,7 +95,7 @@ export const replayToolModelOutputs = async ({
         tool,
       });
       if (output) {
-        replayed.set(part, output);
+        replayed.set(part, redactCredentialInData(output, apiKey));
       }
     }
   }

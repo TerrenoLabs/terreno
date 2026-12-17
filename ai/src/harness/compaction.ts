@@ -540,18 +540,6 @@ export const createCompactionTask = (
         tools = new Map();
       }
     }
-    // Old results' serializers run here, awaited, as a turn's request runs them.
-    const replayed = await replayToolModelOutputs({history: after, tools});
-    const toolResultText = (
-      part: Extract<HarnessMessageDocument["parts"][number], {type: "tool-result"}>
-    ): string =>
-      toolResultTextOf({
-        conversation,
-        loaders: context.modelInputLoaders,
-        part,
-        replayed,
-        tools,
-      });
 
     const window = agent.context?.contextWindow ?? DEFAULT_CONTEXT_WINDOW;
     const requestChars = Math.floor(
@@ -580,6 +568,19 @@ export const createCompactionTask = (
       await fail(HARNESS_API_KEY_MISSING_ERROR);
       return;
     }
+    // Old results' serializers run here, awaited, as a turn's request runs them, with the key this
+    // compaction runs under redacted from what they return.
+    const replayed = await replayToolModelOutputs({apiKey, history: after, tools});
+    const toolResultText = (
+      part: Extract<HarnessMessageDocument["parts"][number], {type: "tool-result"}>
+    ): string =>
+      toolResultTextOf({
+        conversation,
+        loaders: context.modelInputLoaders,
+        part,
+        replayed,
+        tools,
+      });
 
     let cursor = 0;
     while (cursor < eligible.length) {

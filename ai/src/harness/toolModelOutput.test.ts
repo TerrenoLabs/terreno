@@ -105,7 +105,11 @@ const replayedOutputOf = async (
     {parts: [{input: {}, toolCallId: part.toolCallId, toolName: part.toolName, type: "tool-call"}]},
     {parts: [part]},
   ];
-  const replayed = await replayToolModelOutputs({history, tools: new Map([[tool.name, tool]])});
+  const replayed = await replayToolModelOutputs({
+    apiKey: undefined,
+    history,
+    tools: new Map([[tool.name, tool]]),
+  });
   return toolModelOutputOf({part, replayed});
 };
 

@@ -1368,6 +1368,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
    * `toModelOutput`. The request and the tool calls it makes read the same messages through this.
    */
   const modelTranscriptOf = async ({
+    apiKey,
     boundary,
     conversation,
     history,
@@ -1375,6 +1376,8 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     tools,
     turnTaskId,
   }: {
+    /** The turn's key, redacted from each older result its tool serializes again. */
+    apiKey: string | undefined;
     boundary?: HarnessMessageDocument;
     conversation: HarnessConversationDocument;
     history: HarnessMessageDocument[];
@@ -1390,7 +1393,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       turnTaskId: new mongoose.Types.ObjectId(turnTaskId),
     });
     const transcript = boundary ? [boundary, ...history] : history;
-    const replayed = await replayToolModelOutputs({history: transcript, tools});
+    const replayed = await replayToolModelOutputs({apiKey, history: transcript, tools});
     return toModelMessages(transcript, loaded, replayed);
   };
 
@@ -1402,12 +1405,14 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
    * gets the latest message that does: the transcript its turn's request saw.
    */
   const callContextMessages = async ({
+    apiKey,
     conversation,
     signal,
     toolCallId,
     tools,
     turnTaskId,
   }: {
+    apiKey: string | undefined;
     conversation: HarnessConversationDocument;
     signal: AbortSignal;
     toolCallId: string;
@@ -1429,6 +1434,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     const callIndex = ownIndex === -1 ? messages.findLastIndex(holdsCall) : ownIndex;
     const callMessage = callIndex === -1 ? undefined : messages[callIndex];
     return modelTranscriptOf({
+      apiKey,
       boundary,
       conversation,
       history: callIndex === -1 ? messages : messages.slice(0, callIndex),
@@ -1637,6 +1643,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         const tools = gate.available;
         loadMessages = () =>
           callContextMessages({
+            apiKey: gate.apiKey,
             conversation,
             signal: rt.signal,
             toolCallId,
@@ -1954,6 +1961,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     // Steering messages join this request after the stored transcript; the commit stores them.
     const transcript = [
       ...(await modelTranscriptOf({
+        apiKey: key.apiKey,
         boundary,
         conversation,
         history,
@@ -2406,6 +2414,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
           isApproved: isResumedApproval({call, index, resume: task.input.resume, step}),
           loadMessages: () =>
             callContextMessages({
+              apiKey: gate.apiKey,
               conversation,
               signal: rt.signal,
               toolCallId: call.toolCallId,

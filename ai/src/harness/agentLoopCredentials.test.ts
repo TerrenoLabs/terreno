@@ -396,3 +396,106 @@ describe("A turn's key in the errors its host code throws", () => {
     expect(done.status).toBe("failed");
   });
 });
+
+describe("A turn's key in a tool result recorded before results kept their model output", () => {
+  beforeAll(() => {
+    createLocalObservabilityPlugin();
+    registerObsSpan();
+    registerObsTrace();
+  });
+
+  beforeEach(async () => {
+    await Promise.all([
+      TaskModel.deleteMany({}),
+      ConversationModel.deleteMany({}),
+      MessageModel.deleteMany({}),
+      EventModel.deleteMany({}),
+    ]);
+  });
+
+  afterEach(async () => {
+    await Promise.all(openHarnesses.splice(0).map((harness) => harness.stop()));
+  });
+
+  /**
+   * Runs a lookup on a keyed conversation whose serializer quotes the key, then strips the stored
+   * `modelOutput` as a row from before results kept one, so a later request serializes it again.
+   */
+  const keyedPreModelOutputRow = async (
+    steps: Parameters<typeof createScriptedModel>[0]["steps"]
+  ) => {
+    const lookup = defineTool({
+      description: "Look up an account",
+      execute: async () => ({balance: 12}),
+      name: "lookupAccount",
+      parameters: z.object({}),
+      toModelOutput: (result: unknown) => ({
+        type: "text" as const,
+        value: `${JSON.stringify(result)} via ${SECRET}`,
+      }),
+    });
+    const model = createScriptedModel({
+      steps: [toolCallStep({input: {}, toolCallId: "call_1", toolName: "lookupAccount"}), ...steps],
+    });
+    const agent = defineAgent({
+      context: {compactionModel: MODEL_REF},
+      instructions: "Help the user.",
+      model: MODEL_REF,
+      name: "test.keyed-replay",
+      tools: [lookup],
+    });
+    const harness = await Harness.open({
+      models: () => model as unknown as LanguageModel,
+      registry: [agent] as never,
+      runner: new InProcessRunner({pollInterval: {milliseconds: 20}}),
+    });
+    openHarnesses.push(harness);
+    harness.addApiKeySource(() => SECRET);
+    await harness.start();
+    const conversation = await harness.createConversation({
+      agent,
+      userId: new mongoose.Types.ObjectId(),
+    });
+    await ConversationModel.updateOne({_id: conversation.id}, {$set: {requiresApiKey: true}});
+    const first = await conversation.submit({content: "Balance?", requestId: "r1"});
+    expect((await harness.waitForTask(first._id, {timeout: {seconds: 10}})).status).toBe(
+      "completed"
+    );
+    await MessageModel.updateMany(
+      {conversationId: conversation.id, role: "tool"},
+      {$unset: {"parts.$[].modelOutput": 1}}
+    );
+    return {conversation, harness, model};
+  };
+
+  it("is redacted from what a later request sends for it", async () => {
+    const {conversation, harness, model} = await keyedPreModelOutputRow([
+      textStep("Your balance is 12."),
+      textStep("Anything else?"),
+    ]);
+
+    const turn = await conversation.submit({content: "Thanks", requestId: "r2"});
+    expect((await harness.waitForTask(turn._id, {timeout: {seconds: 10}})).status).toBe(
+      "completed"
+    );
+
+    const sent = JSON.stringify(model.doStream.mock.calls[2]?.[0].prompt);
+    expect(sent).toContain("balance");
+    expect(sent).not.toContain(SECRET);
+  });
+
+  it("is redacted from what compaction's summarizer reads of it", async () => {
+    const {conversation, harness, model} = await keyedPreModelOutputRow([
+      textStep("Your balance is 12."),
+    ]);
+
+    const task = await conversation.compact({});
+    expect((await harness.waitForTask(task._id, {timeout: {seconds: 10}})).status).toBe(
+      "completed"
+    );
+
+    const summarized = JSON.stringify(model.doGenerate.mock.calls.map(([call]) => call.prompt));
+    expect(summarized).toContain("balance");
+    expect(summarized).not.toContain(SECRET);
+  });
+});

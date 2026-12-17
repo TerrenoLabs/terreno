@@ -1,3 +1,4 @@
+import {execFileSync} from "node:child_process";
 import {defineConfig, devices, type Project} from "@playwright/test";
 import {MOCK_OIDC_ISSUER} from "./e2e/helpers/mockOidcProvider";
 
@@ -10,6 +11,20 @@ const chromium = {...devices["Desktop Chrome"]};
  * secret. Ordinary runs never set it.
  */
 const isGatewayFixtureRun = process.env.GATEWAY_FIXTURE === "1";
+/**
+ * Asks the OS for a free loopback port. The config loads in the runner and again in every worker,
+ * so the choice is stored in the environment, which the workers inherit.
+ */
+const freeLoopbackPort = (): string =>
+  execFileSync(process.execPath, [
+    "-e",
+    "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})",
+  ])
+    .toString()
+    .trim();
+if (isGatewayFixtureRun && !process.env.GATEWAY_FIXTURE_PORT) {
+  process.env.GATEWAY_FIXTURE_PORT = freeLoopbackPort();
+}
 const GATEWAY_FIXTURE_PORT = process.env.GATEWAY_FIXTURE_PORT ?? "4317";
 const GATEWAY_FIXTURE_BEARER = "fixture-upstream-token";
 const GATEWAY_FLOWS = /(gateway|mcpOAuthConsent)\.spec\.ts$/;

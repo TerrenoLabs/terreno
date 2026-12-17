@@ -126,7 +126,26 @@ test("gateway enforces separate app and owner policies through consent and revoc
     expect(await list(1)).toEqual([]);
     expect(await list(0)).toEqual(["gcp_query_logs"]);
     revision++;
-    await save({...policy, apps: apps.slice(1)});
+    // Service tokens: none are issued in the fixture, so the screen shows its empty state.
+    await page.goto("/admin/gateway-machines");
+    await expect(page.getByTestId("gateway-machines-screen")).toBeVisible({timeout: 60000});
+    await expect(page.getByText("No service tokens available.")).toBeVisible();
+    // Removing one app's permission in the console takes effect for that app only.
+    await page.goto("/admin/gateway-apps");
+    const logsScope = page.getByTestId(
+      `gateway-apps-scope-${clients[0].clientId}-${catalogLabel(logs)}`
+    );
+    const issuesScope = page.getByTestId(
+      `gateway-apps-scope-${clients[1].clientId}-${catalogLabel(issues)}`
+    );
+    await expect(logsScope).toContainText("Remove permission", {timeout: 60000});
+    await expect(issuesScope).toContainText("Remove permission");
+    await logsScope.click();
+    await expect(logsScope).toContainText("Allow permission");
+    await expect(issuesScope).toContainText("Remove permission");
+    await page.getByTestId("gateway-save-button").click();
+    await expect(page.getByTestId("gateway-message")).toHaveText("Changes saved");
+    revision++;
     expect(await list(0)).toEqual([]);
     const refusal = await callMcp(agent, tokens[0], "tools/call", {
       arguments: {query: "denied"},

@@ -33,7 +33,7 @@ import {
   apiFallthroughErrorMiddleware,
   apiUnauthorizedMiddleware,
 } from "./errors";
-import {type AddRoutes, type AuthOptions, logRequests} from "./expressServer";
+import {type AddRoutes, type AuthOptions, createRequestLogger, logRequests} from "./expressServer";
 import {addGitHubAuthRoutes, type GitHubAuthOptions, setupGitHubAuth} from "./githubAuth";
 import {type LoggingOptions, logger, setupLogging} from "./logger";
 import {type McpRequestLogAppOption, resolveMcpRequestLogOption} from "./mcp/adminTracking";
@@ -566,7 +566,7 @@ export class TerrenoApp {
     }
 
     if (options.logRequests !== false && options.loggingOptions?.logRequests !== false) {
-      app.use(logRequests);
+      app.use(options.mcpToolProvider ? createRequestLogger({omitMcpBodies: true}) : logRequests);
     }
 
     // Store logging options on the response locals

@@ -2,6 +2,7 @@ import {beforeEach, describe, expect, it} from "bun:test";
 import {McpOAuthClient, McpServiceToken, TerrenoApp, type TerrenoUserModel} from "@terreno/api";
 import {authAsUser, setupDb, UserModel} from "@terreno/api/testing";
 import mongoose from "mongoose";
+import supertest from "supertest";
 import type TestAgent from "supertest/lib/agent";
 import {z} from "zod";
 import {createManagedGateway} from "./admin";
@@ -37,6 +38,7 @@ describe("managed gateway policy", () => {
   let adminId: string;
   let otherId: string;
   let tokenId: string;
+  let serviceToken: string;
 
   const save = (body: object) => admin.post("/mcp-gateway/savePolicy").send(body);
   const policy = (revision: number, extra: object = {}) => ({
@@ -65,7 +67,7 @@ describe("managed gateway policy", () => {
     otherId = String(users[1]._id);
     await PolicyModel.deleteMany({});
     await McpOAuthClient.deleteMany({});
-    await McpServiceToken.deleteMany({});
+    await McpServiceToken.collection.deleteMany({});
     await McpOAuthClient.create({
       clientId: "app",
       clientName: "App",
@@ -74,6 +76,7 @@ describe("managed gateway policy", () => {
     });
     const issued = await McpServiceToken.issueFor({_id: users[1]._id}, {name: "Machine"});
     tokenId = String(issued.mcpServiceToken._id);
+    serviceToken = issued.token;
     const app = new TerrenoApp({
       skipListen: true,
       userModel: UserModel as unknown as TerrenoUserModel,
@@ -152,15 +155,65 @@ describe("managed gateway policy", () => {
     expect((await admin.get("/mcp-gateway/policy")).body.data.revision).toBe(0);
   });
 
-  it("grants a service token its limited scopes", async () => {
-    const res = await save(policy(0, {machines: [{clientId: tokenId, scopes: [issuesScope]}]}));
-    expect(res.status).toBe(200);
-    const tools = await gateway.settings.mcpToolProvider({
-      credential: "mcp-service-token",
-      serviceTokenId: tokenId,
-      user: {_id: adminId, admin: false, id: adminId},
+  it("limits a real service token by its owner's eligibility and the current policy", async () => {
+    const mcp = await new TerrenoApp({
+      ...gateway.settings,
+      mcpServiceTokens: {enabled: true, publicMcpUrl: `${issuer}/mcp`},
+      skipListen: true,
+      userModel: UserModel as unknown as TerrenoUserModel,
+    })
+      .register(gateway.router)
+      .build();
+    const listed = async (): Promise<string[]> => {
+      const res = await supertest(mcp)
+        .post("/mcp")
+        .set("authorization", `Bearer ${serviceToken}`)
+        .set("accept", "application/json, text/event-stream")
+        .send({id: 1, jsonrpc: "2.0", method: "tools/list", params: {}});
+      expect(res.status).toBe(200);
+      const text = res.text.includes("data:") ? res.text.split("data:")[1] : res.text;
+      return (JSON.parse(text).result.tools as {name: string}[]).map((tool) => tool.name).sort();
+    };
+    const grant = {machines: [{clientId: tokenId, scopes: [issuesScope]}]};
+    // The token's owner is not a permitted owner, so an explicit grant exposes nothing.
+    expect((await save(policy(0, grant))).status).toBe(200);
+    expect(await listed()).toEqual([]);
+    expect((await save(policy(1, {...grant, ownerIds: [adminId, otherId]}))).status).toBe(200);
+    expect(await listed()).toEqual(["issues"]);
+    expect((await save(policy(2, {machines: [], ownerIds: [adminId, otherId]}))).status).toBe(200);
+    expect(await listed()).toEqual([]);
+  });
+
+  it("lists and accepts only public OAuth clients", async () => {
+    await McpOAuthClient.create({
+      clientId: "confidential",
+      clientName: "Confidential",
+      grantTypes: ["authorization_code"],
+      redirectUris: ["https://app.example/cb"],
+      tokenEndpointAuthMethod: "client_secret_basic",
     });
-    expect(tools.map((tool) => tool.name)).toEqual(["issues"]);
+    await McpOAuthClient.create({
+      clientId: "explicit-public",
+      clientName: "Explicit public",
+      grantTypes: ["authorization_code"],
+      redirectUris: ["https://app.example/cb"],
+      tokenEndpointAuthMethod: "none",
+    });
+    const ids = (await admin.get("/mcp-gateway/policy")).body.data.clients.map(
+      (client: {clientId: string}) => client.clientId
+    );
+    expect(ids.sort()).toEqual(["app", "explicit-public"]);
+    const rejected = await save(
+      policy(0, {apps: [{clientId: "confidential", scopes: [logsScope]}]})
+    );
+    expect(rejected.status).toBe(400);
+  });
+
+  it("registers a policy model that satisfies the strict-model rules", () => {
+    const {schema} = PolicyModel;
+    expect(schema.get("strict")).toBe("throw");
+    expect(schema.get("toJSON")?.virtuals).toBe(true);
+    expect(schema.get("toObject")?.virtuals).toBe(true);
   });
 
   it("drops grants for removed clients when reading", async () => {

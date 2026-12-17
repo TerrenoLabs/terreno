@@ -6,6 +6,7 @@ import winston from "winston";
 
 import type {UserModel as UserModelType} from "./auth";
 import {
+  createRequestLogger,
   createRouter,
   createRouterWithAuth,
   cronjob,
@@ -204,7 +205,7 @@ describe("expressServer", () => {
         logged.push(message);
       }) as typeof logger.debug;
       try {
-        logRequests(
+        createRequestLogger({omitMcpBodies: true})(
           {
             body: {params: {arguments: {search: "private-filter"}}},
             method: "POST",
@@ -220,7 +221,7 @@ describe("expressServer", () => {
       }
     });
 
-    it("omits MCP tool arguments for an absolute-form request target", () => {
+    it("keeps MCP-path bodies in request logs for ordinary apps", () => {
       const logged: string[] = [];
       const original = logger.debug;
       logger.debug = ((message: string) => {
@@ -228,6 +229,24 @@ describe("expressServer", () => {
       }) as typeof logger.debug;
       try {
         logRequests(
+          {body: {page: "visible"}, method: "POST", url: "/mcp"},
+          {locals: {}, on: () => {}} as never,
+          () => {}
+        );
+        expect(logged.join(" ")).toContain("visible");
+      } finally {
+        logger.debug = original;
+      }
+    });
+
+    it("omits MCP tool arguments for an absolute-form request target", () => {
+      const logged: string[] = [];
+      const original = logger.debug;
+      logger.debug = ((message: string) => {
+        logged.push(message);
+      }) as typeof logger.debug;
+      try {
+        createRequestLogger({omitMcpBodies: true})(
           {
             body: {params: {arguments: {search: "private-filter"}}},
             method: "POST",

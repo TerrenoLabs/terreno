@@ -36,6 +36,10 @@ export const MATRIX_PACKAGES = [
   "test",
 ] as const;
 
+// The GitHub Actions fallback is disabled and off limits to this package's branch, so these
+// packages are required in the CircleCI matrix only.
+export const CIRCLE_ONLY_MATRIX_PACKAGES: readonly string[] = ["mcp-gateway"];
+
 export const MATRIX_PARAMETERS: Record<(typeof MATRIX_PACKAGES)[number], string> = {
   "admin-backend": "run-admin-backend",
   "admin-frontend": "run-admin-frontend",
@@ -210,7 +214,10 @@ export const findMatrixPackagesMissingCoverage = ({
   missing.push(...findGhaLcovStepsMissingRepoRootCwd({"packages-ci.yml": ghaSource}));
   missing.push(...findGhaCodecovUploadsMissingToken({"packages-ci.yml": ghaSource}));
   const ghaPackages = parseGhaMatrixPackages(ghaSource);
-  if (ghaPackages.join(",") !== [...MATRIX_PACKAGES].join(",")) {
+  const expectedGhaPackages = MATRIX_PACKAGES.filter(
+    (pkg) => !CIRCLE_ONLY_MATRIX_PACKAGES.includes(pkg)
+  );
+  if (ghaPackages.join(",") !== expectedGhaPackages.join(",")) {
     missing.push(`gha:packages-ci.yml:matrix:${ghaPackages.join("|") || "empty"}`);
   }
 

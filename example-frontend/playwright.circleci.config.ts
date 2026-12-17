@@ -16,9 +16,12 @@ const circleCiPlaywrightConfig: PlaywrightTestConfig = {
   reporter: [["list"], ["html", {open: "never"}]],
   timeout: 60_000,
   webServer: webServers.map((server) => {
+    // Only the prestarted static web server is reused; the fake upstream and the backend keep
+    // the isolation the base config asks for, so a stale listener never stands in for them.
+    const isWebServer = server.url === "http://localhost:8082";
     return {
       ...server,
-      reuseExistingServer: true,
+      reuseExistingServer: isWebServer ? true : server.reuseExistingServer,
     };
   }),
 };

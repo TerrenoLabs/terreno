@@ -504,7 +504,12 @@
       ]
     },
     "mcp-gateway": {
-      "entry": ["src/{index,admin}.ts!", "e2e/smoke.ts"]
+      // `bunfig.toml` test preload; not imported from the package entry graph.
+      "entry": ["src/{index,admin}.ts!", "e2e/smoke.ts", "src/tests/bunSetup.ts"],
+      "project": [
+        "**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!",
+        "!src/tests/**!"
+      ]
     },
     "mcp-server": {
       // Knip 6.34 expects Bun's `test.preload` to be an array. This package uses

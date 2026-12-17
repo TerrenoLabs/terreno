@@ -34,7 +34,7 @@ const schema = new mongoose.Schema(
     ownerIds: {description: "User IDs permitted to approve connections", type: [String]},
     revision: {description: "Optimistic lock for the gateway policy", required: true, type: Number},
   },
-  {versionKey: false}
+  {strict: "throw", toJSON: {virtuals: true}, toObject: {virtuals: true}, versionKey: false}
 );
 
 export const createManagedGateway = ({
@@ -87,7 +87,12 @@ export const createManagedGateway = ({
     tools: options.grants[i].tools.map((t) => t.name),
   }));
   const clients = async () =>
-    McpOAuthClient.find({grantTypes: "authorization_code", revokedAt: {$exists: false}})
+    McpOAuthClient.find({
+      grantTypes: "authorization_code",
+      revokedAt: {$exists: false},
+      // The console policy covers public clients only; legacy rows with no method are public.
+      tokenEndpointAuthMethod: {$in: [null, "none"]},
+    })
       .select("clientId clientName redirectUris")
       .lean();
   const machines = async () =>

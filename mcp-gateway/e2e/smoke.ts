@@ -9,32 +9,37 @@ import mongoose from "mongoose";
 import {z} from "zod";
 import {createMcpGateway} from "../dist/index.js";
 
-const calls: string[] = [];
-const handler = createMcpHandler(
-  () => {
-    const server = new McpServer({name: "private", version: "1"});
-    server.registerTool(
-      "query_logs",
-      {inputSchema: z.strictObject({query: z.string()})},
-      async ({query}) => {
-        calls.push(query);
-        return {content: [{text: "found", type: "text"}]};
+// Two upstreams expose the same private tool name with different credentials, so a regression
+// that shares one destination or credential between projects shows up as a wrong or missing record.
+const calls: Record<string, string[]> = {issues: [], logs: []};
+const startUpstream = (name: string): ReturnType<typeof Bun.serve> => {
+  const handler = createMcpHandler(
+    () => {
+      const server = new McpServer({name, version: "1"});
+      server.registerTool(
+        "search",
+        {inputSchema: z.strictObject({query: z.string()})},
+        async ({query}) => {
+          calls[name].push(query);
+          return {content: [{text: `found in ${name}`, type: "text"}]};
+        }
+      );
+      return server;
+    },
+    {legacy: "stateless"}
+  );
+  return Bun.serve({
+    fetch: async (request) => {
+      if (request.headers.get("authorization") !== `Bearer ${name}-token`) {
+        return new Response(null, {status: 401});
       }
-    );
-    return server;
-  },
-  {legacy: "stateless"}
-);
-const upstream = Bun.serve({
-  fetch: async (request) => {
-    if (request.headers.get("authorization") !== "Bearer private-token") {
-      return new Response(null, {status: 401});
-    }
-    return handler.fetch(request);
-  },
-  hostname: "127.0.0.1",
-  port: 0,
-});
+      return handler.fetch(request);
+    },
+    hostname: "127.0.0.1",
+    port: 0,
+  });
+};
+const upstreams = {issues: startUpstream("issues"), logs: startUpstream("logs")};
 const app = express();
 app.use(express.json());
 const listener = app.listen(0, "127.0.0.1");
@@ -58,7 +63,11 @@ try {
           description: "Search",
           input: {query: z.string()},
           name,
-          upstream: {bearer: () => "private-token", tool: `query_${name}`, url: upstream.url.href},
+          upstream: {
+            bearer: () => `${name}-token`,
+            tool: "search",
+            url: upstreams[name as "issues" | "logs"].url.href,
+          },
         },
       ],
     })),
@@ -94,28 +103,36 @@ try {
   const list = async (client: Client) => (await client.listTools()).tools.map((tool) => tool.name);
   assert.deepEqual(await list(logs.client), ["logs"]);
   assert.deepEqual(await list(issues.client), ["issues"]);
-  const call = async (client: Client, args: Record<string, string>) =>
-    client.callTool({arguments: args, name: "logs"});
-  const denied = async (client: Client, args: Record<string, string>) => {
-    const result = await call(client, args).catch(() => ({isError: true}));
+  const call = async (client: Client, name: string, args: Record<string, string>) =>
+    client.callTool({arguments: args, name});
+  const denied = async (client: Client, name: string, args: Record<string, string>) => {
+    const result = await call(client, name, args).catch(() => ({isError: true}));
     assert.equal(result.isError, true);
   };
-  await denied(issues.client, {query: "denied"});
-  await denied(logs.client, {project: "other", query: "invalid"});
-  assert.deepEqual(calls, []);
-  assert.deepEqual((await call(logs.client, {query: "allowed"})).content, [
-    {text: "found", type: "text"},
+  await denied(issues.client, "logs", {query: "denied"});
+  await denied(logs.client, "issues", {query: "denied"});
+  await denied(logs.client, "unknown", {query: "denied"});
+  await denied(logs.client, "logs", {project: "other", query: "invalid"});
+  assert.deepEqual(calls, {issues: [], logs: []});
+  assert.deepEqual((await call(logs.client, "logs", {query: "a"})).content, [
+    {text: "found in logs", type: "text"},
   ]);
-  assert.deepEqual(calls, ["allowed"]);
+  assert.deepEqual((await call(issues.client, "issues", {query: "b"})).content, [
+    {text: "found in issues", type: "text"},
+  ]);
+  assert.deepEqual(calls, {issues: ["b"], logs: ["a"]});
   await McpOAuthToken.revokeFamily(logs.family);
-  await denied(logs.client, {query: "revoked"});
-  assert.deepEqual(calls, ["allowed"]);
+  await denied(logs.client, "logs", {query: "revoked"});
+  assert.deepEqual(calls, {issues: ["b"], logs: ["a"]});
   assert.deepEqual(await list(issues.client), ["issues"]);
-  console.info("Gateway isolated two OAuth grants, proxied one search and enforced revocation.");
+  console.info(
+    "Gateway isolated two OAuth grants, proxied each search to its own upstream and enforced revocation."
+  );
 } finally {
   await Promise.allSettled(clients.map((client) => client.close()));
   listener.close();
-  upstream.stop(true);
+  upstreams.issues.stop(true);
+  upstreams.logs.stop(true);
   await mongoose.disconnect();
   await stopSmokeMongo();
 }

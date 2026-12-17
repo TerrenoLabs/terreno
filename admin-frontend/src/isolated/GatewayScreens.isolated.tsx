@@ -3,7 +3,12 @@ import {act, fireEvent} from "@testing-library/react-native";
 import type React from "react";
 import {renderWithTheme} from "../../../ui/src/test-utils";
 
-import {GatewayApps, GatewayConnections, GatewayMachines, GatewayOwners} from "./GatewayScreens";
+import {
+  GatewayApps,
+  GatewayConnections,
+  GatewayMachines,
+  GatewayOwners,
+} from "../widgets/GatewayScreens";
 
 mock.module("../AdminScreenPage", () => ({
   AdminScreenPage: ({children}: {children: React.ReactNode}) => children,
@@ -112,12 +117,25 @@ describe("Gateway admin screens", () => {
     expect(saved[0]?.enabledScopes).toEqual(["todos.read"]);
   });
 
-  it("removes and adds an app permission", async () => {
-    const {getByTestId} = await render(GatewayApps);
+  it("removes then restores an app permission, asserting each transition", async () => {
+    const {getByTestId, getByText, queryByText} = await render(GatewayApps);
+    expect(getByText("Allowed · Remove permission")).toBeTruthy();
+    fireEvent.press(getByTestId("gateway-apps-scope-app-1-Todos"));
+    await flush();
+    expect(getByText("Allow permission")).toBeTruthy();
+    expect(queryByText("Allowed · Remove permission")).toBeNull();
+    fireEvent.press(getByTestId("gateway-save-button"));
+    await flush();
+    expect(saved[0]?.apps).toEqual([]);
+  });
+
+  it("restores a removed app permission before saving", async () => {
+    const {getByTestId, getByText} = await render(GatewayApps);
     fireEvent.press(getByTestId("gateway-apps-scope-app-1-Todos"));
     await flush();
     fireEvent.press(getByTestId("gateway-apps-scope-app-1-Todos"));
     await flush();
+    expect(getByText("Allowed · Remove permission")).toBeTruthy();
     fireEvent.press(getByTestId("gateway-save-button"));
     await flush();
     expect(saved[0]?.apps).toEqual([{clientId: "app-1", scopes: ["todos.read"]}]);

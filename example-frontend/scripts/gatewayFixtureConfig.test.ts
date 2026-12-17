@@ -5,6 +5,8 @@ import {resolve} from "node:path";
 interface ServerSummary {
   command?: string;
   env?: Record<string, string>;
+  reuseExistingServer?: boolean;
+  url?: string;
 }
 
 interface ConfigSummary {
@@ -21,9 +23,12 @@ const appDirectory = resolve(import.meta.dir, "..");
 const repositoryRoot = resolve(appDirectory, "..");
 
 // Loads playwright.config.ts in a fresh process so each run sees its own environment.
-const loadConfig = (env: Record<string, string>): ConfigSummary => {
+const loadConfig = (
+  env: Record<string, string>,
+  file = "./playwright.config.ts"
+): ConfigSummary => {
   const script = `
-    const config = (await import("./playwright.config.ts")).default;
+    const config = (await import("${file}")).default;
     const text = (_key, value) => (value instanceof RegExp ? value.source : value);
     console.log(JSON.stringify({projects: config.projects, webServer: config.webServer}, text));
   `;
@@ -107,5 +112,27 @@ describe("gateway fixture e2e configuration", (): void => {
 
     expect(job.indexOf("bun run seed")).toBeGreaterThan(-1);
     expect(job.indexOf("bun run seed")).toBeLessThan(job.indexOf("Playwright gateway flows"));
+  });
+
+  it("picks a free loopback port per run instead of a fixed one", (): void => {
+    const upstreamUrl = (config: ConfigSummary): string => config.webServer[0]?.url ?? "";
+    const first = upstreamUrl(loadConfig({GATEWAY_FIXTURE: "1"}));
+    const pinned = upstreamUrl(loadConfig({GATEWAY_FIXTURE: "1", GATEWAY_FIXTURE_PORT: "4555"}));
+
+    expect(first).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/health$/);
+    expect(first).not.toContain(":4317/");
+    expect(pinned).toBe("http://127.0.0.1:4555/health");
+  });
+
+  it("keeps fixture isolation in the CircleCI overlay and reuses only the web server", (): void => {
+    const config = loadConfig({GATEWAY_FIXTURE: "1"}, "./playwright.circleci.config.ts");
+    const reuse = (entry: ServerSummary | undefined): boolean | undefined =>
+      entry?.reuseExistingServer;
+
+    expect(reuse(config.webServer[0])).toBe(false);
+    expect(reuse(backendServer(config))).toBe(false);
+    expect(reuse(config.webServer.find((entry) => entry.url === "http://localhost:8082"))).toBe(
+      true
+    );
   });
 });

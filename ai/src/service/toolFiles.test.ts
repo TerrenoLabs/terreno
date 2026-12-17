@@ -195,6 +195,38 @@ describe("tool files", () => {
     expect(await registerHarnessAttachmentPiece().countDocuments({conversationId})).toBe(0);
   });
 
+  it("redacts the turn's API key from a file's name and type before it is uploaded or kept in pieces", async () => {
+    const apiKey = "sk-tool-file-name-secret-88";
+    const storage = fakeStorage();
+    const conversationId = new mongoose.Types.ObjectId();
+    const result = {
+      fileData: CSV_DATA_URL,
+      filename: `report-${apiKey}.csv`,
+      mimeType: `text/csv; key=${apiKey}`,
+    };
+
+    const recorded = await Promise.all(
+      [undefined, storage.service].map((fileStorageService) =>
+        storeToolFileData({
+          apiKey,
+          conversationId,
+          fileStorageService,
+          result,
+          userId: new mongoose.Types.ObjectId(),
+        })
+      )
+    );
+
+    expect(storage.uploads).toHaveLength(1);
+    expect(JSON.stringify(storage.uploads)).not.toContain(apiKey);
+    const pieces = await registerHarnessAttachmentPiece().find({conversationId}).lean();
+    expect(pieces.length).toBeGreaterThan(0);
+    expect(JSON.stringify(pieces)).not.toContain(apiKey);
+    for (const stored of recorded) {
+      expect(JSON.stringify(storedFileOf(stored))).not.toContain(apiKey);
+    }
+  });
+
   describe("for a chat a delete has closed", () => {
     /** A conversation in `state`, as a history delete leaves it. */
     const conversationIn = async (

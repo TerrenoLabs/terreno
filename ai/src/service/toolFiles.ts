@@ -10,6 +10,7 @@ import {
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import type {GptRouteOptions} from "../types";
 import {decodeDataUrl} from "./askFiles";
+import {redactCredentialInData} from "./keyedModel";
 import {aiLog, uploadToStorage} from "./safeLog";
 
 /**
@@ -104,7 +105,8 @@ export const storeToolFileData = async ({
 }: {
   /**
    * The turn's per-request key the tool held: a `data:` file whose bytes hold it is dropped, as
-   * the harness redacts it from the rest of the result, since bytes cannot be redacted (D86).
+   * the harness redacts it from the rest of the result, since bytes cannot be redacted, and it is
+   * redacted from the file's name and type before they are uploaded or kept (D86).
    */
   apiKey?: string;
   /** The conversation the tool ran in, which owns any pieces kept for the file. */
@@ -124,12 +126,19 @@ export const storeToolFileData = async ({
   if (isKeptInPieces(fileData) || (await isConversationClosed(conversationId))) {
     return visible;
   }
-  const filename = typeof visible.filename === "string" ? visible.filename : DEFAULT_FILENAME;
+  // The name and type reach storage's object metadata and the pieces before the harness redacts
+  // the result, so the key is redacted from them here (D86).
+  const filename = redactCredentialInData(
+    typeof visible.filename === "string" ? visible.filename : DEFAULT_FILENAME,
+    apiKey
+  );
   // A tool that names no type keeps the one its `data:` URL carries, as the legacy engine streams it.
-  const mimeType =
+  const mimeType = redactCredentialInData(
     typeof visible.mimeType === "string"
       ? visible.mimeType
-      : (parseAskDataUrl(fileData)?.mediaType ?? DEFAULT_MIME_TYPE);
+      : (parseAskDataUrl(fileData)?.mediaType ?? DEFAULT_MIME_TYPE),
+    apiKey
+  );
   const bytes = fileData.startsWith("data:") ? decodeDataUrl(fileData) : undefined;
   if (apiKey && bytes && Buffer.from(bytes).includes(apiKey)) {
     aiLog.warn("Dropping a tool's file that holds the turn's API key");

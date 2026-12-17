@@ -999,18 +999,28 @@ The root `@terreno/ai` entry registers the `Project` model on first use
 
 ## FileStorageService
 
-Google Cloud Storage helper for uploads referenced by `addFileRoutes`.
+Storage helper for uploads referenced by `addFileRoutes`. It takes any `StorageAdapter` from
+`@terreno/api` (GCS, S3-compatible, local disk, memory). `bucketName` is shorthand for a
+`GcsStorageAdapter`; pass one of `adapter` or `bucketName` (neither throws
+`FileStorageService requires adapter or bucketName`). `FileAttachment.url` is the adapter's
+`objectUrl`, and `gcsKey` holds the storage key whatever the adapter. Adapter options, signed
+URL lifetimes, bucket CORS, key rules, and writing your own adapter are in
+[Storage adapters](./storage.md).
 
 ```typescript
-const storage = new FileStorageService({
+import {MemoryStorageAdapter} from "@terreno/api";
+
+const storage = new FileStorageService({adapter: new MemoryStorageAdapter()});
+// or: GCS shorthand
+const gcsStorage = new FileStorageService({
   bucketName: "my-bucket",
   storageOptions: {}, // optional @google-cloud/storage options
 });
 
 await storage.upload({buffer, filename, mimeType, userId, keyPrefix}); // {id, filename, gcsKey, mimeType, size, url}
 await storage.download(gcsKey);      // the upload's bytes, as a Buffer
-await storage.getSignedUrl(gcsKey);  // 1-hour v4 signed URL
-await storage.delete(gcsKey);        // GCS delete + soft-delete FileAttachment
+await storage.getSignedUrl(gcsKey);  // 1-hour signed read URL
+await storage.delete(gcsKey);        // adapter delete + soft-delete FileAttachment
 ```
 
 The key is `<keyPrefix>/<userId>/<ms>-<name>`. `keyPrefix` defaults to `uploads`. Skill files use `skills/<skillId>` and generated images use `generated`. Every upload creates a `FileAttachment` owned by `userId`.

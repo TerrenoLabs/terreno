@@ -199,7 +199,7 @@ Send files (public, /upload/<token>)
   - Spec: 2026-11-13 plan T5, with two changes: it does not wait for that plan's T16 (the mail adapters stay there; whichever of the two lands second rebases its `knip.jsonc` and `bun.lock` edits), and it annotates the 2026-11-13 plan: its T1–T7 each gain "Moved to 2026-12-17-secure-document-sharing", and its T8 depends on this plan's T5.
   - Test skills: terreno-backend-tests
 
-- [ ] **T6** — Let `FileStorageService` use any storage adapter
+- [x] **T6** — Let `FileStorageService` use any storage adapter
   - Depends on: T5
   - Files: ai/src/service/fileStorage.ts, ai/src/service/fileStorage.test.ts, ai/src/service/fileStorageAdapter.test.ts, docs/reference/ai.md
   - Spec: 2026-11-13 plan T6, unchanged.

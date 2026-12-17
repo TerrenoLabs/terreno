@@ -35,7 +35,7 @@ const makePolicy = (): Record<string, unknown> => ({
   machines: [],
   ownerIds: ["user-1"],
   revision: 1,
-  tokens: [{clientId: "tok-1", redirectUris: ["user-9"]}],
+  tokens: [{name: "Build bot", tokenId: "tok-1", userId: "user-9"}],
 });
 
 const flush = async (): Promise<void> => {
@@ -142,7 +142,10 @@ describe("Gateway admin screens", () => {
   });
 
   it("grants a service token permission", async () => {
-    const {getByTestId} = await render(GatewayMachines);
+    const {getByTestId, getByText} = await render(GatewayMachines);
+    expect(getByText("Build bot")).toBeTruthy();
+    expect(getByText("Token ID · tok-1")).toBeTruthy();
+    expect(getByText("User ID · user-9")).toBeTruthy();
     fireEvent.press(getByTestId("gateway-machines-scope-tok-1-Todos"));
     await flush();
     fireEvent.press(getByTestId("gateway-save-button"));

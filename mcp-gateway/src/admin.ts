@@ -128,9 +128,9 @@ export const createManagedGateway = ({
       enabledScopes: policy.enabledScopes.filter(valid),
       machines: active(policy.machines, new Set(tokens.map((token) => String(token._id)))),
       tokens: tokens.map((token) => ({
-        clientId: String(token._id),
-        clientName: token.name,
-        redirectUris: [String(token.userId)],
+        name: token.name,
+        tokenId: String(token._id),
+        userId: String(token.userId),
       })),
     };
   };

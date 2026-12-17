@@ -126,10 +126,30 @@ test("gateway enforces separate app and owner policies through consent and revoc
     expect(await list(1)).toEqual([]);
     expect(await list(0)).toEqual(["gcp_query_logs"]);
     revision++;
-    // Service tokens: none are issued in the fixture, so the screen shows its empty state.
+    // Check both empty and populated service-token views without granting the token access.
     await page.goto("/admin/gateway-machines");
     await expect(page.getByTestId("gateway-machines-screen")).toBeVisible({timeout: 60000});
     await expect(page.getByText("No service tokens available.")).toBeVisible();
+    const tokenUrl = `${OAUTH_API_URL}/mcp/service-tokens`;
+    const created = await api.post(`${tokenUrl}/create`, {
+      data: {name: "Gateway fixture"},
+      headers,
+    });
+    expect(created.status()).toBe(200);
+    const issued = await created.json();
+    const tokenId = (issued.data ?? issued).id;
+    try {
+      await page.reload();
+      await expect(page.getByText("Gateway fixture", {exact: true})).toBeVisible({timeout: 60000});
+      await expect(page.getByText(`Token ID · ${tokenId}`)).toBeVisible();
+      await expect(page.getByText(`User ID · ${ownerIds[0]}`)).toBeVisible();
+      if (process.env.GATEWAY_SCREENSHOT) {
+        await page.screenshot({path: process.env.GATEWAY_SCREENSHOT});
+      }
+    } finally {
+      const revoked = await api.post(`${tokenUrl}/${tokenId}/revoke`, {headers});
+      expect(revoked.ok()).toBe(true);
+    }
     // Removing one app's permission in the console takes effect for that app only.
     await page.goto("/admin/gateway-apps");
     const logsScope = page.getByTestId(

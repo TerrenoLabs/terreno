@@ -44,6 +44,11 @@ afterAll(() => {
 });
 
 describe("gateway forwarder", () => {
+  it("accepts bracketed IPv6 loopback and rejects other plaintext IPv6 endpoints", () => {
+    expect(forward("http://[::1]:4000/mcp")).toBeFunction();
+    expect(() => forward("http://[2001:db8::1]/mcp")).toThrow("Invalid gateway upstream");
+  });
+
   it("returns text from a healthy upstream", async () => {
     const url = serve((server) =>
       server.registerTool("probe", {inputSchema: z.strictObject({})}, async () => ({

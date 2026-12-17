@@ -10,6 +10,7 @@ questions:
 screens:
   - "admin-frontend/src/widgets/GatewayScreens.tsx"
 added: mcp-gateway
+updated: mcp-gateway
 ---
 
 # Control which assistants can search connected services
@@ -24,7 +25,7 @@ added: mcp-gateway
 2. Open **Owners**. Copy an account ID from **Users**, enter it in **User ID**, and select **Add owner**. Repeat for more accounts, then save.
 3. Start connecting the assistant so it registers. In **OAuth apps**, verify the client ID and redirect address. Choose **Allow permission** for each search it needs, then save.
 4. Have the owner connect again, sign in and approve the permissions they want. Repeat for each app.
-5. For automated work, open **Service tokens** instead. Check both IDs, grant the minimum permissions and save. The token user must be an owner.
+5. For automated work, open **Service tokens** instead. Match the token name and **Token ID** to the automation, then confirm that **User ID** belongs to an owner. Grant the minimum permissions and save.
 
 ## Intended use
 

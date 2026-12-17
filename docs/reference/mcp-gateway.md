@@ -41,7 +41,7 @@ Spread `gateway.settings` into the TerrenoApp options, register `gateway.router`
 4. For a machine, assign permissions in **Service tokens** by token ID. The verified token's user must also be an owner. Login sessions, legacy JWTs and OAuth client credentials cannot run gateway tools.
 5. Every discovery and call intersects current policy with the approved scopes. Pausing and re-enabling a permission can restore existing unexpired approvals. Revoke the token or OAuth family for permanent disconnection.
 
-Configuration is stored by issuer in MongoDB. GET `/mcp-gateway/policy` and POST `/mcp-gateway/savePolicy` are admin-only model actions. A stale revision returns 409. Only metadata is sent to the console. Access changes affect subsequent requests, including on other instances.
+Configuration is stored by issuer in MongoDB. GET `/mcp-gateway/policy` and POST `/mcp-gateway/savePolicy` are admin-only model actions. A stale revision returns 409. Service token metadata includes `tokenId`, `name` and `userId`. The console saves the token ID as the `clientId` of a machine grant. It never receives the bearer secret. Access changes affect subsequent requests, including on other instances.
 
 The package derives the wire scope from the configured key plus a digest of the ordered tool names, upstream addresses, remote names and input schemas. Changed contracts require new app permissions and consent. Use a fresh key when changing the meaning of an existing tool, the data behind a URL or the privilege of an upstream identity. Use separate targets and credentials for distinct projects. Host code must verify the upstream actually enforces read-only access.
 

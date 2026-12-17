@@ -91,6 +91,7 @@ describe("managed gateway policy", () => {
     const res = await admin.get("/mcp-gateway/policy");
     expect(res.status).toBe(200);
     expect(res.body.data.revision).toBe(0);
+    expect(res.body.data.tokens).toEqual([{name: "Machine", tokenId, userId: otherId}]);
     expect(res.body.data.ownerIds).toEqual([]);
     expect(res.body.data.catalog).toHaveLength(2);
     expect([401, 403, 405]).toContain((await notAdmin.get("/mcp-gateway/policy")).status);

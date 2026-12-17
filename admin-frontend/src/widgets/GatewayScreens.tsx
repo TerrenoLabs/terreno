@@ -13,7 +13,7 @@ import {
 interface Policy {
   revision: number;
   enabledScopes: string[];
-  tokens: Policy["clients"];
+  tokens: {name: string; tokenId: string; userId: string}[];
   machines: Policy["apps"];
   ownerIds: string[];
   apps: {clientId: string; scopes: string[]}[];
@@ -48,7 +48,18 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
   const [owner, setOwner] = useState("");
   const [message, setMessage] = useState("");
   const policy = draft ?? query.data;
-  const clients = (machine ? policy?.tokens : policy?.clients) ?? [];
+  const clients =
+    (machine
+      ? policy?.tokens.map(({name, tokenId, userId}) => ({
+          details: [`User ID · ${userId}`],
+          id: tokenId,
+          name,
+        }))
+      : policy?.clients.map(({clientId, clientName, redirectUris}) => ({
+          details: redirectUris,
+          id: clientId,
+          name: clientName ?? "Unnamed app",
+        }))) ?? [];
   const update = useCallback((next: Policy): void => {
     setMessage("");
     setDraft(next);
@@ -196,22 +207,18 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
                   </Text>
                 )}
                 {clients.map((client) => (
-                  <Card key={client.clientId}>
+                  <Card key={client.id}>
                     <Box gap={3}>
-                      <Heading>{client.clientName ?? "Unnamed app"}</Heading>
+                      <Heading>{client.name}</Heading>
                       <Text>
-                        {machine ? "Token ID" : "Client ID"} · {client.clientId}
+                        {machine ? "Token ID" : "Client ID"} · {client.id}
                       </Text>
-                      {client.redirectUris.map((uri) => (
-                        <Text key={uri}>
-                          {machine ? "User ID · " : ""}
-                          {uri}
-                        </Text>
+                      {client.details.map((detail) => (
+                        <Text key={detail}>{detail}</Text>
                       ))}
                       {policy.catalog.map((grant) => {
                         const enabled = policy[entryKey].some(
-                          (app) =>
-                            app.clientId === client.clientId && app.scopes.includes(grant.scope)
+                          (app) => app.clientId === client.id && app.scopes.includes(grant.scope)
                         );
                         return (
                           <Box gap={1} key={grant.scope}>
@@ -224,8 +231,8 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
                             {grant.description && <Text>{grant.description}</Text>}
                             <Button
                               disabled={isLoading}
-                              onClick={() => toggle(client.clientId, grant.scope)}
-                              testID={`gateway-${view}-scope-${client.clientId}-${grant.label}`}
+                              onClick={() => toggle(client.id, grant.scope)}
+                              testID={`gateway-${view}-scope-${client.id}-${grant.label}`}
                               text={enabled ? "Allowed · Remove permission" : "Allow permission"}
                               variant={enabled ? "secondary" : "outline"}
                             />

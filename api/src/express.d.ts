@@ -6,6 +6,11 @@ declare namespace Express {
       [key: string]: unknown;
     };
     jobId?: string;
+    /** Hook context fields; set on the context hooks receive, absent on a bare Express request. */
+    log?: import("./logger").ScopedLogger;
+    raw?: import("express").Request;
+    request?: unknown;
+    transport?: "direct" | "mcp" | "rest" | "sync";
     rawBody?: Buffer;
     requestId?: string;
     sessionId?: string;

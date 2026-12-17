@@ -1,19 +1,24 @@
 import {
   APIError,
+  defaultOpenApiErrorResponses,
+  defineRoutes,
   isAuditRecorderInstalled,
   type JSONValue,
   logger,
   modelRouter,
+  multipart,
   type PermissionMethod,
   Permissions,
   recordAuditEvent,
+  type UploadedFile,
   z,
+  zodToJsonSchema,
 } from "@terreno/api";
 import type express from "express";
 import mongoose from "mongoose";
-import multer from "multer";
 
 import {GptSkill, setSkillFileStorage} from "../models/gptSkill";
+import {mountObservabilityRoutes} from "../observability/routes/observabilityRouteAccess";
 import {
   type OwnedObjectStorage,
   type OwnedObjectStorageSource,
@@ -36,7 +41,7 @@ interface SkillUser {
   id?: string;
 }
 
-// OpenAPI shape of the skill the upload action creates; matches serializeSkill(skill, "create").
+// OpenAPI shape of the skill the upload route creates; matches serializeSkill(skill, "create").
 const uploadedSkillSchema = z.object({
   _id: z.string(),
   created: z.string().describe("ISO 8601 creation time"),
@@ -91,34 +96,6 @@ const serializeSkill = (
   return skill;
 };
 
-const uploadMiddleware = multer({
-  limits: {fileSize: MAX_UPLOAD_BYTES, files: 1},
-  storage: multer.memoryStorage(),
-}).single("file");
-
-// Multipart is parsed inside the action because actions run no per-route body middleware.
-const readUpload = (req: express.Request, res: express.Response): Promise<Express.Multer.File> =>
-  new Promise((resolve, reject) => {
-    uploadMiddleware(req, res, (error: unknown) => {
-      if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
-        reject(new APIError({status: 413, title: "A skill package may be at most 10 MB"}));
-        return;
-      }
-      if (error) {
-        reject(
-          new APIError({cause: error, status: 400, title: "Could not read the uploaded file"})
-        );
-        return;
-      }
-      const file = (req as express.Request & {file?: Express.Multer.File}).file;
-      if (!file) {
-        reject(new APIError({status: 400, title: "No file provided"}));
-        return;
-      }
-      resolve(file);
-    });
-  });
-
 const deleteStoredFiles = async (
   storage: OwnedObjectStorage,
   files: GptSkillFile[]
@@ -134,22 +111,29 @@ const deleteStoredFiles = async (
 
 /** Creates a skill from a `SKILL.md` or `.zip` upload; nothing is kept when any step fails. */
 const uploadSkill = async ({
+  fields,
   fileStorageService,
-  req,
-  res,
+  files,
+  user,
 }: {
+  fields: {scope?: unknown} | undefined;
   fileStorageService?: OwnedObjectStorageSource;
-  req: express.Request;
-  res: express.Response;
+  files: UploadedFile[];
+  user: SkillUser | undefined;
 }): Promise<Record<string, unknown>> => {
-  const upload = await readUpload(req, res);
-  const user = req.user as SkillUser | undefined;
-  const isGlobal = (req.body as {scope?: unknown} | undefined)?.scope === "global";
+  const upload = files[0];
+  if (!upload) {
+    throw new APIError({status: 400, title: "No file provided"});
+  }
+  const isGlobal = fields?.scope === "global";
   if (isGlobal && !user?.admin) {
     throw new APIError({status: 403, title: "Only admins can create global skills"});
   }
 
-  const parsed = await parseSkillPackage({buffer: upload.buffer, filename: upload.originalname});
+  const parsed = await parseSkillPackage({
+    buffer: Buffer.from(await upload.file.arrayBuffer()),
+    filename: upload.name,
+  });
   const storage = parsed.files.length ? resolveOwnedObjectStorage(fileStorageService) : undefined;
   if (parsed.files.length && !storage) {
     throw new APIError({status: 400, title: "File storage is not configured"});
@@ -223,24 +207,60 @@ export const addSkillRoutes = (router: express.Router, options?: SkillRouteOptio
   // Always set, so a host without storage never keeps an earlier registration's service.
   setSkillFileStorage(options?.fileStorageService);
 
+  // Before the CRUD router, whose `/:id` would take `upload`.
+  const openApi = options?.openApiOptions?.openApi as
+    | {path: (operation: Record<string, unknown>) => express.RequestHandler}
+    | undefined;
+  mountObservabilityRoutes(
+    router,
+    defineRoutes("/gpt/skills", {
+      "POST /upload": {
+        body: multipart({maxBytes: MAX_UPLOAD_BYTES}),
+        handler: (ctx) =>
+          uploadSkill({
+            fields: ctx.body as {scope?: unknown} | undefined,
+            fileStorageService: options?.fileStorageService,
+            files: ctx.files,
+            user: ctx.user as SkillUser | undefined,
+          }),
+        permissions: [Permissions.IsAuthenticated],
+        status: 201,
+      },
+    }),
+    [],
+    openApi?.path
+      ? {
+          "POST /gpt/skills/upload": openApi.path({
+            description:
+              "Multipart `file` (a SKILL.md or .zip skill package, at most 10 MB) and optional `scope`.",
+            operationId: "gptskills_upload",
+            parameters: [],
+            responses: {
+              "201": {
+                content: {
+                  "application/json": {
+                    schema: {
+                      properties: {data: zodToJsonSchema(uploadedSkillSchema)},
+                      required: ["data"],
+                      type: "object",
+                    },
+                  },
+                },
+                description: "Successful response",
+              },
+              ...defaultOpenApiErrorResponses,
+            },
+            summary: "Create a skill from an uploaded SKILL.md or .zip package",
+            tags: ["gptskills"],
+          }),
+        }
+      : {}
+  );
   router.use(
     "/gpt/skills",
     modelRouter(GptSkill, {
       ...options?.openApiOptions,
       audit: true,
-      collectionActions: {
-        upload: {
-          description:
-            "Multipart `file` (a SKILL.md or .zip skill package, at most 10 MB) and optional `scope`.",
-          handler: ({req, res}) =>
-            uploadSkill({fileStorageService: options?.fileStorageService, req, res}),
-          method: "POST",
-          permissions: [Permissions.IsAuthenticated],
-          response: uploadedSkillSchema,
-          status: 201,
-          summary: "Create a skill from an uploaded SKILL.md or .zip package",
-        },
-      },
       permissions: {
         create: [Permissions.IsAuthenticated],
         delete: [Permissions.IsAuthenticated, canAccessSkill],
@@ -248,8 +268,8 @@ export const addSkillRoutes = (router: express.Router, options?: SkillRouteOptio
         read: [Permissions.IsAuthenticated, canAccessSkill],
         update: [Permissions.IsAuthenticated, canAccessSkill],
       },
-      preCreate: (body, req: express.Request) => {
-        const user = req.user as SkillUser | undefined;
+      preCreate: (body, ctx) => {
+        const user = ctx.user as SkillUser | undefined;
         const {description, instructions, name, scope} = body as Partial<GptSkillDocument>;
         if (scope === "global") {
           if (!user?.admin) {

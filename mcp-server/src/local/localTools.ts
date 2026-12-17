@@ -1,4 +1,5 @@
 import type {Tool} from "@modelcontextprotocol/server";
+import type {ResourcePart} from "../scaffold/types.js";
 import {applicationInfo} from "./tools/applicationInfo.js";
 import {isBrowserAction, useBrowser} from "./tools/browser.js";
 import {
@@ -12,6 +13,7 @@ import {databaseQuery} from "./tools/databaseQuery.js";
 import {databaseSchema} from "./tools/databaseSchema.js";
 import {lastError, readLogs} from "./tools/readLogs.js";
 import {evaluate, navigate} from "./tools/runtime.js";
+import {type ScaffoldResourceArgs, scaffoldResource} from "./tools/scaffoldResource.js";
 import {getSyncDbState, syncDbAction, syncDbSnapshot} from "./tools/syncDb.js";
 
 const SYNCDB_STATE_INPUT_SCHEMA: Tool["inputSchema"] = {
@@ -87,6 +89,11 @@ export const localMcpTools: Tool[] = [
       properties: {
         entries: {type: "number"},
         level: {type: "string"},
+        requestId: {
+          description:
+            "Only lines tagged with this x-request-id (browser and backend), in time order.",
+          type: "string",
+        },
         since: {
           description:
             "ISO-8601 timestamp; omit entries strictly before this instant when timestamps exist.",
@@ -311,18 +318,60 @@ export const localMcpTools: Tool[] = [
     },
     name: "browser",
   },
+  {
+    description:
+      "Scaffold a synced, admin-visible resource (model, types, route, backend test, screens) in the project the server runs in. Call it with the default (dryRun true) first and show the plan, then call again with dryRun false to write the files, then run the plan's postSteps. Writes source files; not gated by TERRENO_MCP_EVAL. Existing differing files are refused unless force is true.",
+    inputSchema: {
+      additionalProperties: false,
+      properties: {
+        dryRun: {description: "Default true: return the plan and write nothing", type: "boolean"},
+        fields: {
+          items: {
+            additionalProperties: false,
+            properties: {
+              default: {type: "string"},
+              name: {type: "string"},
+              ref: {type: "string"},
+              required: {type: "boolean"},
+              type: {enum: ["String", "Number", "Boolean", "Date", "ObjectId"], type: "string"},
+              unique: {type: "boolean"},
+            },
+            required: ["name", "type"],
+            type: "object",
+          },
+          type: "array",
+        },
+        force: {description: "Overwrite files that differ", type: "boolean"},
+        name: {description: "PascalCase resource name, e.g. Note", type: "string"},
+        skip: {items: {enum: ["sync", "admin", "test", "screens"], type: "string"}, type: "array"},
+      },
+      required: ["name", "fields"],
+      type: "object",
+    },
+    name: "scaffold_resource",
+    outputSchema: {
+      properties: {
+        applied: {type: "boolean"},
+        plan: {additionalProperties: true, type: "object"},
+        written: {items: {type: "string"}, type: "array"},
+      },
+      required: ["applied", "written", "plan"],
+      type: "object",
+    },
+  },
 ];
+
+export interface LocalToolResult {
+  [key: string]: unknown;
+  content: Array<{type: "text"; text: string}>;
+  isError?: boolean;
+  structuredContent?: Record<string, unknown>;
+}
 
 export const createLocalToolCallHandler = (
   browserRunner: typeof useBrowser = useBrowser
-): ((
-  name: string,
-  args: Record<string, unknown>
-) => Promise<{content: Array<{type: "text"; text: string}>}>) => {
-  return async (
-    name: string,
-    args: Record<string, unknown>
-  ): Promise<{content: Array<{type: "text"; text: string}>}> => {
+): ((name: string, args: Record<string, unknown>) => Promise<LocalToolResult>) => {
+  return async (name: string, args: Record<string, unknown>): Promise<LocalToolResult> => {
     switch (name) {
       case "application_info": {
         return {content: [{text: applicationInfo(), type: "text"}]};
@@ -353,6 +402,7 @@ export const createLocalToolCallHandler = (
         const text = await readLogs({
           entries: typeof args.entries === "number" ? args.entries : undefined,
           level: typeof args.level === "string" ? args.level : undefined,
+          requestId: typeof args.requestId === "string" ? args.requestId : undefined,
           since: typeof args.since === "string" ? args.since : undefined,
           sources: Array.isArray(args.sources)
             ? args.sources.filter((s): s is string => typeof s === "string")
@@ -491,6 +541,22 @@ export const createLocalToolCallHandler = (
           y: typeof args.y === "number" ? args.y : undefined,
         });
         return {content: [{text, type: "text"}]};
+      }
+      case "scaffold_resource": {
+        const result = await scaffoldResource({
+          dryRun: typeof args.dryRun === "boolean" ? args.dryRun : undefined,
+          fields: Array.isArray(args.fields) ? (args.fields as ScaffoldResourceArgs["fields"]) : [],
+          force: typeof args.force === "boolean" ? args.force : undefined,
+          name: typeof args.name === "string" ? args.name : "",
+          skip: Array.isArray(args.skip) ? (args.skip as ResourcePart[]) : undefined,
+        });
+        if (!result.ok) {
+          return {content: [{text: result.message, type: "text"}], isError: true};
+        }
+        return {
+          content: [{text: JSON.stringify(result.output), type: "text"}],
+          structuredContent: {...result.output},
+        };
       }
       default: {
         return {content: [{text: `Unknown tool: ${name}`, type: "text"}]};

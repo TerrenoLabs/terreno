@@ -1,4 +1,5 @@
 import {API_ERROR_CODES, ApiError, type ApiErrorData} from "./apiError";
+import {createRequestId, reportRequestFailure} from "./requestFailureReporter";
 
 /** Default AbortController timeout for a single request. */
 export const DEFAULT_API_TIMEOUT_MS = 30_000;
@@ -111,12 +112,36 @@ export const unwrapEnvelope = (result: unknown): unknown => {
   return result;
 };
 
-const readErrorData = async (response: Response): Promise<ApiErrorData> => {
+const serverRequestId = (
+  parsed: object & {requestId?: unknown},
+  response: Response
+): string | undefined => {
+  if (typeof parsed.requestId === "string" && parsed.requestId.length > 0) {
+    return parsed.requestId;
+  }
+  return response.headers.get("X-Request-ID") ?? undefined;
+};
+
+interface ErrorDetails {
+  aboutUrl?: string;
+  hint?: string;
+  requestId: string;
+}
+
+const readErrorData = async (
+  response: Response,
+  requestId: string
+): Promise<{data: ApiErrorData; details: ErrorDetails}> => {
   const contentType = response.headers.get("Content-Type") ?? "";
   if (contentType.includes("application/json")) {
     try {
       const parsed = (await response.json()) as
-        | (Partial<ApiErrorData> & {message?: unknown})
+        | (Partial<ApiErrorData> & {
+            links?: {about?: unknown};
+            hint?: unknown;
+            message?: unknown;
+            meta?: {hint?: unknown};
+          })
         | null;
       // Routes that predate JSON:API errors (`PATCH /auth/me`) answer `{message}`; it is the
       // reason the server gives, so it stands in for the missing `title`.
@@ -128,6 +153,14 @@ const readErrorData = async (response: Response): Promise<ApiErrorData> => {
             : undefined;
       if (parsed && title !== undefined) {
         const data: ApiErrorData = {title};
+        const details: ErrorDetails = {requestId: serverRequestId(parsed, response) ?? requestId};
+        if (typeof parsed.links?.about === "string") {
+          details.aboutUrl = parsed.links.about;
+        }
+        const hint = typeof parsed.meta?.hint === "string" ? parsed.meta.hint : parsed.hint;
+        if (typeof hint === "string") {
+          details.hint = hint;
+        }
         if (parsed.detail !== undefined) {
           data.detail = parsed.detail;
         }
@@ -143,14 +176,55 @@ const readErrorData = async (response: Response): Promise<ApiErrorData> => {
         if (typeof parsed.disableExternalErrorTracking === "boolean") {
           data.disableExternalErrorTracking = parsed.disableExternalErrorTracking;
         }
-        return data;
+        return {data, details};
       }
     } catch {
       // Fall through to the status text.
     }
   }
   const fallback = response.statusText.trim();
-  return {title: fallback.length > 0 ? fallback : `Request failed (${response.status})`};
+  return {
+    data: {title: fallback.length > 0 ? fallback : `Request failed (${response.status})`},
+    details: {requestId: response.headers.get("X-Request-ID") ?? requestId},
+  };
+};
+
+const toApiError = ({
+  aborted,
+  error,
+  requestId,
+  timedOut,
+}: {
+  aborted: boolean;
+  error: unknown;
+  requestId: string;
+  timedOut: boolean;
+}): ApiError => {
+  if (error instanceof ApiError) {
+    return error;
+  }
+  if (timedOut) {
+    return new ApiError({
+      cause: error,
+      data: {code: API_ERROR_CODES.timeout, title: "Request timed out"},
+      requestId,
+      status: 0,
+    });
+  }
+  if (aborted || (error instanceof Error && error.name === "AbortError")) {
+    return new ApiError({
+      cause: error,
+      data: {code: API_ERROR_CODES.aborted, title: "Request cancelled"},
+      requestId,
+      status: 0,
+    });
+  }
+  return new ApiError({
+    cause: error,
+    data: {code: API_ERROR_CODES.network, title: "Network request failed"},
+    requestId,
+    status: 0,
+  });
 };
 
 /**
@@ -158,6 +232,14 @@ const readErrorData = async (response: Response): Promise<ApiErrorData> => {
  * retries, or unwrapping — {@link createApiClient} layers those on. Exported for
  * hosts (admin-frontend) that bind their own auth headers.
  */
+const safeRoute = (url: string): string => {
+  try {
+    return new URL(url, "http://local").pathname;
+  } catch {
+    return url.split("?")[0] ?? "";
+  }
+};
+
 export const apiFetch = async ({
   body,
   credentials,
@@ -186,6 +268,8 @@ export const apiFetch = async ({
   }, timeoutMs);
 
   const requestHeaders = new Headers(headers);
+  const requestId = requestHeaders.get("x-request-id") ?? createRequestId();
+  requestHeaders.set("x-request-id", requestId);
   let requestBody: BodyInit | undefined;
   if (isJsonBody(body)) {
     requestBody = JSON.stringify(body);
@@ -208,7 +292,8 @@ export const apiFetch = async ({
       signal: controller.signal,
     });
     if (!response.ok) {
-      throw new ApiError({data: await readErrorData(response), status: response.status});
+      const {data, details} = await readErrorData(response, requestId);
+      throw new ApiError({...details, data, status: response.status});
     }
     if (response.status === 204) {
       return {response, result: null};
@@ -225,28 +310,19 @@ export const apiFetch = async ({
     }
     return {response, result: await response.text()};
   } catch (error) {
-    if (error instanceof ApiError) {
-      throw error;
-    }
-    if (timedOut) {
-      throw new ApiError({
-        cause: error,
-        data: {code: API_ERROR_CODES.timeout, title: "Request timed out"},
-        status: 0,
-      });
-    }
-    if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
-      throw new ApiError({
-        cause: error,
-        data: {code: API_ERROR_CODES.aborted, title: "Request cancelled"},
-        status: 0,
-      });
-    }
-    throw new ApiError({
-      cause: error,
-      data: {code: API_ERROR_CODES.network, title: "Network request failed"},
-      status: 0,
+    const apiError = toApiError({aborted: controller.signal.aborted, error, requestId, timedOut});
+    reportRequestFailure({
+      code: apiError.code,
+      hint: apiError.hint,
+      // Server error text and query strings can carry personal data, so only the route, status,
+      // request id and catalog diagnostics (code, hint) reach the logs.
+      message: `HTTP ${apiError.status}`,
+      method,
+      requestId: apiError.requestId ?? requestId,
+      status: apiError.status,
+      url: safeRoute(fullUrl),
     });
+    throw apiError;
   } finally {
     clearTimeout(timeoutId);
     signal?.removeEventListener("abort", onAbort);

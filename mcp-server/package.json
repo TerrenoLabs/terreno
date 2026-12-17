@@ -18,15 +18,19 @@
     "minisearch": "^7.2.0",
     "mongoose": "catalog:"
   },
-  "description": "MCP server that gives coding agents Terreno docs, codegen tools, and prompts — part of Terreno, the batteries-included TypeScript framework for universal apps.",
+  "description": "MCP server that gives coding agents Terreno docs, codegen tools, and prompts \u2014 part of Terreno, the batteries-included TypeScript framework for universal apps.",
   "devDependencies": {
     "@biomejs/biome": "catalog:",
     "@modelcontextprotocol/client": "catalog:",
+    "@terreno/syncdb": "workspace:*",
     "@terreno/test": "workspace:*",
     "@types/bun": "catalog:",
     "@types/luxon": "catalog:",
     "@types/node": "catalog:",
+    "@types/supertest": "catalog:",
     "chai": "catalog:",
+    "passport-local-mongoose": "catalog:",
+    "supertest": "catalog:",
     "typescript": "catalog:"
   },
   "engines": {
@@ -57,6 +61,21 @@
       "bun": "./dist/local/projectRoot.js",
       "default": "./dist/local/projectRoot.js",
       "types": "./dist/local/projectRoot.d.ts"
+    },
+    "./scaffold": {
+      "bun": "./dist/scaffold/planResource.js",
+      "default": "./dist/scaffold/planResource.js",
+      "types": "./dist/scaffold/planResource.d.ts"
+    },
+    "./scaffold-apply": {
+      "bun": "./dist/scaffold/applyResourcePlan.js",
+      "default": "./dist/scaffold/applyResourcePlan.js",
+      "types": "./dist/scaffold/applyResourcePlan.d.ts"
+    },
+    "./scaffold-types": {
+      "bun": "./dist/scaffold/types.js",
+      "default": "./dist/scaffold/types.js",
+      "types": "./dist/scaffold/types.d.ts"
     },
     "./search": {
       "bun": "./dist/search/docIndex.js",

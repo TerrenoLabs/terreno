@@ -15,6 +15,7 @@ import {
 import {modelRouter, type OpenApiMiddleware} from "./api";
 import {addAuthRoutes, setupAuth, type UserModel as UserMongooseModel} from "./auth";
 import {apiUnauthorizedMiddleware} from "./errors";
+import {toFetch} from "./http/toFetch";
 import {Permissions} from "./permissions";
 import {type IsDeleted, isDeletedPlugin} from "./plugins";
 import {createAccess} from "./rbac/access";
@@ -323,6 +324,64 @@ describe("modelRouter actions", () => {
         expect(instanceRes.body.data).toEqual({name: "Spinach"});
       });
 
+      it("gives the handler the app the action runs on as ctx.app", async () => {
+        mountFoodRouter({
+          instanceActions: {
+            appCheck: {
+              handler: async ({app, req}) => ({hasLocals: !!app.locals, isReqApp: app === req.app}),
+              method: "GET",
+              permissions: [Permissions.IsAny],
+            },
+          },
+          permissions: allPermissions,
+        });
+        const res = await server.get(`/food/${spinach._id}/appCheck`).expect(200);
+        expect(res.body.data).toEqual({hasLocals: true, isReqApp: true});
+      });
+
+      it("gives a toFetch handler ctx.app (the plain stub without Express)", async () => {
+        const registration = modelRouter("/food", FoodModel, {
+          collectionActions: {
+            appCheck: {
+              allowAnonymous: true,
+              handler: async ({app}) => ({
+                hasGet: typeof app.get === "function",
+                hasLocals: !!app.locals,
+              }),
+              method: "GET",
+              permissions: [Permissions.IsAny],
+            },
+          },
+          permissions: allPermissions,
+        });
+        const fetchHandler = toFetch(registration);
+        const res = await fetchHandler(new Request("http://localhost/food/appCheck"));
+        expect(res.status).toBe(200);
+        expect(((await res.json()) as {data: unknown}).data).toEqual({
+          hasGet: true,
+          hasLocals: true,
+        });
+      });
+
+      it("gives a direct action call ctx.app (the plain stub)", async () => {
+        const registration = modelRouter("/food", FoodModel, {
+          collectionActions: {
+            appCheck: {
+              allowAnonymous: true,
+              handler: async ({app}) => ({
+                hasGet: typeof app.get === "function",
+                hasLocals: !!app.locals,
+              }),
+              method: "GET",
+              permissions: [Permissions.IsAny],
+            },
+          },
+          permissions: allPermissions,
+        });
+        const result = await registration.actions.appCheck({});
+        expect(result).toEqual({hasGet: true, hasLocals: true});
+      });
+
       it("returns 404 for missing instance doc", async () => {
         mountFoodRouter({
           instanceActions: {
@@ -338,7 +397,7 @@ describe("modelRouter actions", () => {
         const res = await server.get(`/food/${missingId}/peek`).expect(404);
         expect(res.body.title).toBe("Document not found");
         expect(res.body.detail).toContain(missingId);
-        expect(res.body.meta).toBeUndefined();
+        expect(res.body.meta?.deleted).toBeUndefined();
       });
 
       it("returns 404 with soft-delete metadata on instance action", async () => {
@@ -363,7 +422,7 @@ describe("modelRouter actions", () => {
         );
         const agent = await authAsUser(app, "notAdmin");
         const res = await agent.get(`/stuff/${doc._id}/peek`).expect(404);
-        expect(res.body.meta).toEqual({deleted: "true"});
+        expect(res.body.meta).toMatchObject({deleted: "true"});
       });
 
       it("returns 401 when unauthenticated and IsAuthenticated required", async () => {

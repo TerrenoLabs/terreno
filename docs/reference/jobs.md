@@ -319,3 +319,10 @@ bun run jobs:worker   # example-backend standalone worker
 - [Durable background jobs how-to](../how-to/background-jobs.md)
 - [API reference — wrapScript / cronjob](api.md#wrapscript)
 - [Environment variables](environment-variables.md#background-jobs)
+
+## Serving through `toFetch`
+
+`JobsApp` implements `fetchRoutes()`, so a `toFetch` host (Vercel Functions, Workers) serves the
+same jobs routes as Express with no raw Express handlers. Under Express, `register()` mounts the
+same route table through `mountRouteTable`. Plain-object responses keep their pre-fetch bodies
+(no `requestId` added). `executeAuth` receives a `HookContext` (headers, query, body, params) rather than only an Express `Request`; under `toFetch` the context is built from the fetch request, so verify OIDC tokens from `ctx.headers.authorization`.

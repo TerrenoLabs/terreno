@@ -226,7 +226,7 @@ describe("executeCreate", () => {
 
   it("passes the real request through to hooks when provided", async () => {
     const fakeReq = {params: {marker: "real"}, user: owner} as unknown as express.Request;
-    let seenReq: express.Request | undefined;
+    let seenReq: {params?: Record<string, string | string[]>; user?: unknown} | undefined;
     const options = baseOptions({
       preCreate: (body, request) => {
         seenReq = request;
@@ -240,7 +240,9 @@ describe("executeCreate", () => {
       req: fakeReq,
       user: owner,
     });
-    expect(seenReq).toBe(fakeReq);
+    // Hooks get a context over the request, not the request itself.
+    expect(seenReq?.params?.marker).toBe("real");
+    expect(seenReq?.user).toBe(owner);
   });
 
   it("returns 403 when preCreate returns null", async () => {
@@ -620,6 +622,8 @@ describe("executeUpdate", () => {
     const conflict = error as ExecutorConflictError;
     expect(conflict.status).toBe(409);
     expect(conflict.conflictType).toBe("timestamp");
+    expect(conflict.code).toBe("stale-write-conflict");
+    expect(conflict.hint).toContain("Re-read");
     expect((conflict.doc as ExecStuff).name).toBe("original");
     const saved = await ExecStuffModel.findById(doc._id);
     expect(saved?.name).toBe("original");
@@ -692,6 +696,7 @@ describe("executeUpdate", () => {
     );
     expect(error).toBeInstanceOf(ExecutorConflictError);
     const conflict = error as ExecutorConflictError;
+    expect(conflict.code).toBe("stale-write-conflict");
     expect(conflict.status).toBe(409);
     expect(conflict.conflictType).toBe("seq");
     expect(conflict.serverSeq).toBe(5);

@@ -208,6 +208,17 @@ The implementation plan originally aimed for backward compatibility with `setupS
 
 `setupServer()` was removed in 0.21.0 (#795). The `terreno_migrate_to_terreno_app` MCP prompt walks an older server through the move.
 
+## modelRouter on the fetch core
+
+`modelRouter("/path", Model, options)` compiles its create, list, read, patch, put, delete, array,
+and bulk routes into `registration.fetchRoutes` (`api/src/modelRouterRoutes.ts`, `bulk.ts`). Both
+adapters run those entries: `toFetch(registration)` serves them directly, and the Express router
+`TerrenoApp` mounts adds authentication and OpenAPI middleware, then calls the same handler through
+`routeToExpressHandler`. `endpoints(router)` still receives the Express router, so it works only
+under `toExpress`. Array operations compute the new array and hand it to `executeUpdate`, so hooks,
+RBAC guards, the save, and `postUpdate` are the executor's. A router whose `access` waits for the
+app's `accessControl` serves only its actions through `toFetch` until `TerrenoApp` builds it.
+
 ## Learn More
 
 - 📖 [Implementation plan](../implementationPlans/ModularAPI.md) — Full technical specification

@@ -97,7 +97,7 @@ export const todoRouter = modelRouter("/todos", Todo, {
           throw new APIError({status: 401, title: "Authentication required"});
         }
 
-        const {ids} = body as z.infer<typeof bulkCompleteBodySchema>;
+        const {ids} = body;
         // Per-doc loop instead of Todo.updateMany: updateMany throws on synced models
         // because multi-document writes cannot stamp a per-document _syncSeq.
         const todos = await Todo.find({_id: {$in: ids}, ownerId});
@@ -133,7 +133,7 @@ export const todoRouter = modelRouter("/todos", Todo, {
     markComplete: {
       access: {action: "update", resource: "todo"},
       handler: async ({doc}) => {
-        const todo = doc as TodoDocument;
+        const todo = doc;
         if (todo.completed) {
           return todo;
         }

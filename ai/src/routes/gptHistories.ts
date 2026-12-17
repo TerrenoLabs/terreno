@@ -1,11 +1,19 @@
 import {
   APIError,
+  defaultOpenApiErrorResponses,
   defaultResponseHandler,
+  defineRoutes,
+  ForbiddenError,
+  flattenZodFieldErrors,
   getOpenApiSpecForModel,
+  type HookContext,
   type JSONValue,
   type ModelRouterOptions,
   modelRouter,
   Permissions,
+  type RouteTable,
+  ValidationError,
+  zodToJsonSchema,
 } from "@terreno/api";
 import {
   type PendingAskListItem,
@@ -21,6 +29,10 @@ import {DateTime} from "luxon";
 import type mongoose from "mongoose";
 
 import {GptHistory} from "../models/gptHistory";
+import {
+  mountModelRegistration,
+  mountObservabilityRoutes,
+} from "../observability/routes/observabilityRouteAccess";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
 import {resolveStoredAttachmentUrls, runBufferedChatTurn, staleAskError} from "../service/chatTurn";
 import type {
@@ -29,6 +41,7 @@ import type {
   GptHistoryRouteOptions,
   GptRouteOptions,
 } from "../types";
+import {hookContextOf} from "./routeContext";
 
 type HistoryRouterOptions = Partial<ModelRouterOptions<GptHistoryDocument>>;
 
@@ -228,16 +241,16 @@ const withClientPendingAsk = (history: unknown): unknown => {
 const withResignedUrls = async ({
   chat,
   history,
-  req,
+  ctx,
   serialized,
 }: {
   chat: GptRouteOptions | undefined;
   history: GptHistoryDocument;
-  req: express.Request;
+  ctx: HookContext;
   serialized: unknown;
 }): Promise<unknown> => {
   const prompts = (serialized as {prompts?: GptHistoryPrompt[]} | null)?.prompts;
-  const readerId = userIdOf(req);
+  const readerId = userIdOf(ctx);
   if (!prompts || !chat?.fileStorageService || !readerId || !history.userId?.equals(readerId)) {
     return serialized;
   }
@@ -288,12 +301,12 @@ const withCallerUserId = (
   };
 };
 
-const userIdOf = (req: express.Request): mongoose.Types.ObjectId | undefined =>
-  (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
+const userIdOf = (ctx: HookContext): mongoose.Types.ObjectId | undefined =>
+  (ctx.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
 
 /** The caller's pending asks, newest first, without the stored messages of the paused turns. */
-const listPendingAsks = async (req: express.Request): Promise<PendingAskListItem[]> => {
-  const userId = userIdOf(req);
+const listPendingAsks = async (ctx: HookContext): Promise<PendingAskListItem[]> => {
+  const userId = userIdOf(ctx);
   if (!userId) {
     throw new APIError({status: 401, title: "Authentication required"});
   }
@@ -331,15 +344,15 @@ const runHeadlessTurn = async ({
   body,
   chat,
   history,
-  req,
+  turnContext,
 }: {
   body: TurnRequest;
   chat: GptRouteOptions;
   history: GptHistoryDocument;
-  req: express.Request;
+  turnContext: HookContext;
 }): Promise<TurnResult> => {
   // Admins pass IsOwner, but a turn speaks as the conversation's owner.
-  if (history.userId.toString() !== userIdOf(req)?.toString()) {
+  if (history.userId.toString() !== userIdOf(turnContext)?.toString()) {
     throw new APIError({status: 403, title: "Not authorized to access this history"});
   }
   const {askResponse, buttonId, prompt, surface, toolCallId} = body;
@@ -347,8 +360,8 @@ const runHeadlessTurn = async ({
   if (buttonId === undefined || toolCallId === undefined) {
     return runBufferedChatTurn({
       body: {askResponse, historyId, prompt, surface},
+      ctx: turnContext,
       options: chat,
-      req,
     });
   }
   const {pendingAsk} = history;
@@ -367,46 +380,103 @@ const runHeadlessTurn = async ({
   }
   return runBufferedChatTurn({
     body: {askResponse: {...response, toolCallId}, historyId, surface},
+    ctx: turnContext,
     options: chat,
-    req,
   });
 };
 
-/** The headless actions, next to any actions the host adds to `/gpt/histories`. */
-const headlessActions = ({
-  chat,
-  routerOptions,
-}: {
-  chat: GptRouteOptions;
-  routerOptions: HistoryRouterOptions;
-}): Pick<HistoryRouterOptions, "collectionActions" | "instanceActions"> => ({
-  collectionActions: {
-    ...routerOptions.collectionActions,
-    pendingAsks: {
+/**
+ * The headless routes. They mount before the history CRUD, whose `/:id` would otherwise take
+ * `pendingAsks`. `turn` is owner-only; an admin reads the history but gets 403 to run its turn.
+ */
+const HEADLESS_TAG = "gpthistories";
+
+const dataEnvelope = (schema: Parameters<typeof zodToJsonSchema>[0]): OpenApiFragment => ({
+  properties: {data: zodToJsonSchema(schema)},
+  required: ["data"],
+  type: "object",
+});
+
+/** OpenAPI documentation for the headless routes, keyed for `mountObservabilityRoutes`. */
+const headlessDocs = (
+  openApi: {path: (operation: OpenApiFragment) => express.RequestHandler} | undefined
+): Record<string, express.RequestHandler> => {
+  if (!openApi?.path) {
+    return {};
+  }
+  return {
+    [`GET ${GPT_HISTORIES_PATH}/pendingAsks`]: openApi.path({
       description:
         "The asks the caller's conversations are waiting on, newest first, each with its simple card. Answer one with POST /gpt/histories/{id}/turn.",
-      handler: ({req}) => listPendingAsks(req),
-      method: "GET",
-      permissions: [Permissions.IsAuthenticated],
-      response: pendingAskListSchema,
+      operationId: `${HEADLESS_TAG}_pendingAsks`,
+      parameters: [],
+      responses: {
+        "200": {
+          content: {"application/json": {schema: dataEnvelope(pendingAskListSchema)}},
+          description: "Successful response",
+        },
+        ...defaultOpenApiErrorResponses,
+      },
       summary: "List the caller's pending asks",
-    },
-  },
-  instanceActions: {
-    ...routerOptions.instanceActions,
-    turn: {
-      body: turnRequestSchema,
+      tags: [HEADLESS_TAG],
+    }),
+    [`POST ${GPT_HISTORIES_PATH}/:id/turn`]: openApi.path({
       description:
         "Runs one chat turn to completion and returns the reply as JSON, for clients that do not read server-sent events. The turn finishes and is saved even if the client disconnects.",
-      handler: ({body, doc, req}) =>
-        runHeadlessTurn({body: body as TurnRequest, chat, history: doc, req}),
-      method: "POST",
-      permissions: [Permissions.IsOwner],
-      response: turnResultSchema,
+      operationId: `${HEADLESS_TAG}_turn`,
+      parameters: [{in: "path", name: "id", required: true, schema: {type: "string"}}],
+      requestBody: {
+        content: {"application/json": {schema: zodToJsonSchema(turnRequestSchema)}},
+        required: true,
+      },
+      responses: {
+        "200": {
+          content: {"application/json": {schema: dataEnvelope(turnResultSchema)}},
+          description: "Successful response",
+        },
+        ...defaultOpenApiErrorResponses,
+      },
       summary: "Run a chat turn and return the reply as JSON",
+      tags: [HEADLESS_TAG],
+    }),
+  };
+};
+
+const headlessRoutes = (chat: GptRouteOptions): RouteTable =>
+  defineRoutes(GPT_HISTORIES_PATH, {
+    "GET /pendingAsks": {
+      handler: (ctx) => listPendingAsks(hookContextOf(ctx)),
+      permissions: [Permissions.IsAuthenticated],
     },
-  },
-});
+    "POST /:id/turn": {
+      handler: async (ctx) => {
+        const history = await GptHistory.findById(ctx.params.id);
+        if (!history) {
+          throw new APIError({status: 404, title: "Document not found"});
+        }
+        // Another user is refused here; an admin passes and is refused by the turn itself.
+        if (!Permissions.IsOwner("update", ctx.user as never, history as never)) {
+          throw new ForbiddenError({code: "action-access-denied", title: "Access denied"});
+        }
+        const parsed = turnRequestSchema.safeParse(ctx.body);
+        if (!parsed.success) {
+          throw new ValidationError({
+            code: "action-body-validation-failed",
+            detail: "The request body did not match the action's schema",
+            fields: flattenZodFieldErrors(parsed.error.flatten().fieldErrors),
+            title: "Validation failed",
+          });
+        }
+        return runHeadlessTurn({
+          body: parsed.data as TurnRequest,
+          chat,
+          history,
+          turnContext: hookContextOf(ctx),
+        });
+      },
+      permissions: [Permissions.IsAuthenticated],
+    },
+  });
 
 export const addGptHistoryRoutes = (
   router: express.Router,
@@ -419,10 +489,19 @@ export const addGptHistoryRoutes = (
   }
   // The three-argument form registers the collection, so SyncApp serves it to @terreno/syncdb
   // clients as the `gpt/histories` collection on the caller's owner stream.
+  if (headlessChat) {
+    mountObservabilityRoutes(
+      router,
+      headlessRoutes(headlessChat),
+      [],
+      headlessDocs(
+        (routerOptions.openApi ?? openApiOptions?.openApi) as Parameters<typeof headlessDocs>[0]
+      )
+    );
+  }
   const registration = modelRouter(GPT_HISTORIES_PATH, GptHistory, {
     ...openApiOptions,
     ...routerOptions,
-    ...(headlessChat ? headlessActions({chat: headlessChat, routerOptions}) : {}),
     openApiExtraModelProperties: {
       ...routerOptions.openApiExtraModelProperties,
       pendingAsk: clientPendingAskSchema(),
@@ -439,30 +518,30 @@ export const addGptHistoryRoutes = (
       read: [Permissions.IsOwner],
       update: [Permissions.IsOwner],
     },
-    preCreate: async (body, req): Promise<GptHistoryDocument> => {
+    preCreate: async (body, ctx): Promise<GptHistoryDocument> => {
       return {
         ...(await withoutClientTraceIds(await withoutClientGcsKeys(withoutPendingAsk(body)))),
-        userId: (req.user as {_id: unknown})?._id,
+        userId: (ctx.user as {_id: unknown})?._id,
       } as GptHistoryDocument;
     },
-    preUpdate: async (body, req): Promise<GptHistoryDocument> => {
+    preUpdate: async (body, ctx): Promise<GptHistoryDocument> => {
       const update = await withoutClientTraceIds(
-        await withoutClientGcsKeys(withoutPendingAsk(body), req.params.id),
-        req.params.id
+        await withoutClientGcsKeys(withoutPendingAsk(body), ctx.params.id),
+        ctx.params.id
       );
       // A host hook that returns null still refuses the update; modelRouter checks the value.
       return (
-        routerOptions.preUpdate ? await routerOptions.preUpdate(update, req) : update
+        routerOptions.preUpdate ? await routerOptions.preUpdate(update, ctx) : update
       ) as GptHistoryDocument;
     },
     queryFields: ["userId", "projectId"],
     queryFilter: (user) => ({userId: user?.id}),
-    responseHandler: async (value, method, req, handlerOptions) => {
+    responseHandler: async (value, method, ctx, handlerOptions) => {
       const hostHandler = routerOptions.responseHandler ?? defaultResponseHandler;
       const serialized = await hostHandler(
         value,
         method as Parameters<typeof defaultResponseHandler>[1],
-        req,
+        ctx,
         handlerOptions
       );
       if (Array.isArray(serialized)) {
@@ -470,7 +549,7 @@ export const addGptHistoryRoutes = (
       }
       const resigned =
         method === "read"
-          ? await withResignedUrls({chat, history: value as GptHistoryDocument, req, serialized})
+          ? await withResignedUrls({chat, ctx, history: value as GptHistoryDocument, serialized})
           : serialized;
       return withClientPendingAsk(resigned) as JSONValue;
     },
@@ -478,5 +557,5 @@ export const addGptHistoryRoutes = (
     sync: {scope: {field: "userId", type: "owner"}},
     validation: withCallerUserId(routerOptions.validation),
   });
-  router.use(registration.path, registration.router);
+  mountModelRegistration(router, registration);
 };

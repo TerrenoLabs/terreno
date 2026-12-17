@@ -1,5 +1,7 @@
-import {hmacSignature, logger, WebhooksApp} from "@terreno/api";
+import {hmacSignature, logger, WebhooksApp, z} from "@terreno/api";
 import type {Request} from "express";
+
+const eventBodySchema = z.object({id: z.string().optional()});
 
 const EXAMPLE_WEBHOOK_PATH = "/webhooks/example";
 
@@ -15,7 +17,7 @@ export const createExampleInboundWebhooks = (): WebhooksApp => {
   }
 
   webhooks.route({
-    eventId: (req: Request): string => String((req.body as {id?: string} | undefined)?.id ?? ""),
+    eventId: (req: Request): string => eventBodySchema.safeParse(req.body).data?.id ?? "",
     handler: async ({eventId}): Promise<void> => {
       logger.info(`[Webhook] received example event ${eventId || "none"}`);
     },

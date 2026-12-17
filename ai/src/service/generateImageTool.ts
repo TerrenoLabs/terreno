@@ -1,8 +1,7 @@
 import {randomUUID} from "node:crypto";
 
-import {logger, z} from "@terreno/api";
+import {type HookContext, logger, z} from "@terreno/api";
 import {generateText, type LanguageModel, type Tool, tool, zodSchema} from "ai";
-import type express from "express";
 import type mongoose from "mongoose";
 
 import {FileAttachment} from "../models/fileAttachment";
@@ -128,7 +127,7 @@ const resolveStylePrompt = async ({
   req,
   stylePrompt,
 }: {
-  req: express.Request;
+  req: HookContext;
   stylePrompt: ImageGenerationOptions["stylePrompt"];
 }): Promise<string> => {
   try {
@@ -189,7 +188,7 @@ export const createGenerateImageTool = ({
   fileStorageService: FileStorage;
   imageGeneration: ImageGenerationOptions | undefined;
   onImage: (image: ToolGeneratedImage) => void;
-  req: express.Request;
+  req: HookContext;
   userId: mongoose.Types.ObjectId | undefined;
 }): Tool | undefined => {
   if (!imageGeneration || !userId) {

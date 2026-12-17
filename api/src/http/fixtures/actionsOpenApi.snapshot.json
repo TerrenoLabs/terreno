@@ -1,0 +1,197 @@
+{
+  "/food/summarize": {
+    "post": {
+      "operationId": "CustomFoodTag_summarize",
+      "parameters": [],
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "total": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "total"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "Successful response"
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/APIError"
+              }
+            }
+          },
+          "description": "Bad request"
+        },
+        "401": {
+          "description": "The user must be authenticated"
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/APIError"
+              }
+            }
+          },
+          "description": "The user is not allowed to perform this action on this document"
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/APIError"
+              }
+            }
+          },
+          "description": "Document not found"
+        },
+        "405": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/APIError"
+              }
+            }
+          },
+          "description": "The user is not allowed to perform this action on any document"
+        }
+      },
+      "summary": "Summarize foods collection",
+      "tags": [
+        "CustomFoodTag"
+      ],
+      "requestBody": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": true
+      }
+    }
+  },
+  "/food/{id}/ping": {
+    "get": {
+      "operationId": "foods_ping",
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "responses": {
+        "200": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "data": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                },
+                "required": [
+                  "data"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "Successful response"
+        },
+        "400": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/APIError"
+              }
+            }
+          },
+          "description": "Bad request"
+        },
+        "401": {
+          "description": "The user must be authenticated"
+        },
+        "403": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/APIError"
+              }
+            }
+          },
+          "description": "The user is not allowed to perform this action on this document"
+        },
+        "404": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/APIError"
+              }
+            }
+          },
+          "description": "Document not found"
+        },
+        "405": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/APIError"
+              }
+            }
+          },
+          "description": "The user is not allowed to perform this action on any document"
+        }
+      },
+      "summary": "Ping a food document",
+      "tags": [
+        "foods"
+      ]
+    }
+  }
+}

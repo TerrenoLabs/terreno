@@ -6,12 +6,11 @@ interface AuthenticatedUser {
   _id: unknown;
 }
 
-const getAuthenticatedUser = (user: unknown): AuthenticatedUser => {
-  const authenticated = user as AuthenticatedUser | undefined;
-  if (!authenticated?._id) {
+const getAuthenticatedUser = (user: AuthenticatedUser | undefined): AuthenticatedUser => {
+  if (!user?._id) {
     throw new APIError({status: 401, title: "Authentication required"});
   }
-  return authenticated;
+  return user;
 };
 
 const testPushBodySchema = z
@@ -42,7 +41,7 @@ export const commsDevRouter =
             body: testPushBodySchema,
             handler: async ({body, user}) => {
               const authenticated = getAuthenticatedUser(user);
-              const payload = body as z.infer<typeof testPushBodySchema>;
+              const payload = body;
               const results = await getCommsService().sendPushToUser({
                 body: payload.body?.trim() ? payload.body : "Terreno test notification",
                 title: payload.title?.trim() ? payload.title : "Test push",

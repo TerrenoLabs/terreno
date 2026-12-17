@@ -1,11 +1,12 @@
-import mongoose, {type Model} from "mongoose";
+import type {Model} from "mongoose";
 
-import {addPopulateToQuery} from "./api";
 import {APIError, errorDetail, isAPIError, NotFoundError} from "./errors";
-import type {PopulatePath} from "./populate";
+import {loadMongoose} from "./lazyMongoose";
+import {addPopulateToQuery, type PopulatePath} from "./populate";
 
 const isCastErrorOnDocumentId = (error: unknown): boolean => {
-  if (error instanceof mongoose.Error.CastError) {
+  const mongoose = loadMongoose();
+  if (mongoose && error instanceof mongoose.Error.CastError) {
     return error.path === "_id";
   }
   const maybe = error as {name?: string; path?: string} | undefined;
@@ -69,7 +70,10 @@ export const loadDocOr404 = async <T>(
     const idSchemaType = model.schema?.path("_id");
     let hiddenId: unknown;
     try {
-      hiddenId = idSchemaType?.instance === "String" ? id : new mongoose.Types.ObjectId(id);
+      hiddenId =
+        idSchemaType?.instance === "String"
+          ? id
+          : new (loadMongoose() as NonNullable<ReturnType<typeof loadMongoose>>).Types.ObjectId(id);
     } catch (error: unknown) {
       if (isInvalidIdError(error)) {
         throw documentNotFound(model.modelName, id);

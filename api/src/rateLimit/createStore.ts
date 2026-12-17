@@ -1,7 +1,6 @@
 import {APIError} from "../errors";
+import {lazyRequire} from "../lazyRequire";
 import {createMemoryRateLimitStore} from "./memoryStore";
-import {createMongoRateLimitStore} from "./mongoStore";
-import {createRedisRateLimitStore} from "./redisStore";
 import type {RateLimitOptions, RateLimitStore} from "./types";
 
 export const createRateLimitStore = (options: RateLimitOptions): RateLimitStore => {
@@ -13,10 +12,19 @@ export const createRateLimitStore = (options: RateLimitOptions): RateLimitStore 
     return createMemoryRateLimitStore();
   }
   if (kind === "redis") {
-    return createRedisRateLimitStore(options);
+    // Loaded on demand: ioredis stays out of a fetch-only bundle.
+    const redis = lazyRequire<typeof import("./redisStore")>("./redisStore", () => __dirname);
+    if (!redis) {
+      throw new APIError({status: 500, title: "The redis rate limit store is unavailable here"});
+    }
+    return redis.createRedisRateLimitStore(options);
   }
   if (kind === "mongo") {
-    return createMongoRateLimitStore();
+    const mongo = lazyRequire<typeof import("./mongoStore")>("./mongoStore", () => __dirname);
+    if (!mongo) {
+      throw new APIError({status: 500, title: "The mongo rate limit store is unavailable here"});
+    }
+    return mongo.createMongoRateLimitStore();
   }
   throw new APIError({
     status: 500,

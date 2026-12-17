@@ -4,12 +4,6 @@ import type {Model} from "mongoose";
 import {AppConfiguration} from "../models/appConfiguration";
 import {getFileStorageService, setFileStorageService} from "./ai";
 
-interface GcsConfigRequest {
-  bucketName: string;
-  projectId?: string;
-  serviceAccountKey?: string;
-}
-
 interface GcsConfigResponse {
   bucketName: string | null;
   configured: boolean;
@@ -88,7 +82,7 @@ export const settingsRouter = modelRouter(
       configureGcs: {
         body: configureGcsBodySchema,
         handler: async ({body}) => {
-          const {bucketName, projectId, serviceAccountKey} = body as GcsConfigRequest;
+          const {bucketName, projectId, serviceAccountKey} = body;
           if (!bucketName) {
             throw new APIError({status: 400, title: "Bucket name is required"});
           }

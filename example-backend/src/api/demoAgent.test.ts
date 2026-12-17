@@ -10,6 +10,7 @@ import {
 import {
   configureOpenApiValidator,
   generateTokens,
+  type HookContext,
   resetOpenApiValidatorConfig,
   TerrenoApp,
 } from "@terreno/api";
@@ -988,7 +989,7 @@ describe("demo agent through the chat routes", () => {
           const chat = {
             aiService: createDemoAgentService(),
             asks: {approvals: todoToolApprovals},
-            createRequestTools: (req: express.Request) =>
+            createRequestTools: (req: HookContext) =>
               createTodoTools({userId: (req.user as UserDocument | undefined)?._id}),
             openApiOptions: {openApi},
           };

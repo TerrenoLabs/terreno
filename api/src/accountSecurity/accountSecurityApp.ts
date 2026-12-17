@@ -11,18 +11,28 @@
 import type express from "express";
 import {type NextFunction, type Request, type Response, Router} from "express";
 
-import {asyncHandler, type OpenApiMiddleware} from "../api";
+import type {OpenApiMiddleware} from "../api";
 import {AuditApp} from "../audit/auditApp";
 import {isAuditRecorderInstalled} from "../audit/record";
 import {authenticateMiddleware, type TerrenoUserModel, type User} from "../auth";
 import {findBetterAuthProvider, getProvidedBetterAuth} from "../betterAuthApp";
 import type {BetterAuthInstance} from "../betterAuthSetup";
-import {APIError, ForbiddenError, NotFoundError} from "../errors";
+import {APIError, ForbiddenError, NotFoundError, UnauthorizedError} from "../errors";
+import {
+  defineRoutes,
+  prefixRoutes,
+  type RouteHandlerContext,
+  type RouteSpec,
+  type RouteTable,
+} from "../http/defineRoutes";
+import {guardRoutes} from "../http/guardRoutes";
+import {mountRoutes} from "../http/mountRoutes";
 import {logger} from "../logger";
 import {MCP_OAUTH_ACCESS_TOKEN_PREFIX} from "../models/mcpOAuthToken";
 import {MCP_SERVICE_TOKEN_PREFIX} from "../models/mcpServiceToken";
 import {createOpenApiBuilder} from "../openApiBuilder";
 import {runWithOrgContext} from "../orgs/orgContext";
+import {Permissions} from "../permissions";
 import type {PermissionSet} from "../rbac/statements";
 import type {AnyTerrenoAccess} from "../rbac/types";
 import {getCurrentRequestContext, type RequestCredential} from "../requestContext";
@@ -278,6 +288,15 @@ const requestCredentialOf = (req: Request): RequestCredential | undefined => {
   return undefined;
 };
 
+/** Answers 401 when the fetch pipeline resolved no caller, as `authenticateMiddleware` does. */
+const requireCaller = (req: Request, _res: Response, next: NextFunction): void => {
+  if (!req.user) {
+    next(new UnauthorizedError({title: "Unauthorized"}));
+    return;
+  }
+  next();
+};
+
 /** Allows only the user's own session (a Terreno JWT or a Better Auth session). */
 const requireOwnSession = (req: Request, _res: Response, next: NextFunction): void => {
   const credential = requestCredentialOf(req);
@@ -336,6 +355,8 @@ export class AccountSecurityApp implements TerrenoPlugin {
   private readonly service: AccountSecurityService;
   private registered = false;
   private warnedNoBetterAuth = false;
+  /** The platform security routes with full paths, set by `register` and served by `toFetch`. */
+  fetchRoutes: RouteTable = {routes: []};
 
   constructor(options: AccountSecurityAppOptions = {}) {
     this.options = options;
@@ -369,8 +390,12 @@ export class AccountSecurityApp implements TerrenoPlugin {
     this.resolveUserModel();
     this.subscribeNotifications();
     const router = Router();
-    this.mountSecurityRoutes(router, this.authorizePlatform, {includePlatformOnly: true});
-    app.use(this.options.basePath ?? "/users", router);
+    const basePath = this.options.basePath ?? "/users";
+    const table = this.mountSecurityRoutes(router, this.authorizePlatform, {
+      includePlatformOnly: true,
+    });
+    this.fetchRoutes = prefixRoutes(basePath, table);
+    app.use(basePath, router);
   }
 
   /**
@@ -387,18 +412,47 @@ export class AccountSecurityApp implements TerrenoPlugin {
       includePlatformOnly = false,
       pathPrefix = "",
     }: MountSecurityRoutesOptions = {}
-  ): void {
+  ): RouteTable {
     const guards = [rejectDelegatedBearer, authenticateMiddleware(), requireOwnSession];
     const actions = this.actions.filter(
       (action) =>
         (includePlatformOnly || !action.platformOnly) && (includeOrgOnly || !action.orgOnly)
     );
 
-    router.get(
-      `${pathPrefix}/:userId/security`,
-      ...guards,
-      this.docs("Get a user's sign-in security summary"),
-      asyncHandler(async (req, res) => {
+    const docsFor = new Map<string, express.RequestHandler>();
+    const specs: Record<string, RouteSpec> = {};
+    const addRoute = ({
+      docs,
+      handler,
+      method,
+      path,
+    }: {
+      docs: express.RequestHandler;
+      handler: RouteSpec["handler"];
+      method: string;
+      path: string;
+    }): void => {
+      const key = `${method.toUpperCase()} ${path}`;
+      docsFor.set(key, docs);
+      // The guards authenticate the caller and the authorizer decides what they may do.
+      specs[key] = {handler, permissions: [Permissions.IsAny], unwrapResponse: true};
+    };
+    // The authorizers and actions take a request. Without Express (`toFetch`) they get a view
+    // with the fields they read: the caller, the route params, and the parsed body and query.
+    const expressRequest = (ctx: RouteHandlerContext<unknown, unknown>): Request => {
+      return (ctx.raw?.req ?? {
+        body: ctx.body,
+        headers: ctx.headers,
+        params: ctx.params,
+        query: ctx.query,
+        user: ctx.user,
+      }) as Request;
+    };
+
+    addRoute({
+      docs: this.docs("Get a user's sign-in security summary"),
+      handler: async (ctx) => {
+        const req = expressRequest(ctx);
         const {actor, org, target} = await this.resolveTarget(req, authorize);
         const features = await this.service.readFeatures();
         const state = await this.service.readState(target, features);
@@ -407,16 +461,17 @@ export class AccountSecurityApp implements TerrenoPlugin {
           ...state,
           actions: this.listActions(permitted, {features, org, state}),
         };
-        return res.json({data: summary});
-      })
-    );
+        return {data: summary};
+      },
+      method: "get",
+      path: `${pathPrefix}/:userId/security`,
+    });
 
     for (const action of actions) {
-      router[action.method](
-        `${pathPrefix}/:userId/security${action.path}`,
-        ...guards,
-        this.docs(SECURITY_ACTIONS[action.id].label),
-        asyncHandler(async (req, res) => {
+      addRoute({
+        docs: this.docs(SECURITY_ACTIONS[action.id].label),
+        handler: async (ctx) => {
+          const req = expressRequest(ctx);
           const {actor, org, target} = await this.resolveTarget(req, authorize);
           if (!(await this.mayRun({action, actor, req}))) {
             throw new ForbiddenError({
@@ -451,10 +506,26 @@ export class AccountSecurityApp implements TerrenoPlugin {
               target: {id: userIdOf(target)},
             });
           }
-          return res.json({data: {...result.data, action: action.id, changed: result.changed}});
-        })
-      );
+          return {data: {...result.data, action: action.id, changed: result.changed}};
+        },
+        method: action.method,
+        path: `${pathPrefix}/:userId/security${action.path}`,
+      });
     }
+
+    const table = defineRoutes("", specs);
+    mountRoutes(router, table, {
+      authenticate: false,
+      middleware: (route) => [
+        ...guards,
+        docsFor.get(`${route.method} ${route.path}`) as express.RequestHandler,
+      ],
+    });
+    // Without Express the pipeline resolves the caller, so `requireCaller` stands in for the auth
+    // middleware, in the same place: after the delegated bearer check, before the credential one.
+    return guardRoutes(table, () => [rejectDelegatedBearer, requireCaller, requireOwnSession], {
+      authenticate: false,
+    });
   }
 
   /**

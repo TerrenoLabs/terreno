@@ -27,14 +27,21 @@ import {
   type ConfigurationAppOptions,
   type ConfigurationModelLike,
 } from "./configurationApp";
+import {describeDoctorErrors, hasBootBlockers, logDoctorReport, runDoctor} from "./doctor";
 import {
   APIError,
   apiErrorMiddleware,
   apiFallthroughErrorMiddleware,
   apiUnauthorizedMiddleware,
+  setExposeErrorHints,
 } from "./errors";
 import {type AddRoutes, type AuthOptions, logRequests} from "./expressServer";
 import {addGitHubAuthRoutes, type GitHubAuthOptions, setupGitHubAuth} from "./githubAuth";
+import {mcpFetchRoutes, meFetchRoutes, openApiFetchRoutes} from "./http/appRoutes";
+import type {RouteTable} from "./http/defineRoutes";
+import type {FetchPipelineOptions} from "./http/pipeline";
+import {type FetchStackOptions, forwardedIp} from "./http/stack";
+import {type FetchHandler, type FetchServerHandle, toFetch} from "./http/toFetch";
 import {type LoggingOptions, logger, setupLogging} from "./logger";
 import {type McpRequestLogAppOption, resolveMcpRequestLogOption} from "./mcp/adminTracking";
 import {addMcpOAuthRoutes, addOAuthCors} from "./mcp/oauth";
@@ -49,12 +56,14 @@ import {
 import {jsonResponseRequestIdMiddleware} from "./middleware";
 import {runStartupMigrations, type StartupMigrationsOption} from "./migrations/runner";
 import {checkMongoDeployment, describeStandaloneMongo} from "./mongoDiagnosis";
-import {openApiCompatMiddleware, patchAppUse} from "./openApiCompat";
+import {openApiCompatMiddleware, patchAppRouterStack, patchAppUse} from "./openApiCompat";
 import {openApiEtagMiddleware} from "./openApiEtag";
 import {OrgsApp, type OrgsAppOptions} from "./orgs/orgsApp";
 import {applyRateLimitTrustProxy} from "./rateLimit/applyTrustProxy";
 import {createRateLimitStore} from "./rateLimit/createStore";
 import {createRateLimitMiddleware} from "./rateLimit/middleware";
+import "./nodeModules";
+import {withNodeRateLimitStore} from "./rateLimit/nodeStores";
 import type {RateLimitOptions} from "./rateLimit/types";
 import {RealtimeApp} from "./realtime/realtimeApp";
 import type {RealtimeAppOptions} from "./realtime/types";
@@ -68,6 +77,12 @@ import {SyncApp} from "./sync/syncApp";
 import type {TerrenoPlugin} from "./terrenoPlugin";
 import openapi from "./vendor/wesleytodd-openapi/index";
 import {jsonBodyParserOptions, urlencodedBodyParserOptions} from "./webhooks/rawBody";
+
+/** The slice of the vendored OpenAPI middleware that builds the document. */
+interface OpenApiInstance {
+  document: unknown;
+  generateDocument: (document: unknown, router: unknown, basePath?: string) => unknown;
+}
 
 type CorsOrigin =
   | string
@@ -118,6 +133,13 @@ export interface TerrenoAppOptions {
   /** Skip calling app.listen() in start() method (useful for testing) */
   skipListen?: boolean;
   /**
+   * Settings for the boot report (`runDoctor`). `ignoredModels` turns on the strict-schema check
+   * at boot and names the models it skips (`[]` checks every model). `syncSdkPath` is the
+   * frontend's generated `syncDbSdk.ts`; when set, sync collections missing from it are reported
+   * as `sync-sdk-stale`.
+   */
+  doctor?: {ignoredModels?: string[]; syncSdkPath?: string};
+  /**
    * Already-listening HTTP server. `start()` attaches the Express app to it
    * instead of creating and binding a new server, so Cloud Run can see PORT
    * before MongoDB connect and plugin registration finish.
@@ -165,6 +187,11 @@ export interface TerrenoAppOptions {
    * traffic keys by client IP. See [Rate limiting](../how-to/rate-limiting.md).
    */
   rateLimit?: RateLimitOptions | false;
+  /**
+   * Include `meta.hint` in error response bodies in production. Outside production hints are
+   * always sent. `code`, `links.about`, and `requestId` are always sent.
+   */
+  exposeErrorHints?: boolean;
   /**
    * Opt-in personal MCP service tokens. `true` is `{enabled: true}`. When enabled,
    * mounts `/mcp/service-tokens` and accepts `Authorization: Bearer mcp_…` on `/mcp`.
@@ -274,12 +301,29 @@ export interface TerrenoAppOptions {
  * @see TerrenoPlugin for creating reusable plugins
  * @see modelRouter for creating CRUD route registrations
  */
+const EXPRESS_ONLY_PATH = /^\/(oauth(\/|$)|\.well-known\/oauth-|mcp\/service-tokens)/;
+
+/** The OpenAPI document without the Express-only MCP OAuth and service-token paths. */
+export const withoutExpressOnlyPaths = (document: unknown): unknown => {
+  const spec = document as {paths?: Record<string, unknown>} | undefined;
+  if (!spec?.paths) {
+    return document;
+  }
+  const paths = Object.fromEntries(
+    Object.entries(spec.paths).filter(([path]) => !EXPRESS_ONLY_PATH.test(path))
+  );
+  return {...spec, paths};
+};
+
 export class TerrenoApp {
   private options: TerrenoAppOptions;
   private registrations: (ModelRouterRegistration | TerrenoPlugin)[] = [];
   private middlewareFns: (express.RequestHandler | ((app: express.Application) => void))[] = [];
   private configurationApp: ConfigurationApp | null = null;
   private readonly adminEvents = new EventEmitter();
+  private builtApp?: {app: express.Application; oapi: OpenApiInstance};
+  /** Routes `build()` mounts itself (browser logs, auth recovery), kept for `fetchSetup`. */
+  private builtInFetchRoutes: RouteTable["routes"] = [];
   private bootPromise: Promise<void> = Promise.resolve();
 
   /**
@@ -315,6 +359,16 @@ export class TerrenoApp {
   register(registration: ModelRouterRegistration | TerrenoPlugin): this {
     this.registrations.push(registration);
     return this;
+  }
+
+  /** The options this app was created with, for `runDoctor`. */
+  getOptions(): Readonly<TerrenoAppOptions> {
+    return this.options;
+  }
+
+  /** How many `addMiddleware` entries are set, for `runDoctor`. */
+  getMiddlewareCount(): number {
+    return this.middlewareFns.length;
   }
 
   /**
@@ -529,16 +583,16 @@ export class TerrenoApp {
     if (rateLimitOptions) {
       const betterAuthBasePath =
         rateLimitOptions.betterAuthBasePath ?? betterAuthForLimiter?.getBetterAuthBasePath?.();
-      const rateLimit = {
+      const rateLimit = withNodeRateLimitStore({
         ...rateLimitOptions,
         ...(betterAuthBasePath ? {betterAuthBasePath} : {}),
-      };
+      });
       applyRateLimitTrustProxy(app, rateLimit);
       const store = createRateLimitStore(rateLimit);
       app.use(createRateLimitMiddleware(store, rateLimit));
     }
 
-    addTerrenoDevBrowserLogsRoute(app);
+    const builtInFetchRoutes = [...(addTerrenoDevBrowserLogsRoute(app)?.routes ?? [])];
 
     if (!options.authOptions) {
       options.authOptions = {};
@@ -554,9 +608,13 @@ export class TerrenoApp {
       },
       openapi: "3.0.0",
     });
+    this.builtApp = {app, oapi};
     if (legacyAuth) {
-      addAuthRoutes(app, passportUserModel(options.userModel), authOptions, oapi);
+      builtInFetchRoutes.push(
+        ...addAuthRoutes(app, passportUserModel(options.userModel), authOptions, oapi).routes
+      );
     }
+    this.builtInFetchRoutes = builtInFetchRoutes;
 
     if (options.logRequests !== false && options.loggingOptions?.logRequests !== false) {
       app.use(logRequests);
@@ -619,6 +677,7 @@ export class TerrenoApp {
       if (this.isModelRouterRegistration(registration)) {
         const router = registration._buildWithContext({
           accessControl: options.accessControl,
+          app,
           openApi: oapi,
           routePath: registration.path,
           terrenoApp: this,
@@ -695,11 +754,137 @@ export class TerrenoApp {
 
     // Error middleware
     app.use(apiUnauthorizedMiddleware);
+    setExposeErrorHints(this.options.exposeErrorHints === true);
     app.use(apiErrorMiddleware);
 
     app.use(apiFallthroughErrorMiddleware);
 
     return app;
+  }
+
+  /**
+   * The OpenAPI document of the built app. It is generated from the route table the Express
+   * build walks, so a fetch-only server builds the app once, on the first request.
+   */
+  openApiDocument(): unknown {
+    if (!this.builtApp) {
+      this.build();
+    }
+    const {app, oapi} = this.builtApp as NonNullable<typeof this.builtApp>;
+    patchAppRouterStack(app);
+    const router = (app as unknown as {_router?: unknown; router?: unknown})._router ?? app.router;
+    oapi.document = oapi.generateDocument(oapi.document, router, undefined);
+    return oapi.document;
+  }
+
+  /**
+   * The whole app as a standard `(Request) => Response` handler, for `Bun.serve({fetch: app.fetch})`
+   * or Node. It builds Express internally, so Workers export `toFetch(routeTable)` instead. It is an arrow property
+   * because runtimes pass it unbound. The app is set up on the first request.
+   */
+  fetch = (request: Request, server?: FetchServerHandle): Promise<Response> => {
+    this.fetchHandler ??= toFetch(this);
+    return this.fetchHandler(request, server);
+  };
+
+  private fetchHandler?: FetchHandler;
+
+  /**
+   * What `toFetch(app)` serves: the route table (Better Auth, `/auth/me`, `/openapi.json`, sync,
+   * MCP, and every registered model router and plugin that has fetch routes), plus the pipeline
+   * and middleware-stack options this app was configured with. Express-only plugins are left
+   * out and logged.
+   */
+  fetchSetup(): {
+    boot: () => Promise<void>;
+    pipeline: FetchPipelineOptions;
+    stack: FetchStackOptions;
+    table: RouteTable;
+  } {
+    const options = this.options;
+    const legacyAuth = options.legacyAuth !== false;
+    const betterAuthProvider = findBetterAuthProvider(this.registrations);
+    betterAuthProvider?.adoptUserModel?.(options.userModel);
+    const betterAuth = getProvidedBetterAuth(betterAuthProvider);
+    // Plugins build their route tables in `register`, so an unbuilt app is built first. A build
+    // failure waits for the boot check, so it is reported with every other problem at once.
+    if (!this.builtApp) {
+      try {
+        this.build();
+      } catch (error) {
+        return {
+          boot: () => this.fetchBoot(error),
+          pipeline: {},
+          stack: {},
+          table: {routes: []},
+        };
+      }
+    }
+    const routes: RouteTable["routes"] = [
+      ...this.builtInFetchRoutes,
+      ...(this.configurationApp?.fetchRoutes.routes ?? []),
+    ];
+    for (const registration of this.registrations) {
+      if (this.isModelRouterRegistration(registration)) {
+        routes.push(...registration.fetchRoutes.routes);
+        continue;
+      }
+      if (!registration.fetchRoutes) {
+        logger.warn(
+          `[fetch] ${registration.constructor.name} is Express-only and is not served by toFetch`
+        );
+        continue;
+      }
+      const pluginRoutes = registration.fetchRoutes;
+      routes.push(
+        ...(typeof pluginRoutes === "function" ? pluginRoutes.call(registration) : pluginRoutes)
+          .routes
+      );
+    }
+    routes.push(
+      ...meFetchRoutes({
+        accessControl: options.accessControl,
+        authOptions: options.authOptions,
+        userModel: options.userModel,
+      }).routes,
+      ...openApiFetchRoutes(() => withoutExpressOnlyPaths(this.openApiDocument())).routes,
+      // MCP OAuth and service tokens are Express-only (doctor reports them), so the fetch MCP
+      // route neither accepts their tokens nor sends an OAuth challenge pointing at routes that
+      // are not served.
+      ...mcpFetchRoutes({
+        betterAuth,
+        legacyAuth,
+        mcpOAuth: undefined,
+        mcpServiceTokens: false,
+        requestLog: resolveMcpRequestLogOption(options.mcpRequestLog),
+        requireAuth: options.mcpRequireAuth === true,
+        toolSettings: options.mcpToolSettings === true,
+        userModel: options.userModel,
+      }).routes
+    );
+    const rateLimit =
+      options.rateLimit === false
+        ? false
+        : withNodeRateLimitStore({
+            ...(options.rateLimit ?? {}),
+            ...(betterAuthProvider?.getBetterAuthBasePath
+              ? {betterAuthBasePath: betterAuthProvider.getBetterAuthBasePath()}
+              : {}),
+          });
+    return {
+      boot: () => this.fetchBoot(),
+      pipeline: {
+        app: this.builtApp?.app,
+        arrayLimit: options.arrayLimit,
+        betterAuth,
+        ip: (request, peer) =>
+          forwardedIp({peer, request, trustProxy: (options.rateLimit || undefined)?.trustProxy}),
+        legacyAuth,
+        userModel: options.userModel,
+      },
+      stack: {corsOrigin: options.corsOrigin as FetchStackOptions["corsOrigin"], rateLimit},
+      table: {routes},
+    };
   }
 
   /**
@@ -824,10 +1009,49 @@ export class TerrenoApp {
       await this.warnIfStandaloneMongo();
       await ensureSyncIndexes();
     }
-    await runStartupMigrations({
+    logDoctorReport(await runDoctor(this, {strictModels: this.checksStrictModelsAtBoot()}));
+    await this.runMigrationsOnce();
+  };
+
+  private startupMigrations?: Promise<unknown>;
+
+  /** Startup migrations run once per app, whether `start()` or the first fetch gets there first. */
+  private runMigrationsOnce = (): Promise<unknown> => {
+    this.startupMigrations ??= runStartupMigrations({
       migrations: this.options.migrations,
       mongoose,
     });
+    return this.startupMigrations;
+  };
+
+  // An app fails boot on a non-strict model today only when it calls `checkModelsStrict` itself,
+  // so the boot report includes that check only for an app that named its `ignoredModels`.
+  private checksStrictModelsAtBoot = (): boolean =>
+    this.options.doctor?.ignoredModels !== undefined;
+
+  /**
+   * The `toFetch` boot check: logs the report and throws the whole list when an error blocks the
+   * boot. `buildError` is what `build()` threw, rethrown when the doctor found nothing to add.
+   */
+  private fetchBoot = async (buildError?: unknown): Promise<void> => {
+    const problems = await runDoctor(this, {
+      strictModels: this.checksStrictModelsAtBoot(),
+      transport: "fetch",
+    });
+    logDoctorReport(problems);
+    if (hasBootBlockers(problems)) {
+      const count = problems.filter((problem) => problem.severity === "error").length;
+      throw new APIError({
+        detail: describeDoctorErrors(problems),
+        status: 500,
+        title: `Boot failed with ${count} problem${count === 1 ? "" : "s"}`,
+      });
+    }
+    if (buildError !== undefined) {
+      throw buildError;
+    }
+    // The first request waits for startup migrations, as `start()` does before it serves.
+    await this.runMigrationsOnce();
   };
 
   /** Logs one error when sync or realtime is registered on a Mongo that is not a replica set. */

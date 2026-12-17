@@ -17,6 +17,8 @@ import {
   setupBetterAuthUserSync,
 } from "./betterAuthSetup";
 import {APIError} from "./errors";
+import {betterAuthFetchRoutes} from "./http/appRoutes";
+import type {RouteTable} from "./http/defineRoutes";
 import {logger} from "./logger";
 import type {TerrenoPlugin} from "./terrenoPlugin";
 
@@ -122,6 +124,11 @@ export class BetterAuthApp implements TerrenoPlugin {
     }
 
     logger.info("Better Auth initialized via BetterAuthApp plugin");
+  }
+
+  /** Better Auth's handler as a fetch route under its base path, for `toFetch(app)`. */
+  fetchRoutes(): RouteTable {
+    return betterAuthFetchRoutes({auth: this.ensureAuth(), basePath: this.getBetterAuthBasePath()});
   }
 
   getBetterAuthConfig(): BetterAuthConfig {

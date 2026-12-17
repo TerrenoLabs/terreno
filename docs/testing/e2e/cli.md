@@ -31,6 +31,8 @@ It needs no network, MongoDB, or secrets. It checks:
    models/smokeWidget.ts --json` exits 0 and reports the absolute path it wrote (`--out`
    resolved against the working directory). The file parses as TypeScript (`Bun.Transpiler`),
    exports `SmokeWidget`, and declares `title` as a required `String`.
+4. `terreno generate resource SmokeThing --field title:String:required --dry-run --json` exits 0
+   and prints `{ok: true, applied: false, plan, sdk: null}`.
 
 Each check prints one `✅` line. The smoke exits 1 on the first failure, with the command's
 output. The temp directory is removed afterwards.

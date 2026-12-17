@@ -1,7 +1,8 @@
-import type {TerrenoPlugin} from "@terreno/api";
+import type {RouteTable, TerrenoPlugin} from "@terreno/api";
 import type {LanguageModel, Tool} from "ai";
 import type express from "express";
 
+import {captureRoutes} from "./observability/routes/observabilityRouteAccess";
 import {addAiRequestsExplorerRoutes} from "./routes/aiRequestsExplorer";
 import {addFileRoutes} from "./routes/files";
 import {addGptRoutes} from "./routes/gpt";
@@ -106,6 +107,19 @@ export class AiApp implements TerrenoPlugin {
   constructor(options: AiAppOptions) {
     this.options = options;
   }
+
+  /**
+   * The same route tables `register` mounts, so `toFetch` and `TerrenoApp.fetch` serve chat,
+   * histories, projects, skills, files, and MCP. Built lazily on first read.
+   */
+  get fetchRoutes(): RouteTable {
+    this.fetchTable ??= captureRoutes((router) => {
+      this.register(router as unknown as express.Application);
+    });
+    return this.fetchTable;
+  }
+
+  private fetchTable?: RouteTable;
 
   register(app: express.Application, openApi?: unknown): void {
     const router = app;

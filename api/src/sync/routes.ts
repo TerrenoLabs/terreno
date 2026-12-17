@@ -3,6 +3,9 @@ import mongoose from "mongoose";
 import {asyncHandler} from "../api";
 import {authenticateMiddleware, type User} from "../auth";
 import {APIError, apiErrorMiddleware, apiUnauthorizedMiddleware} from "../errors";
+import {plainRouteRequest} from "../http/context";
+import type {RouteInput, RouteTable} from "../http/defineRoutes";
+import {reply} from "../http/reply";
 import {logger} from "../logger";
 import {checkPermissions} from "../permissions";
 import {findOneOrNoneFor} from "../plugins";
@@ -696,19 +699,39 @@ const mapWithConcurrency = async <T, R>({
  * - GET /sync/key — per-user key material for the default encryption KeyProvider
  */
 
-export const addSyncRoutes = (app: express.Application, options: SyncAppOptions = {}): void => {
-  const router = express.Router();
+/** What a sync route needs, whichever transport delivered it. */
+interface SyncRouteInput {
+  body: unknown;
+  query: Record<string, unknown>;
+  /** Express request, or a plain request-shaped object under `toFetch`. */
+  req: express.Request;
+  user: User;
+}
+
+interface SyncRouteResult {
+  body: unknown;
+  status?: number;
+}
+
+interface SyncRouteHandler {
+  method: "GET" | "POST";
+  path: string;
+  run: (input: SyncRouteInput) => Promise<SyncRouteResult>;
+}
+
+/**
+ * The sync endpoints as plain functions. `addSyncRoutes` mounts them on Express and
+ * `syncFetchRoutes` serves the same functions over the fetch core, so both answer alike.
+ */
+const buildSyncRouteHandlers = (options: SyncAppOptions): SyncRouteHandler[] => {
+  const handlers: SyncRouteHandler[] = [];
 
   // C2: authoritative membership discovery. Runs against the full req.user (D2) so
   // tenant memberships resolve from current organizationIds.
-  router.get(
-    "/sync/streams",
-    authenticateMiddleware(),
-    asyncHandler(async (req, res) => {
-      const user = req.user as User | undefined;
-      if (!user) {
-        throw new APIError({status: 401, title: "Authentication required"});
-      }
+  handlers.push({
+    method: "GET",
+    path: "/sync/streams",
+    run: async ({user}) => {
       const streams: SyncStreamInfo[] = [];
       for (const entry of getSyncRegistry()) {
         if (!(await checkPermissions("list", entry.options.permissions.list, user))) {
@@ -731,28 +754,24 @@ export const addSyncRoutes = (app: express.Application, options: SyncAppOptions 
         }
       }
       const response: SyncStreamsResponse = {streams};
-      return res.json(response);
-    })
-  );
+      return {body: response};
+    },
+  });
 
-  router.get(
-    "/sync/snapshot",
-    authenticateMiddleware(),
-    asyncHandler(async (req, res) => {
-      const user = req.user as User | undefined;
-      if (!user) {
-        throw new APIError({status: 401, title: "Authentication required"});
-      }
-      const cursor = parseNonNegativeInt(req.query.cursor, "cursor", 0);
+  handlers.push({
+    method: "GET",
+    path: "/sync/snapshot",
+    run: async ({query, req, user}) => {
+      const cursor = parseNonNegativeInt(query.cursor, "cursor", 0);
       const requestedLimit = parseNonNegativeInt(
-        req.query.limit,
+        query.limit,
         "limit",
         options.defaultSnapshotLimit ?? DEFAULT_SNAPSHOT_LIMIT
       );
       const limit = Math.min(Math.max(requestedLimit, 1), MAX_SNAPSHOT_LIMIT);
       const legacyCursorIn =
-        typeof req.query.legacyCursor === "string" && req.query.legacyCursor.length > 0
-          ? req.query.legacyCursor
+        typeof query.legacyCursor === "string" && query.legacyCursor.length > 0
+          ? query.legacyCursor
           : undefined;
       const response = await snapshotStreamPage({
         cursor,
@@ -760,26 +779,22 @@ export const addSyncRoutes = (app: express.Application, options: SyncAppOptions 
         limit,
         options,
         req,
-        streamKey: String(req.query.stream ?? ""),
+        streamKey: String(query.stream ?? ""),
         user,
       });
-      return res.json(response);
-    })
-  );
+      return {body: response};
+    },
+  });
 
   // Page many streams in one round trip: one page per requested stream, in request order.
   // `limit` is the entity budget for the whole response, split evenly across the streams,
   // so a request stays bounded however many streams it names; streams with more pages
   // are asked for again (with a larger share) in the client's next round.
-  router.post(
-    "/sync/snapshot/batch",
-    authenticateMiddleware(),
-    asyncHandler(async (req, res) => {
-      const user = req.user as User | undefined;
-      if (!user) {
-        throw new APIError({status: 401, title: "Authentication required"});
-      }
-      const body = req.body as Partial<SyncSnapshotBatchRequest> | undefined;
+  handlers.push({
+    method: "POST",
+    path: "/sync/snapshot/batch",
+    run: async ({body: requestBody, req, user}) => {
+      const body = requestBody as Partial<SyncSnapshotBatchRequest> | undefined;
       const items = parseSnapshotBatchStreams(body?.streams);
       const budget = Math.min(
         Math.max(
@@ -804,23 +819,19 @@ export const addSyncRoutes = (app: express.Application, options: SyncAppOptions 
           }),
       });
       const response: SyncSnapshotBatchResponse = {pages};
-      return res.json(response);
-    })
-  );
+      return {body: response};
+    },
+  });
 
-  router.get(
-    "/sync/entities",
-    authenticateMiddleware(),
-    asyncHandler(async (req, res) => {
-      const user = req.user as User | undefined;
-      if (!user) {
-        throw new APIError({status: 401, title: "Authentication required"});
-      }
-      const collection = String(req.query.collection ?? "").trim();
+  handlers.push({
+    method: "GET",
+    path: "/sync/entities",
+    run: async ({query, req, user}) => {
+      const collection = String(query.collection ?? "").trim();
       if (!collection) {
         throw new APIError({status: 400, title: "collection query parameter is required"});
       }
-      const idsParam = req.query.ids;
+      const idsParam = query.ids;
       const ids =
         typeof idsParam === "string"
           ? idsParam
@@ -865,7 +876,7 @@ export const addSyncRoutes = (app: express.Application, options: SyncAppOptions 
       const adminScope = isAdminWindow ? getAdminBroadcastScope(entry.modelName) : undefined;
       if (adminScope && !(await canListAdminBroadcastScope({scope: adminScope, user}))) {
         const deniedResponse: SyncEntitiesResponse = {entities: []};
-        return res.json(deniedResponse);
+        return {body: deniedResponse};
       }
 
       const memberStreams = isAdminWindow
@@ -889,7 +900,7 @@ export const addSyncRoutes = (app: express.Application, options: SyncAppOptions 
           : await resolveSyncQueryFilter({entry, user});
       if (queryFilterResult.denied) {
         const deniedResponse: SyncEntitiesResponse = {entities: []};
-        return res.json(deniedResponse);
+        return {body: deniedResponse};
       }
 
       const model = getSyncedModel(entry.modelName);
@@ -931,44 +942,36 @@ export const addSyncRoutes = (app: express.Application, options: SyncAppOptions 
       }
 
       const response: SyncEntitiesResponse = {entities};
-      return res.json(response);
-    })
-  );
+      return {body: response};
+    },
+  });
 
-  router.post(
-    "/sync/mutate",
-    authenticateMiddleware(),
-    asyncHandler(async (req, res) => {
-      const user = req.user as User | undefined;
-      if (!user) {
-        throw new APIError({status: 401, title: "Authentication required"});
-      }
+  handlers.push({
+    method: "POST",
+    path: "/sync/mutate",
+    run: async ({body: requestBody, req, user}) => {
       // Task 9.20: rate limiting + apply live in the shared runner, so this route and
       // `sync:mutate` behave identically under the same inputs.
       const {outcome} = await runSyncMutation({
-        mutation: req.body as SyncMutateRequest,
+        mutation: requestBody as SyncMutateRequest,
         req,
         scopeResolver: options.getUserScopes,
         syncOptions: options,
         user,
       });
       if (outcome.type === "ack") {
-        return res.json({ack: outcome.ack});
+        return {body: {ack: outcome.ack}};
       }
       // Duplicate deliveries reading a recorded outcome map to the same statuses.
-      return res.status(NACK_HTTP_STATUS[outcome.nack.code]).json({nack: outcome.nack});
-    })
-  );
+      return {body: {nack: outcome.nack}, status: NACK_HTTP_STATUS[outcome.nack.code]};
+    },
+  });
 
-  router.post(
-    "/sync/mutate/batch",
-    authenticateMiddleware(),
-    asyncHandler(async (req, res) => {
-      const user = req.user as User | undefined;
-      if (!user) {
-        throw new APIError({status: 401, title: "Authentication required"});
-      }
-      const body = req.body as SyncMutateBatchRequest | undefined;
+  handlers.push({
+    method: "POST",
+    path: "/sync/mutate/batch",
+    run: async ({body: requestBody, req, user}) => {
+      const body = requestBody as SyncMutateBatchRequest | undefined;
       const mutations = Array.isArray(body?.mutations) ? body.mutations : [];
 
       // Task 9.20: validate -> rate limit -> apply, shared with `sync:mutateBatch`. An
@@ -981,27 +984,49 @@ export const addSyncRoutes = (app: express.Application, options: SyncAppOptions 
         user,
       });
       if (stage === "validation") {
-        return res.status(422).json(response);
+        return {body: response, status: 422};
       }
       if (stage === "rate_limited") {
-        return res.status(NACK_HTTP_STATUS.rate_limited).json(response);
+        return {body: response, status: NACK_HTTP_STATUS.rate_limited};
       }
-      return res.json(response);
-    })
-  );
+      return {body: response};
+    },
+  });
 
-  router.get(
-    "/sync/key",
-    authenticateMiddleware(),
-    asyncHandler(async (req, res) => {
-      const user = req.user as User | undefined;
-      if (!user) {
-        throw new APIError({status: 401, title: "Authentication required"});
-      }
+  handlers.push({
+    method: "GET",
+    path: "/sync/key",
+    run: async ({user}) => {
       const keyMaterial = await getOrCreateSyncKeyMaterial({userId: String(user.id)});
-      return res.json({keyMaterial});
-    })
-  );
+      return {body: {keyMaterial}};
+    },
+  });
+
+  return handlers;
+};
+
+/** Mounts the sync endpoints on Express behind the legacy/Better Auth `req.user` middleware. */
+export const addSyncRoutes = (app: express.Application, options: SyncAppOptions = {}): void => {
+  const router = express.Router();
+  for (const handler of buildSyncRouteHandlers(options)) {
+    router[handler.method === "GET" ? "get" : "post"](
+      handler.path,
+      authenticateMiddleware(),
+      asyncHandler(async (req, res) => {
+        const user = req.user as User | undefined;
+        if (!user) {
+          throw new APIError({status: 401, title: "Authentication required"});
+        }
+        const result = await handler.run({
+          body: req.body,
+          query: req.query as Record<string, unknown>,
+          req,
+          user,
+        });
+        return res.status(result.status ?? 200).json(result.body);
+      })
+    );
+  }
 
   // Authenticate middleware rejects with Error("Unauthorized"); convert that to
   // 401 before the generic error handler (and before Express's default 500).
@@ -1009,3 +1034,23 @@ export const addSyncRoutes = (app: express.Application, options: SyncAppOptions 
   router.use(apiErrorMiddleware);
   app.use(router);
 };
+
+/** The sync endpoints as fetch routes: same handlers, served by `toFetch`. */
+export const syncFetchRoutes = (options: SyncAppOptions = {}): RouteTable => ({
+  routes: buildSyncRouteHandlers(options).map((handler) => ({
+    allowAnonymous: false,
+    handle: async (input: RouteInput): Promise<unknown> => {
+      const result = await handler.run({
+        body: input.body,
+        query: (input.query ?? {}) as Record<string, unknown>,
+        req: plainRouteRequest({input, method: handler.method}),
+        user: input.user as unknown as User,
+      });
+      return reply(result.status ?? 200, result.body);
+    },
+    method: handler.method,
+    path: handler.path,
+    status: 200,
+    unwrapResponse: true,
+  })),
+});

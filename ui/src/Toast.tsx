@@ -117,6 +117,7 @@ export const Toast = ({
   persistent,
   // TODO enforce these should only show if size is "lg" with type discrinimation
   subtitle,
+  testID,
   buttonText,
   buttonOnClick,
 }: ToastProps): React.ReactElement => {
@@ -169,6 +170,7 @@ export const Toast = ({
           width: "100%",
         },
       ]}
+      testID={testID}
     >
       <View
         style={{

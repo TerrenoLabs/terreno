@@ -1,5 +1,4 @@
 import {APIError} from "@terreno/api";
-import type express from "express";
 
 import type {ObservabilityGenerateClient, ObservabilityRequestAiServiceFactory} from "../types";
 
@@ -8,8 +7,9 @@ const MISSING_AI_SERVICE_TITLE =
 
 export interface ResolveRequestAiServiceOptions {
   aiService?: ObservabilityGenerateClient;
+  /** The request's headers, lower-cased, as `ctx.headers` gives them. */
+  headers: Record<string, string>;
   modelId?: string;
-  req: express.Request;
   requestAiServiceFactory?: ObservabilityRequestAiServiceFactory;
 }
 
@@ -19,14 +19,14 @@ export interface ResolveRequestAiServiceOptions {
  */
 export const resolveRequestAiService = ({
   aiService,
+  headers,
   modelId,
-  req,
   requestAiServiceFactory,
 }: ResolveRequestAiServiceOptions): ObservabilityGenerateClient => {
   const resolved =
     aiService ??
     requestAiServiceFactory?.({
-      apiKey: req.header("x-ai-api-key"),
+      apiKey: headers["x-ai-api-key"],
       modelId,
     });
   if (!resolved) {

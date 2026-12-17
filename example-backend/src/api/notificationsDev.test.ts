@@ -32,6 +32,8 @@ const createOpenApiAwareRouteRegistration = (
   return {
     __type: "modelRouter",
     _buildWithContext: ({openApi}) => buildRouter(openApi),
+    actions: {},
+    fetchRoutes: {routes: []},
     model: {} as ModelRouterRegistration["model"],
     options: {} as ModelRouterRegistration["options"],
     path: "/",

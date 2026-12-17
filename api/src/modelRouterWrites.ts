@@ -12,13 +12,17 @@ import type {ExecutorConcurrencyCheck} from "./sync/executors";
 export const methodPermissionDeniedError = ({
   method,
   modelName,
+  permissions,
   userId,
 }: {
   method: string;
   modelName: string;
+  /** The method's permission list; an empty list means the method is disabled. */
+  permissions?: unknown[];
   userId?: string;
 }): APIError =>
   new APIError({
+    code: permissions?.length === 0 ? "method-disabled" : "method-not-permitted",
     status: 405,
     title: `Access to ${method.toUpperCase()} on ${modelName} denied for ${userId}`,
   });

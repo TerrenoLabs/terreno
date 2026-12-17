@@ -587,6 +587,13 @@ Failures are `ApiError` (`status`, `data.title`, `data.detail`, `data.code`, `da
 is `true` when the server marks the error as expected, so an `onError` reporter should skip
 Sentry for it.
 
+`ApiError` also carries `hint` (the catalog's fix suggestion for `data.code`), `aboutUrl`
+(its docs link), and `requestId`. `apiFetch` sends an `x-request-id` header on every request
+(a UUID unless the caller sets one), and `requestId` is the id the server used. The browser
+log reporter includes `requestId`, the error code, and the hint in each failed-request line,
+so `terreno logs --request <id>` and the MCP `read_logs` `requestId` filter join the browser
+line with the backend lines for the same request.
+
 ## Config
 
 `@terreno/syncdb/config` resolves the app's API origin once at import (needs

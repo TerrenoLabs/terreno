@@ -12,6 +12,7 @@ import {
   createAccess,
   createdUpdatedPlugin,
   findOneOrNoneFor,
+  type HookContext,
   isDeletedPlugin,
   Membership,
   Organization,
@@ -78,7 +79,7 @@ const productSyncOptions = {
     read: [Permissions.IsAuthenticated],
     update: [Permissions.IsOwner],
   },
-  preCreate: (body: Record<string, unknown>, req: express.Request): Record<string, unknown> => ({
+  preCreate: (body: Record<string, unknown>, req: HookContext): Record<string, unknown> => ({
     ...body,
     ownerId: String((req.user as {id?: string} | undefined)?.id ?? body.ownerId),
   }),

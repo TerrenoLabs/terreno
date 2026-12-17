@@ -69,6 +69,7 @@ export const E2E_SHARDS: ShardDefinition[] = [
       "verify-email",
       "two-factor",
       "error-tracking",
+      "errorDetails",
     ],
   },
   {

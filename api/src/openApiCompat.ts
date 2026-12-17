@@ -217,10 +217,15 @@ export const patchAppUse = (app: Application): void => {
  * generation. Must be mounted before the openapi middleware.
  */
 export const openApiCompatMiddleware = (req: Request, _res: Response, next: NextFunction): void => {
-  const internal = req.app as unknown as AppWithRouter;
+  patchAppRouterStack(req.app);
+  next();
+};
+
+/** Patches an app's router stack so the OpenAPI generator can read it outside a request. */
+export const patchAppRouterStack = (app: Application): void => {
+  const internal = app as unknown as AppWithRouter;
   const router = internal._router ?? internal.router;
   if (router?.stack) {
     patchRouterStack(router.stack);
   }
-  next();
 };

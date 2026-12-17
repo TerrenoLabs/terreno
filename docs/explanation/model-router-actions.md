@@ -229,3 +229,8 @@ Remove duplicate `asyncHandler`, `authenticateMiddleware`, and manual `{data: ..
 ## Concurrency
 
 Action handlers run the same as other Express handlers — no transactions or locking. Use application-level guards (version fields, idempotency keys) if you need to prevent double-submit races.
+
+## Fetch core and direct calls
+
+A `modelRouter(path, ...)` registration also serves its actions through the fetch core and
+exposes them as `.actions.<name>(ctx)`. See [function-handlers.md](function-handlers.md).

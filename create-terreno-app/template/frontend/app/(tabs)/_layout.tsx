@@ -33,6 +33,7 @@ const TabLayout: React.FC = () => {
           title: "Home",
         }}
       />
+      {/* terreno:tabs */}
       <Tabs.Screen
         name="profile"
         options={{

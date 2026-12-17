@@ -1,9 +1,11 @@
 // https://jsonapi.org/format/#errors
-import * as Sentry from "@sentry/bun";
 import type {NextFunction, Request, Response} from "express";
-import mongoose, {Schema} from "mongoose";
+import type * as MongooseTypes from "mongoose";
 
+import {catalogDocsUrl, getCatalogEntry} from "./errorCatalog";
+import {loadMongoose} from "./lazyMongoose";
 import {logger} from "./logger";
+import {getSentry} from "./sentryRuntime";
 
 // Maps common HTTP statuses to a standard Error name so external tools (Sentry, log explorers)
 // show a meaningful error type instead of a generic "APIError".
@@ -69,6 +71,10 @@ export interface APIErrorOptions {
   // Also drives the standard `Error.name` (e.g. "update-admin-error" -> "UpdateAdminError").
   code?: string;
 
+  // What to change to fix this error. Overrides the catalog hint for a catalog `code`. Sent in
+  // `meta.hint` outside production (or with `exposeErrorHints`); always in the server log line.
+  hint?: string;
+
   // A human-readable explanation specific to this occurrence of the problem. Like title,
   // this field’s value can be localized. Unlike title, it is NOT folded into `Error.message`.
   detail?: string;
@@ -113,6 +119,8 @@ export interface APIErrorBody {
   source?: {pointer?: string; parameter?: string; header?: string};
   meta?: {[id: string]: unknown};
   disableExternalErrorTracking?: boolean;
+  /** Set by the fetch pipeline: the id also sent as `X-Request-ID`. */
+  requestId?: string;
 }
 
 /**
@@ -148,6 +156,8 @@ export class APIError extends Error {
 
   code: string | undefined;
 
+  hint: string | undefined;
+
   detail: string | undefined;
 
   source:
@@ -165,14 +175,19 @@ export class APIError extends Error {
   constructor(options: APIErrorOptions) {
     const cause = options.cause ?? options.error;
     // message is exactly the stable title; detail and cause stacks are separate fields.
-    super(options.title, cause === undefined ? undefined : {cause});
+    super(
+      options.title ?? getCatalogEntry(options.code)?.title ?? "",
+      cause === undefined ? undefined : {cause}
+    );
     // The package compiles to ES5, where extending built-ins loses the prototype chain (the
     // original reason isAPIError checked `name` instead of using `instanceof`). Repair it so
     // getters, methods, and instanceof work on compiled output too.
     Object.setPrototypeOf(this, new.target.prototype);
 
-    this.status = normalizeStatus(options.status);
+    const catalogEntry = getCatalogEntry(options.code);
+    this.status = normalizeStatus(options.status ?? catalogEntry?.status);
     this.code = options.code;
+    this.hint = options.hint ?? catalogEntry?.hint;
     // name precedence: subclass name (from new.target) > code > status-derived > "APIError".
     const subclassName =
       new.target !== APIError && new.target.name && new.target.name !== "APIError"
@@ -185,7 +200,9 @@ export class APIError extends Error {
       "APIError";
 
     this.id = options.id;
-    this.links = options.links;
+    this.links =
+      options.links ??
+      (catalogEntry && options.code ? {about: catalogDocsUrl(options.code)} : undefined);
     this.detail = options.detail;
     this.source = options.source;
     this.meta = options.meta ?? {};
@@ -285,7 +302,12 @@ export class InternalServerError extends APIError {
 
 // Create an errors field for storing error information in a JSONAPI compatible form directly on a
 // model.
-export const errorsPlugin = (schema: Schema): void => {
+export const errorsPlugin = (schema: MongooseTypes.Schema): void => {
+  const mongoose = loadMongoose();
+  if (!mongoose) {
+    throw new APIError({status: 500, title: "errorsPlugin needs mongoose"});
+  }
+  const {Schema} = mongoose;
   const errorSchema = new Schema(
     {
       code: {description: "Application-specific error code", type: String},
@@ -378,7 +400,22 @@ export const getDisableExternalErrorTracking = (error: unknown): boolean | undef
 
 // Builds the client-facing JSONAPI body from any APIError-shaped error, including instances from
 // older/duplicate copies of @terreno/api that may not have toJSON.
-export const serializeAPIError = (error: APIError): APIErrorBody => {
+let exposeErrorHintsDefault = false;
+
+/** Set by `TerrenoApp({exposeErrorHints})` so production responses can carry `meta.hint`. */
+export const setExposeErrorHints = (value: boolean): void => {
+  exposeErrorHintsDefault = value;
+};
+
+export interface SerializeAPIErrorOptions {
+  // Include `meta.hint` even when NODE_ENV is production.
+  exposeErrorHints?: boolean;
+}
+
+export const serializeAPIError = (
+  error: APIError,
+  options?: SerializeAPIErrorOptions
+): APIErrorBody => {
   const indexable = error as unknown as Record<string, unknown>;
   // Prefer an explicit title property for legacy/duplicate-package instances whose message was
   // polluted with detail/cause stacks but still carry a clean title field.
@@ -403,6 +440,11 @@ export const serializeAPIError = (error: APIError): APIErrorBody => {
     if (value) {
       body[key] = value;
     }
+  }
+  const showHint =
+    options?.exposeErrorHints ?? (exposeErrorHintsDefault || process.env.NODE_ENV !== "production");
+  if (typeof indexable.hint === "string" && indexable.hint && showHint) {
+    body.meta = {...(body.meta as object | undefined), hint: indexable.hint};
   }
   if (indexable.disableExternalErrorTracking === true) {
     body.disableExternalErrorTracking = true;
@@ -438,7 +480,17 @@ export const apiUnauthorizedMiddleware = (
     Object.getPrototypeOf(err) === Error.prototype
   ) {
     // not using the actual APIError class here because we don't want to log it as an error.
-    res.status(401).json({status: 401, title: "Unauthorized"}).send();
+    const entry = getCatalogEntry("unauthenticated");
+    res
+      .status(401)
+      .json({
+        code: "unauthenticated",
+        links: {about: catalogDocsUrl("unauthenticated")},
+        status: 401,
+        title: "Unauthorized",
+        ...(entry && process.env.NODE_ENV !== "production" ? {meta: {hint: entry.hint}} : {}),
+      })
+      .send();
   } else {
     next(err);
   }
@@ -448,6 +500,10 @@ export const apiUnauthorizedMiddleware = (
  * Converts Mongoose validation/cast errors into client-friendly APIErrors.
  */
 export const mongooseErrorToAPIError = (err: Error): APIError | null => {
+  const mongoose = loadMongoose();
+  if (!mongoose) {
+    return null;
+  }
   if (err instanceof mongoose.Error.ValidationError) {
     const fields: {[id: string]: string} = {};
     for (const [path, subErr] of Object.entries(err.errors)) {
@@ -455,6 +511,7 @@ export const mongooseErrorToAPIError = (err: Error): APIError | null => {
     }
     return new ValidationError({
       cause: err,
+      code: "validation-failed",
       detail: err.message,
       disableExternalErrorTracking: true,
       fields,
@@ -466,6 +523,7 @@ export const mongooseErrorToAPIError = (err: Error): APIError | null => {
     const path = err.path ?? "field";
     return new ValidationError({
       cause: err,
+      code: "validation-failed",
       detail: `Invalid value for ${path}`,
       disableExternalErrorTracking: true,
       fields: {
@@ -567,13 +625,14 @@ export const logAndCaptureAPIError = (err: APIError): void => {
   const causeStack = cause instanceof Error && cause.stack ? `\n${cause.stack}` : "";
   const logMessage = `${err.name}(${err.status}): ${err.message}${
     err.detail ? ` — ${err.detail}` : ""
-  }${causeStack}`;
+  }${err.hint ? ` (hint: ${err.hint})` : ""}${causeStack}`;
   const logFn = err.status >= 500 ? logger.error.bind(logger) : logger.warn.bind(logger);
   if (err.disableExternalErrorTracking) {
     logFn(logMessage);
     return;
   }
   logFn(logMessage);
+  const Sentry = getSentry();
   Sentry.withScope((scope) => {
     scope.setFingerprint([err.name, err.code ?? err.name, String(err.status)]);
     scope.setTag("http.status_code", String(err.status));
@@ -613,7 +672,7 @@ export const apiFallthroughErrorMiddleware = (
   _next: NextFunction
 ): void => {
   logger.error(`Fallthrough error: ${err}${err.stack ? `\n${err.stack}` : ""}`);
-  Sentry.captureException(err);
+  getSentry().captureException(err);
   if (res.headersSent) {
     return;
   }

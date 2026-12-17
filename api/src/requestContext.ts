@@ -25,9 +25,9 @@
  */
 import {AsyncLocalStorage} from "node:async_hooks";
 import {randomUUID} from "node:crypto";
-import * as Sentry from "@sentry/bun";
 import type express from "express";
 import type {JwtPayload} from "jsonwebtoken";
+import {getSentry, type SentryRuntime} from "./sentryRuntime";
 
 const CLOUD_TRACE_CONTEXT_HEADER = "x-cloud-trace-context";
 const JOB_ID_HEADER = "x-job-id";
@@ -258,7 +258,7 @@ export const getCurrentLogContext = (): Partial<RequestContext> => {
 };
 
 const setSentryTag = (
-  scope: ReturnType<typeof Sentry.getCurrentScope>,
+  scope: ReturnType<SentryRuntime["getCurrentScope"]>,
   name: string,
   value?: string | boolean
 ): void => {
@@ -282,7 +282,7 @@ const setSentryContextValue = (
 export const applyRequestContextToSentry = (
   context: Partial<RequestContext> = getCurrentLogContext()
 ): void => {
-  const scope = Sentry.getCurrentScope();
+  const scope = getSentry().getCurrentScope();
   setSentryTag(scope, "request_id", context.requestId);
   setSentryTag(scope, "credential", context.credential);
   setSentryTag(scope, "session_id", context.sessionId);

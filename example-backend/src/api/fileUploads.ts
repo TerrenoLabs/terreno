@@ -1,5 +1,5 @@
+import type {HookContext} from "@terreno/api";
 import {evaluateFlag, FeatureFlag, type SegmentFunction} from "@terreno/feature-flags";
-import type express from "express";
 
 import {exampleFeatureFlagSegments} from "../featureFlagSegments";
 
@@ -12,7 +12,7 @@ export const FILE_UPLOADS_FLAG_KEY = "file-uploads";
  * `enabled: false`, or a boolean evaluation of false, disables uploads.
  */
 export const areFileUploadsEnabledForUser = async (
-  user: unknown,
+  user: {_id?: unknown; id?: string} | undefined,
   segments: Record<string, SegmentFunction> = exampleFeatureFlagSegments
 ): Promise<boolean> => {
   const flag = await FeatureFlag.findOneOrNone({
@@ -22,10 +22,9 @@ export const areFileUploadsEnabledForUser = async (
   if (flag?.type !== "boolean") {
     return true;
   }
-  const record = user as {_id?: unknown; id?: string} | undefined;
-  const userId = String(record?._id ?? record?.id ?? "");
+  const userId = String(user?._id ?? user?.id ?? "");
   return evaluateFlag(flag, userId, user, segments) === true;
 };
 
-export const fileUploadsEnabledForRequest = (req: express.Request): Promise<boolean> =>
-  areFileUploadsEnabledForUser(req.user);
+export const fileUploadsEnabledForRequest = (ctx: HookContext): Promise<boolean> =>
+  areFileUploadsEnabledForUser(ctx.user);

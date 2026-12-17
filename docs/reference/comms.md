@@ -450,3 +450,11 @@ and no `token`. HTML bodies get HTML-escaped values; subject and text get the ra
 as `AccountSecurityApp` `notifications.render` to render them with comms. The templates,
 placeholders, and sending rules are in
 [Account security: Notifications](account-security.md#notifications).
+
+## Serving through `toFetch`
+
+`CommsApp` implements `fetchRoutes()`, so a `toFetch` host serves the push-token routes
+(`POST`, `GET`, `DELETE /comms/pushTokens`) and the dashboard routes (`/comms/messages`,
+`/comms/stats`) with the same statuses and bodies as Express. Under Express, `register()` mounts
+the same route tables through `mountRouteTable`. `GET /comms/pushTokens/:id` is still the
+`modelRouter` read and is served by Express only.

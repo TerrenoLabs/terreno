@@ -9,6 +9,7 @@ coveragePathIgnorePatterns = [
   "../api/**",
   "../ui/**",
   "../syncdb/**",
+  "../test/**",
   "../admin-frontend/**",
   "**/admin-spa-ssr-dist-*/**",
 ]

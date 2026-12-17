@@ -1,5 +1,5 @@
 import {
-  type ActionContext,
+  defineRoutes,
   type ModelRouterOptions,
   modelRouter,
   type PermissionMethod,
@@ -7,12 +7,17 @@ import {
   z,
 } from "@terreno/api";
 import type express from "express";
-
+import {
+  mountModelRegistration,
+  mountObservabilityRoutes,
+} from "../../observability/routes/observabilityRouteAccess";
 import type {HarnessApprovalDocument} from "../../types/harness";
 import {HARNESS_APPROVAL_STATUSES} from "../../types/harness";
 import {harnessError} from "../errors";
 import type {Harness} from "../harness";
 import {registerHarnessApproval} from "../models/harnessApproval";
+import {actionAccessDenied, loadOr404} from "./events";
+import {instanceActionDocs} from "./routeDocs";
 
 const approveBody = z
   .object({reason: z.string().trim().min(1).optional()})
@@ -30,7 +35,7 @@ const rejectBody = z
  * registry at request time.
  */
 export const addHarnessApprovalRoutes = (
-  router: express.Application,
+  router: express.IRouter,
   {basePath, harness, openApi}: {basePath: string; harness: Harness; openApi?: unknown}
 ): void => {
   const model = registerHarnessApproval();
@@ -39,52 +44,84 @@ export const addHarnessApprovalRoutes = (
   const canApprove: PermissionMethod<HarnessApprovalDocument> = (method, user, approval) =>
     approval ? harness.mayApprove({approval, method, user}) : true;
 
-  const decide =
-    (approved: boolean) =>
-    async ({
-      body,
-      doc,
-      user,
-    }: ActionContext<
-      HarnessApprovalDocument,
-      unknown,
-      unknown
-    >): Promise<HarnessApprovalDocument> => {
-      // HarnessApprovalConflictError is already a 409 APIError.
-      return harness.decideApproval(doc._id, {
-        approved,
-        // Validated by the action's zod body schema.
-        reason: (body as {reason?: string} | undefined)?.reason,
-        userId: user?.id,
+  const decide = async ({
+    approved,
+    body,
+    id,
+    user,
+  }: {
+    approved: boolean;
+    body: {reason?: string} | undefined;
+    id: string;
+    user: Parameters<typeof canApprove>[1];
+  }): Promise<HarnessApprovalDocument> => {
+    const doc = await loadOr404(
+      (found) => model.findOneOrNone({_id: found}) as never,
+      id,
+      "Approval"
+    );
+    if (!(await canApprove("update", user, doc as unknown as HarnessApprovalDocument))) {
+      throw actionAccessDenied({
+        detail: "You may not decide this approval",
+        method: "update",
+        model: "HarnessApproval",
       });
-    };
+    }
+    // HarnessApprovalConflictError is already a 409 APIError.
+    return harness.decideApproval((doc as unknown as HarnessApprovalDocument)._id, {
+      approved,
+      // Validated by the route's zod body schema.
+      reason: body?.reason,
+      userId: user?.id,
+    });
+  };
 
-  router.use(
-    `${basePath}/approvals`,
-    modelRouter(model, {
+  // Before the CRUD router, whose read path would otherwise see `/:id/approve` first.
+  const table = defineRoutes(`${basePath}/approvals`, {
+    "POST /:id/approve": {
+      body: approveBody,
+      handler: ({body, params, user}) =>
+        decide({approved: true, body, id: params.id, user: user as never}),
+      permissions: [Permissions.IsAuthenticated],
+    },
+    "POST /:id/reject": {
+      body: rejectBody,
+      handler: ({body, params, user}) =>
+        decide({approved: false, body, id: params.id, user: user as never}),
+      permissions: [Permissions.IsAuthenticated],
+    },
+  });
+  mountObservabilityRoutes(
+    router,
+    table,
+    [],
+    instanceActionDocs({
+      actions: [
+        {
+          body: approveBody,
+          description: "Approve a pending approval; wakes the task waiting on it.",
+          name: "approve",
+          summary: "Approve a harness approval",
+        },
+        {
+          body: rejectBody,
+          description: "Reject a pending approval with a reason; wakes the task waiting on it.",
+          name: "reject",
+          summary: "Reject a harness approval",
+        },
+      ],
+      basePath: `${basePath}/approvals`,
+      openApi,
+      tag: "harnessapprovals",
+    })
+  );
+
+  mountModelRegistration(
+    router,
+    modelRouter(`${basePath}/approvals`, model, {
       ...(openApi
         ? {openApi: openApi as ModelRouterOptions<HarnessApprovalDocument>["openApi"]}
         : {}),
-      instanceActions: {
-        approve: {
-          body: approveBody,
-          description: "Approve a pending approval; wakes the task waiting on it.",
-          handler: decide(true),
-          method: "POST",
-          permissions: [Permissions.IsAuthenticated, canApprove as PermissionMethod<unknown>],
-          summary: "Approve a harness approval",
-          tag: "harnessapprovals",
-        },
-        reject: {
-          body: rejectBody,
-          description: "Reject a pending approval with a reason; wakes the task waiting on it.",
-          handler: decide(false),
-          method: "POST",
-          permissions: [Permissions.IsAuthenticated, canApprove as PermissionMethod<unknown>],
-          summary: "Reject a harness approval",
-          tag: "harnessapprovals",
-        },
-      },
       permissions: {
         create: [],
         delete: [],

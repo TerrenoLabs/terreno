@@ -1,4 +1,4 @@
-import type {AnyTerrenoAccess} from "@terreno/api";
+import type {AnyTerrenoAccess, RouteTable} from "@terreno/api";
 import {type AdminContribution, logger, type TerrenoPlugin} from "@terreno/api";
 import type express from "express";
 import {observabilityAdminScreens} from "./adminScreens";
@@ -17,6 +17,7 @@ import {
 import {addObservabilityDatasetRoutes} from "./routes/datasets";
 import {addObservabilityEvaluatorRoutes} from "./routes/evaluators";
 import {addObservabilityExperimentRoutes} from "./routes/experiments";
+import {captureRoutes} from "./routes/observabilityRouteAccess";
 import {addObservabilityPromptRoutes} from "./routes/prompts";
 import {addObservabilityReviewRoutes} from "./routes/review";
 import {addObservabilityReviewBatchRoutes} from "./routes/reviewBatches";
@@ -126,6 +127,16 @@ export class ObservabilityApp implements TerrenoPlugin {
     }
     return runner;
   }
+
+  /** The route tables `register` mounts, served by `toFetch` and `TerrenoApp.fetch`. */
+  get fetchRoutes(): RouteTable {
+    this.fetchTable ??= captureRoutes((router) => {
+      this.register(router as unknown as express.Application);
+    });
+    return this.fetchTable;
+  }
+
+  private fetchTable?: RouteTable;
 
   register(app: express.Application, openApi?: unknown): void {
     const routeAccess = {accessControl: this.accessControl, openApi};

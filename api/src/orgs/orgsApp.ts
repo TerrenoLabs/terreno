@@ -7,11 +7,22 @@ import {
   mountOrgSecurityRoutes,
   type OrgRecoveryOptions,
 } from "../accountSecurity/orgSecurityRoutes";
-import {asyncHandler, type OpenApiMiddleware} from "../api";
-import {authenticateMiddleware, type TerrenoUserModel, type User} from "../auth";
+import type {OpenApiMiddleware} from "../api";
+import type {TerrenoUserModel, User} from "../auth";
 import {APIError, ConflictError, ForbiddenError, NotFoundError} from "../errors";
+import {
+  defineRoutes,
+  prefixRoutes,
+  type RouteDef,
+  type RouteHandlerContext,
+  type RouteSpec,
+  type RouteTable,
+} from "../http/defineRoutes";
+import {guardRoutes} from "../http/guardRoutes";
+import {mountRoutes} from "../http/mountRoutes";
 import {logger} from "../logger";
 import {createOpenApiBuilder, type OpenApiSchemaProperty} from "../openApiBuilder";
+import {Permissions} from "../permissions";
 import {findOneOrNoneFor} from "../plugins";
 import type {AnyTerrenoAccess} from "../rbac/types";
 import type {TerrenoApp} from "../terrenoApp";
@@ -91,8 +102,8 @@ const userIdOf = (user: User): string => {
   return user.id;
 };
 
-const requireUser = (req: express.Request): User => {
-  const user = req.user as User | undefined;
+const requireUser = (caller: unknown): User => {
+  const user = caller as User | undefined;
   if (!user?.id) {
     throw new APIError({status: 401, title: "Unauthorized"});
   }
@@ -114,6 +125,16 @@ const emitOrgAudit = async (args: {
     logger.error(`onOrgAudit failed after ${args.event.verb}: ${detail}`);
   }
 };
+
+interface OrgBody {
+  disabled?: unknown;
+  email?: unknown;
+  name?: unknown;
+  roleName?: unknown;
+  settings?: OrganizationDocument["settings"];
+  status?: unknown;
+  userId?: unknown;
+}
 
 const loadOrganization = async (id: string): Promise<OrganizationDocument> => {
   const organization = await Organization.findOneOrNone({_id: id});
@@ -176,6 +197,8 @@ export class OrgsApp implements TerrenoPlugin {
   private readonly onOrgAudit?: OrgsAppOptions["onOrgAudit"];
   private readonly orgRecovery?: OrgRecoveryOptions;
   private readonly userModel: TerrenoUserModel;
+  /** The org routes with full paths, set by `register` and served by `toFetch`. */
+  fetchRoutes: RouteTable = {routes: []};
 
   constructor(options: OrgsAppOptions) {
     this.access = options.access;
@@ -206,377 +229,420 @@ export class OrgsApp implements TerrenoPlugin {
       return builder.build();
     };
 
-    router.post(
-      "/",
-      authenticateMiddleware(),
-      this.access.middleware({organization: ["create"]}),
-      docs("Create an organization", {
-        name: {description: "Organization name", required: true, type: "string"},
-        settings: {description: "App-defined organization settings", type: "object"},
-      }),
-      asyncHandler(async (req, res) => {
-        const user = requireUser(req);
-        const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
-        if (!name) {
-          throw new APIError({status: 400, title: "name is required"});
-        }
-        await assertOrganizationSlugAvailable(organizationSlugFromName(name));
-        const organization = await Organization.create({
-          name,
-          ownerId: userIdOf(user),
-          settings: req.body?.settings,
-        });
-        await emitOrgAudit({
-          event: {
-            actorId: user.id,
-            organizationId: String(organization._id),
-            organizationLabel: organization.name,
-            verb: "created",
-          },
-          onOrgAudit: this.onOrgAudit,
-          req,
-        });
-        return res.status(201).json({data: organization});
-      })
-    );
+    const accessFor = new Map<string, Record<string, string[]>>();
+    const docsFor = new Map<string, express.RequestHandler>();
+    const orgRoute = ({
+      access,
+      docs: routeDocs,
+      handler,
+      key,
+      status,
+    }: {
+      access?: Record<string, string[]>;
+      docs: express.RequestHandler;
+      handler: RouteSpec["handler"];
+      key: string;
+      status?: number;
+    }): RouteSpec => {
+      if (access) {
+        accessFor.set(key, access);
+      }
+      docsFor.set(key, routeDocs);
+      // Each handler authorizes the caller itself (requireUser, assertCan), or the route's
+      // access middleware does.
+      return {handler, permissions: [Permissions.IsAny], status, unwrapResponse: true};
+    };
+    const orgRequest = (ctx: RouteHandlerContext<unknown, unknown>): express.Request => {
+      return (ctx.raw?.req ?? {
+        body: ctx.body,
+        headers: ctx.headers,
+        params: ctx.params,
+        query: ctx.query,
+        user: ctx.user,
+      }) as express.Request;
+    };
 
-    router.get(
-      "/",
-      authenticateMiddleware(),
-      this.access.middleware({organization: ["list"]}),
-      docs("List all organizations"),
-      asyncHandler(async (_req, res) => {
-        const organizations = await Organization.find({}).sort({name: 1});
-        return res.json({data: organizations});
-      })
-    );
-
-    router.get(
-      "/mine",
-      authenticateMiddleware(),
-      docs("List organizations the caller may switch into"),
-      asyncHandler(async (req, res) => {
-        const user = requireUser(req);
-        if (isPlatformOrgActor(user)) {
-          const organizations = await Organization.find({disabled: {$ne: true}}).sort({name: 1});
-          return res.json({data: organizations});
-        }
-        const memberships = await Membership.find({
-          roleName: "org-admin",
-          status: "active",
-          userId: userIdOf(user),
-        });
-        if (memberships.length === 0) {
-          throw new ForbiddenError("Access denied");
-        }
-        const organizations = await Organization.find({
-          _id: {$in: memberships.map((membership) => membership.organizationId)},
-          disabled: {$ne: true},
-        }).sort({name: 1});
-        return res.json({data: organizations});
-      })
-    );
-
-    router.get(
-      "/:id",
-      authenticateMiddleware(),
-      docs("Read an organization"),
-      asyncHandler(async (req, res) => {
-        const user = requireUser(req);
-        const organization = await loadOrganization(pathParam(req.params.id, "id is required"));
-        const membership = await loadActiveMembership(user, organization._id);
-        await runWithOrgContext({membership, organization}, () =>
-          assertCan({
-            access: this.access,
-            organization,
-            permissions: {organization: ["read"]},
-            user,
-          })
-        );
-        return res.json({data: organization});
-      })
-    );
-
-    router.patch(
-      "/:id",
-      authenticateMiddleware(),
-      docs("Update an organization", {
-        disabled: {description: "Disable the organization", type: "boolean"},
-        name: {description: "Organization name", type: "string"},
-        settings: {description: "App-defined organization settings", type: "object"},
-      }),
-      asyncHandler(async (req, res) => {
-        const user = requireUser(req);
-        const organization = await loadOrganization(pathParam(req.params.id, "id is required"));
-        const membership = await loadActiveMembership(user, organization._id);
-        const body = req.body ?? {};
-        const wantsDisable = "disabled" in body && Boolean(body.disabled) && !organization.disabled;
-
-        await runWithOrgContext({membership, organization}, async () => {
-          await assertCan({
-            access: this.access,
-            organization,
-            permissions: {organization: ["update"]},
-            user,
+    // Declared apart so "/mine" is matched before "/:id" whatever order keys are sorted into.
+    const mineTable = defineRoutes("", {
+      "GET /mine": orgRoute({
+        docs: docs("List organizations the caller may switch into"),
+        handler: async (ctx) => {
+          const user = requireUser(ctx.user);
+          if (isPlatformOrgActor(user)) {
+            const organizations = await Organization.find({disabled: {$ne: true}}).sort({name: 1});
+            return {data: organizations};
+          }
+          const memberships = await Membership.find({
+            roleName: "org-admin",
+            status: "active",
+            userId: userIdOf(user),
           });
-          if (wantsDisable) {
+          if (memberships.length === 0) {
+            throw new ForbiddenError("Access denied");
+          }
+          const organizations = await Organization.find({
+            _id: {$in: memberships.map((membership) => membership.organizationId)},
+            disabled: {$ne: true},
+          }).sort({name: 1});
+          return {data: organizations};
+        },
+        key: "GET /mine",
+      }),
+    });
+    const table = defineRoutes("", {
+      "DELETE /:id": orgRoute({
+        access: {organization: ["delete"]},
+        docs: docs("Soft-delete an organization"),
+        handler: async (ctx) => {
+          const user = requireUser(ctx.user);
+          const organization = await loadOrganization(pathParam(ctx.params.id, "id is required"));
+          organization.deleted = true;
+          await organization.save();
+          await suspendOrganizationMemberships(this.access, organization._id);
+          await emitOrgAudit({
+            event: {
+              actorId: user.id,
+              organizationId: String(organization._id),
+              organizationLabel: organization.name,
+              verb: "deleted",
+            },
+            onOrgAudit: this.onOrgAudit,
+            req: orgRequest(ctx),
+          });
+          return undefined;
+        },
+        key: "DELETE /:id",
+        status: 204,
+      }),
+      "DELETE /:id/members/:memberId": orgRoute({
+        docs: docs("Remove a membership"),
+        handler: async (ctx) => {
+          const user = requireUser(ctx.user);
+          const organization = await loadOrganization(pathParam(ctx.params.id, "id is required"));
+          assertOrganizationEnabled(organization);
+          const actorMembership = await loadActiveMembership(user, organization._id);
+          await runWithOrgContext({membership: actorMembership, organization}, () =>
+            assertCan({
+              access: this.access,
+              organization,
+              permissions: {organization: ["manageMembers"]},
+              user,
+            })
+          );
+          const member = await Membership.findOneOrNone({
+            _id: pathParam(ctx.params.memberId, "memberId is required"),
+            organizationId: organization._id,
+          });
+          if (!member) {
+            throw new NotFoundError("Membership not found");
+          }
+          await assertNotLastOrgAdmin(member, "member", "suspended");
+          await member.deleteOne();
+          this.access.invalidateCache({userId: String(member.userId)});
+          await emitOrgAudit({
+            event: {
+              actorId: user.id,
+              organizationId: String(organization._id),
+              organizationLabel: organization.name,
+              verb: "memberRemoved",
+            },
+            onOrgAudit: this.onOrgAudit,
+            req: orgRequest(ctx),
+          });
+          return undefined;
+        },
+        key: "DELETE /:id/members/:memberId",
+        status: 204,
+      }),
+      "GET /": orgRoute({
+        access: {organization: ["list"]},
+        docs: docs("List all organizations"),
+        handler: async (_ctx) => {
+          const organizations = await Organization.find({}).sort({name: 1});
+          return {data: organizations};
+        },
+        key: "GET /",
+      }),
+      "GET /:id": orgRoute({
+        docs: docs("Read an organization"),
+        handler: async (ctx) => {
+          const user = requireUser(ctx.user);
+          const organization = await loadOrganization(pathParam(ctx.params.id, "id is required"));
+          const membership = await loadActiveMembership(user, organization._id);
+          await runWithOrgContext({membership, organization}, () =>
+            assertCan({
+              access: this.access,
+              organization,
+              permissions: {organization: ["read"]},
+              user,
+            })
+          );
+          return {data: organization};
+        },
+        key: "GET /:id",
+      }),
+      "GET /:id/members": orgRoute({
+        docs: docs("List organization members"),
+        handler: async (ctx) => {
+          const user = requireUser(ctx.user);
+          const organization = await loadOrganization(pathParam(ctx.params.id, "id is required"));
+          const membership = await loadActiveMembership(user, organization._id);
+          await runWithOrgContext({membership, organization}, () =>
+            assertCan({
+              access: this.access,
+              organization,
+              permissions: {organization: ["manageMembers"]},
+              user,
+            })
+          );
+          const members = await Membership.find({organizationId: organization._id})
+            .sort({created: 1})
+            .populate({path: "userId", select: "email name"});
+          return {data: members};
+        },
+        key: "GET /:id/members",
+      }),
+      "PATCH /:id": orgRoute({
+        docs: docs("Update an organization", {
+          disabled: {description: "Disable the organization", type: "boolean"},
+          name: {description: "Organization name", type: "string"},
+          settings: {description: "App-defined organization settings", type: "object"},
+        }),
+        handler: async (ctx) => {
+          const body = (ctx.body ?? {}) as OrgBody;
+          const user = requireUser(ctx.user);
+          const organization = await loadOrganization(pathParam(ctx.params.id, "id is required"));
+          const membership = await loadActiveMembership(user, organization._id);
+
+          const wantsDisable =
+            "disabled" in body && Boolean(body.disabled) && !organization.disabled;
+
+          await runWithOrgContext({membership, organization}, async () => {
             await assertCan({
               access: this.access,
               organization,
-              permissions: {organization: ["disable"]},
+              permissions: {organization: ["update"]},
               user,
             });
+            if (wantsDisable) {
+              await assertCan({
+                access: this.access,
+                organization,
+                permissions: {organization: ["disable"]},
+                user,
+              });
+            }
+          });
+
+          if (typeof body.name === "string" && body.name.trim()) {
+            const trimmedName = body.name.trim();
+            const slug = organizationSlugFromName(trimmedName);
+            await assertOrganizationSlugAvailable(slug, organization._id);
+            organization.name = trimmedName;
+            organization.slug = slug;
           }
-        });
+          if ("settings" in body) {
+            organization.settings = body.settings;
+          }
+          if ("disabled" in body) {
+            organization.disabled = Boolean(body.disabled);
+          }
+          await organization.save();
+          if (wantsDisable) {
+            await suspendOrganizationMemberships(this.access, organization._id);
+          }
 
-        if (typeof body.name === "string" && body.name.trim()) {
-          const trimmedName = body.name.trim();
-          const slug = organizationSlugFromName(trimmedName);
-          await assertOrganizationSlugAvailable(slug, organization._id);
-          organization.name = trimmedName;
-          organization.slug = slug;
-        }
-        if ("settings" in body) {
-          organization.settings = body.settings;
-        }
-        if ("disabled" in body) {
-          organization.disabled = Boolean(body.disabled);
-        }
-        await organization.save();
-        if (wantsDisable) {
-          await suspendOrganizationMemberships(this.access, organization._id);
-        }
-
-        await emitOrgAudit({
-          event: {
-            actorId: user.id,
-            organizationId: String(organization._id),
-            organizationLabel: organization.name,
-            verb: wantsDisable ? "disabled" : "updated",
-          },
-          onOrgAudit: this.onOrgAudit,
-          req,
-        });
-        return res.json({data: organization});
-      })
-    );
-
-    router.delete(
-      "/:id",
-      authenticateMiddleware(),
-      this.access.middleware({organization: ["delete"]}),
-      docs("Soft-delete an organization"),
-      asyncHandler(async (req, res) => {
-        const user = requireUser(req);
-        const organization = await loadOrganization(pathParam(req.params.id, "id is required"));
-        organization.deleted = true;
-        await organization.save();
-        await suspendOrganizationMemberships(this.access, organization._id);
-        await emitOrgAudit({
-          event: {
-            actorId: user.id,
-            organizationId: String(organization._id),
-            organizationLabel: organization.name,
-            verb: "deleted",
-          },
-          onOrgAudit: this.onOrgAudit,
-          req,
-        });
-        return res.status(204).send();
-      })
-    );
-
-    router.get(
-      "/:id/members",
-      authenticateMiddleware(),
-      docs("List organization members"),
-      asyncHandler(async (req, res) => {
-        const user = requireUser(req);
-        const organization = await loadOrganization(pathParam(req.params.id, "id is required"));
-        const membership = await loadActiveMembership(user, organization._id);
-        await runWithOrgContext({membership, organization}, () =>
-          assertCan({
-            access: this.access,
-            organization,
-            permissions: {organization: ["manageMembers"]},
-            user,
-          })
-        );
-        const members = await Membership.find({organizationId: organization._id})
-          .sort({created: 1})
-          .populate({path: "userId", select: "email name"});
-        return res.json({data: members});
-      })
-    );
-
-    router.post(
-      "/:id/members",
-      authenticateMiddleware(),
-      docs("Attach an existing user as a member", {
-        email: {description: "Existing user email", type: "string"},
-        roleName: {
-          description: "Membership role",
-          type: "string",
+          await emitOrgAudit({
+            event: {
+              actorId: user.id,
+              organizationId: String(organization._id),
+              organizationLabel: organization.name,
+              verb: wantsDisable ? "disabled" : "updated",
+            },
+            onOrgAudit: this.onOrgAudit,
+            req: orgRequest(ctx),
+          });
+          return {data: organization};
         },
-        userId: {description: "Existing user id", type: "string"},
+        key: "PATCH /:id",
       }),
-      asyncHandler(async (req, res) => {
-        const user = requireUser(req);
-        const organization = await loadOrganization(pathParam(req.params.id, "id is required"));
-        assertOrganizationEnabled(organization);
-        const actorMembership = await loadActiveMembership(user, organization._id);
-        await runWithOrgContext({membership: actorMembership, organization}, () =>
-          assertCan({
-            access: this.access,
-            organization,
-            permissions: {organization: ["manageMembers"]},
-            user,
-          })
-        );
-        const email = typeof req.body?.email === "string" ? req.body.email.trim() : "";
-        const userId = typeof req.body?.userId === "string" ? req.body.userId.trim() : "";
-        const target = await findUserForAttach(this.userModel, {email, userId});
-        if (!target) {
-          throw new NotFoundError("User not found");
-        }
-        const existing = await Membership.findOneOrNone({
-          organizationId: organization._id,
-          userId: userIdOf(target),
-        });
-        if (existing) {
-          throw new ConflictError("User is already a member");
-        }
-        const roleName = req.body?.roleName === "org-admin" ? "org-admin" : "member";
-        const created = await Membership.create({
-          organizationId: organization._id,
-          roleName,
-          userId: userIdOf(target),
-        });
-        // Membership grants (an org-admin's admin:access) apply at once, not after the cache TTL.
-        this.access.invalidateCache({userId: String(created.userId)});
-        await emitOrgAudit({
-          event: {
-            actorId: user.id,
-            organizationId: String(organization._id),
-            organizationLabel: organization.name,
-            verb: "memberAttached",
+      "PATCH /:id/members/:memberId": orgRoute({
+        docs: docs("Update a membership", {
+          roleName: {
+            description: "Membership role",
+            type: "string",
           },
-          onOrgAudit: this.onOrgAudit,
-          req,
-        });
-        return res.status(201).json({data: created});
-      })
-    );
-
-    router.patch(
-      "/:id/members/:memberId",
-      authenticateMiddleware(),
-      docs("Update a membership", {
-        roleName: {
-          description: "Membership role",
-          type: "string",
+          status: {
+            description: "Membership status",
+            type: "string",
+          },
+        }),
+        handler: async (ctx) => {
+          const body = (ctx.body ?? {}) as OrgBody;
+          const user = requireUser(ctx.user);
+          const organization = await loadOrganization(pathParam(ctx.params.id, "id is required"));
+          assertOrganizationEnabled(organization);
+          const actorMembership = await loadActiveMembership(user, organization._id);
+          await runWithOrgContext({membership: actorMembership, organization}, () =>
+            assertCan({
+              access: this.access,
+              organization,
+              permissions: {organization: ["manageMembers"]},
+              user,
+            })
+          );
+          const member = await Membership.findOneOrNone({
+            _id: pathParam(ctx.params.memberId, "memberId is required"),
+            organizationId: organization._id,
+          });
+          if (!member) {
+            throw new NotFoundError("Membership not found");
+          }
+          const nextRoleName = typeof body.roleName === "string" ? body.roleName : member.roleName;
+          const nextStatus = typeof body.status === "string" ? body.status : member.status;
+          await assertNotLastOrgAdmin(member, nextRoleName, nextStatus);
+          if (typeof body.roleName === "string") {
+            member.roleName = body.roleName === "org-admin" ? "org-admin" : "member";
+          }
+          if (typeof body.status === "string") {
+            member.status = body.status === "suspended" ? "suspended" : "active";
+          }
+          await member.save();
+          this.access.invalidateCache({userId: String(member.userId)});
+          await emitOrgAudit({
+            event: {
+              actorId: user.id,
+              organizationId: String(organization._id),
+              organizationLabel: organization.name,
+              verb: "memberUpdated",
+            },
+            onOrgAudit: this.onOrgAudit,
+            req: orgRequest(ctx),
+          });
+          return {data: member};
         },
-        status: {
-          description: "Membership status",
-          type: "string",
-        },
+        key: "PATCH /:id/members/:memberId",
       }),
-      asyncHandler(async (req, res) => {
-        const user = requireUser(req);
-        const organization = await loadOrganization(pathParam(req.params.id, "id is required"));
-        assertOrganizationEnabled(organization);
-        const actorMembership = await loadActiveMembership(user, organization._id);
-        await runWithOrgContext({membership: actorMembership, organization}, () =>
-          assertCan({
-            access: this.access,
-            organization,
-            permissions: {organization: ["manageMembers"]},
-            user,
-          })
-        );
-        const member = await Membership.findOneOrNone({
-          _id: pathParam(req.params.memberId, "memberId is required"),
-          organizationId: organization._id,
-        });
-        if (!member) {
-          throw new NotFoundError("Membership not found");
-        }
-        const nextRoleName =
-          typeof req.body?.roleName === "string" ? req.body.roleName : member.roleName;
-        const nextStatus = typeof req.body?.status === "string" ? req.body.status : member.status;
-        await assertNotLastOrgAdmin(member, nextRoleName, nextStatus);
-        if (typeof req.body?.roleName === "string") {
-          member.roleName = req.body.roleName === "org-admin" ? "org-admin" : "member";
-        }
-        if (typeof req.body?.status === "string") {
-          member.status = req.body.status === "suspended" ? "suspended" : "active";
-        }
-        await member.save();
-        this.access.invalidateCache({userId: String(member.userId)});
-        await emitOrgAudit({
-          event: {
-            actorId: user.id,
-            organizationId: String(organization._id),
-            organizationLabel: organization.name,
-            verb: "memberUpdated",
+      "POST /": orgRoute({
+        access: {organization: ["create"]},
+        docs: docs("Create an organization", {
+          name: {description: "Organization name", required: true, type: "string"},
+          settings: {description: "App-defined organization settings", type: "object"},
+        }),
+        handler: async (ctx) => {
+          const body = (ctx.body ?? {}) as OrgBody;
+          const user = requireUser(ctx.user);
+          const name = typeof body.name === "string" ? body.name.trim() : "";
+          if (!name) {
+            throw new APIError({status: 400, title: "name is required"});
+          }
+          await assertOrganizationSlugAvailable(organizationSlugFromName(name));
+          const organization = await Organization.create({
+            name,
+            ownerId: userIdOf(user),
+            settings: body.settings,
+          });
+          await emitOrgAudit({
+            event: {
+              actorId: user.id,
+              organizationId: String(organization._id),
+              organizationLabel: organization.name,
+              verb: "created",
+            },
+            onOrgAudit: this.onOrgAudit,
+            req: orgRequest(ctx),
+          });
+          return {data: organization};
+        },
+        key: "POST /",
+        status: 201,
+      }),
+      "POST /:id/members": orgRoute({
+        docs: docs("Attach an existing user as a member", {
+          email: {description: "Existing user email", type: "string"},
+          roleName: {
+            description: "Membership role",
+            type: "string",
           },
-          onOrgAudit: this.onOrgAudit,
-          req,
-        });
-        return res.json({data: member});
-      })
-    );
-
-    router.delete(
-      "/:id/members/:memberId",
-      authenticateMiddleware(),
-      docs("Remove a membership"),
-      asyncHandler(async (req, res) => {
-        const user = requireUser(req);
-        const organization = await loadOrganization(pathParam(req.params.id, "id is required"));
-        assertOrganizationEnabled(organization);
-        const actorMembership = await loadActiveMembership(user, organization._id);
-        await runWithOrgContext({membership: actorMembership, organization}, () =>
-          assertCan({
-            access: this.access,
-            organization,
-            permissions: {organization: ["manageMembers"]},
-            user,
-          })
-        );
-        const member = await Membership.findOneOrNone({
-          _id: pathParam(req.params.memberId, "memberId is required"),
-          organizationId: organization._id,
-        });
-        if (!member) {
-          throw new NotFoundError("Membership not found");
-        }
-        await assertNotLastOrgAdmin(member, "member", "suspended");
-        await member.deleteOne();
-        this.access.invalidateCache({userId: String(member.userId)});
-        await emitOrgAudit({
-          event: {
-            actorId: user.id,
-            organizationId: String(organization._id),
-            organizationLabel: organization.name,
-            verb: "memberRemoved",
-          },
-          onOrgAudit: this.onOrgAudit,
-          req,
-        });
-        return res.status(204).send();
-      })
-    );
+          userId: {description: "Existing user id", type: "string"},
+        }),
+        handler: async (ctx) => {
+          const body = (ctx.body ?? {}) as OrgBody;
+          const user = requireUser(ctx.user);
+          const organization = await loadOrganization(pathParam(ctx.params.id, "id is required"));
+          assertOrganizationEnabled(organization);
+          const actorMembership = await loadActiveMembership(user, organization._id);
+          await runWithOrgContext({membership: actorMembership, organization}, () =>
+            assertCan({
+              access: this.access,
+              organization,
+              permissions: {organization: ["manageMembers"]},
+              user,
+            })
+          );
+          const email = typeof body.email === "string" ? body.email.trim() : "";
+          const userId = typeof body.userId === "string" ? body.userId.trim() : "";
+          const target = await findUserForAttach(this.userModel, {email, userId});
+          if (!target) {
+            throw new NotFoundError("User not found");
+          }
+          const existing = await Membership.findOneOrNone({
+            organizationId: organization._id,
+            userId: userIdOf(target),
+          });
+          if (existing) {
+            throw new ConflictError("User is already a member");
+          }
+          const roleName = body.roleName === "org-admin" ? "org-admin" : "member";
+          const created = await Membership.create({
+            organizationId: organization._id,
+            roleName,
+            userId: userIdOf(target),
+          });
+          // Membership grants (an org-admin's admin:access) apply at once, not after the cache TTL.
+          this.access.invalidateCache({userId: String(created.userId)});
+          await emitOrgAudit({
+            event: {
+              actorId: user.id,
+              organizationId: String(organization._id),
+              organizationLabel: organization.name,
+              verb: "memberAttached",
+            },
+            onOrgAudit: this.onOrgAudit,
+            req: orgRequest(ctx),
+          });
+          return {data: created};
+        },
+        key: "POST /:id/members",
+        status: 201,
+      }),
+    });
+    const orgTable: RouteTable = {routes: [...mineTable.routes, ...table.routes]};
+    const accessGuards = (route: RouteDef): express.RequestHandler[] => {
+      const access = accessFor.get(`${route.method} ${route.path}`);
+      return access ? [this.access.middleware(access)] : [];
+    };
+    const fetchTables: RouteTable[] = [guardRoutes(orgTable, accessGuards)];
+    mountRoutes(router, orgTable, {
+      middleware: (route) => {
+        const docsMw = docsFor.get(`${route.method} ${route.path}`);
+        return [...accessGuards(route), ...(docsMw ? [docsMw] : [])];
+      },
+    });
 
     if (this.accountSecurity) {
-      mountOrgSecurityRoutes({
+      const securityTable = mountOrgSecurityRoutes({
         access: this.access,
         accountSecurity: this.accountSecurity,
         orgRecovery: this.orgRecovery,
         router,
         userModel: this.userModel,
       });
+      fetchTables.push(securityTable);
     }
+    this.fetchRoutes = prefixRoutes(this.basePath, {
+      routes: fetchTables.flatMap((fetchTable) => fetchTable.routes),
+    });
 
     app.use(this.basePath, router);
   }

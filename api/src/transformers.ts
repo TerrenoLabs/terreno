@@ -1,9 +1,8 @@
-import type express from "express";
 import type {Document} from "mongoose";
-
 import type {ModelRouterOptions} from "./api";
 import type {User} from "./auth";
 import {APIError} from "./errors";
+import type {HookContext} from "./http/context";
 import {logger} from "./logger";
 
 export interface TerrenoTransformer<T> {
@@ -115,7 +114,7 @@ export const transform = <T>(
 };
 
 export const serialize = <T>(
-  req: express.Request,
+  req: Pick<HookContext, "user">,
   options: ModelRouterOptions<T>,
   data: (Document<unknown, unknown, unknown> & T) | (Document<unknown, unknown, unknown> & T)[]
 ) => {
@@ -168,7 +167,7 @@ export const defaultResponseHandler = async <T>(
     | (Document<unknown, unknown, unknown> & T)[]
     | null,
   method: "list" | "create" | "read" | "update",
-  request: express.Request,
+  request: HookContext,
   options: ModelRouterOptions<T>
 ) => {
   if (!doc) {

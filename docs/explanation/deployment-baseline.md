@@ -40,6 +40,29 @@ The syncdb socket client enables reconnection (`reconnection: true` in `syncdb/s
 
 If you set `EXPO_PUBLIC_API_URL` only at runtime on the static host, the bundle still contains whatever was present at `bun run export` time — often `http://localhost:4000`. The browser then fails network requests against localhost.
 
+## What runs on Workers today
+
+The `toFetch` core (`defineRoutes`, `toFetch`, `APIError`, `Permissions`) has no Node-only
+library in its static import graph. Mongoose, mongodb, ioredis, winston, `@sentry/bun`, and
+better-auth load lazily, on first use, and only when the app configures them:
+
+- Error capture goes through `getSentry()` (`api/src/sentryRuntime.ts`). Bun and Node apps get
+  `@sentry/bun`, unchanged; a runtime where it cannot load falls back to `@sentry/core`, which
+  records to whichever client the app initialized.
+- The logger writes through winston under Bun and Node and falls back to `console` where winston
+  cannot load.
+- `modelRouter` routes still need Mongo; the first request loads mongoose.
+- The `redis` and `mongo` rate limit stores load their driver on demand; the memory store needs
+  none.
+
+`new TerrenoApp(...).fetch` serves the whole app on Bun.serve or Workers; Express-only pieces
+(realtime, legacy login, `endpoints`, `configureApp`, `addMiddleware`) are listed in
+[Run on fetch runtimes](../how-to/run-on-fetch-runtimes.md).
+
+`api/src/http/portableImports.test.ts` bundles a db-free route table and fails if any of those
+packages appears in it. New fetch-core code loads Node-only packages through `lazyRequire`
+(`api/src/lazyRequire.ts`), never a static import.
+
 ## Web output modes
 
 Expo Router supports three web output modes. The choice determines hosting options.

@@ -512,6 +512,60 @@ const runMcp = async (): Promise<void> => {
   }
 };
 
+/** The compiled `terreno` CLI, built by `bun run compile` in the cli package. */
+const CLI_BIN = join(REPO_ROOT, "cli", "dist", "bin.js");
+
+/**
+ * Runs `terreno generate resource Note --dry-run --json` in a scaffolded app. A fresh scaffold must
+ * plan only `create` and `edit` entries and no warnings; a `manual` or `conflict` entry means the
+ * template drifted from what the generator edits.
+ */
+const assertResourcePlanIsClean = async ({
+  appDir,
+  label,
+}: {
+  appDir: string;
+  label: string;
+}): Promise<void> => {
+  if (!existsSync(CLI_BIN)) {
+    throw new Error(`${CLI_BIN} is missing; run \`bun run compile\` first`);
+  }
+  const planned = await runBin({
+    args: [
+      CLI_BIN,
+      "generate",
+      "resource",
+      "Note",
+      "--field",
+      "title:String:required",
+      "--dry-run",
+      "--json",
+    ],
+    bin: process.execPath,
+    cwd: appDir,
+    timeoutMs: BUILD_TIMEOUT_MS,
+  });
+  if (planned.exitCode !== 0) {
+    throw new Error(
+      `generate resource --dry-run (${label}) exited ${planned.exitCode}:\n${planned.stdout}${planned.stderr}`
+    );
+  }
+  const {plan} = JSON.parse(planned.stdout) as {
+    plan: {entries: {action: string; path?: string}[]; warnings: string[]};
+  };
+  const unexpected = plan.entries.filter(
+    (entry) => entry.action !== "create" && entry.action !== "edit"
+  );
+  if (unexpected.length > 0 || plan.warnings.length > 0) {
+    throw new Error(
+      `The ${label} scaffold's resource plan has unexpected entries or warnings: ${JSON.stringify({unexpected, warnings: plan.warnings})}`
+    );
+  }
+  console.info(
+    `✅ \`terreno generate resource Note --dry-run\` plans only create and edit entries in the ${label} scaffold`
+  );
+};
+
 /** Generates an app with the compiled CLI and builds its backend against the workspace. */
 const run = async (): Promise<void> => {
   const startedAt = performance.now();
@@ -537,6 +591,20 @@ const run = async (): Promise<void> => {
       throw new Error(`Generated app is missing: ${missing.join(", ")}`);
     }
     console.info("✅ The compiled CLI generates an app with `--yes` and no prompts");
+    await assertResourcePlanIsClean({appDir, label: "full"});
+
+    const minimalName = `${APP_NAME}-minimal`;
+    const minimalGenerated = await runBin({
+      args: [minimalName, "--yes", "--no-install", "--minimal"],
+      bin: resolveBin(),
+      cwd: parentDir,
+    });
+    if (minimalGenerated.exitCode !== 0) {
+      throw new Error(
+        `create-terreno-app --minimal exited ${minimalGenerated.exitCode}:\n${minimalGenerated.stdout}${minimalGenerated.stderr}`
+      );
+    }
+    await assertResourcePlanIsClean({appDir: join(parentDir, minimalName), label: "--minimal"});
 
     const backendDir = join(appDir, "backend");
     const backendPackage = readPackageJson(join(backendDir, "package.json"));

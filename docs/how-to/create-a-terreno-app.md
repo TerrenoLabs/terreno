@@ -142,6 +142,18 @@ Seed behavior and flags: [Seed a database](seed-a-database.md). Better Auth setu
 
 After backend route changes, with the backend running: `bun run sdk` in the app root regenerates `frontend/store/apiSdk.ts`.
 
+## 5. Add your first resource
+
+With the backend running, from the app root:
+
+```bash
+bunx terreno generate resource Note --field title:String:required --field body:String --field done:Boolean
+```
+
+This writes the model, its types, an owner-scoped synced route, a route test, and list, create, edit and detail screens plus a `notes` tab, then regenerates the SDK. Add `--dry-run` to preview the plan, or `--skip sdk` when no backend is running (then run `bun run sdk` in the app root). Each signed-in user sees only their own notes, and users with `admin: true` can read and change every user's notes. Decide that per model before it holds sensitive data.
+
+`scripts/ci/check-bootstrap-app.sh` runs this command on a fresh scaffold, type-checks both packages, runs the generated test, and drives the screens in a browser.
+
 Open `http://localhost:8082` and sign in as `test@example.com` / `testpassword123`.
 
 `frontend/.env` defaults `EXPO_PUBLIC_API_URL` to `http://localhost:4000`. For production web builds, set it **before** export — see [Build for web](build-for-web.md).

@@ -636,7 +636,7 @@ describe("/gpt/histories headless turns", () => {
       const res = await postTurn(agent, historyId, body);
 
       expect(res.status).toBe(400);
-      expect(res.body).toEqual({
+      expect(res.body).toMatchObject({
         code: "action-body-validation-failed",
         detail: "The request body did not match the action's schema",
         meta: {fields},

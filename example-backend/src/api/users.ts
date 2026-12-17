@@ -47,16 +47,15 @@ export const usersRouter = modelRouter("/users", User, {
   instanceActions: {
     password: {
       body: setPasswordBodySchema,
-      handler: async ({body, doc, req, user}) => {
-        const password = (body as z.infer<typeof setPasswordBodySchema>).password;
+      handler: async ({app, body, doc, user}) => {
+        const password = body.password;
         if (!password.trim() || password.trim().length < 8) {
           throw new APIError({status: 400, title: "Password must be at least 8 characters"});
         }
-        const admin = user as {_id?: unknown; id?: string} | undefined;
         // Ends the user's refresh tokens, MCP credentials, and Better Auth sessions too.
         await changeUserPassword(doc, password, {
-          adminId: admin?._id ?? admin?.id,
-          app: req.app,
+          adminId: user?._id,
+          app,
         });
         return {_id: doc._id.toString(), message: "Password updated"};
       },

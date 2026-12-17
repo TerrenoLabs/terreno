@@ -1,8 +1,9 @@
 import type express from "express";
+import type {RouteTable} from "../http/defineRoutes";
 import type {TerrenoPlugin} from "../terrenoPlugin";
 import {ensureSyncModelIndexes} from "./models";
 import {trackSyncIndexCreation} from "./registry";
-import {addSyncRoutes, type SyncAppOptions} from "./routes";
+import {addSyncRoutes, type SyncAppOptions, syncFetchRoutes} from "./routes";
 
 const SYNC_APP_OPTIONS_LOCAL_KEY = "terrenoSyncAppOptions";
 
@@ -42,5 +43,11 @@ export class SyncApp implements TerrenoPlugin {
     app.locals[SYNC_APP_OPTIONS_LOCAL_KEY] = this.options;
     trackSyncIndexCreation(() => ensureSyncModelIndexes());
     addSyncRoutes(app, this.options);
+  }
+
+  /** The same endpoints as fetch routes, for `toFetch(app)`. */
+  fetchRoutes(): RouteTable {
+    trackSyncIndexCreation(() => ensureSyncModelIndexes());
+    return syncFetchRoutes(this.options);
   }
 }

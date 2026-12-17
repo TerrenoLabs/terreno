@@ -1,4 +1,4 @@
-import {beforeEach, describe, expect, it} from "bun:test";
+import {beforeEach, describe, expect, it, spyOn} from "bun:test";
 import type express from "express";
 import mongoose, {model, Schema} from "mongoose";
 import supertest from "supertest";
@@ -10,6 +10,7 @@ import {Permissions} from "../permissions";
 import {createdUpdatedPlugin} from "../plugins";
 import {createAccess} from "../rbac/access";
 import {terrenoStatements} from "../rbac/statements";
+import * as userWriteGuards from "../rbac/userWriteGuards";
 import {getCurrentRequestContext} from "../requestContext";
 import {TerrenoApp} from "../terrenoApp";
 import {authAsUser, setupDb, UserModel} from "../tests";
@@ -55,6 +56,27 @@ const isWidgetOwner = (_method: string, user?: {_id?: unknown}, obj?: unknown): 
 const widgetRouter = (extra: Record<string, unknown> = {}) =>
   modelRouter("/widgets", WidgetModel, {
     collectionActions: {
+      appInfo: {
+        handler: async ({app}) => ({
+          hasApp: typeof app?.get === "function" && !!app.locals,
+        }),
+        mcp: {name: "widgets_app_info"},
+        method: "GET",
+        permissions: [Permissions.IsAuthenticated],
+      },
+      bulkComplete: {
+        body: z.object({ids: z.array(z.string()).min(1)}).strict(),
+        handler: async ({body, user}) => {
+          const result = await WidgetModel.updateMany(
+            {_id: {$in: body.ids}, ownerId: new mongoose.Types.ObjectId(String(user?._id))},
+            {$set: {stars: 99}}
+          );
+          return {matched: result.matchedCount, modified: result.modifiedCount};
+        },
+        mcp: {name: "widgets_bulk_complete"},
+        method: "POST",
+        permissions: [Permissions.IsAuthenticated],
+      },
       countMine: {
         handler: async ({req, user}) => ({
           count: await WidgetModel.countDocuments({
@@ -176,6 +198,11 @@ describe("modelRouter actions as MCP tools", () => {
     adminAgent = await authAsUser(app, "admin");
   });
 
+  it("gives an MCP action handler ctx.app (the plain stub)", async () => {
+    const result = await callTool(ownerAgent, "widgets_app_info", {});
+    expect(toolJson(result)).toEqual({hasApp: true});
+  });
+
   it("lists an instance action with {id, ...body} as its input schema", async () => {
     const res = await mcpPost(ownerAgent, {id: 1, jsonrpc: "2.0", method: "tools/list"});
     const tools = parseJsonRpc(res.text).result?.tools as Array<{
@@ -200,6 +227,16 @@ describe("modelRouter actions as MCP tools", () => {
     expect(result.isError).toBeFalsy();
     expect(toolJson(result)).toEqual({isMCPRequest: true, stars: 3});
     expect((await WidgetModel.findById(widget._id))?.stars).toBe(3);
+  });
+
+  it("returns {matched, modified} from a typed-body collection action over MCP", async () => {
+    const a = await WidgetModel.create({name: "A", ownerId, stars: 0});
+    const b = await WidgetModel.create({name: "B", ownerId, stars: 99});
+    const result = await callTool(ownerAgent, "widgets_bulk_complete", {
+      ids: [String(a._id), String(b._id)],
+    });
+    expect(result.isError).toBeFalsy();
+    expect(toolJson(result)).toEqual({matched: 2, modified: 1});
   });
 
   it("refuses over MCP and over REST from the same permission chain", async () => {
@@ -255,6 +292,22 @@ describe("modelRouter actions as MCP tools", () => {
     expect(mcpResult.isError).toBe(true);
     expect(toolJson(mcpResult).error).toBe("Access denied");
     expect(restResult.status).toBe(405);
+  });
+
+  it("applies the target-user and identity write guards to a mutating instance action, not a GET", async () => {
+    const widget = await WidgetModel.create({name: "Guarded", ownerId});
+    const target = spyOn(userWriteGuards, "assertCanWriteTargetUser");
+    const identity = spyOn(userWriteGuards, "assertCanWriteUserIdentity");
+    try {
+      await callTool(ownerAgent, "widgets_peek", {id: String(widget._id)});
+      expect(target).not.toHaveBeenCalled();
+      await callTool(ownerAgent, "widgets_star", {amount: 1, id: String(widget._id)});
+      expect(target).toHaveBeenCalledTimes(1);
+      expect(identity).toHaveBeenCalledTimes(1);
+    } finally {
+      target.mockRestore();
+      identity.mockRestore();
+    }
   });
 
   it("rejects an MCP call without credentials", async () => {

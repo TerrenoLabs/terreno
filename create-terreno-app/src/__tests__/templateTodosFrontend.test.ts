@@ -8,11 +8,12 @@ const read = (path: string): string => readFileSync(resolve(FRONTEND, path), "ut
 describe("template frontend todos wiring", () => {
   const scripts = (): Record<string, string> => JSON.parse(read("package.json")).scripts;
 
-  it("has a sync-sdk script generating the todos collection hooks", () => {
+  it("has a sync-sdk script that discovers every synced collection", () => {
     const script = scripts()["sync-sdk"];
     expect(script).toContain("terreno-syncdb-codegen");
     expect(script).toContain("--out ./store/syncDbSdk.ts");
-    expect(script).toContain("--collections todos");
+    // An allowlist would leave a generated resource's hooks out after SDK regeneration.
+    expect(script).not.toContain("--collections");
   });
 
   it("keeps the Playwright e2e specs out of the unit test script", () => {

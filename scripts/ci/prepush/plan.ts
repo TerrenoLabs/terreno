@@ -83,7 +83,7 @@ const EXTRA_MAPPINGS: Mapping[] = [
   {
     parameter: "run-bootstrap-app",
     regex:
-      "create-terreno-app/.*|cli/src/dev/.*|cli/src/commands/dev\\.ts|scripts/ci/check-bootstrap-app\\.sh|\\.github/workflows/bootstrap-app-check\\.yml",
+      "create-terreno-app/.*|cli/src/.*|mcp-server/src/scaffold/.*|cli/src/dev/.*|cli/src/commands/dev\\.ts|scripts/ci/check-bootstrap-app\\.sh|\\.github/workflows/bootstrap-app-check\\.yml",
   },
   {parameter: "run-cli", regex: "cli/.*"},
   {parameter: "run-docs-api-reference", regex: "api/src/.*"},

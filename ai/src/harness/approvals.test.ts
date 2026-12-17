@@ -294,10 +294,11 @@ describe("Harness approvals", () => {
         const list = await agent.get("/harness/approvals").expect(200);
         expect(list.body.data).toEqual([]);
         await agent.get(`/harness/approvals/${approval._id}`).expect(403);
-        await agent
+        const denied = await agent
           .post(`/harness/approvals/${approval._id}/approve`)
           .send({reason: "sure"})
           .expect(403);
+        expect(denied.body.code).toBe("action-access-denied");
       }
       expect((await findTask(created._id)).status).toBe("waiting");
 

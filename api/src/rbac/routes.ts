@@ -1,8 +1,11 @@
-import express from "express";
+import type express from "express";
 
-import {asyncHandler} from "../api";
-import {authenticateMiddleware, type TerrenoUserModel, type User} from "../auth";
+import type {TerrenoUserModel, User} from "../auth";
 import {APIError} from "../errors";
+import {defineRoutes, type RouteDef, type RouteSpec, type RouteTable} from "../http/defineRoutes";
+import {guardRoutes} from "../http/guardRoutes";
+import {mountRoutes} from "../http/mountRoutes";
+import {Permissions} from "../permissions";
 import type {TerrenoPlugin} from "../terrenoPlugin";
 import type {AnyTerrenoAccess} from "./types";
 
@@ -24,158 +27,152 @@ export const rbacRouter = ({
   userModel,
   basePath = "/rbac",
 }: RbacRouterOptions): TerrenoPlugin => {
+  const fetchRoutes: RouteTable = {routes: []};
   return {
+    // Filled by `register`, which builds the table; `toFetch` reads it afterwards.
+    fetchRoutes,
     register: (app: express.Application): void => {
-      const router = express.Router();
-
-      router.get(
-        "/statements",
-        authenticateMiddleware(),
-        access.middleware({rbac: ["read"]}),
-        asyncHandler(async (_req, res) => {
-          return res.json({
-            data: {
-              statementDescriptions: access.statementDescriptions,
-              statements: access.statements,
+      const statements = new Map<string, string>();
+      const rbacRoute = <T>(
+        {key, statement}: {key: string; statement: string},
+        spec: Omit<RouteSpec<T>, "permissions">
+      ): RouteSpec<T> => {
+        statements.set(`${key.split(" ")[0]} ${basePath}${key.split(" ")[1]}`, statement);
+        // The access guard decides what the caller may do; the route itself needs a signed-in one.
+        return {...spec, permissions: [Permissions.IsAny], unwrapResponse: true};
+      };
+      const table = defineRoutes(basePath, {
+        "DELETE /roles/:name": rbacRoute(
+          {key: "DELETE /roles/:name", statement: "manageRoles"},
+          {
+            handler: async ({params, user}) => {
+              if (!user) {
+                throw new APIError({status: 401, title: "Unauthorized"});
+              }
+              await access.roles.remove({
+                actor: user,
+                roleName: pathParam(params.name, "Role name is required"),
+              });
+              return undefined;
             },
-          });
-        })
-      );
-
-      router.get(
-        "/roles",
-        authenticateMiddleware(),
-        access.middleware({rbac: ["read"]}),
-        asyncHandler(async (_req, res) => {
-          const roles = await access.roles.list();
-          return res.json({data: roles});
-        })
-      );
-
-      router.post(
-        "/roles",
-        authenticateMiddleware(),
-        access.middleware({rbac: ["manageRoles"]}),
-        asyncHandler(async (req, res) => {
-          const actor = req.user;
-          if (!actor) {
-            throw new APIError({status: 401, title: "Unauthorized"});
+            status: 204,
           }
-          const role = await access.roles.create({actor, role: req.body});
-          return res.status(201).json({data: role});
-        })
-      );
-
-      router.patch(
-        "/roles/:name",
-        authenticateMiddleware(),
-        access.middleware({rbac: ["manageRoles"]}),
-        asyncHandler(async (req, res) => {
-          const actor = req.user;
-          if (!actor) {
-            throw new APIError({status: 401, title: "Unauthorized"});
+        ),
+        "GET /roles": rbacRoute(
+          {key: "GET /roles", statement: "read"},
+          {
+            handler: async () => ({data: await access.roles.list()}),
           }
-          const role = await access.roles.update({
-            actor,
-            changes: req.body,
-            roleName: pathParam(req.params.name, "Role name is required"),
-          });
-          return res.json({data: role});
-        })
-      );
-
-      router.delete(
-        "/roles/:name",
-        authenticateMiddleware(),
-        access.middleware({rbac: ["manageRoles"]}),
-        asyncHandler(async (req, res) => {
-          const actor = req.user;
-          if (!actor) {
-            throw new APIError({status: 401, title: "Unauthorized"});
+        ),
+        "GET /statements": rbacRoute(
+          {key: "GET /statements", statement: "read"},
+          {
+            handler: async () => ({
+              data: {
+                statementDescriptions: access.statementDescriptions,
+                statements: access.statements,
+              },
+            }),
           }
-          await access.roles.remove({
-            actor,
-            roleName: pathParam(req.params.name, "Role name is required"),
-          });
-          return res.status(204).send();
-        })
-      );
-
-      router.post(
-        "/roles/:name/preview",
-        authenticateMiddleware(),
-        access.middleware({rbac: ["manageRoles"]}),
-        asyncHandler(async (req, res) => {
-          const diff = await access.roles.previewRoleChange({
-            permissions: req.body.permissions,
-            roleName: pathParam(req.params.name, "Role name is required"),
-          });
-          return res.json({data: diff});
-        })
-      );
-
-      router.get(
-        "/users/:id/permissions",
-        authenticateMiddleware(),
-        access.middleware({rbac: ["read"]}),
-        asyncHandler(async (req, res) => {
-          const user = await userModel.findById(pathParam(req.params.id, "User id is required"));
-          if (!user) {
-            throw new APIError({status: 404, title: "User not found"});
-          }
-          const permissions = await access.getPermissions({
-            user: user as never,
-          });
-          const withRoles = user as {roles?: string[]};
-          return res.json({
-            data: {
-              permissions,
-              roles: withRoles.roles ?? [],
+        ),
+        "GET /users/:id/permissions": rbacRoute(
+          {key: "GET /users/:id/permissions", statement: "read"},
+          {
+            handler: async ({params}) => {
+              const user = await userModel.findById(pathParam(params.id, "User id is required"));
+              if (!user) {
+                throw new APIError({status: 404, title: "User not found"});
+              }
+              const permissions = await access.getPermissions({user: user as never});
+              const withRoles = user as {roles?: string[]};
+              return {data: {permissions, roles: withRoles.roles ?? []}};
             },
-          });
-        })
-      );
-
-      router.put(
-        "/users/:id/roles",
-        authenticateMiddleware(),
-        access.middleware({rbac: ["assignRoles"]}),
-        asyncHandler(async (req, res) => {
-          const actor = req.user;
-          if (!actor) {
-            throw new APIError({status: 401, title: "Unauthorized"});
           }
-          if (!Array.isArray(req.body.roleNames)) {
-            throw new APIError({status: 400, title: "roleNames is required"});
+        ),
+        "PATCH /roles/:name": rbacRoute(
+          {key: "PATCH /roles/:name", statement: "manageRoles"},
+          {
+            handler: async ({body, params, user}) => {
+              if (!user) {
+                throw new APIError({status: 401, title: "Unauthorized"});
+              }
+              const role = await access.roles.update({
+                actor: user,
+                changes: body as never,
+                roleName: pathParam(params.name, "Role name is required"),
+              });
+              return {data: role};
+            },
           }
-          await access.roles.assign({
-            actor,
-            roleNames: req.body.roleNames,
-            userId: pathParam(req.params.id, "User id is required"),
-          });
-          return res.json({data: {success: true}});
-        })
-      );
-
-      router.post(
-        "/users/:id/roles/preview",
-        authenticateMiddleware(),
-        access.middleware({rbac: ["assignRoles"]}),
-        asyncHandler(async (req, res) => {
-          if (!Array.isArray(req.body.roleNames)) {
-            throw new APIError({status: 400, title: "roleNames is required"});
+        ),
+        "POST /roles": rbacRoute(
+          {key: "POST /roles", statement: "manageRoles"},
+          {
+            handler: async ({body, user}) => {
+              if (!user) {
+                throw new APIError({status: 401, title: "Unauthorized"});
+              }
+              const role = await access.roles.create({actor: user, role: body as never});
+              return {data: role};
+            },
+            status: 201,
           }
-          const actor = req.user as User;
-          const diff = await access.roles.previewAssignment({
-            actor,
-            roleNames: req.body.roleNames,
-            userId: pathParam(req.params.id, "User id is required"),
-          });
-          return res.json({data: diff});
-        })
-      );
-
-      app.use(basePath, router);
+        ),
+        "POST /roles/:name/preview": rbacRoute(
+          {key: "POST /roles/:name/preview", statement: "manageRoles"},
+          {
+            handler: async ({body, params}) => {
+              const diff = await access.roles.previewRoleChange({
+                permissions: (body as {permissions: never}).permissions,
+                roleName: pathParam(params.name, "Role name is required"),
+              });
+              return {data: diff};
+            },
+          }
+        ),
+        "POST /users/:id/roles/preview": rbacRoute(
+          {key: "POST /users/:id/roles/preview", statement: "assignRoles"},
+          {
+            handler: async ({body, params, user}) => {
+              const {roleNames} = body as {roleNames?: string[]};
+              if (!Array.isArray(roleNames)) {
+                throw new APIError({status: 400, title: "roleNames is required"});
+              }
+              const diff = await access.roles.previewAssignment({
+                actor: user as User,
+                roleNames,
+                userId: pathParam(params.id, "User id is required"),
+              });
+              return {data: diff};
+            },
+          }
+        ),
+        "PUT /users/:id/roles": rbacRoute(
+          {key: "PUT /users/:id/roles", statement: "assignRoles"},
+          {
+            handler: async ({body, params, user}) => {
+              if (!user) {
+                throw new APIError({status: 401, title: "Unauthorized"});
+              }
+              const {roleNames} = body as {roleNames?: string[]};
+              if (!Array.isArray(roleNames)) {
+                throw new APIError({status: 400, title: "roleNames is required"});
+              }
+              await access.roles.assign({
+                actor: user,
+                roleNames,
+                userId: pathParam(params.id, "User id is required"),
+              });
+              return {data: {success: true}};
+            },
+          }
+        ),
+      });
+      const guardsFor = (route: RouteDef): express.RequestHandler[] => [
+        access.middleware({rbac: [statements.get(`${route.method} ${route.path}`) as never]}),
+      ];
+      fetchRoutes.routes = guardRoutes(table, guardsFor).routes;
+      mountRoutes(app, table, {middleware: guardsFor});
     },
   };
 };

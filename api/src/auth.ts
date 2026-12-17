@@ -13,22 +13,42 @@ import {
 } from "passport-jwt";
 import {Strategy as LocalStrategy} from "passport-local";
 import type {OpenApiMiddleware} from "./api";
+import {
+  authenticateMiddleware,
+  isUserDisabled,
+  markPassportApp,
+  PRIVILEGED_USER_FIELDS,
+  stripPrivilegedUserFields,
+} from "./authGuards";
 import {addAuthRecoveryRoutes, sendEmailChangedNotice, sendVerificationEmail} from "./authRecovery";
 import {AuthToken} from "./authTokens";
 import {APIError, apiErrorMiddleware, errorMessage} from "./errors";
 import type {AuthOptions, BetterAuthPasswordCheck} from "./expressServer";
+import type {RouteTable} from "./http/defineRoutes";
 import {logger} from "./logger";
 import {createOpenApiBuilder, type OpenApiSchemaProperty} from "./openApiBuilder";
 import {getOpenApiSpecForModel} from "./populate";
 import {isJwtCredentialExchangePath} from "./rateLimit/policies";
-import {isRbacUserModelName, isWriteKeyForField} from "./rbac/userWriteGuards";
 import {
-  getCurrentRequestContext,
   getSessionIdFromJwtPayload,
   type JwtSessionPayload,
   setRequestContext,
   updateRequestContextFromRequest,
 } from "./requestContext";
+
+export {
+  authenticateMiddleware,
+  type HasSetPassword,
+  isUserDisabled,
+  MAX_PASSWORD_LENGTH,
+  omitUserRolesFromWriteBody,
+  PRIVILEGED_USER_FIELDS,
+  SELF_SERVICE_BLOCKED_USER_FIELDS,
+  type SetPasswordAuditContext,
+  setPasswordForUser,
+  stripPrivilegedUserFields,
+  USER_CREDENTIAL_FIELDS,
+} from "./authGuards";
 
 export interface User {
   _id: ObjectId | string;
@@ -79,150 +99,6 @@ export type UserModel = PassportUserModel;
 export interface GenerateTokensOptions {
   sessionId?: string;
 }
-
-// Apps that ran `setupAuth` have Passport strategies registered. Passport's registry is
-// process-wide, so the decision to call it is made per Express app.
-const passportApps = new WeakSet<object>();
-
-// Express sets req.app to a mounted sub-app and records its mount point as `parent`, so a
-// sub-app of an app that ran setupAuth is found by walking up. Express apps are functions.
-const isPassportApp = (app: unknown): boolean => {
-  let current = app;
-  while ((typeof current === "object" || typeof current === "function") && current !== null) {
-    if (passportApps.has(current)) {
-      return true;
-    }
-    current = "parent" in current ? current.parent : undefined;
-  }
-  return false;
-};
-
-export const authenticateMiddleware = (anonymous = false) => {
-  const strategies = ["jwt"];
-  if (anonymous) {
-    strategies.push("anonymous");
-  }
-  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
-    if (req.user) {
-      return next();
-    }
-    // Without setupAuth (legacyAuth: false) there is no jwt strategy: never call Passport.
-    if (!isPassportApp(req.app)) {
-      if (anonymous) {
-        return next();
-      }
-      return next(new Error("Unauthorized"));
-    }
-    // Failures use a custom callback rather than passport's `failWithError`:
-    // passport's internal AuthenticationError touches `arguments.callee`,
-    // which throws a TypeError in strict-mode contexts — inside
-    // `bun build --compile` binaries that turned every 401 into a 500. The
-    // plain Error("Unauthorized") below is what apiUnauthorizedMiddleware
-    // matches on, so the response contract is unchanged.
-    // (The anonymous strategy calls pass(), which skips this callback and
-    // continues the chain with no user — same as before.)
-    return passport.authenticate(
-      strategies,
-      {session: false},
-      (
-        err: Error | null,
-        user: NonNullable<express.Request["user"]> | false | null,
-        info: unknown
-      ) => {
-        if (err) {
-          return next(err);
-        }
-        if (!user) {
-          return next(new Error("Unauthorized"));
-        }
-        req.user = user;
-        // req.logIn used to populate authInfo; keep that passport-public API
-        // intact for downstream consumers.
-        req.authInfo = (info ?? {}) as Express.AuthInfo;
-        // Only the jwt strategy reaches this callback with a user (anonymous calls pass()).
-        if (!getCurrentRequestContext()?.credential) {
-          setRequestContext({credential: "jwt"});
-        }
-        return next();
-      }
-    )(req, res, next);
-  };
-};
-
-/**
- * User fields that confer authority or skip security gates. Self-service requests
- * (anonymous signup, `PATCH /me`) must never set them, or any caller could grant
- * themselves admin, an RBAC role, a verified email, or a reset epoch. Elevate users
- * through the admin API or `access.roles.assign` instead.
- */
-export const PRIVILEGED_USER_FIELDS = [
-  "admin",
-  "roles",
-  "organizationIds",
-  "emailVerified",
-  "tokenEpoch",
-] as const;
-
-/**
- * passport-local-mongoose password and lockout fields. Only the password flows (reset,
- * `setPassword`-gated actions) write them, so RBAC user-model writes through modelRouter, sync,
- * MCP, and the admin panel drop them along with {@link PRIVILEGED_USER_FIELDS}.
- */
-export const USER_CREDENTIAL_FIELDS = ["hash", "salt", "attempts", "last"] as const;
-
-const RBAC_USER_WRITE_BLOCKED_FIELDS = [...PRIVILEGED_USER_FIELDS, ...USER_CREDENTIAL_FIELDS];
-
-/**
- * Fields self-service requests (anonymous signup, `PATCH /me`) must never set: the
- * {@link PRIVILEGED_USER_FIELDS} plus the fields that bind an external credential to the row
- * (Better Auth id, GitHub link, OAuth provider), the passport-local-mongoose password and
- * lockout state, and the disabled flag. Only the Better Auth sync, GitHub link, and password
- * flows that own them write these. Kept apart from PRIVILEGED_USER_FIELDS so authorized admin
- * User writes through modelRouter, sync, MCP, and the admin panel can still manage the identity
- * and disabled fields (those writes still drop {@link USER_CREDENTIAL_FIELDS}).
- */
-export const SELF_SERVICE_BLOCKED_USER_FIELDS = [
-  ...PRIVILEGED_USER_FIELDS,
-  "betterAuthId",
-  "githubId",
-  "githubUsername",
-  "githubProfileUrl",
-  "githubAvatarUrl",
-  "oauthProvider",
-  "hash",
-  "salt",
-  "attempts",
-  "last",
-  "disabled",
-] as const;
-
-const isWriteKeyForAnyField = (key: string, fields: readonly string[]): boolean => {
-  return fields.some((field) => isWriteKeyForField(key, field));
-};
-
-/**
- * Removes {@link SELF_SERVICE_BLOCKED_USER_FIELDS} from a self-service body, including dotted
- * paths into them (`roles.0`). Fields are dropped rather than rejected so clients that echo a
- * whole user object back still succeed.
- */
-export const stripPrivilegedUserFields = (
-  body: Record<string, unknown>,
-  context: string
-): Record<string, unknown> => {
-  const sanitized: Record<string, unknown> = {};
-  const dropped: string[] = [];
-  for (const [key, value] of Object.entries(body)) {
-    if (isWriteKeyForAnyField(key, SELF_SERVICE_BLOCKED_USER_FIELDS)) {
-      dropped.push(key);
-      continue;
-    }
-    sanitized[key] = value;
-  }
-  if (dropped.length > 0) {
-    logger.warn(`Ignored privileged user fields on ${context}: ${dropped.join(", ")}`);
-  }
-  return sanitized;
-};
 
 // Password keys clients send to a profile update; PATCH /me rejects them rather than ignore them.
 const PROFILE_PASSWORD_FIELDS = ["password", "newPassword"] as const;
@@ -283,49 +159,6 @@ const checkCurrentPassword = async (
   return {status: "no-password"};
 };
 
-const omitPrivilegedFieldsFromObject = (item: unknown, allowAdminWrite: boolean): unknown => {
-  if (!item || typeof item !== "object" || Array.isArray(item)) {
-    return item;
-  }
-  const record = item as Record<string, unknown>;
-  // Only the exact `admin` key is an authorized legacy-admin write; `admin.x` is never one.
-  const fieldsToDrop = Object.keys(record).filter(
-    (key) =>
-      isWriteKeyForAnyField(key, RBAC_USER_WRITE_BLOCKED_FIELDS) &&
-      !(key === "admin" && allowAdminWrite)
-  );
-  if (fieldsToDrop.length === 0) {
-    return item;
-  }
-  const next = {...record};
-  for (const field of fieldsToDrop) {
-    Reflect.deleteProperty(next, field);
-  }
-  logger.warn(`Ignored privileged User fields on a modelRouter write: ${fieldsToDrop.join(", ")}`);
-  return next;
-};
-
-/**
- * When RBAC is enabled, authority-bearing User fields must not flow through ordinary mongoose
- * writes on `/users`, sync, or MCP. AdminApp captures role assignments before this runs and
- * explicitly marks authorized legacy-admin writes after its additional checks. The user model is
- * recognized by {@link isRbacUserModelName}.
- */
-export const omitUserRolesFromWriteBody = (
-  modelName: string,
-  accessControl: unknown,
-  body: unknown,
-  allowAdminWrite = false
-): unknown => {
-  if (!isRbacUserModelName(modelName, accessControl) || body == null) {
-    return body;
-  }
-  if (Array.isArray(body)) {
-    return body.map((item) => omitPrivilegedFieldsFromObject(item, allowAdminWrite));
-  }
-  return omitPrivilegedFieldsFromObject(body, allowAdminWrite);
-};
-
 export const signupUser = async (
   userModel: UserModel,
   email: string,
@@ -365,102 +198,6 @@ export const signupUser = async (
     const message = errorMessage(error);
     throw new APIError({title: message});
   }
-};
-
-/** A user document exposing passport-local-mongoose's `setPassword`. */
-export interface HasSetPassword {
-  _id?: unknown;
-  id?: string;
-  setPassword: (
-    password: string,
-    callback?: (error?: unknown) => void
-  ) => Promise<unknown> | unknown;
-}
-
-/** Upper bound on password length accepted by {@link setPasswordForUser} (D5). */
-export const MAX_PASSWORD_LENGTH = 256;
-
-/** Optional audit context for {@link setPasswordForUser} — never includes the password itself. */
-export interface SetPasswordAuditContext {
-  /** The admin performing the change, when set via an admin-only route. */
-  adminId?: unknown;
-}
-
-/**
- * Sets a password on a passport-local-mongoose user document, returning a Promise regardless of
- * whether the installed version of `setPassword` is callback- or promise-based. Newer versions
- * return a promise while older ones only invoke the callback; this helper normalizes both and
- * rejects after `timeoutMs` (default 15s) if neither settles. Call `user.save()` afterwards to
- * persist the new hash/salt.
- *
- * Rejects synchronously (before touching `setPassword`) when `password` exceeds
- * {@link MAX_PASSWORD_LENGTH} characters. When `audit.adminId` is provided (an admin-initiated
- * password change), logs a `logger.info` audit line with the admin id, target user id, and
- * timestamp — NEVER the password itself.
- */
-export const setPasswordForUser = async (
-  user: HasSetPassword,
-  password: string,
-  timeoutMs = 15_000,
-  audit?: SetPasswordAuditContext
-): Promise<void> => {
-  if (password.length > MAX_PASSWORD_LENGTH) {
-    throw new APIError({
-      status: 400,
-      title: `Password must be at most ${MAX_PASSWORD_LENGTH} characters`,
-    });
-  }
-  if (audit?.adminId !== undefined) {
-    const targetUserId = user._id ?? user.id ?? "unknown";
-    logger.info(
-      `[auth] Admin ${String(audit.adminId)} set password for user ${String(targetUserId)} ` +
-        `at ${DateTime.now().toISO()}`
-    );
-  }
-  await new Promise<void>((resolve, reject) => {
-    let isSettled = false;
-    const timeout = setTimeout(() => {
-      if (isSettled) {
-        return;
-      }
-      isSettled = true;
-      reject(new Error("Timed out while setting password"));
-    }, timeoutMs);
-
-    const resolveOnce = (): void => {
-      if (isSettled) {
-        return;
-      }
-      isSettled = true;
-      clearTimeout(timeout);
-      resolve();
-    };
-
-    const rejectOnce = (error: unknown): void => {
-      if (isSettled) {
-        return;
-      }
-      isSettled = true;
-      clearTimeout(timeout);
-      reject(error);
-    };
-
-    try {
-      const maybePromise = user.setPassword(password, (error?: unknown) => {
-        if (error) {
-          rejectOnce(error);
-          return;
-        }
-        resolveOnce();
-      });
-
-      if (maybePromise && typeof (maybePromise as Promise<unknown>).then === "function") {
-        (maybePromise as Promise<unknown>).then(resolveOnce).catch(rejectOnce);
-      }
-    } catch (error) {
-      rejectOnce(error);
-    }
-  });
 };
 
 /**
@@ -556,19 +293,11 @@ export const generateTokens = async (
   return {refreshToken, sessionId, token};
 };
 
-/**
- * Whether an account has been disabled (`isDisabledPlugin`). Disabled users must not
- * authenticate or receive new tokens on any path.
- * @internal
- */
-export const isUserDisabled = (user: unknown): boolean =>
-  (user as {disabled?: boolean} | null | undefined)?.disabled === true;
-
 export const setupAuth = (app: express.Application, userModel: UserModel): void => {
   if (!userModel.createStrategy) {
     throw new APIError({status: 500, title: "setupAuth userModel must have .createStrategy()"});
   }
-  passportApps.add(app);
+  markPassportApp(app);
 
   passport.use(new AnonymousStrategy());
   passport.use(userModel.createStrategy());
@@ -737,7 +466,7 @@ export const addAuthRoutes = (
   userModel: UserModel,
   authOptions?: AuthOptions,
   openApi?: OpenApiMiddleware
-): void => {
+): RouteTable => {
   const router = express.Router();
   router.post("/login", async (req, res, next) => {
     passport.authenticate(
@@ -878,7 +607,7 @@ export const addAuthRoutes = (
   }
   app.set("etag", false);
   app.use("/auth", router);
-  addAuthRecoveryRoutes(app, userModel, authOptions, openApi);
+  return addAuthRecoveryRoutes(app, userModel, authOptions, openApi);
 };
 
 /** Fields `PATCH /auth/me` cannot meaningfully set: identity and server-managed timestamps. */
@@ -986,6 +715,126 @@ const buildMeOpenApi = ({
   };
 };
 
+/** The outcome of a `/auth/me` call: the profile, or the status (and message) to answer with. */
+export type MeResult =
+  | {data: Record<string, unknown>}
+  | {message?: string; status: 400 | 401 | 403 | 404};
+
+/** `GET /auth/me`, independent of the transport that carries it. */
+export const readMeProfile = async ({
+  accessControl,
+  userId,
+  userModel,
+}: {
+  accessControl?: import("./rbac/types").AnyTerrenoAccess;
+  userId: string | undefined;
+  userModel: TerrenoUserModel;
+}): Promise<MeResult> => {
+  if (!userId) {
+    logger.debug("Not user found for /me");
+    return {status: 401};
+  }
+  const data = await userModel.findById(userId);
+  if (!data) {
+    logger.debug("Not user data found for /me");
+    return {status: 404};
+  }
+  const dataObject = data.toObject() as unknown as Record<string, unknown>;
+  dataObject.id = data._id;
+  if (accessControl) {
+    const withRoles = data as unknown as {roles?: string[]};
+    dataObject.roles = withRoles.roles ?? [];
+    dataObject.permissions = await accessControl.getPermissions({
+      user: data as unknown as User,
+    });
+  }
+  return {data: dataObject};
+};
+
+/** `PATCH /auth/me`, independent of the transport that carries it. */
+export const updateMeProfile = async ({
+  authOptions,
+  body: rawBody,
+  userId,
+  userModel,
+}: {
+  authOptions?: AuthOptions;
+  body: unknown;
+  userId: string | undefined;
+  userModel: TerrenoUserModel;
+}): Promise<MeResult> => {
+  if (!userId) {
+    return {status: 401};
+  }
+  const doc = await userModel.findById(userId);
+  if (!doc) {
+    return {status: 404};
+  }
+  // TODO support limited updates for profile.
+  const body = (rawBody ?? {}) as Record<string, unknown>;
+  // `password` is not a schema path, so assigning it would save nothing and still answer 200.
+  if (PROFILE_PASSWORD_FIELDS.some((field) => field in body)) {
+    return {
+      message:
+        "PATCH /auth/me does not change passwords. Use the password reset flow or Better Auth change-password.",
+      status: 400,
+    };
+  }
+  const {[CURRENT_PASSWORD_FIELD]: currentPassword, ...profileBody} = body;
+  const previousEmail = doc.email;
+  try {
+    const update = stripPrivilegedUserFields(profileBody, "PATCH /auth/me");
+    const isMailboxChange = isEmailUpdateChangingMailbox(doc.email, update.email);
+    if (isMailboxChange) {
+      // A stolen session must not be able to move the recovery address, so changing the
+      // mailbox needs the current password.
+      if (typeof currentPassword !== "string" || currentPassword.length === 0) {
+        return {message: "Enter your current password to change your email.", status: 403};
+      }
+      const check = await checkCurrentPassword(doc, currentPassword, authOptions);
+      if (check.status === "no-password") {
+        return {
+          message:
+            "Set a password on your account before changing your email. Use the password reset flow to set one.",
+          status: 400,
+        };
+      }
+      if (check.status === "wrong") {
+        logger.warn(`[auth] Rejected email change for user ${String(doc._id)}: wrong password`);
+        return {message: check.message ?? "The current password is incorrect.", status: 403};
+      }
+    }
+    Object.assign(doc, update);
+    if (isMailboxChange) {
+      await AuthToken.invalidateUnusedFor({_id: String(doc._id)}, "passwordReset");
+      if (userModel.schema.path("emailVerified") !== undefined) {
+        doc.emailVerified = false;
+        await AuthToken.invalidateUnusedFor({_id: String(doc._id)}, "emailVerification");
+      }
+    }
+    await doc.save();
+    if (isMailboxChange && typeof previousEmail === "string" && typeof doc.email === "string") {
+      await sendEmailChangedNotice({authOptions, newEmail: doc.email, previousEmail});
+    }
+
+    const dataObject = doc.toObject() as unknown as Record<string, unknown>;
+    dataObject.id = doc._id;
+    return {data: dataObject};
+  } catch (error: unknown) {
+    return {message: errorMessage(error), status: 403};
+  }
+};
+
+const sendMeResult = (res: express.Response, result: MeResult): express.Response => {
+  if ("data" in result) {
+    return res.json(result);
+  }
+  if (result.message) {
+    return res.status(result.status).send({message: result.message});
+  }
+  return res.sendStatus(result.status);
+};
+
 export const addMeRoutes = (
   app: express.Application,
   userModel: TerrenoUserModel,
@@ -995,98 +844,16 @@ export const addMeRoutes = (
 ): void => {
   const router = express.Router();
   const meOpenApi = buildMeOpenApi({accessControl, openApi, userModel});
-  router.get("/me", authenticateMiddleware(), meOpenApi.get, async (req, res) => {
-    if (!req.user?.id) {
-      logger.debug("Not user found for /me");
-      return res.sendStatus(401);
-    }
-    const data = await userModel.findById(req.user.id);
-    if (!data) {
-      logger.debug("Not user data found for /me");
-      return res.sendStatus(404);
-    }
-    const dataObject = data.toObject() as unknown as Record<string, unknown>;
-    dataObject.id = data._id;
-    if (accessControl) {
-      const withRoles = data as unknown as {roles?: string[]};
-      dataObject.roles = withRoles.roles ?? [];
-      dataObject.permissions = await accessControl.getPermissions({
-        user: data as unknown as User,
-      });
-    }
-    return res.json({data: dataObject});
-  });
+  router.get("/me", authenticateMiddleware(), meOpenApi.get, async (req, res) =>
+    sendMeResult(res, await readMeProfile({accessControl, userId: req.user?.id, userModel}))
+  );
 
-  router.patch("/me", authenticateMiddleware(), meOpenApi.patch, async (req, res) => {
-    if (!req.user?.id) {
-      return res.sendStatus(401);
-    }
-    const doc = await userModel.findById(req.user.id);
-    if (!doc) {
-      return res.sendStatus(404);
-    }
-    // TODO support limited updates for profile.
-    // try {
-    //   body = transform(req.body, "update", req.user);
-    // } catch (e) {
-    //   return res.status(403).send({message: (e as Error).message});
-    // }
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    // `password` is not a schema path, so assigning it would save nothing and still answer 200.
-    if (PROFILE_PASSWORD_FIELDS.some((field) => field in body)) {
-      return res.status(400).send({
-        message:
-          "PATCH /auth/me does not change passwords. Use the password reset flow or Better Auth change-password.",
-      });
-    }
-    const {[CURRENT_PASSWORD_FIELD]: currentPassword, ...profileBody} = body;
-    const previousEmail = doc.email;
-    try {
-      const update = stripPrivilegedUserFields(profileBody, "PATCH /auth/me");
-      const isMailboxChange = isEmailUpdateChangingMailbox(doc.email, update.email);
-      if (isMailboxChange) {
-        // A stolen session must not be able to move the recovery address, so changing the
-        // mailbox needs the current password.
-        if (typeof currentPassword !== "string" || currentPassword.length === 0) {
-          return res.status(403).send({
-            message: "Enter your current password to change your email.",
-          });
-        }
-        const check = await checkCurrentPassword(doc, currentPassword, authOptions);
-        if (check.status === "no-password") {
-          return res.status(400).send({
-            message:
-              "Set a password on your account before changing your email. Use the password reset flow to set one.",
-          });
-        }
-        if (check.status === "wrong") {
-          logger.warn(`[auth] Rejected email change for user ${String(doc._id)}: wrong password`);
-          return res.status(403).send({
-            message: check.message ?? "The current password is incorrect.",
-          });
-        }
-      }
-      Object.assign(doc, update);
-      if (isMailboxChange) {
-        await AuthToken.invalidateUnusedFor({_id: String(doc._id)}, "passwordReset");
-        if (userModel.schema.path("emailVerified") !== undefined) {
-          doc.emailVerified = false;
-          await AuthToken.invalidateUnusedFor({_id: String(doc._id)}, "emailVerification");
-        }
-      }
-      await doc.save();
-      if (isMailboxChange && typeof previousEmail === "string" && typeof doc.email === "string") {
-        await sendEmailChangedNotice({authOptions, newEmail: doc.email, previousEmail});
-      }
-
-      const dataObject = doc.toObject() as unknown as Record<string, unknown>;
-      dataObject.id = doc._id;
-      return res.json({data: dataObject});
-    } catch (error: unknown) {
-      const message = errorMessage(error);
-      return res.status(403).send({message});
-    }
-  });
+  router.patch("/me", authenticateMiddleware(), meOpenApi.patch, async (req, res) =>
+    sendMeResult(
+      res,
+      await updateMeProfile({authOptions, body: req.body, userId: req.user?.id, userModel})
+    )
+  );
 
   app.set("etag", false);
   app.use("/auth", router);

@@ -86,12 +86,20 @@ const writableStreamForObject = (
   return streamForObject(entry, obj);
 };
 
-const unsupportedWrite = (modelName: string, operation: string): Error =>
-  new Error(
+const unsupportedWrite = (modelName: string, operation: string): Error => {
+  const message =
     `${operation} is not supported on sync-enabled model ${modelName}: per-document seq ` +
-      "stamping requires single-document writes (and deletes must be soft). " +
-      "Loop per document instead."
-  );
+    "stamping requires single-document writes (and deletes must be soft). " +
+    "Loop per document instead.";
+  if (operation === "updateMany") {
+    return new APIError({
+      code: "update-many-on-synced-model",
+      detail: message,
+      title: "updateMany is not supported on a synced model",
+    });
+  }
+  return new Error(message);
+};
 
 /**
  * m9: a query-write on a synced model must target exactly one document by `_id`, so the

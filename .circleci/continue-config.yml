@@ -132,6 +132,10 @@ parameters:
   force-cd:
     type: boolean
     default: false
+  # Set by the setup continuation when the setup trigger `run-oneshot-eval` is true.
+  oneshot-eval:
+    type: boolean
+    default: false
   force-demo-deploy:
     type: boolean
     default: false
@@ -152,6 +156,9 @@ parameters:
     type: boolean
     default: false
   run-cd:
+    type: boolean
+    default: false
+  run-oneshot-eval:
     type: boolean
     default: false
   run-demo-deploy:
@@ -587,7 +594,7 @@ commands:
             source "$BASH_ENV"
             shard="<< parameters.spec >>"
             case "$shard" in
-              auth) specs="login login-form signup consents provisionalConsent forgot-password reset-password verify-email two-factor error-tracking" ;;
+              auth) specs="login login-form signup consents provisionalConsent forgot-password reset-password verify-email two-factor error-tracking errorDetails" ;;
               app-todos) specs="todos todo-windows todo-browser" ;;
               app-shell) specs="profile realtime pdf notifications socket-flags" ;;
               app-ai) specs="ai-chat ai-feedback mcp-tokens mcpOAuthConsent ai-image-generation gpt-skills" ;;
@@ -2246,6 +2253,31 @@ jobs:
           root: /tmp/docs-sweep
           paths: ["."]
 
+  # Manual one-shot agent eval. Five prompts, each in a fresh agent session on a fresh copy of the
+  # example app; SCORE.md is stored as an artifact. Nondeterministic, so never part of a PR gate.
+  oneshot-eval:
+    executor: node22
+    resource_class: large
+    steps:
+      - run:
+          name: Validate required secrets
+          command: |
+            missing=()
+            if [ -z "${ANTHROPIC_API_KEY:-}" ]; then missing+=("ANTHROPIC_API_KEY"); fi
+            if [ -z "${ONESHOT_MONGO_URI:-}" ]; then missing+=("ONESHOT_MONGO_URI"); fi
+            if [ ${#missing[@]} -ne 0 ]; then
+              echo "Missing required secrets: ${missing[*]}"
+              exit 1
+            fi
+      - checkout
+      - install_bun_and_deps
+      - run:
+          name: Run the one-shot eval
+          no_output_timeout: 60m
+          command: bun run eval:oneshot -- --run-dir /tmp/oneshot
+      - store_artifacts:
+          path: /tmp/oneshot/SCORE.md
+
   docs-sweep-publish:
     executor: node22
     resource_class: small
@@ -3770,6 +3802,12 @@ workflows:
           filters:
             branches:
               only: master
+
+  oneshot-eval:
+    when: << pipeline.parameters.oneshot-eval >>
+    jobs:
+      - oneshot-eval:
+          context: [terreno-agentic]
 
   e2e-load:
     when: << pipeline.parameters.e2e-load >>

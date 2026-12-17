@@ -1,10 +1,4 @@
-import {
-  APIError,
-  asyncHandler,
-  authenticateMiddleware,
-  createOpenApiBuilder,
-  logger,
-} from "@terreno/api";
+import {APIError, createOpenApiBuilder, defineRoutes, logger, Permissions} from "@terreno/api";
 import {type BlocksDocument, validateBlocks} from "@terreno/blocks";
 import type express from "express";
 import {DateTime} from "luxon";
@@ -12,6 +6,7 @@ import mongoose from "mongoose";
 
 import {AIRequest} from "../models/aiRequest";
 import {GptHistory} from "../models/gptHistory";
+import {mountObservabilityRoutes} from "../observability/routes/observabilityRouteAccess";
 import type {GptRouteOptions, HostActionResult} from "../types";
 
 /**
@@ -20,8 +15,8 @@ import type {GptRouteOptions, HostActionResult} from "../types";
  */
 export const HOST_ACTION_TIMEOUT_MS = 10_000;
 
-const requestUserId = (req: express.Request): mongoose.Types.ObjectId | undefined =>
-  (req.user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
+const requestUserId = (user: unknown): mongoose.Types.ObjectId | undefined =>
+  (user as {_id?: mongoose.Types.ObjectId} | undefined)?._id;
 
 const requiredString = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0;
@@ -120,126 +115,79 @@ export const addGptActionRoutes = (router: express.Router, options: GptRouteOpti
   const uiBlocks = options.uiBlocks === true || !options.uiBlocks ? {} : options.uiBlocks;
   const timeoutMs = uiBlocks.actionTimeoutMs ?? HOST_ACTION_TIMEOUT_MS;
 
-  router.post(
-    "/gpt/actions",
-    [
-      authenticateMiddleware(),
-      createOpenApiBuilder(options.openApiOptions ?? {})
-        .withTags(["gpt"])
-        .withSummary("Run a host callback from a block button")
-        .withRequestBody({
-          blockId: {type: "string"},
-          elementId: {type: "string"},
-          historyId: {type: "string"},
-          messageId: {type: "string"},
-          name: {type: "string"},
-          payload: {type: "object"},
-        })
-        .withResponse(200, {
-          blocks: {type: "object"},
-          replace: {type: "string"},
-          text: {type: "string"},
-        })
-        .build(),
-    ],
-    asyncHandler(async (req: express.Request, res: express.Response) => {
-      const body = (req.body ?? {}) as Record<string, unknown>;
-      const {blockId, elementId, historyId, messageId, name, payload} = body;
-      if (
-        !requiredString(historyId) ||
-        !requiredString(messageId) ||
-        !requiredString(blockId) ||
-        !requiredString(elementId) ||
-        !requiredString(name)
-      ) {
-        throw new APIError({
-          status: 400,
-          title: "historyId, messageId, blockId, elementId, and name are required",
-        });
-      }
-
-      if (!mongoose.Types.ObjectId.isValid(historyId)) {
-        throw new APIError({status: 400, title: "historyId is not valid"});
-      }
-      const userId = requestUserId(req);
-      const history = await GptHistory.findOneOrNone({_id: historyId, deleted: false});
-      if (!history) {
-        throw new APIError({status: 404, title: "History not found"});
-      }
-      if (history.userId.toString() !== userId?.toString()) {
-        throw new APIError({status: 403, title: "Not authorized to access this history"});
-      }
-
-      const action = uiBlocks.hostActions?.[name];
-      if (!action?.handler) {
-        throw new APIError({status: 404, title: "Unknown action"});
-      }
-
-      let parsedPayload: unknown = payload ?? {};
-      if (action.payload) {
-        const parsed = action.payload.safeParse(parsedPayload);
-        if (!parsed.success) {
+  const table = defineRoutes("/gpt", {
+    "POST /actions": {
+      handler: async (ctx) => {
+        const body = (ctx.body ?? {}) as Record<string, unknown>;
+        const {blockId, elementId, historyId, messageId, name, payload} = body;
+        if (
+          !requiredString(historyId) ||
+          !requiredString(messageId) ||
+          !requiredString(blockId) ||
+          !requiredString(elementId) ||
+          !requiredString(name)
+        ) {
           throw new APIError({
-            meta: {fields: payloadFields(parsed.error.issues)},
             status: 400,
-            title: "Invalid payload",
+            title: "historyId, messageId, blockId, elementId, and name are required",
           });
         }
-        parsedPayload = parsed.data;
-      }
 
-      const started = DateTime.now();
-      const isResponseLogged = action.logResponse !== false;
-      const prompt = JSON.stringify({
-        blockId,
-        elementId,
-        historyId,
-        messageId,
-        name,
-        ...(isResponseLogged ? {} : loggedValue(parsedPayload)),
-      });
-      let result: HostActionResult | undefined;
-      try {
-        result = await withTimeout(
-          Promise.resolve(
-            action.handler({
-              blockId,
-              elementId,
-              history,
-              messageId,
-              payload: parsedPayload,
-              user: {_id: userId},
-            })
-          ),
-          timeoutMs
-        );
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        await logAction({
-          error: message,
-          prompt,
-          responseTime: DateTime.now().toMillis() - started.toMillis(),
-          userId,
-        });
-        throw error;
-      }
+        if (!mongoose.Types.ObjectId.isValid(historyId)) {
+          throw new APIError({status: 400, title: "historyId is not valid"});
+        }
+        const userId = requestUserId(ctx.user);
+        const history = await GptHistory.findOneOrNone({_id: historyId, deleted: false});
+        if (!history) {
+          throw new APIError({status: 404, title: "History not found"});
+        }
+        if (history.userId.toString() !== userId?.toString()) {
+          throw new APIError({status: 403, title: "Not authorized to access this history"});
+        }
 
-      if (
-        result?.replace !== undefined &&
-        result.replace !== "block" &&
-        result.replace !== "message"
-      ) {
-        await logAction({
-          error: "Action returned an unknown replace value",
-          prompt,
-          responseTime: DateTime.now().toMillis() - started.toMillis(),
-          userId,
+        const action = uiBlocks.hostActions?.[name];
+        if (!action?.handler) {
+          throw new APIError({status: 404, title: "Unknown action"});
+        }
+
+        let parsedPayload: unknown = payload ?? {};
+        if (action.payload) {
+          const parsed = action.payload.safeParse(parsedPayload);
+          if (!parsed.success) {
+            throw new APIError({
+              meta: {fields: payloadFields(parsed.error.issues)},
+              status: 400,
+              title: "Invalid payload",
+            });
+          }
+          parsedPayload = parsed.data;
+        }
+
+        const started = DateTime.now();
+        const isResponseLogged = action.logResponse !== false;
+        const prompt = JSON.stringify({
+          blockId,
+          elementId,
+          historyId,
+          messageId,
+          name,
+          ...(isResponseLogged ? {} : loggedValue(parsedPayload)),
         });
-        throw new APIError({status: 500, title: "Action returned an unknown replace value"});
-      }
-      if (result?.blocks !== undefined) {
+        let result: HostActionResult | undefined;
         try {
-          assertReturnedBlocks(result.blocks);
+          result = await withTimeout(
+            Promise.resolve(
+              action.handler({
+                blockId,
+                elementId,
+                history,
+                messageId,
+                payload: parsedPayload,
+                user: {_id: userId},
+              })
+            ),
+            timeoutMs
+          );
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           await logAction({
@@ -250,20 +198,68 @@ export const addGptActionRoutes = (router: express.Router, options: GptRouteOpti
           });
           throw error;
         }
-      }
 
-      const data = {
-        ...(result?.blocks !== undefined ? {blocks: result.blocks} : {}),
-        ...(result?.replace !== undefined ? {replace: result.replace} : {}),
-        ...(result?.text !== undefined ? {text: result.text} : {}),
-      };
-      await logAction({
-        prompt,
-        response: isResponseLogged ? JSON.stringify(data) : undefined,
-        responseTime: DateTime.now().toMillis() - started.toMillis(),
-        userId,
-      });
-      return res.json({data});
-    })
-  );
+        if (
+          result?.replace !== undefined &&
+          result.replace !== "block" &&
+          result.replace !== "message"
+        ) {
+          await logAction({
+            error: "Action returned an unknown replace value",
+            prompt,
+            responseTime: DateTime.now().toMillis() - started.toMillis(),
+            userId,
+          });
+          throw new APIError({status: 500, title: "Action returned an unknown replace value"});
+        }
+        if (result?.blocks !== undefined) {
+          try {
+            assertReturnedBlocks(result.blocks);
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            await logAction({
+              error: message,
+              prompt,
+              responseTime: DateTime.now().toMillis() - started.toMillis(),
+              userId,
+            });
+            throw error;
+          }
+        }
+
+        const data = {
+          ...(result?.blocks !== undefined ? {blocks: result.blocks} : {}),
+          ...(result?.replace !== undefined ? {replace: result.replace} : {}),
+          ...(result?.text !== undefined ? {text: result.text} : {}),
+        };
+        await logAction({
+          prompt,
+          response: isResponseLogged ? JSON.stringify(data) : undefined,
+          responseTime: DateTime.now().toMillis() - started.toMillis(),
+          userId,
+        });
+        return data;
+      },
+      permissions: [Permissions.IsAuthenticated],
+    },
+  });
+  mountObservabilityRoutes(router, table, [], {
+    "POST /gpt/actions": createOpenApiBuilder(options.openApiOptions ?? {})
+      .withTags(["gpt"])
+      .withSummary("Run a host callback from a block button")
+      .withRequestBody({
+        blockId: {type: "string"},
+        elementId: {type: "string"},
+        historyId: {type: "string"},
+        messageId: {type: "string"},
+        name: {type: "string"},
+        payload: {type: "object"},
+      })
+      .withResponse(200, {
+        blocks: {type: "object"},
+        replace: {type: "string"},
+        text: {type: "string"},
+      })
+      .build(),
+  });
 };

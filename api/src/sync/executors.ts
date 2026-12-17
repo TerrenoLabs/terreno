@@ -19,8 +19,9 @@ import cloneDeep from "lodash/cloneDeep";
 import {DateTime} from "luxon";
 import type {Document, Model} from "mongoose";
 
-import {addPopulateToQuery, type ModelRouterOptions} from "../api";
-import {omitUserRolesFromWriteBody, type User} from "../auth";
+import type {ModelRouterOptions} from "../api";
+import type {User} from "../auth";
+import {omitUserRolesFromWriteBody} from "../authGuards";
 import {loadDocOr404} from "../docLoader";
 
 /** Re-exported so `api.ts` can hand it to the bulk route without importing `docLoader` itself. */
@@ -36,7 +37,9 @@ import {
   passthroughOrWrap,
   passthroughOrWrapWrite,
 } from "../errors";
+import {createContext, type HookContext, nameHook} from "../http/context";
 import {checkPermissions, type PermissionMethod, Permissions} from "../permissions";
+import {addPopulateToQuery} from "../populate";
 import {buildAccessPermissions, validateAccessWritePayload} from "../rbac/modelRouterAccess";
 import {assertCanWriteTargetUser, assertCanWriteUserIdentity} from "../rbac/userWriteGuards";
 import {transform} from "../transformers";
@@ -145,12 +148,6 @@ export const isExecutorConflictError = (error: unknown): error is ExecutorConfli
 };
 
 /**
- * Minimal stand-in for an Express request when executors run outside HTTP. Only `user` is
- * populated — see the module doc comment for the hook compatibility contract.
- */
-const stubRequest = (user?: User): express.Request => ({user}) as unknown as express.Request;
-
-/**
  * The request a hook sees for an update or delete of `id`. Over HTTP it is the real request. Over
  * sync it is a stub (or the socket's `{user}` object) with no `params`, so `params.id` is filled
  * in, as in the REST routes: hooks that read `req.params.id` must work over sync too.
@@ -158,15 +155,18 @@ const stubRequest = (user?: User): express.Request => ({user}) as unknown as exp
 const requestForId = ({
   id,
   req,
+  source,
   user,
 }: {
   id: string;
-  req?: express.Request;
+  req?: HookContext;
+  source?: string;
   user?: User;
-}): express.Request => {
-  const request = req ?? stubRequest(user);
-  if (request.params === undefined) {
-    request.params = {id};
+}): HookContext => {
+  const request = createContext({req, source, user});
+  // Only a request with no params at all (sync) gets the id; MCP's `{}` params stay as built.
+  if ((req as {params?: unknown} | undefined)?.params === undefined) {
+    request.params = {...request.params, id};
   }
   return request;
 };
@@ -349,7 +349,7 @@ export const executeCreate = async <T>({
   user?: User;
   body: unknown;
   /** The real Express request when called over HTTP; hooks receive a `{user}` stub otherwise. */
-  req?: express.Request;
+  req?: HookContext;
   /**
    * Name used for User-role stripping after hooks. Defaults to `model.modelName`.
    * MCP passes the registry `modelName` because compiled mongoose names can differ.
@@ -365,7 +365,7 @@ export const executeCreate = async <T>({
   /** When true, skip modelRouter permission checks (admin-window sync mutations). */
   skipPermissionChecks?: boolean;
 }): Promise<ExecutorResult<T>> => {
-  const request = req ?? stubRequest(user);
+  const request = createContext({req, source: `${model.modelName}.create`, user});
 
   if (
     !skipPermissionChecks &&
@@ -394,6 +394,7 @@ export const executeCreate = async <T>({
   }
   if (options.preCreate) {
     try {
+      nameHook({ctx: request, fallbackOwner: model.modelName, hook: "preCreate", options});
       cleanedBody = await options.preCreate(cleanedBody, request);
     } catch (error: unknown) {
       throw passthroughOrWrap(error, {
@@ -475,6 +476,7 @@ export const executeCreate = async <T>({
 
   if (options.postCreate && !skipPostHooks) {
     try {
+      nameHook({ctx: request, fallbackOwner: model.modelName, hook: "postCreate", options});
       await options.postCreate(data, request);
     } catch (error: unknown) {
       throw passthroughOrWrap(error, {
@@ -501,9 +503,10 @@ export const runPostCreate = async <T>({
 }: {
   doc: ExecutorDoc<T>;
   options: ModelRouterOptions<T>;
-  request: express.Request;
+  request: HookContext;
 }): Promise<void> => {
   if (options.postCreate) {
+    nameHook({ctx: request, hook: "postCreate", options});
     await options.postCreate(doc, request);
   }
 };
@@ -521,7 +524,10 @@ export const executeUpdate = async <T>({
   user,
   id,
   body,
+  applyBody,
+  beforeWrite,
   concurrencyCheck,
+  errorTitles,
   existingDoc,
   req,
   skipPermissionChecks,
@@ -533,14 +539,26 @@ export const executeUpdate = async <T>({
   user?: User;
   id: string;
   body: unknown;
+  /**
+   * Puts the final body on the document before the save. Defaults to `doc.set(body)`. Array
+   * operations use it to keep live subdocuments, so their timestamps and validators still run.
+   */
+  applyBody?: (doc: ExecutorDoc<T>, cleanedBody: Partial<T>) => void;
+  /**
+   * Runs after the hooks and write guards accept the body and before the conflict check and the
+   * save. Throw to refuse a body that is only invalid once the hooks have seen it.
+   */
+  beforeWrite?: (cleanedBody: Partial<T>) => void | Promise<void>;
   concurrencyCheck?: ExecutorConcurrencyCheck;
+  /** Overrides the titles of the transform, save, and postUpdate failures. */
+  errorTitles?: {postUpdate?: string; save?: string; transform?: string};
   /**
    * Pre-loaded document, used by the REST handler where permissionMiddleware already loaded
    * and authorized it (avoids a second fetch). Permission checks still run either way.
    */
   existingDoc?: ExecutorDoc<T>;
   /** The real Express request when called over HTTP; hooks receive a `{user}` stub otherwise. */
-  req?: express.Request;
+  req?: HookContext;
   /** C5 (FIX 6): see `executeCreate`'s `skipPostHooks` doc comment. */
   skipPostHooks?: boolean;
   /**
@@ -551,7 +569,7 @@ export const executeUpdate = async <T>({
   /** When true, skip modelRouter permission checks (admin-window sync mutations). */
   skipPermissionChecks?: boolean;
 }): Promise<ExecutorResult<T>> => {
-  const request = requestForId({id, req, user});
+  const request = requestForId({id, req, source: `${model.modelName}.update`, user});
 
   if (
     !skipPermissionChecks &&
@@ -597,7 +615,7 @@ export const executeUpdate = async <T>({
       code: "transform-error",
       detail: `PATCH failed on ${id} for user ${user?.id}: ${errorMessage(error)}`,
       status: 403,
-      title: "PATCH failed",
+      title: errorTitles?.transform ?? "PATCH failed",
     });
   }
 
@@ -612,6 +630,7 @@ export const executeUpdate = async <T>({
 
   if (options.preUpdate) {
     try {
+      nameHook({ctx: request, fallbackOwner: model.modelName, hook: "preUpdate", options});
       cleanedBody = await options.preUpdate(cleanedBody as Partial<T>, request);
     } catch (error: unknown) {
       throw passthroughOrWrap(error, {
@@ -662,6 +681,8 @@ export const executeUpdate = async <T>({
     user,
   });
 
+  await beforeWrite?.(cleanedBody as Partial<T>);
+
   // Conflict detection runs after preUpdate so that unauthorized mutations
   // are rejected before we leak document data in a conflict response.
   if (concurrencyCheck?.type === "timestamp") {
@@ -695,6 +716,7 @@ export const executeUpdate = async <T>({
 
     if (serverTimestamp && clientTimestamp < serverTimestamp) {
       throw new ExecutorConflictError({
+        code: "stale-write-conflict",
         conflictType: "timestamp",
         detail: "Document was modified since your last read",
         disableExternalErrorTracking: true,
@@ -707,6 +729,7 @@ export const executeUpdate = async <T>({
     const serverSeq = (doc as {_syncSeq?: number})._syncSeq ?? 0;
     if (concurrencyCheck.baseSeq !== serverSeq) {
       throw new ExecutorConflictError({
+        code: "stale-write-conflict",
         conflictType: "seq",
         detail: "Document was modified since your last read",
         disableExternalErrorTracking: true,
@@ -724,7 +747,11 @@ export const executeUpdate = async <T>({
   // Using .save here runs the risk of a versioning error if you try to make two simultaneous
   // updates. We won't wind up with corrupted data, just an API error.
   try {
-    doc.set(cleanedBody);
+    if (applyBody) {
+      applyBody(doc, cleanedBody as Partial<T>);
+    } else {
+      doc.set(cleanedBody);
+    }
     // The pre-write document passed the update checks; the written state must stay in scope too.
     if (!skipPermissionChecks) {
       await assertWriteStaysInScope({doc, method: "update", model, options, user});
@@ -741,6 +768,7 @@ export const executeUpdate = async <T>({
       const current = await reloadDocForConflict(model, id);
       const serverSeq = (current as {_syncSeq?: number} | undefined)?._syncSeq ?? 0;
       throw new ExecutorConflictError({
+        code: "stale-write-conflict",
         conflictType: "seq",
         detail: "Document was modified since your last read",
         disableExternalErrorTracking: true,
@@ -754,7 +782,7 @@ export const executeUpdate = async <T>({
       code: "update-save-error",
       detail: `preUpdate hook save error on ${id}: ${errorMessage(error)}`,
       status: 400,
-      title: "preUpdate hook save error",
+      title: errorTitles?.save ?? "preUpdate hook save error",
     });
   }
 
@@ -768,13 +796,14 @@ export const executeUpdate = async <T>({
 
   if (options.postUpdate && !skipPostHooks) {
     try {
+      nameHook({ctx: request, fallbackOwner: model.modelName, hook: "postUpdate", options});
       await options.postUpdate(doc, cleanedBody as Partial<T>, request, prevDoc as T);
     } catch (error: unknown) {
       throw passthroughOrWrap(error, {
         code: "post-update-hook-error",
         detail: `postUpdate hook error on ${id}: ${errorMessage(error)}`,
         status: 400,
-        title: "postUpdate hook error",
+        title: errorTitles?.postUpdate ?? "postUpdate hook error",
       });
     }
   }
@@ -794,9 +823,10 @@ export const runPostUpdate = async <T>({
   cleanedBody: Partial<T>;
   prevDoc: T;
   options: ModelRouterOptions<T>;
-  request: express.Request;
+  request: HookContext;
 }): Promise<void> => {
   if (options.postUpdate) {
+    nameHook({ctx: request, hook: "postUpdate", options});
     await options.postUpdate(doc, cleanedBody, request, prevDoc);
   }
 };
@@ -827,13 +857,13 @@ export const executeDelete = async <T>({
    */
   existingDoc?: ExecutorDoc<T> & {deleted?: boolean};
   /** The real Express request when called over HTTP; hooks receive a `{user}` stub otherwise. */
-  req?: express.Request;
+  req?: HookContext;
   /** C5 (FIX 6): see `executeCreate`'s `skipPostHooks` doc comment. */
   skipPostHooks?: boolean;
   /** When true, skip modelRouter permission checks (admin-window sync mutations). */
   skipPermissionChecks?: boolean;
 }): Promise<ExecutorResult<T>> => {
-  const request = requestForId({id, req, user});
+  const request = requestForId({id, req, source: `${model.modelName}.delete`, user});
 
   if (
     !skipPermissionChecks &&
@@ -903,6 +933,7 @@ export const executeDelete = async <T>({
   if (options.preDelete) {
     let body: T | null | undefined;
     try {
+      nameHook({ctx: request, fallbackOwner: model.modelName, hook: "preDelete", options});
       body = await options.preDelete(doc, request);
     } catch (error: unknown) {
       throw passthroughOrWrap(error, {
@@ -954,6 +985,7 @@ export const executeDelete = async <T>({
 
   if (options.postDelete && !skipPostHooks) {
     try {
+      nameHook({ctx: request, fallbackOwner: model.modelName, hook: "postDelete", options});
       await options.postDelete(request, doc);
     } catch (error: unknown) {
       throw passthroughOrWrap(error, {
@@ -975,9 +1007,10 @@ export const runPostDelete = async <T>({
 }: {
   doc: ExecutorDoc<T>;
   options: ModelRouterOptions<T>;
-  request: express.Request;
+  request: HookContext;
 }): Promise<void> => {
   if (options.postDelete) {
+    nameHook({ctx: request, hook: "postDelete", options});
     await options.postDelete(request, doc);
   }
 };

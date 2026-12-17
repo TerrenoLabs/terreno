@@ -17,9 +17,18 @@ interface LogEntry {
   level?: string;
   message?: unknown;
   timestamp?: string;
+  requestId?: string;
   source: string;
   raw: string;
 }
+
+const readRequestId = (obj: Record<string, unknown>): string | undefined => {
+  if (typeof obj.requestId === "string") {
+    return obj.requestId;
+  }
+  const nested = obj.terrenoRequestLog as {requestId?: unknown} | undefined;
+  return typeof nested?.requestId === "string" ? nested.requestId : undefined;
+};
 
 const parseJsonlFile = (path: string, source: string, maxLines: number): LogEntry[] => {
   if (!existsSync(path)) {
@@ -36,6 +45,7 @@ const parseJsonlFile = (path: string, source: string, maxLines: number): LogEntr
         level: typeof obj.level === "string" ? obj.level : undefined,
         message: obj.message,
         raw,
+        requestId: readRequestId(obj),
         source,
         timestamp: typeof obj.timestamp === "string" ? obj.timestamp : undefined,
       });
@@ -56,6 +66,7 @@ const ringToEntries = (
         level: typeof obj.level === "string" ? obj.level : r.level,
         message: obj.message,
         raw: r.raw,
+        requestId: readRequestId(obj),
         source: r.source,
         timestamp: typeof obj.timestamp === "string" ? obj.timestamp : r.timestamp,
       };
@@ -92,6 +103,8 @@ export interface ReadLogsArgs {
   entries?: number;
   level?: string;
   since?: string;
+  /** Keep only lines tagged with this `x-request-id`. */
+  requestId?: string;
 }
 
 export const readLogs = async (args: ReadLogsArgs): Promise<string> => {
@@ -154,6 +167,10 @@ export const readLogs = async (args: ReadLogsArgs): Promise<string> => {
   }
   if (levelFilter) {
     filtered = filtered.filter((e) => (e.level ?? "").toLowerCase() === levelFilter);
+  }
+
+  if (args.requestId) {
+    filtered = filtered.filter((e) => e.requestId === args.requestId);
   }
 
   const sorted = mergeByTimestamp(filtered);

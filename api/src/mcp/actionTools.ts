@@ -15,6 +15,8 @@ import type {User} from "../auth";
 import type {CollectionRecord} from "../collectionRegistry";
 import {loadDocOr404} from "../docLoader";
 import {APIError, isAPIError} from "../errors";
+import {appForOptions, createAppStub} from "../http/context";
+import {assertCanWriteTargetUser, assertCanWriteUserIdentity} from "../rbac/userWriteGuards";
 import {createMCPRequest} from "./createMCPRequest";
 import {errorMessage, errorResult, textResult} from "./handlers";
 import {executeTool} from "./toolExecution";
@@ -136,9 +138,26 @@ const runActionTool = async (
         options.accessControl,
         options.access
       );
+      // The same write guards the HTTP executor applies to a mutating instance action.
+      if (config.method !== "GET") {
+        await assertCanWriteTargetUser({
+          accessControl: options.accessControl,
+          actor: req.user,
+          modelName: model.modelName,
+          target: doc,
+        });
+        await assertCanWriteUserIdentity({
+          accessControl: options.accessControl,
+          actor: req.user,
+          body: req.body,
+          modelName: model.modelName,
+          target: doc,
+        });
+      }
     }
 
     const ctx = {
+      app: req.app ?? appForOptions(options) ?? createAppStub(),
       body: req.body,
       doc,
       query: req.query,

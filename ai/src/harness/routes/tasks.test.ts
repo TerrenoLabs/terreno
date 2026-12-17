@@ -143,10 +143,11 @@ describe("Harness task routes", () => {
     const owner = await login(OWNER);
     const admin = await login(ADMIN);
 
-    await (await login(OTHER))
+    const denied = await (await login(OTHER))
       .post(`/harness/tasks/${first._id}/abort`)
       .send({reason: "nope"})
       .expect(403);
+    expect(denied.body.code).toBe("action-access-denied");
     await owner.post(`/harness/tasks/${first._id}/abort`).send({}).expect(400);
     await owner.post(`/harness/tasks/${first._id}/abort`).send({reason: " "}).expect(400);
 
@@ -191,7 +192,8 @@ describe("Harness task routes", () => {
     expect(notInterrupted.body.title).toBe("Task is not interrupted");
 
     await TaskModel.updateOne({_id: task._id}, {$set: {status: "interrupted"}});
-    await owner.post(path).send({action: "complete", reason: "Mine"}).expect(403);
+    const notAdmin = await owner.post(path).send({action: "complete", reason: "Mine"}).expect(403);
+    expect(notAdmin.body.code).toBe("action-access-denied");
     await admin.post(path).send({action: "skip", reason: "Bad action"}).expect(400);
     await admin.post(path).send({action: "complete"}).expect(400);
 

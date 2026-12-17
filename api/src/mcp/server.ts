@@ -26,6 +26,7 @@ import {canUseMcpTool} from "./grantAccess";
 import {
   isCimdClientRefused,
   isMcpOAuthActive,
+  mcpOAuthChallenge,
   type ResolvedMcpOAuthOptions,
   sendMcpOAuthChallenge,
 } from "./oauthMetadata";
@@ -100,12 +101,30 @@ export interface MCPServerOptions {
 
 // Auth is resolved once in the Express handler (which may answer 401) and read back by the
 // per-request MCP server factory, which only sees the request's headers.
+type WebRequest = globalThis.Request;
+const WebResponse = globalThis.Response;
+type WebResponse = globalThis.Response;
+
 const mcpAuthStorage = new AsyncLocalStorage<{auth?: MCPAuthResult}>();
 
-export const mountMCPServer = (app: Application, options: MCPServerOptions): void => {
+/** The pieces of the MCP endpoint that do not depend on the HTTP framework serving it. */
+interface McpRuntime {
+  contextForRequest: () => Promise<MCPAuthContext>;
+  handler: ReturnType<typeof createMcpHandler>;
+  options: MCPServerOptions;
+}
+
+/** Why a request is turned away before any MCP method runs. */
+type McpRefusal =
+  | {kind: "oauth"; invalidToken: boolean; oauth: ResolvedMcpOAuthOptions}
+  | {kind: "plain"};
+
+type McpGateResult = {auth?: MCPAuthResult; refusal?: undefined} | {refusal: McpRefusal};
+
+const createMcpRuntime = (options: MCPServerOptions): McpRuntime | undefined => {
   const tools = getAllMCPTools();
   if (tools.length === 0) {
-    return;
+    return undefined;
   }
   const authContext: MCPAuthContext = {
     betterAuth: options.betterAuth,
@@ -167,48 +186,120 @@ export const mountMCPServer = (app: Application, options: MCPServerOptions): voi
       responseMode: "auto",
     }
   );
-  const nodeHandler = toNodeHandler(handler);
+  return {contextForRequest, handler, options};
+};
+
+/** Resolves the caller, or says why the request is refused. Shared by Express and fetch. */
+const gateMcpRequest = async (
+  runtime: McpRuntime,
+  headers: Record<string, string | string[] | undefined>
+): Promise<McpGateResult> => {
+  const {options} = runtime;
+  const context = await runtime.contextForRequest();
+  const oauthActive = context.mcpOAuth === true;
+  const auth = await extractAuthFromHeaders(headers, context);
+  // Already-issued OAuth credentials stop working when the runtime switches turn them off,
+  // even where anonymous access is allowed.
+  if (
+    options.mcpOAuth &&
+    (await isOAuthCredentialRefused(headers, auth, options.mcpOAuth, oauthActive))
+  ) {
+    return {
+      refusal: oauthActive
+        ? {invalidToken: true, kind: "oauth", oauth: options.mcpOAuth}
+        : {kind: "plain"},
+    };
+  }
+  if (!auth && options.mcpOAuth && oauthActive) {
+    return {
+      refusal: {
+        invalidToken: Boolean(headers.authorization),
+        kind: "oauth",
+        oauth: options.mcpOAuth,
+      },
+    };
+  }
+  if (!auth && options.requireAuth) {
+    return {refusal: {kind: "plain"}};
+  }
+  return {auth};
+};
+
+export const mountMCPServer = (app: Application, options: MCPServerOptions): void => {
+  const runtime = createMcpRuntime(options);
+  if (!runtime) {
+    return;
+  }
+  const nodeHandler = toNodeHandler(runtime.handler);
 
   app.all("/mcp", async (req: Request, res: Response, next: NextFunction) => {
-    let auth: MCPAuthResult | undefined;
-    let oauthActive = false;
+    let gate: McpGateResult;
     try {
-      const context = await contextForRequest();
-      oauthActive = context.mcpOAuth === true;
-      auth = await extractAuthFromHeaders(req.headers, context);
+      gate = await gateMcpRequest(runtime, req.headers);
     } catch (error) {
       next(error);
       return;
     }
-    // Already-issued OAuth credentials stop working when the runtime switches turn them off,
-    // even where anonymous access is allowed.
-    if (
-      options.mcpOAuth &&
-      (await isOAuthCredentialRefused(req.headers, auth, options.mcpOAuth, oauthActive))
-    ) {
-      if (oauthActive) {
-        sendMcpOAuthChallenge(res, options.mcpOAuth, {invalidToken: true});
-        return;
-      }
+    if (gate.refusal?.kind === "oauth") {
+      sendMcpOAuthChallenge(res, gate.refusal.oauth, {invalidToken: gate.refusal.invalidToken});
+      return;
+    }
+    if (gate.refusal) {
       res.status(401).json({status: 401, title: "Authentication required"});
       return;
     }
-    if (!auth && options.mcpOAuth && oauthActive) {
-      sendMcpOAuthChallenge(res, options.mcpOAuth, {
-        invalidToken: Boolean(req.headers.authorization),
-      });
-      return;
-    }
-    if (!auth && options.requireAuth) {
-      res.status(401).json({status: 401, title: "Authentication required"});
-      return;
-    }
-    recordMcpAuth(auth);
+    recordMcpAuth(gate.auth);
     // express.json() consumed the request stream, so pass its parsed body explicitly.
-    mcpAuthStorage.run({auth}, () => {
+    mcpAuthStorage.run({auth: gate.auth}, () => {
       void nodeHandler(req, res, req.body);
     });
   });
+};
+
+/**
+ * The MCP endpoint as a web-standard `(Request) => Response` handler, over the SDK's streamable
+ * HTTP transport. Tools register when their routers are created, so the runtime is built on the
+ * first request. Answers 404 when no tool is registered, as the Express mount does.
+ */
+export const createMcpFetchHandler = (
+  options: MCPServerOptions
+): ((request: WebRequest) => Promise<WebResponse>) => {
+  let runtime: McpRuntime | undefined;
+  return async (request) => {
+    runtime ??= createMcpRuntime(options);
+    if (!runtime) {
+      return new WebResponse(JSON.stringify({status: 404, title: "Not found"}), {
+        headers: {"content-type": "application/json"},
+        status: 404,
+      });
+    }
+    const headers: Record<string, string> = {};
+    request.headers.forEach((value, key) => {
+      headers[key] = value;
+    });
+    const gate = await gateMcpRequest(runtime, headers);
+    if (gate.refusal?.kind === "oauth") {
+      const challenge = mcpOAuthChallenge(gate.refusal.oauth, {
+        invalidToken: gate.refusal.invalidToken,
+      });
+      return new WebResponse(JSON.stringify(challenge.body), {
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "www-authenticate": challenge.wwwAuthenticate,
+        },
+        status: 401,
+      });
+    }
+    if (gate.refusal) {
+      return new WebResponse(JSON.stringify({status: 401, title: "Authentication required"}), {
+        headers: {"content-type": "application/json"},
+        status: 401,
+      });
+    }
+    recordMcpAuth(gate.auth);
+    const {handler} = runtime;
+    return mcpAuthStorage.run({auth: gate.auth}, () => handler.fetch(request));
+  };
 };
 
 const isOAuthCredentialRefused = async (

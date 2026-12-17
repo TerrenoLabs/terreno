@@ -184,7 +184,11 @@ describe("Harness conversation routes", () => {
     const path = `/harness/conversations/${conversation.id}/submit`;
 
     await supertest(app).post(path).send({content: "Hi", requestId: "r1"}).expect(401);
-    await (await login(OTHER)).post(path).send({content: "Hi", requestId: "r1"}).expect(403);
+    const denied = await (await login(OTHER))
+      .post(path)
+      .send({content: "Hi", requestId: "r1"})
+      .expect(403);
+    expect(denied.body.code).toBe("action-access-denied");
     // Messages are sent as the conversation's user, so an admin cannot submit either.
     await (await login(ADMIN)).post(path).send({content: "Hi", requestId: "r1"}).expect(403);
     await owner.post(path).send({content: "", requestId: "r1"}).expect(400);

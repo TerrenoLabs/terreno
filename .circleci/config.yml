@@ -17,6 +17,10 @@ parameters:
   run-cd:
     type: boolean
     default: false
+  # Manual one-shot agent eval (scripts/bootstrapLoop/commands/oneshot.ts).
+  run-oneshot-eval:
+    type: boolean
+    default: false
   run-demo-deploy:
     type: boolean
     default: false
@@ -80,6 +84,7 @@ workflows:
         - << pipeline.parameters.run-docs-sweep >>
         - << pipeline.parameters.run-cd >>
         - << pipeline.parameters.run-demo-deploy >>
+        - << pipeline.parameters.run-oneshot-eval >>
         - not:
             equal: ["", << pipeline.parameters.deploy-preview-pr >>]
         - not:
@@ -423,6 +428,7 @@ workflows:
           configuration_path: .circleci/continue-config.yml
           parameters: >-
             {"force-cd":<< pipeline.parameters.run-cd >>,
+            "oneshot-eval":<< pipeline.parameters.run-oneshot-eval >>,
             "force-demo-deploy":<< pipeline.parameters.run-demo-deploy >>,
             "deploy-preview-pr":"<< pipeline.parameters.deploy-preview-pr >>",
             "preview-cleanup-pr":"<< pipeline.parameters.run-preview-cleanup >>",

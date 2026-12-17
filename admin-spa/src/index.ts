@@ -4,6 +4,11 @@ export {
   resolveAppConfig,
 } from "./appConfig";
 export {
+  type AdminSpaGateMiddlewareOptions,
+  type AdminSpaGateOptions,
+  createAdminSpaGate,
+} from "./gate";
+export {
   AdminSpaServeApp,
   type AdminSpaServeOptions,
   injectBaseGlobal,

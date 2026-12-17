@@ -69,7 +69,9 @@ export {
   getConsentStatuses,
   type ResolveConsentForms,
 } from "./consentStatus";
+export * from "./doctor";
 export * from "./envConfigurationPlugin";
+export {catalogCode, type ErrorCatalogCode, errorCatalog} from "./errorCatalog";
 export * from "./errors";
 export {type ErrorTrackingOptions, initErrorTracking, redactSensitiveEvent} from "./errorTracking";
 export * from "./expressServer";
@@ -80,6 +82,42 @@ export {
   publicFrameworkModelName,
 } from "./frameworkModelNames";
 export * from "./githubAuth";
+export {
+  createContext,
+  createPlainRequest,
+  createRawUnavailableResponse,
+  type FetchTransport,
+  type HookContext,
+  type HookTransport,
+  type HookUser,
+  RAW_UNAVAILABLE_CODE,
+  type RawExpress,
+  type TerrenoAppHandle,
+} from "./http/context";
+export {
+  defineRoutes,
+  type RouteDef,
+  type RouteHandlerContext,
+  type RouteInput,
+  type RouteSpec,
+  type RouteTable,
+} from "./http/defineRoutes";
+export {type MountRouteTableOptions, mountRouter, mountRouteTable} from "./http/mountRoutes";
+export {type FetchPipelineOptions, resolveUser} from "./http/pipeline";
+export {
+  type FileReply,
+  file,
+  type HandlerReply,
+  type MultipartBody,
+  multipart,
+  redirect,
+  reply,
+  stream,
+  type UploadedFile,
+} from "./http/reply";
+export {type ToExpressOptions, toExpress} from "./http/toExpress";
+export {type FetchSource, toFetch} from "./http/toFetch";
+export {flattenZodFieldErrors} from "./http/zodErrors";
 export * from "./httpClient";
 export * from "./logger";
 export {
@@ -201,6 +239,7 @@ export * from "./notifiers/googleChatNotifier";
 export * from "./notifiers/slackNotifier";
 export * from "./notifiers/slackWebApi";
 export * from "./notifiers/zoomNotifier";
+export {defaultOpenApiErrorResponses} from "./openApi";
 export * from "./openApiBuilder";
 export * from "./openApiCompat";
 export * from "./openApiEtag";

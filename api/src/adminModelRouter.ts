@@ -1,3 +1,4 @@
+import type express from "express";
 import {DateTime} from "luxon";
 import type {Document, Model} from "mongoose";
 
@@ -8,6 +9,8 @@ import {scrubAdminFields, stripAdminBodyFields} from "./scrubAdminFields";
 import type {TerrenoApp} from "./terrenoApp";
 
 export interface ModelRouterBuildContext {
+  /** The Express app being built; actions on fetch and MCP read auth options from its locals. */
+  app?: import("./http/context").TerrenoAppHandle;
   accessControl?: AnyTerrenoAccess;
   openApi?: ModelRouterOptions<unknown>["openApi"];
   routePath?: string;
@@ -90,7 +93,7 @@ export const enrichModelRouterOptions = <T>(
           admin,
           doc: value as Document<unknown, unknown, unknown> & T,
           model,
-          req: request,
+          req: request as unknown as express.Request,
           routePath,
           terrenoApp,
           type: "create",
@@ -106,7 +109,7 @@ export const enrichModelRouterOptions = <T>(
           admin,
           doc: value as Document<unknown, unknown, unknown> & T,
           model,
-          req: request,
+          req: request as unknown as express.Request,
           routePath,
           terrenoApp,
           type: "delete",
@@ -122,7 +125,7 @@ export const enrichModelRouterOptions = <T>(
           admin,
           doc: value as Document<unknown, unknown, unknown> & T,
           model,
-          req: request,
+          req: request as unknown as express.Request,
           routePath,
           terrenoApp,
           type: "update",

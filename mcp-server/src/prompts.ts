@@ -162,7 +162,9 @@ const createCrudFeaturePrompt = (args: {
 
   const fieldsList = parsedFields.map((f) => `- ${f.name}: ${f.type}`).join("\n");
 
-  return `Generate a complete CRUD feature for "${name}" with the following specifications:
+  return `Start with the generator: run \`terreno generate resource ${name}\` in the project, or call the \`terreno_scaffold_resource\` tool for a plan you can apply. Hand-write only what it does not cover.
+
+Generate a complete CRUD feature for "${name}" with the following specifications:
 
 ## Model Fields
 ${fieldsList}

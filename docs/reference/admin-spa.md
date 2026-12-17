@@ -149,11 +149,17 @@ no root `/_expo/loaders/*` route and no injected config. `expo start` renders th
 
 | Path | Served from | `Cache-Control` |
 | --- | --- | --- |
-| `${basePath}/_expo/*`, `${basePath}/assets/*` | `dist/client/` (`express.static`) | `public, max-age=31536000, immutable` |
+| `${basePath}/_expo/*`, `${basePath}/assets/*` | `dist/client/` (a `file` reply) | `public, max-age=31536000, immutable` |
 | `${basePath}/app-config.json` | the plugin's merged `appConfig` | `no-store` |
 | `${basePath}` and `${basePath}/*` (pages) | rendered by `dist/server/` behind the [access gate](#access-gate) | `no-store, private` |
 | `${basePath}/_expo/loaders/*` and root `/_expo/loaders/*` (loader data) | rendered by `dist/server/` behind the access gate | `no-store, private` |
 | a gate redirect (302), a gate denial (401/403 JSON), the gate's 503, a render error (500) | the plugin | `no-store, private` |
+
+Every row is a fetch-core route (`AdminSpaServeApp.fetchRoutes()`). `register` mounts that
+table on Express with `toExpress`, and `toFetch(app)` serves the same table, so both answer with
+the same status, headers and body. Assets, pages and loader data are `file` replies sent whole:
+there is no `ETag`, range or conditional request support, and dotfiles are never served. With `devProxyTarget` the page routes
+proxy to the Expo dev server, which needs Express: over `toFetch` they answer 501.
 
 Pages and loader data can hold PHI, so neither may be cached or shared by a browser, proxy or
 CDN. See [Server-rendering the admin SPA](../explanation/admin-spa-ssr.md) for the request
@@ -178,8 +184,10 @@ are still mounted. The backend keeps running.
 
 ## Access gate
 
-`createAdminSpaGate` decides access in Express before anything renders. It gates `GET` and
-`HEAD` requests for pages and loader data. It decides on the normalized path (escapes of
+The gate (`decideGate`) runs inside the page and loader routes, before anything renders, on
+Express and over `toFetch` alike. It gates `GET` requests for pages and loader data (and `HEAD`
+under Express). `createAdminSpaGate` is the same decision as Express middleware, for a host
+that mounts its own renderer. It decides on the normalized path (escapes of
 unreserved characters decoded, dot segments resolved) and hands Expo that same path.
 
 For a visitor with `req.user`, it reads three things over loopback, in parallel, with the

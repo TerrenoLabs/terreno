@@ -12,8 +12,7 @@
  * Admin-guarded because the screen lives in the admin panel. Writes go through the
  * model (insertMany / save) so the syncPlugin stamps `_syncSeq`.
  */
-import type {CollectionActionConfig} from "@terreno/api";
-import {APIError, Permissions, z} from "@terreno/api";
+import {type ActionContext, APIError, Permissions, z} from "@terreno/api";
 import {Todo} from "../models/todo";
 import type {TodoDocument} from "../types/models/todoTypes";
 import type {UserDocument} from "../types/models/userTypes";
@@ -142,18 +141,20 @@ const churnResponseSchema = z
   .strict();
 const clearResponseSchema = z.object({deleted: z.number()}).strict();
 
+type LoadTestContext<TSchema extends z.ZodTypeAny> = Omit<
+  ActionContext<never, z.infer<TSchema>, unknown>,
+  "doc"
+>;
+
 const adminUpdateAccess = {action: "update" as const, resource: "todo"};
 
-export const todoLoadTestCollectionActions: Record<
-  string,
-  CollectionActionConfig<unknown, unknown, unknown>
-> = {
+export const todoLoadTestCollectionActions = {
   loadtestChurn: {
     access: adminUpdateAccess,
     body: churnBodySchema,
-    handler: async ({body, user}) => {
+    handler: async ({body, user}: LoadTestContext<typeof churnBodySchema>) => {
       const ownerId = requireOwnerId(user);
-      const payload = body as z.infer<typeof churnBodySchema>;
+      const payload = body;
       const creates = clampCount(payload.creates ?? 0, MAX_CHURN_OPS);
       const updates = clampCount(payload.updates ?? 0, MAX_CHURN_OPS);
       const deletes = clampCount(payload.deletes ?? 0, MAX_CHURN_OPS);
@@ -179,7 +180,7 @@ export const todoLoadTestCollectionActions: Record<
 
       return {created: creates, deleted: toDelete.length, updated: toUpdate.length};
     },
-    method: "POST",
+    method: "POST" as const,
     permissions: [Permissions.IsAdmin],
     response: churnResponseSchema,
     summary: "Apply a batch of random create/update/delete todo ops (load testing)",
@@ -187,7 +188,7 @@ export const todoLoadTestCollectionActions: Record<
   },
   loadtestClear: {
     access: adminUpdateAccess,
-    handler: async ({user}) => {
+    handler: async ({user}: Omit<ActionContext<never, unknown, unknown>, "doc">) => {
       const ownerId = requireOwnerId(user);
       const todos = await Todo.find({deleted: {$ne: true}, ownerId});
       await runChunked(todos, async (todo) => {
@@ -196,7 +197,7 @@ export const todoLoadTestCollectionActions: Record<
       });
       return {deleted: todos.length};
     },
-    method: "POST",
+    method: "POST" as const,
     permissions: [Permissions.IsAdmin],
     response: clearResponseSchema,
     summary: "Soft-delete every todo for the current user (load testing reset)",
@@ -205,12 +206,9 @@ export const todoLoadTestCollectionActions: Record<
   loadtestGenerate: {
     access: adminUpdateAccess,
     body: generateBodySchema,
-    handler: async ({body, user}) => {
+    handler: async ({body, user}: LoadTestContext<typeof generateBodySchema>) => {
       const ownerId = requireOwnerId(user);
-      const count = clampCount(
-        (body as z.infer<typeof generateBodySchema>).count ?? 1_000,
-        MAX_GENERATE
-      );
+      const count = clampCount(body.count ?? 1_000, MAX_GENERATE);
       if (count === 0) {
         return {created: 0};
       }
@@ -218,7 +216,7 @@ export const todoLoadTestCollectionActions: Record<
       await Todo.insertMany(seeds);
       return {created: count};
     },
-    method: "POST",
+    method: "POST" as const,
     permissions: [Permissions.IsAdmin],
     response: generateResponseSchema,
     summary: "Bulk-generate random todos for the current user (load testing)",

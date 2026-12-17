@@ -18,7 +18,21 @@ import type express from "express";
 import {DateTime} from "luxon";
 import multer from "multer";
 
+import {createDocumentLinkRouter} from "./documentLinks/documentLinkRouter";
+import {streamLinkedFile} from "./documentLinks/linkBytes";
+import type {LinkMail} from "./documentLinks/linkEmails";
 import {assertFileUploadsEnabled, type FileUploadsEnabled} from "./fileUploadsGate";
+
+export interface DocumentSharingOptions {
+  /** Public origin of the web app. Share links are `${appBaseUrl}/share/<token>`. */
+  appBaseUrl: string;
+  /** When it answers `false`, creating a link is refused with 403. Recipient routes are unaffected. */
+  canShare?: (req: express.Request) => boolean | Promise<boolean>;
+  /** HMAC key for verification codes. */
+  codeSecret: string;
+  /** Delivers the verification code. */
+  sendMail: (mail: LinkMail) => Promise<void>;
+}
 
 export interface DocumentStorageOptions {
   /**
@@ -46,6 +60,11 @@ export interface DocumentStorageOptions {
    * Listing, download, and delete stay available. Omit or pass `true` to leave uploads enabled.
    */
   fileUploadsEnabled?: FileUploadsEnabled;
+  /**
+   * Turns on share links: `/document-links/*` and `POST basePath/links/download`. Needs
+   * `AuditApp`, because creating and downloading through a link are audited fail-closed.
+   */
+  sharing?: DocumentSharingOptions;
 }
 
 export interface DocumentFile {
@@ -120,6 +139,9 @@ export class DocumentStorageApp implements TerrenoPlugin {
   private defaultAdapter: StorageAdapter | undefined;
 
   constructor(options: DocumentStorageOptions = {}) {
+    if (options.sharing && (!options.sharing.appBaseUrl || !options.sharing.codeSecret)) {
+      throw new Error("DocumentStorageApp sharing requires appBaseUrl and codeSecret");
+    }
     this.options = options;
   }
 
@@ -222,6 +244,39 @@ export class DocumentStorageApp implements TerrenoPlugin {
           }) as express.RequestHandler,
         ]
       : [];
+
+    const {sharing} = this.options;
+    if (sharing) {
+      // The adapter is resolved per request, so a missing bucket still fails lazily.
+      const documentStorage = this;
+      app.use(
+        "/document-links",
+        createDocumentLinkRouter({
+          access: {
+            codeSecret: sharing.codeSecret,
+            sendMail: sharing.sendMail,
+            get store() {
+              return documentStorage.store;
+            },
+          },
+          ownerFolderFor: (req) => {
+            const userId = userIdOf(req);
+            if (!userId) {
+              throw new APIError({status: 401, title: "Authentication required"});
+            }
+            return `${withTrailingSlash(this.options.folderPrefix)}users/${userId}/`;
+          },
+          share: {appBaseUrl: sharing.appBaseUrl, canShare: sharing.canShare},
+        })
+      );
+      // The recipient's session is its own credential, so this route skips the sign-in guard.
+      app.post(
+        `${basePath}/links/download`,
+        asyncHandler(async (req: express.Request, res: express.Response) => {
+          await streamLinkedFile({req, res, store: this.store});
+        })
+      );
+    }
 
     // GET basePath/ — List files and folders
     app.get(

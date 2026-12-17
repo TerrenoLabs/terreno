@@ -42,6 +42,7 @@ export {
 export type {
   DocumentFile,
   DocumentListResponse,
+  DocumentSharingOptions,
   DocumentStorageOptions,
 } from "./documentStorageApp";
 export {DocumentStorageApp} from "./documentStorageApp";

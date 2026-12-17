@@ -229,7 +229,7 @@ Send files (public, /upload/<token>)
   - Docs: `docs/how-to/audit-log.md` source table gains the `share` row, its `shareAction` values, and `recordRequiredAuditEvent`
   - Test skills: terreno-backend-tests
 
-- [ ] **T9** — Tracer: share a file, the recipient verifies a code and downloads it
+- [x] **T9** — Tracer: share a file, the recipient verifies a code and downloads it
   - Depends on: T7, T8
   - Files: admin-backend/src/documentLinks/documentLinkModel.ts, admin-backend/src/documentLinks/documentLinkTypes.ts, admin-backend/src/documentLinks/documentLinkRouter.ts, admin-backend/src/documentLinks/linkCreateActions.ts, admin-backend/src/documentLinks/linkAccessActions.ts, admin-backend/src/documentLinks/linkSecrets.ts, admin-backend/src/documentLinks/linkEmails.ts, admin-backend/src/documentLinks/linkAudit.ts, admin-backend/src/documentLinks/linkBytes.ts, admin-backend/src/documentLinks/documentLinks.test.ts, admin-backend/src/documentStorageApp.ts, admin-backend/src/index.ts
   - Criteria: with `sharing` configured, an owner creates a share link for one of their files and a recipient who enters the right email and code downloads the exact bytes; without `sharing`, none of the routes exist. Verified by `bun test admin-backend/src/documentLinks`.

@@ -47,18 +47,21 @@ export const start = async (skipListen = false): Promise<express.Application> =>
     accessControl: access,
     corsOrigin: getWebOrigins(),
     legacyAuth: false,
-    mcpRequireAuth: true,
-    openApiAccess: process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test" ? "public" : "admin",
-    signupEnabled: betterAuthConfig?.signUp?.mode === "open",
     loggingOptions: {
       disableConsoleColors: isDeployed,
       level: "debug",
       logRequests: !isDeployed,
     },
+    mcpRequireAuth: true,
+    openApiAccess:
+      process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test"
+        ? "public"
+        : "admin",
     organizations: {
       settingsSchema: organizationSettingsSchema,
     },
     rateLimit: isDeployed ? {trustProxy: 1} : false,
+    signupEnabled: betterAuthConfig?.signUp?.mode === "open",
     skipListen,
     userModel: User,
   }).configure(AppConfiguration);

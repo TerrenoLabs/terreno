@@ -1,0 +1,61 @@
+import {afterEach, describe, expect, it, mock} from "bun:test";
+import {act, fireEvent, waitFor} from "@testing-library/react-native";
+import {Platform} from "react-native";
+import {FilePickerButton} from "./FilePickerButton";
+import {FileViewer, FileViewerButton} from "./FileViewer";
+import {renderWithTheme} from "./test-utils";
+
+const preview = mock(async () => {});
+const shareAsync = mock(async () => {});
+mock.module("expo-file-system", () => ({
+  File: class {
+    preview = preview;
+    size = 12;
+    async bytes(): Promise<Uint8Array> {
+      return new TextEncoder().encode("Preview text");
+    }
+  },
+}));
+mock.module("expo-sharing", () => ({shareAsync}));
+const original = Platform.OS;
+afterEach(() => {
+  Platform.OS = original;
+  preview.mockClear();
+  shareAsync.mockClear();
+});
+const file = {mimeType: "text/plain", name: "notes.txt", uri: "file:///notes.txt"};
+describe("FileViewer", () => {
+  it("reads the selected file locally and opens Android's viewer only by request", async () => {
+    Platform.OS = "android";
+    const view = renderWithTheme(<FileViewerButton />);
+    act(() => {
+      view.UNSAFE_getByType(FilePickerButton).props.onFilesSelected([file]);
+    });
+    expect(await view.findByText("Preview text")).toBeTruthy();
+    expect(preview).not.toHaveBeenCalled();
+    fireEvent.press(view.getByText("Open externally"));
+    await waitFor(() =>
+      expect(preview).toHaveBeenCalledWith({mimeType: file.mimeType, title: file.name})
+    );
+    fireEvent.press(view.getByText("Close"));
+    await waitFor(() => expect(view.queryByText("Preview text")).toBeNull());
+  });
+  it("keeps the original accessible on iOS after a failed preview", async () => {
+    Platform.OS = "ios";
+    const view = renderWithTheme(
+      <FileViewer
+        file={{...file, mimeType: "application/octet-stream", name: "broken.docx"}}
+        onDismiss={() => {}}
+      />
+    );
+    expect(await view.findByText("Preview unavailable for this file.")).toBeTruthy();
+    expect(shareAsync).not.toHaveBeenCalled();
+    fireEvent.press(view.getByText("Open externally"));
+    await waitFor(() =>
+      expect(shareAsync).toHaveBeenCalledWith(
+        file.uri,
+        expect.objectContaining({dialogTitle: "Open with"})
+      )
+    );
+  });
+});

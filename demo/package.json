@@ -49,6 +49,7 @@
     "react-native-haptic-feedback": "^3.0.0",
     "react-native-hyperlink": "^0.1.0",
     "react-native-modalize": "catalog:",
+    "react-native-pdf-renderer": "catalog:",
     "react-native-purchases": "catalog:",
     "react-native-purchases-ui": "catalog:",
     "react-native-reanimated": "catalog:",

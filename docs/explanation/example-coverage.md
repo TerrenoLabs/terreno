@@ -11,6 +11,7 @@ that file (and its imports) to a working example. Gaps stay explicit.
 
 | Capability | example-backend | example-frontend | Notes |
 | --- | --- | --- | --- |
+| Local file previews | No server required | Profile → View a file in `example-frontend/app/(tabs)/profile.tsx` | Choose a PDF, DOCX, image or text file. The original leaves the viewer only on explicit handoff. |
 | `modelRouter` CRUD | yes — `example-backend/src/api/todos.ts` | yes — `example-frontend/components/SyncTodosScreen.tsx` (syncdb hooks generated from the same collection) | Todos are synced; list/create/update/delete go through `@terreno/syncdb`, not RTK collection hooks. |
 | Owner permissions | yes — `OwnerQueryFilter` + `Permissions.IsOwner` in `example-backend/src/api/todos.ts` | yes — the todos screen only shows the signed-in user's rows after sync scopes apply | Also gated by RBAC `access: {resource: "todo"}`. |
 | Admin panel (embedded) | yes — Admin plugin registration in `example-backend/src/server.ts` | yes — `example-frontend/app/admin/` | Expo routes wrap `@terreno/admin-frontend` screens. |

@@ -9,43 +9,66 @@ exports[`AttachmentPreview renders an image preview for image mime types 1`] = `
       "children": [
         {
           "$$typeof": Symbol(react.test.json),
-          "children": null,
-          "props": {
-            "source": {
-              "uri": "file:///tmp/photo.png",
-            },
-            "style": {
-              "borderRadius": 4,
-              "height": 40,
-              "width": 40,
-            },
-          },
-          "type": "Image",
-        },
-        {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
               "$$typeof": Symbol(react.test.json),
-              "children": [
-                "photo.png",
-              ],
+              "children": null,
               "props": {
-                "numberOfLines": 1,
-                "selectable": undefined,
-                "style": {
-                  "color": "#1C1C1C",
-                  "fontFamily": "text-regular",
-                  "fontSize": 10,
-                  "textAlign": "left",
+                "source": {
+                  "uri": "file:///tmp/photo.png",
                 },
-                "testID": undefined,
+                "style": {
+                  "borderRadius": 4,
+                  "height": 40,
+                  "width": 40,
+                },
               },
-              "type": "Text",
+              "type": "Image",
+            },
+            {
+              "$$typeof": Symbol(react.test.json),
+              "children": [
+                {
+                  "$$typeof": Symbol(react.test.json),
+                  "children": [
+                    "photo.png",
+                  ],
+                  "props": {
+                    "numberOfLines": 1,
+                    "selectable": undefined,
+                    "style": {
+                      "color": "#1C1C1C",
+                      "fontFamily": "text-regular",
+                      "fontSize": 10,
+                      "textAlign": "left",
+                    },
+                    "testID": undefined,
+                  },
+                  "type": "Text",
+                },
+              ],
+              "props": {},
+              "type": "View",
             },
           ],
-          "props": {},
-          "type": "View",
+          "props": {
+            "accessibilityHint": "Opens the file in this app",
+            "accessibilityRole": "button",
+            "aria-label": "Preview photo.png",
+            "aria-role": "button",
+            "onLayout": undefined,
+            "onPointerEnter": [Function: AsyncFunction],
+            "onPointerLeave": [Function: AsyncFunction],
+            "onPress": [Function: AsyncFunction],
+            "style": {
+              "alignItems": "center",
+              "display": "flex",
+              "flexDirection": "row",
+              "gap": 4,
+            },
+            "testID": undefined,
+          },
+          "type": "Pressable",
         },
         {
           "$$typeof": Symbol(react.test.json),
@@ -121,43 +144,66 @@ exports[`AttachmentPreview renders a file icon for non-image mime types 1`] = `
       "children": [
         {
           "$$typeof": Symbol(react.test.json),
-          "children": null,
-          "props": {
-            "onPointerEnter": [Function: AsyncFunction],
-            "onPointerLeave": [Function: AsyncFunction],
-            "style": {
-              "alignItems": "center",
-              "justifyContent": "center",
-              "padding": 4,
-            },
-            "testID": undefined,
-          },
-          "type": "View",
-        },
-        {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
               "$$typeof": Symbol(react.test.json),
-              "children": [
-                "report.pdf",
-              ],
+              "children": null,
               "props": {
-                "numberOfLines": 1,
-                "selectable": undefined,
+                "onPointerEnter": [Function: AsyncFunction],
+                "onPointerLeave": [Function: AsyncFunction],
                 "style": {
-                  "color": "#1C1C1C",
-                  "fontFamily": "text-regular",
-                  "fontSize": 10,
-                  "textAlign": "left",
+                  "alignItems": "center",
+                  "justifyContent": "center",
+                  "padding": 4,
                 },
                 "testID": undefined,
               },
-              "type": "Text",
+              "type": "View",
+            },
+            {
+              "$$typeof": Symbol(react.test.json),
+              "children": [
+                {
+                  "$$typeof": Symbol(react.test.json),
+                  "children": [
+                    "report.pdf",
+                  ],
+                  "props": {
+                    "numberOfLines": 1,
+                    "selectable": undefined,
+                    "style": {
+                      "color": "#1C1C1C",
+                      "fontFamily": "text-regular",
+                      "fontSize": 10,
+                      "textAlign": "left",
+                    },
+                    "testID": undefined,
+                  },
+                  "type": "Text",
+                },
+              ],
+              "props": {},
+              "type": "View",
             },
           ],
-          "props": {},
-          "type": "View",
+          "props": {
+            "accessibilityHint": "Opens the file in this app",
+            "accessibilityRole": "button",
+            "aria-label": "Preview report.pdf",
+            "aria-role": "button",
+            "onLayout": undefined,
+            "onPointerEnter": [Function: AsyncFunction],
+            "onPointerLeave": [Function: AsyncFunction],
+            "onPress": [Function: AsyncFunction],
+            "style": {
+              "alignItems": "center",
+              "display": "flex",
+              "flexDirection": "row",
+              "gap": 4,
+            },
+            "testID": undefined,
+          },
+          "type": "Pressable",
         },
         {
           "$$typeof": Symbol(react.test.json),

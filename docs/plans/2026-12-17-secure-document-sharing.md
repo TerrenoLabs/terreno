@@ -212,7 +212,8 @@ Send files (public, /upload/<token>)
   - Test skills: terreno-backend-tests
 
 - [ ] **T8** — Add the `share` audit source and a required (fail-closed) audit write
-  - Depends on: T5 (both edit `api/src/index.ts`)
+  - Depends on: T5
+  - Why: both edit `api/src/index.ts`
   - Files: api/src/audit/auditEventModel.ts, api/src/audit/auditEventModel.test.ts, api/src/audit/record.ts, api/src/audit/record.test.ts, api/src/index.ts, api/src/expressServer.ts, api/src/expressServer.test.ts, docs/how-to/audit-log.md, changelog/unreleased/redact-email-in-request-logs.md
   - Criteria: `AUDIT_EVENT_SOURCES` includes `"share"`; a new `recordRequiredAuditEvent` lets a caller wait for the write and fail when it cannot be made; the Audit Log admin filter offers `share`. Verified by `bun test api/src/audit`.
   - Seam: exported `recordAuditEvent`, new exported `recordRequiredAuditEvent`, and the `AuditEvent` model
@@ -298,7 +299,8 @@ Send files (public, /upload/<token>)
   - Test skills: terreno-backend-tests
 
 - [ ] **T12** — Harden the code step: no email enumeration, lockout, resend cap, IP limit
-  - Depends on: T10, T11 (edits `linkAccessActions.ts` with T10 and `documentLinkRouter.ts` with T11)
+  - Depends on: T10, T11
+  - Why: edits `linkAccessActions.ts` with T10 and `documentLinkRouter.ts` with T11
   - Files: admin-backend/src/documentLinks/linkVerification.ts, admin-backend/src/documentLinks/linkVerification.test.ts, admin-backend/src/documentLinks/linkAccessActions.ts, admin-backend/src/documentLinks/documentLinkRouter.ts
   - Criteria: guessing the email or the code gets nowhere. Verified by `bun test admin-backend/src/documentLinks/linkVerification.test.ts`.
   - Seam: HTTP routes
@@ -453,7 +455,8 @@ Send files (public, /upload/<token>)
   - Test skills: terreno-frontend-tests
 
 - [ ] **T20** — Recipient screen: verify the email and download
-  - Depends on: T19 (shares `admin-frontend/src/index.tsx` and `docs/user-guide/README.md` with T18 and T19)
+  - Depends on: T19
+  - Why: shares `admin-frontend/src/index.tsx` and `docs/user-guide/README.md` with T18 and T19
   - Files: admin-frontend/src/SharedDocumentScreen.tsx, admin-frontend/src/LinkVerificationSteps.tsx, admin-frontend/src/SharedDocumentScreen.test.tsx, admin-frontend/src/index.tsx, example-frontend/app/share/[token].tsx, example-frontend/app/_layout.tsx, example-frontend/e2e/document-sharing-recipient.spec.ts, example-frontend/e2e/helpers/devOutbox.ts, docs/user-guide/documents/open-a-shared-file.md, docs/user-guide/README.md
   - Criteria: signed out, a recipient opens `/share/<token>`, enters their email, then the code, sees the file's name, size, sender, note, expiry and downloads left, and downloads it; expired, revoked, used and locked links show a clear message and no form. Verified by `bun test admin-frontend/src/SharedDocumentScreen.test.tsx`, E4, E5.
   - Design: Shared document sketch in `## Design` (steps 1–3 and the five end states)

@@ -41,7 +41,7 @@
   "frontend/.env": "0d0bd9a49ae7750d88a453235c5f37542cecc67de942f65a95bf25bdb6842f50",
   "frontend/.env.example": "5ff27b83626585776ead5de6424d2569a7d2312710e887e8d43d58317a3b6ce7",
   "frontend/app.json": "74e495ef54d0583cd1549ad6b4cf86b4075ef65f8ed68d35b6fc823aaa792879",
-  "frontend/app/_layout.tsx": "e5000fcfca4b2dffea4bdd3e93225f7e12ba355202d33fdb9fd496e2a627bc06",
+  "frontend/app/_layout.tsx": "fe949fb0e7c5c90ca3c827bf9803c92accd2a5e99989aabd7a4de280b5bde37b",
   "frontend/app/(tabs)/_layout.tsx": "f650e7671456b7d08adaaf89a0abc1ef17190526db569bb69c00451e9bca7ef7",
   "frontend/app/(tabs)/admin/_layout.tsx": "93dfef69304902e12f451ae500c8b49bfc8e6d326f4652040a087d0121b62342",
   "frontend/app/(tabs)/admin/configuration.tsx": "0cbae66de7d2decc6ae7e96028bd2694e64d3242248ea9be65ee8deb3d06a949",

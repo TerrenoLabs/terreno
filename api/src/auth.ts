@@ -157,6 +157,7 @@ export const authenticateMiddleware = (anonymous = false) => {
  */
 export const PRIVILEGED_USER_FIELDS = [
   "admin",
+  "isAdmin",
   "roles",
   "organizationIds",
   "emailVerified",
@@ -165,7 +166,7 @@ export const PRIVILEGED_USER_FIELDS = [
 
 /**
  * passport-local-mongoose password and lockout fields. Only the password flows (reset,
- * `setPassword`-gated actions) write them, so RBAC user-model writes through modelRouter, sync,
+ * `setPassword`-gated actions) write them, so user-model writes through modelRouter, sync,
  * MCP, and the admin panel drop them along with {@link PRIVILEGED_USER_FIELDS}.
  */
 export const USER_CREDENTIAL_FIELDS = ["hash", "salt", "attempts", "last"] as const;
@@ -305,19 +306,39 @@ const omitPrivilegedFieldsFromObject = (item: unknown, allowAdminWrite: boolean)
   return next;
 };
 
+// Track model identity per connection, including apps that use only Better Auth.
+const accountModels = new WeakSet<object>();
+export const registerAccountModel = (model: object): void => {
+  accountModels.add(model);
+};
+
+/** Shared by generic writes and AdminApp's direct bulk updates. */
+export const isAccountModel = (model: {modelName: string}, accessControl?: unknown): boolean =>
+  accountModels.has(model) ||
+  model.modelName === "User" ||
+  isRbacUserModelName(model.modelName, accessControl);
+
 /**
- * When RBAC is enabled, authority-bearing User fields must not flow through ordinary mongoose
+ * Authority-bearing User fields must not flow through ordinary mongoose
  * writes on `/users`, sync, or MCP. AdminApp captures role assignments before this runs and
  * explicitly marks authorized legacy-admin writes after its additional checks. The user model is
- * recognized by {@link isRbacUserModelName}.
+ * recognized by registration, the conventional User name or the RBAC configuration.
  */
 export const omitUserRolesFromWriteBody = (
   modelName: string,
   accessControl: unknown,
   body: unknown,
-  allowAdminWrite = false
+  allowAdminWrite = false,
+  model?: {modelName: string}
 ): unknown => {
-  if (!isRbacUserModelName(modelName, accessControl) || body == null) {
+  if (
+    body == null ||
+    !(
+      modelName === "User" ||
+      isRbacUserModelName(modelName, accessControl) ||
+      (model && isAccountModel(model, accessControl))
+    )
+  ) {
     return body;
   }
   if (Array.isArray(body)) {
@@ -569,6 +590,7 @@ export const setupAuth = (app: express.Application, userModel: UserModel): void 
     throw new APIError({status: 500, title: "setupAuth userModel must have .createStrategy()"});
   }
   passportApps.add(app);
+  registerAccountModel(userModel);
 
   passport.use(new AnonymousStrategy());
   passport.use(userModel.createStrategy());
@@ -830,8 +852,10 @@ export const addAuthRoutes = (
     return res.status(401).json({message: "Invalid refresh token"});
   });
 
-  const signupDisabled = process.env.SIGNUP_DISABLED === "true";
-  if (!signupDisabled) {
+  const signupEnabled =
+    process.env.SIGNUP_DISABLED === "false" ||
+    (process.env.SIGNUP_DISABLED === undefined && authOptions?.allowSignup === true);
+  if (signupEnabled) {
     router.post(
       "/signup",
       // Custom callback instead of `failWithError` — passport's internal

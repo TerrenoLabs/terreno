@@ -11,9 +11,12 @@ import type {ModelRouterRegistration} from "./api";
 import {
   addAuthRoutes,
   addMeRoutes,
+  authenticateMiddleware,
   type PassportUserModel,
+  registerAccountModel,
   setupAuth,
   type TerrenoUserModel,
+  type User,
 } from "./auth";
 import {findBetterAuthProvider, getProvidedBetterAuth} from "./betterAuthApp";
 import {
@@ -201,9 +204,11 @@ export interface TerrenoAppOptions {
   /**
    * When true, `/mcp` answers 401 to any request without a valid credential, including
    * `initialize` and `tools/list`. With `mcpOAuth` active the 401 carries the OAuth challenge;
-   * otherwise it is a plain JSON 401. Defaults to false (anonymous catalog access).
+   * otherwise it is a plain JSON 401. Defaults to true. Set false to allow anonymous discovery.
    */
   mcpRequireAuth?: boolean;
+  /** OpenAPI documents and Swagger UI require a signed-in user by default in every environment. */
+  openApiAccess?: "authenticated" | "admin" | "public" | "disabled";
   /**
    * Versioned MongoDB migrations. `runOnStart` defaults to false. When true, wet `up`
    * runs after listen and `ensureSyncIndexes`. Production still requires
@@ -448,6 +453,7 @@ export class TerrenoApp {
 
     const app = express();
     const options = this.options;
+    registerAccountModel(options.userModel);
     const legacyAuth = options.legacyAuth !== false;
     if (options.legacyAuth === undefined) {
       logger.warn(
@@ -589,13 +595,34 @@ export class TerrenoApp {
     });
 
     // OpenAPI
-    app.use(openApiCompatMiddleware);
-    app.use(openApiEtagMiddleware);
+    const openApiAccess = options.openApiAccess ?? "authenticated";
     app.use(jsonResponseRequestIdMiddleware);
-    app.use(oapi);
-
-    if (process.env.ENABLE_SWAGGER === "true") {
-      app.use("/swagger", oapi.swaggerui());
+    if (openApiAccess !== "disabled") {
+      const swaggerEnabled = process.env.ENABLE_SWAGGER === "true";
+      if (openApiAccess !== "public") {
+        // Authenticate before generating a spec or serving a conditional response.
+        const paths = ["/openapi.json", "/openapi.yaml", "/openapi.yml", "/openapi"];
+        if (swaggerEnabled) {
+          paths.push("/swagger");
+        }
+        app.use(paths, authenticateMiddleware(), (req, res, next) => {
+          const user = req.user as User | undefined;
+          if (!user?.id || user.isAnonymous) {
+            return next(new APIError({status: 401, title: "Unauthorized"}));
+          }
+          if (openApiAccess !== "authenticated" && user.admin !== true) {
+            return next(new APIError({status: 403, title: "Admin access required"}));
+          }
+          res.set("Cache-Control", "private, no-cache");
+          next();
+        });
+      }
+      app.use(openApiCompatMiddleware);
+      app.use(openApiEtagMiddleware);
+      app.use(oapi);
+      if (swaggerEnabled) {
+        app.use("/swagger", oapi.swaggerui());
+      }
     }
 
     // GitHub OAuth
@@ -677,7 +704,7 @@ export class TerrenoApp {
       mcpOAuth,
       mcpServiceTokens: mcpServiceTokens.enabled,
       requestLog: resolveMcpRequestLogOption(options.mcpRequestLog),
-      requireAuth: options.mcpRequireAuth === true,
+      requireAuth: options.mcpRequireAuth !== false,
       serverInfo: mcpServer,
       toolSettings: options.mcpToolSettings === true,
       userModel: options.userModel,

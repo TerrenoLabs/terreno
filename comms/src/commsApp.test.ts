@@ -534,6 +534,7 @@ describe("CommsApp", () => {
 
   it("publishes push-token and delivery-explorer routes in OpenAPI", async (): Promise<void> => {
     const app = new TerrenoApp({
+      openApiAccess: "public",
       skipListen: true,
       userModel: UserModel as unknown as UserModelType,
     })

@@ -84,7 +84,7 @@ describe("generated buildBetterAuthConfig", () => {
     const config = generatedConfig.buildBetterAuthConfig();
 
     assert.deepEqual(config?.accountLinking, {mode: "verified-email"});
-    assert.deepEqual(config?.signUp, {mode: "open"});
+    assert.deepEqual(config?.signUp, {mode: "closed"});
     assert.deepEqual(config?.twoFactor, {issuer: "Config App", trustDeviceDays: 30});
     assert.isTrue(config?.lastLoginMethod);
     assert.deepEqual(config?.multiSession, {});
@@ -134,10 +134,10 @@ describe("generated buildBetterAuthConfig", () => {
     assert.include(config?.trustedOrigins as string[], "config-app://");
   });
 
-  test("AUTH_SIGN_UP=closed closes sign-up", () => {
-    setEnv({AUTH_SIGN_UP: "closed"});
+  test("AUTH_SIGN_UP=open enables sign-up", () => {
+    setEnv({AUTH_SIGN_UP: "open"});
 
-    assert.deepEqual(generatedConfig.buildBetterAuthConfig()?.signUp, {mode: "closed"});
+    assert.deepEqual(generatedConfig.buildBetterAuthConfig()?.signUp, {mode: "open"});
   });
 
   test("AUTH_ACCOUNT_LINKING=never turns linking off", () => {

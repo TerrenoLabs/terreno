@@ -65,7 +65,7 @@ const seedSteps: SeedStep[] = [
       }
       // Sign-up stays open on the seed's own instance, so AUTH_SIGN_UP=closed still seeds users.
       const auth = createBetterAuth({
-        config: {...config, signUp: undefined},
+        config: {...config, signUp: {mode: "open"}},
         mongoClient: getMongoClientFromMongoose(),
         userModel: User,
       });

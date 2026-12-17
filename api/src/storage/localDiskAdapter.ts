@@ -1,0 +1,294 @@
+import {createHmac, timingSafeEqual} from "node:crypto";
+import {createReadStream} from "node:fs";
+import {mkdir, readdir, readFile, rename, rm, stat, writeFile} from "node:fs/promises";
+import path from "node:path";
+import {PassThrough, type Readable} from "node:stream";
+
+import {DateTime} from "luxon";
+
+import {assertValidStorageKey} from "./keys";
+import {
+  type StorageAdapter,
+  type StorageListResult,
+  StorageNotFoundError,
+  type StorageObject,
+} from "./types";
+
+const META_DIR = ".terreno-meta";
+const DEFAULT_BASE_PATH = "/storage/local";
+
+export interface LocalDiskStorageAdapterOptions {
+  /** Mount path of `LocalStorageApp`. Default `/storage/local`. */
+  basePath?: string;
+  /** Whether a signed write URL may replace an existing object. Default true. */
+  overwrite?: boolean;
+  /** Origin that signed URLs point at, e.g. `http://localhost:4000`. */
+  publicBaseUrl: string;
+  rootDir: string;
+  signingSecret: string;
+}
+
+interface SidecarMeta {
+  contentType?: string;
+  metadata?: Record<string, string>;
+}
+
+export interface VerifySignedUrlArgs {
+  action: "read" | "write";
+  contentType?: string;
+  expires: string;
+  key: string;
+  sig: string;
+}
+
+const isNotFound = (error: unknown): boolean => {
+  const code = (error as NodeJS.ErrnoException)?.code;
+  return code === "ENOENT" || code === "ENOTDIR" || code === "EISDIR";
+};
+
+/**
+ * Stores objects as files under `rootDir` for local development and tests. Signed URLs are
+ * served by `LocalStorageApp`. Not for production use.
+ */
+export class LocalDiskStorageAdapter implements StorageAdapter {
+  readonly id = "local";
+  readonly basePath: string;
+  readonly overwrite: boolean;
+  private readonly publicBaseUrl: string;
+  private readonly rootDir: string;
+  private readonly signingSecret: string;
+
+  constructor(options: LocalDiskStorageAdapterOptions) {
+    if (!options.signingSecret) {
+      throw new Error("LocalDiskStorageAdapter requires signingSecret");
+    }
+    this.basePath = (options.basePath ?? DEFAULT_BASE_PATH).replace(/\/+$/, "");
+    this.overwrite = options.overwrite ?? true;
+    this.publicBaseUrl = options.publicBaseUrl.replace(/\/+$/, "");
+    this.rootDir = path.resolve(options.rootDir);
+    this.signingSecret = options.signingSecret;
+  }
+
+  private filePath(key: string): string {
+    assertValidStorageKey(key);
+    if (key === META_DIR || key.startsWith(`${META_DIR}/`)) {
+      throw new Error("Invalid storage key");
+    }
+    const resolved = path.resolve(this.rootDir, key);
+    if (resolved !== this.rootDir && !resolved.startsWith(this.rootDir + path.sep)) {
+      throw new Error("Invalid storage key");
+    }
+    return resolved;
+  }
+
+  private metaPath(key: string): string {
+    return path.join(this.rootDir, META_DIR, `${key}.json`);
+  }
+
+  private async readMeta(key: string): Promise<SidecarMeta> {
+    try {
+      return JSON.parse(await readFile(this.metaPath(key), "utf8")) as SidecarMeta;
+    } catch {
+      return {};
+    }
+  }
+
+  private sign({
+    action,
+    contentType,
+    expires,
+    key,
+  }: {
+    action: string;
+    contentType?: string;
+    expires: string;
+    key: string;
+  }): string {
+    return createHmac("sha256", this.signingSecret)
+      .update([action, key, expires, contentType ?? ""].join("\n"))
+      .digest("hex");
+  }
+
+  /** True when `sig` matches and `expires` (unix seconds) has not passed. */
+  verifySignedUrl({action, contentType, expires, key, sig}: VerifySignedUrlArgs): boolean {
+    const expiresAt = Number(expires);
+    if (!Number.isFinite(expiresAt) || DateTime.utc().toSeconds() > expiresAt) {
+      return false;
+    }
+    if (!/^[0-9a-f]{64}$/.test(sig)) {
+      return false;
+    }
+    const expected = this.sign({action, contentType, expires, key});
+    return timingSafeEqual(Buffer.from(sig, "hex"), Buffer.from(expected, "hex"));
+  }
+
+  private async walk(dir: string, prefix: string, out: StorageObject[]): Promise<void> {
+    const entries = await readdir(dir, {withFileTypes: true}).catch(() => []);
+    if (entries.length === 0 && prefix !== "") {
+      const info = await stat(dir);
+      out.push({key: prefix, size: 0, updated: info.mtime.toISOString()});
+      return;
+    }
+    for (const entry of entries) {
+      if (prefix === "" && entry.name === META_DIR) {
+        continue;
+      }
+      if (entry.isDirectory()) {
+        await this.walk(path.join(dir, entry.name), `${prefix}${entry.name}/`, out);
+        continue;
+      }
+      const key = `${prefix}${entry.name}`;
+      const info = await stat(path.join(dir, entry.name));
+      const meta = await this.readMeta(key);
+      out.push({
+        contentType: meta.contentType,
+        key,
+        size: info.size,
+        updated: info.mtime.toISOString(),
+      });
+    }
+  }
+
+  createReadStream({key}: {key: string}): Readable {
+    const out = new PassThrough();
+    let filePath: string;
+    try {
+      filePath = this.filePath(key);
+    } catch (error) {
+      out.destroy(error as Error);
+      return out;
+    }
+    const source = createReadStream(filePath);
+    source.on("error", (error) => {
+      out.destroy(isNotFound(error) ? new StorageNotFoundError(key) : error);
+    });
+    source.pipe(out);
+    return out;
+  }
+
+  async delete({key}: {key: string}): Promise<void> {
+    const filePath = this.filePath(key);
+    if (key.endsWith("/")) {
+      await rm(filePath, {force: true, recursive: false}).catch(() => undefined);
+      return;
+    }
+    await rm(filePath, {force: true});
+    await rm(this.metaPath(key), {force: true});
+  }
+
+  async get({key}: {key: string}): Promise<Buffer> {
+    const filePath = this.filePath(key);
+    try {
+      return await readFile(filePath);
+    } catch (error) {
+      if (isNotFound(error)) {
+        throw new StorageNotFoundError(key);
+      }
+      throw error;
+    }
+  }
+
+  async getSignedUrl({
+    action,
+    contentType,
+    expiresInSeconds,
+    key,
+  }: {
+    action: "read" | "write";
+    contentType?: string;
+    expiresInSeconds: number;
+    key: string;
+  }): Promise<string> {
+    this.filePath(key);
+    const expires = String(Math.floor(DateTime.utc().toSeconds()) + expiresInSeconds);
+    const sig = this.sign({action, contentType, expires, key});
+    const query = new URLSearchParams({action, expires, sig});
+    return `${this.objectUrl({key: encodeKey(key)})}?${query.toString()}`;
+  }
+
+  async head({key}: {key: string}): Promise<StorageObject | null> {
+    const filePath = this.filePath(key);
+    if (key.endsWith("/")) {
+      return null;
+    }
+    try {
+      const info = await stat(filePath);
+      if (!info.isFile()) {
+        return null;
+      }
+      const meta = await this.readMeta(key);
+      return {
+        contentType: meta.contentType,
+        key,
+        size: info.size,
+        updated: info.mtime.toISOString(),
+      };
+    } catch (error) {
+      if (isNotFound(error)) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  async list({
+    delimiter,
+    prefix = "",
+  }: {
+    delimiter?: string;
+    prefix?: string;
+  }): Promise<StorageListResult> {
+    const all: StorageObject[] = [];
+    await this.walk(this.rootDir, "", all);
+    const objects: StorageObject[] = [];
+    const prefixes = new Set<string>();
+    for (const object of all) {
+      if (!object.key.startsWith(prefix)) {
+        continue;
+      }
+      const delimiterIndex = delimiter ? object.key.indexOf(delimiter, prefix.length) : -1;
+      if (delimiterIndex === -1) {
+        objects.push(object);
+        continue;
+      }
+      prefixes.add(object.key.slice(0, delimiterIndex + (delimiter as string).length));
+    }
+    objects.sort((a, b) => a.key.localeCompare(b.key));
+    return {objects, prefixes: [...prefixes].sort()};
+  }
+
+  objectUrl({key}: {key: string}): string {
+    return `${this.publicBaseUrl}${this.basePath}/${key}`;
+  }
+
+  async put({
+    body,
+    contentType,
+    key,
+    metadata,
+  }: {
+    body: Buffer;
+    contentType?: string;
+    key: string;
+    metadata?: Record<string, string>;
+  }): Promise<void> {
+    const filePath = this.filePath(key);
+    if (key.endsWith("/")) {
+      await mkdir(filePath, {recursive: true});
+      return;
+    }
+    await mkdir(path.dirname(filePath), {recursive: true});
+    const tempPath = `${filePath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+    await writeFile(tempPath, body);
+    await rename(tempPath, filePath);
+    const metaPath = this.metaPath(key);
+    if (contentType === undefined && metadata === undefined) {
+      await rm(metaPath, {force: true});
+      return;
+    }
+    await mkdir(path.dirname(metaPath), {recursive: true});
+    await writeFile(metaPath, JSON.stringify({contentType, metadata} satisfies SidecarMeta));
+  }
+}
+
+const encodeKey = (key: string): string => key.split("/").map(encodeURIComponent).join("/");

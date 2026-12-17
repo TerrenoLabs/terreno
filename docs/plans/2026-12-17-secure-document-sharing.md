@@ -175,7 +175,7 @@ Send files (public, /upload/<token>)
   - Spec: `docs/plans/2026-11-13-storage-and-email-adapters.md` T1 — Criteria, Seam, Interface, Cases, Blast radius and Docs apply unchanged.
   - Test skills: terreno-backend-tests
 
-- [ ] **T2** — Add a local disk storage adapter with signed read and write URLs
+- [x] **T2** — Add a local disk storage adapter with signed read and write URLs
   - Depends on: T1
   - Files: api/src/storage/localDiskAdapter.ts, api/src/storage/localDiskAdapter.test.ts, api/src/storage/localStorageApp.ts, api/src/storage/localStorageApp.test.ts
   - Spec: 2026-11-13 plan T2, unchanged.

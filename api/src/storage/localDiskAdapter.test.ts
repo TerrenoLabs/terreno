@@ -1,0 +1,122 @@
+import {afterEach, beforeEach, describe, expect, it} from "bun:test";
+import {createHmac} from "node:crypto";
+import {mkdtemp, rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import path from "node:path";
+
+import {freezeTime} from "@terreno/test";
+
+import {storageAdapterContractCases} from "./adapterContract";
+import {LocalDiskStorageAdapter} from "./localDiskAdapter";
+
+const SECRET = "test-signing-secret";
+const BASE_URL = "https://api.example.com";
+
+describe("LocalDiskStorageAdapter", () => {
+  let rootDir: string;
+
+  const build = (extra: Partial<ConstructorParameters<typeof LocalDiskStorageAdapter>[0]> = {}) =>
+    new LocalDiskStorageAdapter({
+      publicBaseUrl: BASE_URL,
+      rootDir,
+      signingSecret: SECRET,
+      ...extra,
+    });
+
+  beforeEach(async () => {
+    rootDir = await mkdtemp(path.join(tmpdir(), "terreno-local-storage-"));
+  });
+
+  afterEach(async () => {
+    await rm(rootDir, {force: true, recursive: true});
+  });
+
+  it("has id local", () => {
+    expect(build().id).toBe("local");
+  });
+
+  it("throws when the signing secret is empty", () => {
+    expect(() => build({signingSecret: ""})).toThrow(
+      "LocalDiskStorageAdapter requires signingSecret"
+    );
+  });
+
+  describe("conformance", () => {
+    for (const testCase of storageAdapterContractCases()) {
+      it(testCase.name, async () => {
+        await testCase.run(build());
+      });
+    }
+  });
+
+  it("a second adapter on the same rootDir reads what the first wrote, with its content type", async () => {
+    await build().put({body: Buffer.from("hello"), contentType: "text/plain", key: "a/b.txt"});
+    const second = build();
+    expect((await second.get({key: "a/b.txt"})).toString()).toBe("hello");
+    expect((await second.head({key: "a/b.txt"}))?.contentType).toBe("text/plain");
+  });
+
+  it("persists files under rootDir", async () => {
+    await build().put({body: Buffer.from("hello"), key: "a/b.txt"});
+    expect(await Bun.file(path.join(rootDir, "a", "b.txt")).text()).toBe("hello");
+  });
+
+  it("rejects a key that escapes rootDir", async () => {
+    await expect(build().put({body: Buffer.from("x"), key: "../escape.txt"})).rejects.toThrow();
+    expect(await Bun.file(path.join(rootDir, "..", "escape.txt")).exists()).toBe(false);
+  });
+
+  describe("signed urls", () => {
+    it("uses basePath /storage/local by default and the documented query shape", async () => {
+      freezeTime("2030-01-01T00:00:00Z");
+      const url = await build().getSignedUrl({
+        action: "read",
+        expiresInSeconds: 60,
+        key: "a/b.txt",
+      });
+      const parsed = new URL(url);
+      expect(`${parsed.origin}${parsed.pathname}`).toBe(`${BASE_URL}/storage/local/a/b.txt`);
+      expect(parsed.searchParams.get("action")).toBe("read");
+      expect(parsed.searchParams.get("expires")).toBe("1893456060");
+      expect(parsed.searchParams.get("sig")).toMatch(/^[0-9a-f]{64}$/);
+    });
+
+    it("honors a custom basePath", async () => {
+      const url = await build({basePath: "/files"}).getSignedUrl({
+        action: "write",
+        expiresInSeconds: 60,
+        key: "k.txt",
+      });
+      expect(url.startsWith(`${BASE_URL}/files/k.txt?`)).toBe(true);
+    });
+
+    it("signs action, key, expires and contentType joined by newlines with HMAC-SHA256", async () => {
+      freezeTime("2030-01-01T00:00:00Z");
+      const url = await build().getSignedUrl({
+        action: "write",
+        contentType: "text/plain",
+        expiresInSeconds: 60,
+        key: "a/b.txt",
+      });
+      const expected = createHmac("sha256", SECRET)
+        .update(["write", "a/b.txt", "1893456060", "text/plain"].join("\n"))
+        .digest("hex");
+      expect(new URL(url).searchParams.get("sig")).toBe(expected);
+    });
+
+    it("signs an empty contentType when none is given", async () => {
+      freezeTime("2030-01-01T00:00:00Z");
+      const url = await build().getSignedUrl({action: "read", expiresInSeconds: 60, key: "k"});
+      const expected = createHmac("sha256", SECRET)
+        .update(["read", "k", "1893456060", ""].join("\n"))
+        .digest("hex");
+      expect(new URL(url).searchParams.get("sig")).toBe(expected);
+    });
+
+    it("objectUrl is unsigned and holds the key", () => {
+      const url = build().objectUrl({key: "a/b.txt"});
+      expect(url).toContain("a/b.txt");
+      expect(url).not.toContain("sig=");
+    });
+  });
+});

@@ -28,6 +28,10 @@ consent forms you have agreed to.
 5. To remove a file, tap **Delete** on its row. On the web, tap **Download** on a file's
    row to save a copy.
 
+To send a file to someone without an account, tap **Share** on its row. To ask someone for
+files, tap **Request files**. What people send you arrives in the **requests** folder. Follow
+each link in **Links**.
+
 To review the consent forms you signed, tap **Consents** at the top.
 
 ## Intended use

@@ -1,0 +1,259 @@
+import {Box, FilePickerButton, Heading, type SelectedFile, Spinner, Text} from "@terreno/ui";
+import React, {useCallback, useEffect, useState} from "react";
+import {Platform} from "react-native";
+
+import {LinkVerificationSteps, postLinkJson, type VerifiedAccess} from "./LinkVerificationSteps";
+
+interface DocumentUploadRequestScreenProps {
+  apiBaseUrl: string;
+  /** Where the document storage routes are mounted. */
+  documentsPath?: string;
+  token: string;
+}
+
+type EndStatus = "expired" | "revoked" | "used" | "locked" | "notfound";
+
+interface UploadRow {
+  message?: string;
+  name: string;
+  status: "sending" | "sent" | "failed";
+}
+
+const END_MESSAGES: Record<EndStatus, string> = {
+  expired: "This request has expired. Ask the sender for a new one.",
+  locked: "This request is locked after too many wrong codes. Ask the sender for a new one.",
+  notfound: "We couldn't find this request. Check that you copied the whole address.",
+  revoked: "The sender turned this request off. Ask them for a new one.",
+  used: "This request is complete",
+};
+
+const END_STATUSES = Object.keys(END_MESSAGES) as EndStatus[];
+
+const isEndStatus = (value: unknown): value is EndStatus =>
+  END_STATUSES.includes(value as EndStatus);
+
+const MISMATCH_MESSAGE = "This file couldn't be sent: its content doesn't match its type";
+
+const filesLeftText = (count: number): string =>
+  `You can send ${count} more file${count === 1 ? "" : "s"}`;
+
+const failureMessage = async (response: Response): Promise<string> => {
+  if (response.status === 413) {
+    return "This file is too large";
+  }
+  const json = (await response.json().catch(() => ({}))) as {title?: unknown};
+  if (response.status === 400 && json.title === "File content does not match its type") {
+    return MISMATCH_MESSAGE;
+  }
+  return "This file couldn't be sent. Please try again.";
+};
+
+/** Public page a recipient opens from an emailed request link: verify the email, then send files. */
+export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenProps> = ({
+  apiBaseUrl,
+  documentsPath = "/documents",
+  token,
+}) => {
+  const [isChecking, setIsChecking] = useState(true);
+  const [endStatus, setEndStatus] = useState<EndStatus | null>(null);
+  const [access, setAccess] = useState<VerifiedAccess | null>(null);
+  const [filesLeft, setFilesLeft] = useState<number | null>(null);
+  const [rows, setRows] = useState<UploadRow[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  // Keep the token out of the Referer header on every request this page makes.
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof document === "undefined") {
+      return;
+    }
+    const meta = document.createElement("meta");
+    meta.name = "referrer";
+    meta.content = "no-referrer";
+    document.head.appendChild(meta);
+    return () => {
+      meta.remove();
+    };
+  }, []);
+
+  // Ask the API what state the link is in before showing any form.
+  useEffect(() => {
+    let isCurrent = true;
+    const check = async (): Promise<void> => {
+      try {
+        const {data, refusal, status} = await postLinkJson({
+          apiBaseUrl,
+          body: {token},
+          path: "status",
+        });
+        if (!isCurrent) {
+          return;
+        }
+        const info = data as {kind?: string; status?: string} | undefined;
+        if (status === 404) {
+          setEndStatus("notfound");
+        } else if (status === 410) {
+          setEndStatus(isEndStatus(refusal) ? refusal : "expired");
+        } else if (status === 200 && info?.kind === "share") {
+          // Share links are handled by the shared document screen.
+          setEndStatus("notfound");
+        } else if (status === 200 && isEndStatus(info?.status)) {
+          setEndStatus(info.status);
+        } else if (status !== 200) {
+          setError("Could not check this link. Please try again.");
+        }
+      } catch (err) {
+        console.warn("Failed to check link status:", err);
+        if (isCurrent) {
+          setError("Could not check this link. Please try again.");
+        }
+      } finally {
+        if (isCurrent) {
+          setIsChecking(false);
+        }
+      }
+    };
+    void check();
+    return () => {
+      isCurrent = false;
+    };
+  }, [apiBaseUrl, token]);
+
+  const handleLocked = useCallback(
+    (refusal?: string): void => setEndStatus(isEndStatus(refusal) ? refusal : "locked"),
+    []
+  );
+
+  const handleVerified = useCallback((verified: VerifiedAccess): void => {
+    setAccess(verified);
+    setFilesLeft(typeof verified.link.filesLeft === "number" ? verified.link.filesLeft : null);
+  }, []);
+
+  const updateRow = useCallback((index: number, patch: Partial<UploadRow>): void => {
+    setRows((current) => current.map((row, i) => (i === index ? {...row, ...patch} : row)));
+  }, []);
+
+  const sendFile = useCallback(
+    async ({file, index}: {file: SelectedFile; index: number}): Promise<void> => {
+      if (!access) {
+        return;
+      }
+      try {
+        const blob = await (await fetch(file.uri)).blob();
+        const form = new FormData();
+        form.append("file", blob, file.name);
+        const response = await fetch(`${apiBaseUrl}${documentsPath}/links/upload`, {
+          body: form,
+          headers: {Authorization: `DocumentLink ${access.session}`},
+          method: "POST",
+        });
+        if (response.status === 201) {
+          updateRow(index, {status: "sent"});
+          setFilesLeft((left) => (left === null ? left : Math.max(0, left - 1)));
+          return;
+        }
+        if (response.status === 410) {
+          const json = (await response.json().catch(() => ({}))) as {meta?: {status?: unknown}};
+          setEndStatus(isEndStatus(json.meta?.status) ? json.meta.status : "used");
+          return;
+        }
+        updateRow(index, {message: await failureMessage(response), status: "failed"});
+      } catch (err) {
+        console.warn("Failed to upload file:", err);
+        updateRow(index, {
+          message: "This file couldn't be sent. Please try again.",
+          status: "failed",
+        });
+      }
+    },
+    [access, apiBaseUrl, documentsPath, updateRow]
+  );
+
+  const handleFilesSelected = useCallback(
+    async (files: SelectedFile[]): Promise<void> => {
+      const start = rows.length;
+      setRows((current) => [
+        ...current,
+        ...files.map((file): UploadRow => ({name: file.name, status: "sending"})),
+      ]);
+      // One at a time, so the server's remaining-file count is never raced.
+      for (const [offset, file] of files.entries()) {
+        await sendFile({file, index: start + offset});
+      }
+    },
+    [rows.length, sendFile]
+  );
+
+  const renderBody = (): React.ReactNode => {
+    if (isChecking) {
+      return <Spinner />;
+    }
+    if (endStatus) {
+      return <Text testID={`upload-status-${endStatus}`}>{END_MESSAGES[endStatus]}</Text>;
+    }
+    if (access) {
+      const {link} = access;
+      return (
+        <Box gap={3}>
+          {link.senderName ? <Text>{`From ${link.senderName}`}</Text> : null}
+          {link.note ? <Text>{link.note}</Text> : null}
+          {filesLeft === null ? null : (
+            <Text testID="upload-files-left">{filesLeftText(filesLeft)}</Text>
+          )}
+          <FilePickerButton
+            multiple
+            onFilesSelected={handleFilesSelected}
+            testID="upload-pick-button"
+            text="Choose file"
+          />
+          {rows.map((row, index) => (
+            <Box
+              direction="row"
+              gap={2}
+              key={`${row.name}-${index}`}
+              testID={`upload-file-row-${index}`}
+            >
+              <Text>{row.name}</Text>
+              <Text
+                color={row.status === "failed" ? "error" : undefined}
+                testID={`upload-file-status-${index}`}
+              >
+                {row.status === "sent"
+                  ? "Sent"
+                  : row.status === "sending"
+                    ? "Sending…"
+                    : row.message}
+              </Text>
+            </Box>
+          ))}
+          {error ? (
+            <Text color="error" testID="upload-error-text">
+              {error}
+            </Text>
+          ) : null}
+        </Box>
+      );
+    }
+    if (error) {
+      return (
+        <Text color="error" testID="upload-error-text">
+          {error}
+        </Text>
+      );
+    }
+    return (
+      <LinkVerificationSteps
+        apiBaseUrl={apiBaseUrl}
+        onLocked={handleLocked}
+        onVerified={handleVerified}
+        token={token}
+      />
+    );
+  };
+
+  return (
+    <Box alignSelf="center" gap={4} maxWidth={480} padding={4} testID="upload-screen" width="100%">
+      <Heading>Send files</Heading>
+      {renderBody()}
+    </Box>
+  );
+};

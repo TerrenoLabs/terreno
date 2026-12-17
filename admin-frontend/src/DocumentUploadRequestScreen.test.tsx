@@ -1,0 +1,267 @@
+import {afterEach, beforeEach, describe, expect, it} from "bun:test";
+import {FilePickerButton, type SelectedFile} from "@terreno/ui";
+import {act, fireEvent} from "@testing-library/react-native";
+import React from "react";
+import {renderWithTheme} from "../../ui/src/test-utils";
+import {DocumentUploadRequestScreen} from "./DocumentUploadRequestScreen";
+
+interface FetchCall {
+  headers: Record<string, string>;
+  method: string;
+  body: unknown;
+  url: string;
+}
+
+interface Reply {
+  body?: unknown;
+  status: number;
+}
+
+const API = "http://api.test";
+const TOKEN = "tok-upload123";
+
+const requestLink = (filesLeft: number) => ({
+  expiresAt: "2026-12-24T10:00:00.000Z",
+  filesLeft,
+  note: "Please send the signed form",
+  senderName: "Pat",
+});
+
+interface Backend {
+  calls: FetchCall[];
+  uploads: () => FetchCall[];
+}
+
+let realFetch: typeof globalThis.fetch;
+
+const installBackend = ({
+  status = {body: {data: {kind: "request", status: "active"}}, status: 200},
+  uploads = [{body: {data: {name: "form.pdf", size: 9}}, status: 201}],
+  verify = {body: {data: {link: requestLink(2), session: "sess-up"}}, status: 200},
+}: {
+  status?: Reply;
+  uploads?: Reply[];
+  verify?: Reply;
+} = {}): Backend => {
+  const calls: FetchCall[] = [];
+  let uploadIndex = 0;
+  globalThis.fetch = (async (input: unknown, init?: RequestInit): Promise<Response> => {
+    const url = String(input);
+    // The picked files are data: URLs; reading them back is not an API call.
+    if (url.startsWith("data:")) {
+      return realFetch(input as string, init);
+    }
+    const raw = init?.body;
+    calls.push({
+      body: typeof raw === "string" ? JSON.parse(raw) : raw,
+      headers: Object.fromEntries(
+        Object.entries((init?.headers ?? {}) as Record<string, string>).map(([k, v]) => [
+          k.toLowerCase(),
+          v,
+        ])
+      ),
+      method: init?.method ?? "GET",
+      url,
+    });
+    let reply: Reply = {body: {title: "unexpected"}, status: 500};
+    if (url.endsWith("/document-links/access/status")) {
+      reply = status;
+    } else if (url.endsWith("/document-links/access/start")) {
+      reply = {body: {data: {sent: true}}, status: 202};
+    } else if (url.endsWith("/document-links/access/verify")) {
+      reply = verify;
+    } else if (url.endsWith("/links/upload")) {
+      reply = uploads[Math.min(uploadIndex, uploads.length - 1)];
+      uploadIndex += 1;
+    }
+    return new Response(JSON.stringify(reply.body ?? {}), {
+      headers: {"content-type": "application/json"},
+      status: reply.status,
+    });
+  }) as typeof globalThis.fetch;
+  return {
+    calls,
+    uploads: () => calls.filter((c) => c.url.endsWith("/links/upload")),
+  };
+};
+
+const refusal = (status: string, title: string): Reply => ({
+  body: {detail: status, meta: {status}, status: 410, title},
+  status: 410,
+});
+
+const flush = async (): Promise<void> => {
+  for (let i = 0; i < 10; i++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+};
+
+type Utils = ReturnType<typeof renderWithTheme>;
+
+const renderScreen = async (): Promise<Utils> => {
+  const utils = renderWithTheme(<DocumentUploadRequestScreen apiBaseUrl={API} token={TOKEN} />);
+  await flush();
+  return utils;
+};
+
+const verifyAs = async (utils: Utils, email = "family@example.com"): Promise<void> => {
+  fireEvent.changeText(utils.getByTestId("share-email-input"), email);
+  fireEvent.press(utils.getByTestId("share-send-code-button"));
+  await flush();
+  fireEvent.changeText(utils.getByTestId("share-code-input"), "123456");
+  fireEvent.press(utils.getByTestId("share-verify-button"));
+  await flush();
+};
+
+const toDataUrl = (text: string, mime: string): string =>
+  `data:${mime};base64,${Buffer.from(text).toString("base64")}`;
+
+const pick = async (utils: Utils, files: SelectedFile[]): Promise<void> => {
+  const picker = utils.UNSAFE_getByType(FilePickerButton);
+  await act(async () => {
+    picker.props.onFilesSelected(files);
+  });
+  await flush();
+};
+
+const pdf = (name = "form.pdf"): SelectedFile => ({
+  mimeType: "application/pdf",
+  name,
+  size: 9,
+  uri: toDataUrl("%PDF-1.4\n", "application/pdf"),
+});
+
+const textOf = (node: {props: {children?: unknown}}): string =>
+  [node.props.children].flat(Infinity).join("");
+
+describe("DocumentUploadRequestScreen", () => {
+  beforeEach(() => {
+    realFetch = globalThis.fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  it("checks the token in the body and shows the verification steps, not the picker", async () => {
+    const backend = installBackend();
+    const utils = await renderScreen();
+    expect(utils.getByTestId("upload-screen")).toBeDefined();
+    expect(utils.getByTestId("share-email-input")).toBeDefined();
+    expect(utils.queryByTestId("upload-pick-button")).toBeNull();
+    const statusCall = backend.calls.find((c) => c.url.endsWith("/document-links/access/status"));
+    expect(statusCall?.method).toBe("POST");
+    expect(statusCall?.body).toEqual({token: TOKEN});
+    expect(backend.calls.every((c) => !c.url.includes(TOKEN))).toBe(true);
+  });
+
+  it("after verifying, shows the sender's note and how many files are left", async () => {
+    installBackend();
+    const utils = await renderScreen();
+    await verifyAs(utils);
+    expect(utils.getByTestId("upload-pick-button")).toBeDefined();
+    expect(utils.queryByTestId("share-email-input")).toBeNull();
+    expect(textOf(utils.getByTestId("upload-files-left"))).toBe("You can send 2 more files");
+    expect(utils.getByText("Please send the signed form")).toBeDefined();
+  });
+
+  it("counts down after a 201 and sends the file with the session header", async () => {
+    const backend = installBackend();
+    const utils = await renderScreen();
+    await verifyAs(utils);
+    await pick(utils, [pdf()]);
+    expect(backend.uploads()).toHaveLength(1);
+    const call = backend.uploads()[0];
+    expect(call.method).toBe("POST");
+    expect(call.headers.authorization).toBe("DocumentLink sess-up");
+    expect(call.body).toBeInstanceOf(FormData);
+    expect(((call.body as FormData).get("file") as File).name).toBe("form.pdf");
+    expect(textOf(utils.getByTestId("upload-files-left"))).toBe("You can send 1 more file");
+    expect(utils.getByTestId("upload-file-row-0")).toBeDefined();
+    expect(textOf(utils.getByTestId("upload-file-status-0"))).toBe("Sent");
+  });
+
+  it("lists each file as sent or failed", async () => {
+    installBackend({
+      uploads: [
+        {body: {data: {name: "a.pdf", size: 9}}, status: 201},
+        {body: {title: "Bad"}, status: 400},
+      ],
+    });
+    const utils = await renderScreen();
+    await verifyAs(utils);
+    await pick(utils, [pdf("a.pdf")]);
+    await pick(utils, [pdf("b.pdf")]);
+    expect(textOf(utils.getByTestId("upload-file-status-0"))).toBe("Sent");
+    expect(textOf(utils.getByTestId("upload-file-status-1"))).not.toBe("Sent");
+  });
+
+  it("shows the content-mismatch message on a 400 and does not count the file", async () => {
+    installBackend({
+      uploads: [
+        {
+          body: {status: 400, title: "File content does not match its type"},
+          status: 400,
+        },
+      ],
+    });
+    const utils = await renderScreen();
+    await verifyAs(utils);
+    await pick(utils, [pdf()]);
+    expect(textOf(utils.getByTestId("upload-file-status-0"))).toBe(
+      "This file couldn't be sent: its content doesn't match its type"
+    );
+    expect(textOf(utils.getByTestId("upload-files-left"))).toBe("You can send 2 more files");
+  });
+
+  it("shows 'This file is too large' on a 413", async () => {
+    installBackend({uploads: [{body: {title: "Too large"}, status: 413}]});
+    const utils = await renderScreen();
+    await verifyAs(utils);
+    await pick(utils, [pdf()]);
+    expect(textOf(utils.getByTestId("upload-file-status-0"))).toBe("This file is too large");
+  });
+
+  it("shows 'This request is complete' and no picker when an upload answers 410 used", async () => {
+    installBackend({uploads: [refusal("used", "Link used")]});
+    const utils = await renderScreen();
+    await verifyAs(utils);
+    await pick(utils, [pdf()]);
+    expect(textOf(utils.getByTestId("upload-status-used"))).toBe("This request is complete");
+    expect(utils.queryByTestId("upload-pick-button")).toBeNull();
+  });
+
+  it("shows 'This request is complete' when the link is already used", async () => {
+    installBackend({status: refusal("used", "Link used")});
+    const utils = await renderScreen();
+    expect(textOf(utils.getByTestId("upload-status-used"))).toBe("This request is complete");
+    expect(utils.queryByTestId("share-email-input")).toBeNull();
+    expect(utils.queryByTestId("upload-pick-button")).toBeNull();
+  });
+
+  for (const end of ["expired", "revoked", "locked"]) {
+    it(`shows the ${end} message and no form when the link is ${end}`, async () => {
+      installBackend({status: refusal(end, "Unavailable")});
+      const utils = await renderScreen();
+      expect(utils.getByTestId(`upload-status-${end}`)).toBeDefined();
+      expect(utils.queryByTestId("share-email-input")).toBeNull();
+    });
+  }
+
+  it("shows the locked message when verify answers 410 locked", async () => {
+    installBackend({verify: refusal("locked", "Link locked")});
+    const utils = await renderScreen();
+    await verifyAs(utils);
+    expect(utils.getByTestId("upload-status-locked")).toBeDefined();
+    expect(utils.queryByTestId("share-code-input")).toBeNull();
+  });
+
+  it("shows upload-status-notfound for an unknown token", async () => {
+    installBackend({status: {body: {title: "Not found"}, status: 404}});
+    const utils = await renderScreen();
+    expect(utils.getByTestId("upload-status-notfound")).toBeDefined();
+    expect(utils.queryByTestId("share-email-input")).toBeNull();
+  });
+});

@@ -53,6 +53,7 @@ export const E2E_SHARDS: ShardDefinition[] = [
       `${APP}/verifyEmail.tsx`,
       `${APP}/(tabs)/documents.tsx`,
       `${APP}/share/**`,
+      `${APP}/upload/**`,
       // login-form checks the password forms on the profile and security screens too.
       `${APP}/(tabs)/profile.tsx`,
       `${APP}/settings/security.tsx`,
@@ -72,6 +73,7 @@ export const E2E_SHARDS: ShardDefinition[] = [
       "error-tracking",
       "document-sharing-owner",
       "document-sharing-recipient",
+      "document-requests",
     ],
   },
   {

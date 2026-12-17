@@ -472,7 +472,7 @@ Send files (public, /upload/<token>)
   - Docs: G4 (download half)
   - Test skills: terreno-frontend-tests
 
-- [ ] **T21** — Recipient screen: verify the email and upload requested files
+- [x] **T21** — Recipient screen: verify the email and upload requested files
   - Depends on: T20
   - Files: admin-frontend/src/DocumentUploadRequestScreen.tsx, admin-frontend/src/DocumentUploadRequestScreen.test.tsx, admin-frontend/src/index.tsx, example-frontend/app/upload/[token].tsx, example-frontend/app/_layout.tsx, example-frontend/e2e/document-requests.spec.ts, docs/user-guide/documents/open-a-shared-file.md, docs/user-guide/documents/files.md
   - Criteria: signed out, a recipient opens `/upload/<token>`, verifies with the same steps as T20, sees the sender's note and how many files they may still send, picks files with `FilePickerButton`, and sees each listed as sent or failed. Verified by `bun test admin-frontend/src/DocumentUploadRequestScreen.test.tsx` and E6.

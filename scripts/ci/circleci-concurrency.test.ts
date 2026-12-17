@@ -55,6 +55,7 @@ const E2E_SHARDS: Record<string, string[]> = {
     "error-tracking",
     "document-sharing-owner",
     "document-sharing-recipient",
+    "document-requests",
   ],
   syncdb: [
     "syncdb-load-delta",

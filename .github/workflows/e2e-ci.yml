@@ -71,6 +71,7 @@ jobs:
           - verify-email
           - document-sharing-owner
           - document-sharing-recipient
+          - document-requests
           - ai-chat
           - realtime
           - pdf

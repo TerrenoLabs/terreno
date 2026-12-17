@@ -98,6 +98,7 @@ export {
 } from "./comms/commsDashboardParams";
 export {DocumentLinksList} from "./DocumentLinksList";
 export {DocumentStorageBrowser} from "./DocumentStorageBrowser";
+export {DocumentUploadRequestScreen} from "./DocumentUploadRequestScreen";
 export {generateConsentHistoryPdf} from "./generateConsentHistoryPdf";
 export {JobsDashboardScreen, type JobsDashboardScreenProps} from "./jobs/JobsDashboardScreen";
 export {

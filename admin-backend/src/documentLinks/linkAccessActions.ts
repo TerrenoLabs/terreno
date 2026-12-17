@@ -1,4 +1,10 @@
-import {APIError, asyncHandler, type StorageAdapter, z} from "@terreno/api";
+import {
+  APIError,
+  asyncHandler,
+  createRouteRateLimitMiddleware,
+  type StorageAdapter,
+  z,
+} from "@terreno/api";
 import type express from "express";
 import {DateTime} from "luxon";
 
@@ -18,7 +24,15 @@ import {
 } from "./linkSecrets";
 import {statusOf} from "./linkView";
 
+export interface AccessRateLimit {
+  /** Access calls allowed per IP in each window. Defaults to 30. */
+  max?: number;
+  /** Window length in milliseconds. Defaults to 15 minutes. */
+  windowMs?: number;
+}
+
 export interface AccessSettings {
+  rateLimit?: AccessRateLimit;
   appName?: string;
   codeSecret: string;
   sendMail: (mail: LinkMail) => Promise<void>;
@@ -41,8 +55,54 @@ const findByToken = async (token: string): Promise<DocumentLinkDocument> => {
   return link;
 };
 
+export const MAX_WRONG_CODES = 5;
+export const MAX_CODES_PER_HOUR = 5;
+export const IP_LIMIT = 30;
+export const IP_WINDOW_MINUTES = 15;
+
+// One budget per IP across status, start and verify, so the three routes share a bucket.
+const createIpLimiter = (rateLimit: AccessRateLimit | undefined): express.RequestHandler =>
+  createRouteRateLimitMiddleware({
+    keyBy: "ip",
+    max: rateLimit?.max ?? IP_LIMIT,
+    name: "document-link-access",
+    windowMs: rateLimit?.windowMs ?? IP_WINDOW_MINUTES * 60_000,
+  }) as express.RequestHandler;
+
 const invalidCode = (): APIError =>
   new APIError({disableExternalErrorTracking: true, status: 400, title: "Invalid code"});
+
+// Atomic, so parallel guesses cannot slip past the cap. The attempt that reaches it locks the link.
+const countWrongCode = async ({
+  link,
+  req,
+}: {
+  link: DocumentLinkDocument;
+  req: express.Request;
+}): Promise<void> => {
+  const updated = await DocumentLink.findOneAndUpdate(
+    {_id: link._id},
+    {$inc: {failedCodeAttempts: 1}},
+    {returnDocument: "after"}
+  );
+  if (!updated || updated.failedCodeAttempts < MAX_WRONG_CODES || updated.lockedAt) {
+    return;
+  }
+  const locked = await DocumentLink.findOneAndUpdate(
+    {_id: link._id, lockedAt: {$exists: false}},
+    {$set: {lockedAt: new Date()}},
+    {returnDocument: "after"}
+  );
+  if (!locked) {
+    return;
+  }
+  await recordLinkEvent({
+    linkId: String(link._id),
+    recipientEmail: link.recipientEmail,
+    req,
+    shareAction: "locked",
+  });
+};
 
 // Recipient routes carry the token, email and code in bodies and the session in a header, never
 // in a URL, so none of them reaches a request log.
@@ -53,10 +113,17 @@ export const registerAccessRoutes = ({
   router: express.Router;
   settings: AccessSettings;
 }): void => {
+  const ipLimit = createIpLimiter(settings.rateLimit);
+
   router.post(
     "/access/status",
+    ipLimit,
     asyncHandler(async (req: express.Request, res: express.Response) => {
       const link = await findByToken(tokenBody.parse(req.body).token);
+      const linkStatus = statusOf(link);
+      if (linkStatus === "locked") {
+        return refuseLink({link, req, status: linkStatus});
+      }
       await recordLinkEvent({
         linkId: String(link._id),
         recipientEmail: link.recipientEmail,
@@ -69,6 +136,7 @@ export const registerAccessRoutes = ({
 
   router.post(
     "/access/start",
+    ipLimit,
     asyncHandler(async (req: express.Request, res: express.Response) => {
       const body = startBody.parse(req.body);
       const link = await findByToken(body.token);
@@ -78,7 +146,19 @@ export const registerAccessRoutes = ({
         return refuseLink({link, req, status});
       }
       const matches = normalizeEmail(body.email) === link.recipientEmail;
-      if (matches) {
+      const sentSince = DateTime.now().minus({hours: 1}).toJSDate();
+      const recentCodes = (link.codesSentAt ?? []).filter((at) => at > sentSince);
+      if (matches && recentCodes.length >= MAX_CODES_PER_HOUR) {
+        // Answered like a send so the cap does not show who the recipient is.
+        await recordLinkEvent({
+          detail: {status: "codeLimit"},
+          linkId: String(link._id),
+          recipientEmail: link.recipientEmail,
+          req,
+          shareAction: "refused",
+        });
+      } else if (matches) {
+        link.codesSentAt = [...recentCodes, new Date()];
         const code = newCode();
         link.codeDigest = digestCode({code, secret: settings.codeSecret});
         link.codeExpiresAt = DateTime.now().plus({minutes: CODE_TTL_MINUTES}).toJSDate();
@@ -106,6 +186,7 @@ export const registerAccessRoutes = ({
 
   router.post(
     "/access/verify",
+    ipLimit,
     asyncHandler(async (req: express.Request, res: express.Response) => {
       const body = verifyBody.parse(req.body);
       const link = await findByToken(body.token);
@@ -125,8 +206,12 @@ export const registerAccessRoutes = ({
           digestCode({code: body.code.trim(), secret: settings.codeSecret})
         );
       if (!isMatch) {
+        if (normalizeEmail(body.email) === link.recipientEmail) {
+          await countWrongCode({link, req});
+        }
         throw invalidCode();
       }
+      link.failedCodeAttempts = 0;
       const session = newSecret();
       const sessionExpiresAt = DateTime.now().plus({minutes: SESSION_TTL_MINUTES});
       link.sessionDigest = sha256(session);

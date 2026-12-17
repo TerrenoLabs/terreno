@@ -298,7 +298,7 @@ Send files (public, /upload/<token>)
   - Docs: none here; T22 writes the admin-backend reference for every link route
   - Test skills: terreno-backend-tests
 
-- [ ] **T12** — Harden the code step: no email enumeration, lockout, resend cap, IP limit
+- [x] **T12** — Harden the code step: no email enumeration, lockout, resend cap, IP limit
   - Depends on: T10, T11
   - Why: edits `linkAccessActions.ts` with T10 and `documentLinkRouter.ts` with T11
   - Files: admin-backend/src/documentLinks/linkVerification.ts, admin-backend/src/documentLinks/linkVerification.test.ts, admin-backend/src/documentLinks/linkAccessActions.ts, admin-backend/src/documentLinks/documentLinkRouter.ts

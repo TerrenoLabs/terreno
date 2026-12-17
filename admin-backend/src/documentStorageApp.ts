@@ -17,8 +17,8 @@ import {
 import type express from "express";
 import {DateTime} from "luxon";
 import multer from "multer";
-
 import {createDocumentLinkRouter} from "./documentLinks/documentLinkRouter";
+import type {AccessRateLimit} from "./documentLinks/linkAccessActions";
 import {streamLinkedFile} from "./documentLinks/linkBytes";
 import type {LinkMail, LinkTemplates} from "./documentLinks/linkEmails";
 import {revokeLinksForStorage} from "./documentLinks/linkRevoke";
@@ -35,6 +35,8 @@ export interface DocumentSharingOptions {
   codeSecret: string;
   /** Delivers link emails and verification codes. */
   sendMail: (mail: LinkMail) => Promise<void>;
+  /** Per-IP budget shared by the recipient routes. Defaults to 30 calls per 15 minutes. */
+  accessRateLimit?: AccessRateLimit;
   /** Replaces the default plain-text emails. */
   templates?: LinkTemplates;
 }
@@ -260,6 +262,7 @@ export class DocumentStorageApp implements TerrenoPlugin {
           access: {
             appName: sharing.appName,
             codeSecret: sharing.codeSecret,
+            rateLimit: sharing.accessRateLimit,
             sendMail: sharing.sendMail,
             get store() {
               return documentStorage.store;

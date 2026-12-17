@@ -8,11 +8,14 @@ export type DocumentLinkStatus = "active" | "expired" | "revoked" | "used" | "lo
 interface DocumentLinkFields {
   codeDigest?: string | null;
   codeExpiresAt?: Date | null;
+  codesSentAt: Date[];
   downloadCount: number;
   expiresAt: Date;
+  failedCodeAttempts: number;
   fileName: string;
   filesReceived: number;
   kind: DocumentLinkKind;
+  lockedAt?: Date | null;
   maxDownloads?: number | null;
   maxFiles?: number | null;
   note?: string | null;

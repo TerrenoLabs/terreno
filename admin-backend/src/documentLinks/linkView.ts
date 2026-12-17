@@ -12,6 +12,9 @@ export const statusOf = (link: DocumentLinkDocument, now = DateTime.now()): Docu
   if (DateTime.fromJSDate(link.expiresAt) <= now) {
     return "expired";
   }
+  if (link.lockedAt) {
+    return "locked";
+  }
   return "active";
 };
 

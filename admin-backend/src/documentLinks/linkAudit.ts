@@ -15,7 +15,8 @@ type ShareAction =
   | "downloaded"
   | "refused"
   | "emailed"
-  | "revoked";
+  | "revoked"
+  | "locked";
 
 interface LinkAuditArgs {
   actorId?: string;
@@ -33,6 +34,7 @@ const VERB_BY_ACTION: Record<ShareAction, AuditEventVerb> = {
   created: "created",
   downloaded: "viewed",
   emailed: "updated",
+  locked: "updated",
   opened: "viewed",
   refused: "viewed",
   revoked: "updated",
@@ -86,6 +88,7 @@ export const recordRequiredLinkEvent = (args: LinkAuditArgs): Promise<void> =>
 
 const REFUSAL_TITLES: Record<string, string> = {
   expired: "Link expired",
+  locked: "Link locked",
   revoked: "Link revoked",
   used: "Link already used",
 };

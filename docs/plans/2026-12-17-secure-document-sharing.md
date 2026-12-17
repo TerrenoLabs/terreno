@@ -169,7 +169,7 @@ Send files (public, /upload/<token>)
 
 ## Tasks
 
-- [ ] **T1** — Add the storage adapter contract, a memory adapter and conformance cases
+- [x] **T1** — Add the storage adapter contract, a memory adapter and conformance cases
   - Depends on: none
   - Files: api/src/storage/types.ts, api/src/storage/memoryAdapter.ts, api/src/storage/memoryAdapter.test.ts, api/src/storage/adapterContract.ts, api/src/storage/keys.ts, api/src/storage/keys.test.ts
   - Spec: `docs/plans/2026-11-13-storage-and-email-adapters.md` T1 — Criteria, Seam, Interface, Cases, Blast radius and Docs apply unchanged.

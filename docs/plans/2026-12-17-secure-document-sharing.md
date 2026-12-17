@@ -181,7 +181,7 @@ Send files (public, /upload/<token>)
   - Spec: 2026-11-13 plan T2, unchanged.
   - Test skills: terreno-backend-tests
 
-- [ ] **T3** — Add a Google Cloud Storage adapter
+- [x] **T3** — Add a Google Cloud Storage adapter
   - Depends on: T1
   - Files: api/src/storage/gcsAdapter.ts, api/src/storage/gcsAdapter.test.ts
   - Spec: 2026-11-13 plan T3, unchanged.

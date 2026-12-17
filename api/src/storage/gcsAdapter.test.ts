@@ -1,0 +1,116 @@
+import {beforeEach, describe, expect, it} from "bun:test";
+import {freezeTime, registerGcsMock} from "@terreno/test";
+import {DateTime} from "luxon";
+
+import {storageAdapterContractCases} from "./adapterContract";
+import {GcsStorageAdapter} from "./gcsAdapter";
+import {StorageNotFoundError} from "./types";
+
+const gcs = registerGcsMock();
+const INSTALL_HINT =
+  "GcsStorageAdapter requires optional peer dependency @google-cloud/storage. Install it with: bun add @google-cloud/storage";
+
+const expiresMillis = (expires: unknown): number => {
+  if (expires instanceof Date) {
+    return expires.getTime();
+  }
+  return Number(expires);
+};
+
+describe("GcsStorageAdapter", () => {
+  beforeEach(() => {
+    gcs.reset();
+  });
+
+  it("has id gcs", () => {
+    expect(new GcsStorageAdapter({bucketName: "b", storage: gcs.storage}).id).toBe("gcs");
+  });
+
+  for (const contractCase of storageAdapterContractCases()) {
+    it(`conformance: ${contractCase.name}`, async () => {
+      await contractCase.run(new GcsStorageAdapter({bucketName: "b", storage: gcs.storage}));
+    });
+  }
+
+  it("objectUrl matches the URL FileStorageService stores", () => {
+    const adapter = new GcsStorageAdapter({bucketName: "b", storage: gcs.storage});
+    expect(adapter.objectUrl({key: "uploads/u1/1-a.png"})).toBe(
+      "https://storage.googleapis.com/b/uploads/u1/1-a.png"
+    );
+  });
+
+  it("getSignedUrl read passes a v4 read config expiring in 3600 seconds", async () => {
+    const now = DateTime.fromISO("2026-12-17T12:00:00Z");
+    freezeTime(now);
+    const adapter = new GcsStorageAdapter({bucketName: "b", storage: gcs.storage});
+    await adapter.put({body: Buffer.from("x"), key: "k.png"});
+    const url = await adapter.getSignedUrl({action: "read", expiresInSeconds: 3600, key: "k.png"});
+    expect(url.length).toBeGreaterThan(0);
+    const config = gcs.fileMocks.getSignedUrl.mock.calls[0][0] as Record<string, unknown>;
+    expect(config.action).toBe("read");
+    expect(config.version).toBe("v4");
+    expect(expiresMillis(config.expires)).toBe(now.plus({seconds: 3600}).toMillis());
+    expect(gcs.fileMocks.getSignedUrl.mock.contexts[0].name).toBe("k.png");
+  });
+
+  it("getSignedUrl write passes the content type", async () => {
+    const now = DateTime.fromISO("2026-12-17T12:00:00Z");
+    freezeTime(now);
+    const adapter = new GcsStorageAdapter({bucketName: "b", storage: gcs.storage});
+    await adapter.getSignedUrl({
+      action: "write",
+      contentType: "image/png",
+      expiresInSeconds: 900,
+      key: "k.png",
+    });
+    const config = gcs.fileMocks.getSignedUrl.mock.calls[0][0] as Record<string, unknown>;
+    expect(config.action).toBe("write");
+    expect(config.contentType).toBe("image/png");
+    expect(config.version).toBe("v4");
+    expect(expiresMillis(config.expires)).toBe(now.plus({seconds: 900}).toMillis());
+  });
+
+  it("delete passes ignoreNotFound", async () => {
+    const adapter = new GcsStorageAdapter({bucketName: "b", storage: gcs.storage});
+    await adapter.put({body: Buffer.from("x"), key: "k.png"});
+    await adapter.delete({key: "k.png"});
+    expect(gcs.fileMocks.delete.mock.calls[0][0]).toEqual({ignoreNotFound: true});
+  });
+
+  it("list rejects StorageNotFoundError when the bucket answers 404 notFound", async () => {
+    gcs.getFiles.mockRejectedValueOnce(
+      Object.assign(new Error("bucket missing"), {code: 404, errors: [{reason: "notFound"}]})
+    );
+    const adapter = new GcsStorageAdapter({bucketName: "b", storage: gcs.storage});
+    await expect(adapter.list({prefix: "a/"})).rejects.toBeInstanceOf(StorageNotFoundError);
+  });
+
+  it("get rejects StorageNotFoundError when the file answers 404", async () => {
+    const adapter = new GcsStorageAdapter({bucketName: "b", storage: gcs.storage});
+    await expect(adapter.get({key: "missing.png"})).rejects.toBeInstanceOf(StorageNotFoundError);
+  });
+
+  it("throws the install hint when the module cannot be loaded", () => {
+    const loadModule = (): never => {
+      throw new Error("Cannot find module '@google-cloud/storage'");
+    };
+    expect(() => new GcsStorageAdapter({bucketName: "b", loadModule})).toThrow(INSTALL_HINT);
+  });
+
+  it("builds a client from the loaded module with storageOptions", () => {
+    const received: Array<Record<string, unknown> | undefined> = [];
+    class FakeStorage {
+      bucket = gcs.storage.bucket;
+      constructor(options?: Record<string, unknown>) {
+        received.push(options);
+      }
+    }
+    const adapter = new GcsStorageAdapter({
+      bucketName: "b",
+      loadModule: () => ({Storage: FakeStorage}),
+      storageOptions: {projectId: "p1"},
+    });
+    expect(adapter.id).toBe("gcs");
+    expect(received).toEqual([{projectId: "p1"}]);
+  });
+});

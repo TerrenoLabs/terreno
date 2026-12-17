@@ -3911,6 +3911,7 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                               "modelRouter",
                               "rbac",
                               "security",
+                              "share",
                             ],
                             "type": "string",
                           },
@@ -4192,6 +4193,7 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                         "modelRouter",
                         "rbac",
                         "security",
+                        "share",
                       ],
                       "type": "string",
                     },
@@ -23191,6 +23193,85 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
         "summary": "Verify email with a one-time token",
         "tags": [
           "auth",
+        ],
+      },
+    },
+    "/comms/dev/outbox": {
+      "get": {
+        "operationId": "comms_outbox",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful response",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "Read recent development mail, newest first",
+        "tags": [
+          "comms",
         ],
       },
     },

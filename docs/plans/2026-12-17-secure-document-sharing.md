@@ -399,7 +399,7 @@ Send files (public, /upload/<token>)
   - Docs: none here; T22 writes the admin-backend reference for every link route
   - Test skills: terreno-backend-tests
 
-- [ ] **T17** — Wire sharing into the example backend, with a dev outbox for tests
+- [x] **T17** — Wire sharing into the example backend, with a dev outbox for tests
   - Depends on: T6, T14, T16
   - Files: example-backend/src/server.ts, example-backend/src/utils/storageAdapter.ts, example-backend/src/utils/storageAdapter.test.ts, example-backend/src/api/commsDev.ts, example-backend/src/api/commsDev.test.ts, example-backend/src/utils/devOutbox.ts, example-backend/.env.example, scripts/ci/e2eAffected/shards.ts, .circleci/continue-config.yml, .github/workflows/e2e-ci.yml, example-frontend/playwright.config.ts, example-frontend/store/apiSdk.ts, docs/reference/environment-variables.md
   - Criteria: the example backend shares documents out of the box in development; e2e can read a sent code; production never exposes the outbox. Verified by `bun test example-backend/src/utils/storageAdapter.test.ts example-backend/src/api/commsDev.test.ts`, `bun run check:e2e-affected`, and `bun run check:circleci-parity`.

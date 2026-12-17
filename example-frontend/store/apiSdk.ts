@@ -245,6 +245,36 @@ export const useApproveMcpOAuthRequestMutation = (
     {invalidatesTags: ["mcp"], ...options}
   );
 
+export type CommsOutboxArgs = string | undefined;
+
+export type CommsOutboxRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const commsOutboxRequest = (arg?: CommsOutboxArgs): ApiRequestArgs => ({
+  method: "GET",
+  params: {to: arg},
+  url: `/comms/dev/outbox`,
+});
+
+/** Read recent development mail, newest first */
+export const useCommsOutboxQuery = (
+  arg?: CommsOutboxArgs,
+  options: ApiSdkQueryOptions<CommsOutboxRes> = {}
+): UseApiQueryResult<CommsOutboxRes> =>
+  useApiQuery<CommsOutboxRes>(commsOutboxRequest(arg), {...options, providesTags: ["comms"]});
+
+export const useLazyCommsOutboxQuery = (
+  options: ApiSdkLazyOptions<CommsOutboxRes> = {}
+): UseLazyApiQueryResult<CommsOutboxRes, CommsOutboxArgs> =>
+  useLazyApiQuery<CommsOutboxRes, CommsOutboxArgs>({
+    ...options,
+    providesTags: ["comms"],
+    toRequest: commsOutboxRequest,
+  });
+
 export type CommsTestPushArgs = {
   body?: string;
   title?: string;
@@ -1743,7 +1773,7 @@ export type GetAdminAuditEventsRes = {
     organizationId?: string;
     recordId?: string;
     recordLabel?: string;
-    source: "admin" | "modelRouter" | "rbac" | "security";
+    source: "admin" | "modelRouter" | "rbac" | "security" | "share";
     verb: "created" | "deleted" | "updated" | "viewed";
     _id: string;
     updated: string;
@@ -1806,7 +1836,7 @@ export type GetAdminAuditEventsByIdRes = {
   organizationId?: string;
   recordId?: string;
   recordLabel?: string;
-  source: "admin" | "modelRouter" | "rbac" | "security";
+  source: "admin" | "modelRouter" | "rbac" | "security" | "share";
   verb: "created" | "deleted" | "updated" | "viewed";
   _id: string;
   updated: string;

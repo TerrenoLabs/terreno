@@ -27,7 +27,13 @@ const documentLinkSchema = new Schema<DocumentLinkDocument>(
     storageKey: {required: true, type: String},
     tokenDigest: {required: true, type: String, unique: true},
   },
-  {timestamps: {createdAt: "created", updatedAt: "updated"}}
+  {
+    strict: "throw",
+    timestamps: {createdAt: "created", updatedAt: "updated"},
+    // checkModelsStrict in an app startup requires strict "throw" and virtuals on every model.
+    toJSON: {virtuals: true},
+    toObject: {virtuals: true},
+  }
 );
 
 documentLinkSchema.plugin(findOneOrNone);

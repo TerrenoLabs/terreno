@@ -65,11 +65,11 @@ export const createDocumentLinkRouter = ({
           const userId = userDoc?.id ?? String(userDoc?._id);
           return createShareLink({
             body: shareBodySchema.parse(body),
+            getStore: () => access.store,
             ownerFolder: ownerFolderFor(req),
             req,
             senderName: userDoc?.name ?? "",
             settings: share,
-            store: access.store,
             userId,
           });
         },

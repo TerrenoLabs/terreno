@@ -54,7 +54,8 @@ interface CreateShareArgs {
   req: express.Request;
   senderName: string;
   settings: ShareSettings;
-  store: StorageAdapter;
+  /** Resolved after the canShare check, so an unconfigured store cannot mask a 403. */
+  getStore: () => StorageAdapter;
   userId: string;
 }
 
@@ -76,14 +77,14 @@ export const createShareLink = async ({
   req,
   senderName,
   settings,
-  store,
+  getStore,
   userId,
 }: CreateShareArgs): Promise<ShareResult> => {
   if (settings.canShare && !(await settings.canShare(req))) {
     throw new APIError({status: 403, title: "Sharing is not enabled"});
   }
   const storageKey = resolveOwnKey({key: body.key, ownerFolder});
-  const head = await store.head({key: storageKey});
+  const head = await getStore().head({key: storageKey});
   if (!head) {
     throw fileNotFound();
   }
@@ -133,7 +134,7 @@ export const createRequestLink = async ({
   senderName,
   settings,
   userId,
-}: Omit<CreateShareArgs, "body" | "store"> & {
+}: Omit<CreateShareArgs, "body" | "getStore"> & {
   body: z.infer<typeof requestBodySchema>;
 }): Promise<ShareResult> => {
   if (settings.canShare && !(await settings.canShare(req))) {

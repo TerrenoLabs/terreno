@@ -58,7 +58,8 @@ import {
   createServerModel,
   getAiService,
 } from "./api/ai";
-import {commsDevRouter} from "./api/commsDev";
+import {createCommsDevRouter} from "./api/commsDev";
+import {canShareDocuments} from "./api/documentSharing";
 import {fileUploadsEnabledForRequest} from "./api/fileUploads";
 import {addDevNotificationRoutes} from "./api/notificationsDev";
 import {photoLibraryRouter} from "./api/photoLibrary";
@@ -93,7 +94,9 @@ import {
   getFrontendUrl,
 } from "./utils/betterAuthConfig";
 import {connectToMongoDB} from "./utils/database";
+import {createDevOutbox} from "./utils/devOutbox";
 import {parseObservabilityPriceMap} from "./utils/observabilityConfig";
+import {storageAdapterFromEnv} from "./utils/storageAdapter";
 import {createExampleInboundWebhooks} from "./webhooksExample";
 
 const BOOT_START_TIME = process.hrtime();
@@ -172,6 +175,8 @@ export const start = async (
     },
   });
 
+  // Read once: dev-only routes and the sharing flag default follow the mode the app booted in.
+  const isProductionEnv = process.env.NODE_ENV === "production";
   const authProvider = getAuthProvider();
   logger.info(
     `Starting server on port ${process.env.PORT}, deployed: ${isDeployed}, authProvider: ${authProvider}`
@@ -290,6 +295,9 @@ export const start = async (
       .register(projectOrgContextPlugin)
       .register(projectRouter)
       .register(usersRouter);
+    // The dev outbox is built per start() so production never mounts it.
+    const devOutbox = isProductionEnv ? undefined : createDevOutbox();
+    const commsDevRouter = createCommsDevRouter({outbox: devOutbox});
     if (commsDevRouter) {
       terraApp.register(commsDevRouter);
     }
@@ -447,6 +455,28 @@ export const start = async (
 
     terraApp.register(inboundWebhooks);
 
+    // Sharing needs a secret for the verification codes; without one the app boots without it.
+    const documentLinkSecret = process.env.DOCUMENT_LINK_SECRET;
+    if (!documentLinkSecret) {
+      logger.warn("DOCUMENT_LINK_SECRET is not set, so document sharing is not mounted");
+    }
+    const sharingOptions = documentLinkSecret
+      ? {
+          appBaseUrl: process.env.APP_BASE_URL ?? getFrontendUrl(),
+          appName: "Terreno Example",
+          canShare: (req: express.Request) =>
+            canShareDocuments({isProduction: isProductionEnv, user: req.user}),
+          codeSecret: documentLinkSecret,
+          sendMail: async (mail: {subject: string; text?: string; to: string | string[]}) => {
+            devOutbox?.record(mail);
+            const result = await getCommsService().sendMail(mail, {sensitive: true});
+            if (!result.accepted) {
+              throw new Error("Mail was not accepted");
+            }
+          },
+        }
+      : undefined;
+
     terraApp
       .register(
         new FeatureFlagsApp({
@@ -469,13 +499,21 @@ export const start = async (
         new DocumentStorageApp({
           // Public demo: any signed-in user gets a private `users/<id>/` folder.
           access: "authenticated",
+          // Local disk in development and tests; undefined keeps the lazy GCS adapter.
+          adapter: storageAdapterFromEnv(process.env),
           basePath: "/documents",
           bucketName: process.env.GCS_BUCKET ?? "",
           fileUploadsEnabled: fileUploadsEnabledForRequest,
           // PR previews share the bucket; a per-PR prefix keeps their files apart.
           folderPrefix: process.env.GCS_FOLDER_PREFIX,
           // One upload per IP per minute. Mongo store so the limit holds across instances.
-          uploadRateLimit: {max: 1, store: "mongo", windowMs: 60_000},
+          // Development and tests upload many files from one address, so the cap is lifted there.
+          uploadRateLimit: {
+            max: isProductionEnv ? 1 : 1000,
+            store: "mongo",
+            windowMs: 60_000,
+          },
+          ...(sharingOptions ? {sharing: sharingOptions} : {}),
         })
       )
       .register(new AuditApp())

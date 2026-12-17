@@ -55,6 +55,7 @@ import {checkMongoDeployment, describeStandaloneMongo} from "./mongoDiagnosis";
 import {openApiCompatMiddleware, patchAppUse} from "./openApiCompat";
 import {openApiEtagMiddleware} from "./openApiEtag";
 import {OrgsApp, type OrgsAppOptions} from "./orgs/orgsApp";
+import {Permissions} from "./permissions";
 import {applyRateLimitTrustProxy} from "./rateLimit/applyTrustProxy";
 import {createRateLimitStore} from "./rateLimit/createStore";
 import {createRateLimitMiddleware} from "./rateLimit/middleware";
@@ -607,10 +608,10 @@ export class TerrenoApp {
         }
         app.use(paths, authenticateMiddleware(), (req, res, next) => {
           const user = req.user as User | undefined;
-          if (!user?.id || user.isAnonymous) {
+          if (!Permissions.IsAuthenticated("read", user)) {
             return next(new APIError({status: 401, title: "Unauthorized"}));
           }
-          if (openApiAccess !== "authenticated" && user.admin !== true) {
+          if (openApiAccess !== "authenticated" && !Permissions.IsAdmin("read", user)) {
             return next(new APIError({status: 403, title: "Admin access required"}));
           }
           res.set("Cache-Control", "private, no-cache");

@@ -29,5 +29,6 @@ pages for features that shipped without one, run the `backfill-user-guide` skill
 | documents | [files.md](documents/files.md) | user | Store and organize files |
 | documents | [share-a-file.md](documents/share-a-file.md) | user | Share a file with someone outside the app |
 | documents | [request-files.md](documents/request-files.md) | user | Ask someone to send you files |
+| documents | [manage-links.md](documents/manage-links.md) | user | See who opened your links, and revoke them |
 | todos | [manage-todos.md](todos/manage-todos.md) | user | Add, complete, rename, and delete todos |
 | todos | [summarize-todos.md](todos/summarize-todos.md) | user | Summarize your todos and rate the summary |

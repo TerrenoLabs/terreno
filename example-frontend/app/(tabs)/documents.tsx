@@ -1,4 +1,9 @@
-import {AdminProvider, ConsentHistory, DocumentStorageBrowser} from "@terreno/admin-frontend";
+import {
+  AdminProvider,
+  ConsentHistory,
+  DocumentLinksList,
+  DocumentStorageBrowser,
+} from "@terreno/admin-frontend";
 import {useSession} from "@terreno/syncdb/auth";
 import {baseUrl} from "@terreno/syncdb/config";
 import {useFeatureFlags} from "@terreno/syncdb/flags";
@@ -15,6 +20,7 @@ import {getAdminAuthHeaders} from "@/store/syncdb";
 // Section order drives both the segmented control labels and the `section` query param.
 const SECTIONS = [
   {key: "files", label: "Files"},
+  {key: "links", label: "Links"},
   {key: "consents", label: "Consents"},
   {key: "pdf", label: "PDF"},
 ] as const;
@@ -80,6 +86,7 @@ const DocumentsScreen: React.FC = () => {
               title="Files"
             />
           )}
+          {selectedKey === "links" && <DocumentLinksList basePath="/documents" />}
           {selectedKey === "consents" && <ConsentHistory />}
           {selectedKey === "pdf" && <DocumentsPdfSection />}
         </Box>

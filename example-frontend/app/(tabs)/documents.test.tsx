@@ -91,6 +91,20 @@ describe("DocumentsScreen", () => {
     assert.exists(view.getByTestId("document-refresh-button"));
   });
 
+  it("switches between Files and Links", (): void => {
+    const view = renderDocuments();
+    pressSegment(view, "Links");
+    assert.deepEqual(setParams.mock.calls[0]?.[0], {section: "links"});
+
+    searchParams.mockImplementation(() => ({section: "links"}));
+    view.rerender(<DocumentsScreen />);
+    assert.notExists(view.queryByTestId("document-refresh-button"));
+
+    searchParams.mockImplementation(() => ({section: "files"}));
+    view.rerender(<DocumentsScreen />);
+    assert.exists(view.getByTestId("document-refresh-button"));
+  });
+
   it("opens storage settings from the files browser", async (): Promise<void> => {
     const view = renderDocuments();
     await act(async (): Promise<void> => {

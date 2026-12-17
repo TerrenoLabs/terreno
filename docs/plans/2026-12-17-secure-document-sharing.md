@@ -437,7 +437,7 @@ Send files (public, /upload/<token>)
   - Docs: G1, G2; admin-frontend reference
   - Test skills: terreno-frontend-tests
 
-- [ ] **T19** — Show every link with its status and activity, and revoke it
+- [x] **T19** — Show every link with its status and activity, and revoke it
   - Depends on: T18
   - Files: admin-frontend/src/DocumentLinksList.tsx, admin-frontend/src/DocumentLinkDetail.tsx, admin-frontend/src/DocumentLinksList.test.tsx, admin-frontend/src/useDocumentLinksApi.ts, admin-frontend/src/index.tsx, example-frontend/app/(tabs)/documents.tsx, example-frontend/e2e/document-sharing-owner.spec.ts, docs/user-guide/documents/manage-links.md, docs/user-guide/README.md
   - Criteria: Documents has **Files** and **Links** views; **Links** lists every link (file or "Request", recipient, status badge, expiry, downloads or files received); a row opens the detail with activity and **Revoke** (with a confirm). Verified by `bun test admin-frontend/src/DocumentLinksList.test.tsx` and E3.

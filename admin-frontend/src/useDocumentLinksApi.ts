@@ -1,4 +1,9 @@
-import {unwrapAdminEnvelope, useAdminRpc, useAdminRpcMutation} from "./useAdminRpc";
+import {
+  unwrapAdminEnvelope,
+  useAdminRpc,
+  useAdminRpcMutation,
+  useAdminRpcQuery,
+} from "./useAdminRpc";
 
 const DOCUMENT_LINK_TAGS = ["documentLinks"] as const;
 
@@ -19,11 +24,52 @@ export type CreateRequestBody = {
   note?: string;
 };
 
+export interface DocumentLinkRow {
+  _id: string;
+  created: string;
+  downloadCount: number;
+  expiresAt: string;
+  fileName?: string | null;
+  filesReceived: number;
+  kind: "share" | "request";
+  maxDownloads: number | null;
+  maxFiles: number | null;
+  note?: string | null;
+  recipientEmail: string;
+  revokedAt: string | null;
+  status: "active" | "expired" | "revoked" | "used" | "locked";
+}
+
+export interface DocumentLinkActivityRow {
+  created: string;
+  ip?: string;
+  recipientEmail?: string;
+  shareAction: string;
+}
+
+const asRows = <T>(value: unknown): T[] => {
+  if (Array.isArray(value)) {
+    return value as T[];
+  }
+  const data = (value as {data?: unknown} | undefined)?.data;
+  return Array.isArray(data) ? (data as T[]) : [];
+};
+
 /** Share-link and request-link creation. The links router is mounted at `/document-links`. */
 export const useDocumentLinksApi = (_basePath: string) => {
   const rpc = useAdminRpc();
   const options = {invalidatesTags: DOCUMENT_LINK_TAGS, transformResponse: unwrapAdminEnvelope};
   return {
+    useActivityQuery: (id: string | null) => {
+      const query = useAdminRpcQuery<DocumentLinkActivityRow[]>({
+        providesTags: DOCUMENT_LINK_TAGS,
+        rpc,
+        skip: !id,
+        transformResponse: asRows,
+        url: `/document-links/${id}/activity`,
+      });
+      return query;
+    },
     useCreateRequestMutation: () => {
       const [trigger, meta] = useAdminRpcMutation(rpc, options);
       return [
@@ -36,6 +82,20 @@ export const useDocumentLinksApi = (_basePath: string) => {
       const [trigger, meta] = useAdminRpcMutation(rpc, options);
       return [
         (body: CreateShareBody) => trigger({body, method: "POST", url: "/document-links/share"}),
+        meta,
+      ] as const;
+    },
+    useLinksQuery: () =>
+      useAdminRpcQuery<DocumentLinkRow[]>({
+        providesTags: DOCUMENT_LINK_TAGS,
+        rpc,
+        transformResponse: asRows,
+        url: "/document-links",
+      }),
+    useRevokeMutation: () => {
+      const [trigger, meta] = useAdminRpcMutation(rpc, options);
+      return [
+        (id: string) => trigger({method: "POST", url: `/document-links/${id}/revoke`}),
         meta,
       ] as const;
     },

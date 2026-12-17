@@ -332,11 +332,12 @@ See [RBAC user identity writes](api.md#rbac-user-identity-writes).
 
 ## Document storage
 
-`DocumentStorageApp` mounts a GCS file browser at `basePath` (default `/documents`): list, upload, download, create folder, and delete.
+`DocumentStorageApp` mounts a file browser over any `StorageAdapter` (GCS by default) at `basePath` (default `/documents`): list, upload, download, create folder, and delete.
 
 | Option | Default | Notes |
 | --- | --- | --- |
-| `bucketName` | `GCS_BUCKET` | 503 `Storage not configured` when neither is set |
+| `adapter` | GCS adapter | Any `StorageAdapter` from `@terreno/api` (S3, local disk, memory, your own). When set, `bucketName` and `GCS_BUCKET` are ignored. A `StorageNotFoundError` on list returns an empty listing |
+| `bucketName` | `GCS_BUCKET` | Used only without `adapter`. 503 `Storage not configured` when neither is set |
 | `folderPrefix` | `""` | Root inside the bucket. A non-empty value without a trailing `/` gets one, so `pr-5` and `pr-5/` both scope to `pr-5/` |
 | `access` | `"admin"` | `"authenticated"` also admits signed-in non-admins, confined to `{folderPrefix}users/<userId>/`. Admins always see the whole `folderPrefix` |
 | `uploadRateLimit` | off | `{max, windowMs, store?, keyBy?}` on `POST basePath/` only. Keys by IP by default. See [Rate limiting](../how-to/rate-limiting.md#limit-one-route) |

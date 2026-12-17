@@ -205,7 +205,7 @@ Send files (public, /upload/<token>)
   - Spec: 2026-11-13 plan T6, unchanged.
   - Test skills: terreno-backend-tests
 
-- [ ] **T7** — Let `DocumentStorageApp` use any storage adapter
+- [x] **T7** — Let `DocumentStorageApp` use any storage adapter
   - Depends on: T5
   - Files: admin-backend/src/documentStorageApp.ts, admin-backend/src/documentStorageApp.test.ts, admin-backend/src/documentStorageAdapter.test.ts, docs/reference/admin-backend.md
   - Spec: 2026-11-13 plan T7, unchanged. `@google-cloud/storage` stays a regular dependency of `@terreno/admin-backend`, so apps that pass only `bucketName` keep working without installing anything (no breaking change).

@@ -6,8 +6,12 @@ import {
   asyncHandler,
   authenticateMiddleware,
   createRouteRateLimitMiddleware,
+  GcsStorageAdapter,
+  type GcsStorageClient,
   logger,
   type RouteRateLimitOptions,
+  type StorageAdapter,
+  StorageNotFoundError,
   type TerrenoPlugin,
 } from "@terreno/api";
 import type express from "express";
@@ -17,7 +21,13 @@ import multer from "multer";
 import {assertFileUploadsEnabled, type FileUploadsEnabled} from "./fileUploadsGate";
 
 export interface DocumentStorageOptions {
-  bucketName: string;
+  /**
+   * Where files live. When set, `bucketName` and `GCS_BUCKET` are ignored. When omitted, a
+   * Google Cloud Storage adapter is built from `bucketName` or `GCS_BUCKET`.
+   */
+  adapter?: StorageAdapter;
+  /** GCS bucket used when no `adapter` is given. Falls back to `GCS_BUCKET`. */
+  bucketName?: string;
   folderPrefix?: string;
   basePath?: string;
   allowedMimeTypes?: string[];
@@ -45,11 +55,6 @@ export interface DocumentFile {
   contentType: string | undefined;
   updated: string;
   isFolder: boolean;
-}
-
-interface ListedStorageFile {
-  metadata: {contentType?: unknown; size?: unknown; updated?: unknown};
-  name: string;
 }
 
 export interface DocumentListResponse {
@@ -100,20 +105,8 @@ const userIdOf = (req: express.Request): string | undefined => {
   return user?.id ?? (user?._id != null ? String(user._id) : undefined);
 };
 
-// GCS prefixes are directories. A value without a trailing slash would glue the next
+// Storage prefixes are directories. A value without a trailing slash would glue the next
 // segment on (`pr-5users/` instead of `pr-5/users/`).
-// GCS answers a missing bucket with 404 notFound. That is an empty demo, not a broken list.
-const isMissingBucket = (error: unknown): boolean => {
-  if (typeof error !== "object" || error === null) {
-    return false;
-  }
-  const gcsError = error as {code?: number; errors?: {reason?: string}[]};
-  if (gcsError.code !== 404) {
-    return false;
-  }
-  return gcsError.errors?.some((item) => item.reason === "notFound") === true;
-};
-
 const withTrailingSlash = (folderPrefix: string | undefined): string => {
   const base = folderPrefix ?? "";
   if (base.length === 0 || base.endsWith("/")) {
@@ -124,11 +117,10 @@ const withTrailingSlash = (folderPrefix: string | undefined): string => {
 
 export class DocumentStorageApp implements TerrenoPlugin {
   private options: DocumentStorageOptions;
-  private storage: Storage;
+  private defaultAdapter: StorageAdapter | undefined;
 
-  constructor(options: DocumentStorageOptions) {
+  constructor(options: DocumentStorageOptions = {}) {
     this.options = options;
-    this.storage = new Storage();
   }
 
   adminContribution(): AdminContribution {
@@ -137,7 +129,10 @@ export class DocumentStorageApp implements TerrenoPlugin {
     };
   }
 
-  private get bucket() {
+  private get store(): StorageAdapter {
+    if (this.options.adapter) {
+      return this.options.adapter;
+    }
     const bucketName = this.options.bucketName || process.env.GCS_BUCKET;
     if (!bucketName) {
       throw new APIError({
@@ -147,7 +142,21 @@ export class DocumentStorageApp implements TerrenoPlugin {
         title: "Storage not configured",
       });
     }
-    return this.storage.bucket(bucketName);
+    this.defaultAdapter ??= new GcsStorageAdapter({
+      bucketName,
+      // The adapter's client shape is a structural subset of the real client.
+      storage: new Storage() as unknown as GcsStorageClient,
+    });
+    return this.defaultAdapter;
+  }
+
+  // Keys come from request paths, so refuse the ones an adapter would reject.
+  private keyFor(req: express.Request, relative: string): string {
+    const key = `${this.prefixFor(req)}${relative}`;
+    if (key.length === 0 || key.startsWith("/") || key.split("/").includes("..")) {
+      throw new APIError({status: 400, title: "Invalid file path"});
+    }
+    return key;
   }
 
   // Admins see the whole configured prefix; other users only their own folder.
@@ -223,33 +232,28 @@ export class DocumentStorageApp implements TerrenoPlugin {
         const rootPrefix = this.prefixFor(req);
         const fullPrefix = `${rootPrefix}${queryPrefix}`;
 
-        let files: ListedStorageFile[];
-        let prefixes: string[] = [];
+        let listed: Awaited<ReturnType<StorageAdapter["list"]>>;
         try {
-          const listed = await this.bucket.getFiles({
-            delimiter: "/",
-            prefix: fullPrefix,
-          });
-          files = listed[0];
-          prefixes = (listed[2] as {prefixes?: string[]} | undefined)?.prefixes ?? [];
+          listed = await this.store.list({delimiter: "/", prefix: fullPrefix});
         } catch (error) {
-          if (!isMissingBucket(error)) {
+          if (!(error instanceof StorageNotFoundError)) {
             throw error;
           }
-          logger.warn("Document storage bucket does not exist; returning an empty list");
+          logger.warn("Document storage does not exist; returning an empty list");
           const empty: DocumentListResponse = {files: [], folders: [], prefix: queryPrefix};
           return res.json(empty);
         }
+        const prefixes = listed.prefixes;
 
-        const documentFiles: DocumentFile[] = files
-          .filter((file) => file.name !== fullPrefix)
+        const documentFiles: DocumentFile[] = listed.objects
+          .filter((file) => file.key !== fullPrefix)
           .map((file) => ({
-            contentType: file.metadata.contentType as string | undefined,
-            fullPath: file.name.slice(rootPrefix.length),
+            contentType: file.contentType,
+            fullPath: file.key.slice(rootPrefix.length),
             isFolder: false,
-            name: file.name.split("/").filter(Boolean).pop() ?? file.name,
-            size: Number(file.metadata.size ?? 0),
-            updated: file.metadata.updated as string,
+            name: file.key.split("/").filter(Boolean).pop() ?? file.key,
+            size: file.size,
+            updated: file.updated,
           }));
 
         const folders = prefixes.map((p) => {
@@ -282,12 +286,9 @@ export class DocumentStorageApp implements TerrenoPlugin {
 
         const targetPrefix = (req.body.prefix as string) ?? "";
         const sanitizedFilename = file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");
-        const gcsPath = `${this.prefixFor(req)}${targetPrefix}${sanitizedFilename}`;
+        const key = this.keyFor(req, `${targetPrefix}${sanitizedFilename}`);
 
-        const gcsFile = this.bucket.file(gcsPath);
-        await gcsFile.save(file.buffer, {
-          contentType: file.mimetype,
-        });
+        await this.store.put({body: file.buffer, contentType: file.mimetype, key});
 
         const documentFile: DocumentFile = {
           contentType: file.mimetype,
@@ -312,36 +313,30 @@ export class DocumentStorageApp implements TerrenoPlugin {
           throw new APIError({status: 400, title: "File path is required"});
         }
 
-        const gcsPath = `${this.prefixFor(req)}${filePath}`;
-        const gcsFile = this.bucket.file(gcsPath);
+        const key = this.keyFor(req, filePath);
+        const store = this.store;
 
-        let metadata: Record<string, unknown>;
+        let metadata: Awaited<ReturnType<StorageAdapter["head"]>>;
         try {
-          const [meta] = await gcsFile.getMetadata();
-          metadata = meta as Record<string, unknown>;
-        } catch (err: unknown) {
-          const storageErr = err as {
-            code?: number;
-            status?: number;
-          };
-          if (storageErr?.code === 404) {
-            throw new APIError({
-              disableExternalErrorTracking: true,
-              status: 404,
-              title: "File not found",
-            });
-          }
+          metadata = await store.head({key});
+        } catch (error) {
           logger.error("Document download metadata failed", {
-            status: storageErr?.code ?? storageErr?.status,
+            error: error instanceof Error ? error.message : String(error),
           });
           throw new APIError({
             status: 500,
             title: "Failed to access file",
           });
         }
+        if (!metadata) {
+          throw new APIError({
+            disableExternalErrorTracking: true,
+            status: 404,
+            title: "File not found",
+          });
+        }
 
-        const contentType =
-          (metadata.contentType as string | undefined) ?? "application/octet-stream";
+        const contentType = metadata.contentType ?? "application/octet-stream";
         const filename = filePath.split("/").filter(Boolean).pop() ?? "download";
 
         res.setHeader("Content-Type", contentType);
@@ -351,7 +346,7 @@ export class DocumentStorageApp implements TerrenoPlugin {
         }
 
         try {
-          await pipeline(gcsFile.createReadStream(), res);
+          await pipeline(store.createReadStream({key}), res);
         } catch (err: unknown) {
           const pipelineErr = err as {code?: number};
           logger.error("Document download stream failed", {
@@ -379,10 +374,9 @@ export class DocumentStorageApp implements TerrenoPlugin {
 
         const sanitizedName = folderName.replace(/[^a-zA-Z0-9._-]/g, "_");
         const targetPrefix = prefix ?? "";
-        const gcsPath = `${this.prefixFor(req)}${targetPrefix}${sanitizedName}/`;
+        const key = this.keyFor(req, `${targetPrefix}${sanitizedName}/`);
 
-        const gcsFile = this.bucket.file(gcsPath);
-        await gcsFile.save(Buffer.alloc(0), {contentType: "application/x-directory"});
+        await this.store.put({body: Buffer.alloc(0), contentType: "application/x-directory", key});
 
         return res.json({folder: `${targetPrefix}${sanitizedName}/`});
       })
@@ -398,9 +392,10 @@ export class DocumentStorageApp implements TerrenoPlugin {
           throw new APIError({status: 400, title: "Folder path is required"});
         }
 
-        const gcsPrefix = `${this.prefixFor(req)}${folderPath}`;
-        const [files] = await this.bucket.getFiles({prefix: gcsPrefix});
-        await Promise.all(files.map((f) => f.delete({ignoreNotFound: true})));
+        const folderPrefix = this.keyFor(req, folderPath);
+        const store = this.store;
+        const {objects} = await store.list({prefix: folderPrefix});
+        await Promise.all(objects.map((object) => store.delete({key: object.key})));
 
         return res.json({success: true});
       })
@@ -416,10 +411,7 @@ export class DocumentStorageApp implements TerrenoPlugin {
           throw new APIError({status: 400, title: "File path is required"});
         }
 
-        const gcsPath = `${this.prefixFor(req)}${filePath}`;
-        const gcsFile = this.bucket.file(gcsPath);
-
-        await gcsFile.delete({ignoreNotFound: true});
+        await this.store.delete({key: this.keyFor(req, filePath)});
 
         return res.json({success: true});
       })

@@ -433,24 +433,20 @@ describe("DocumentStorageApp", () => {
   describe("DELETE /documents/folder/*folderpath", () => {
     it("deletes all files under the given folder", async () => {
       const deleted: string[] = [];
+      bucketBehavior.fileFactory = (name: string) =>
+        ({
+          createReadStream: mock(() => new PassThrough()),
+          delete: mock(async () => {
+            deleted.push(name);
+            return [{}];
+          }),
+          metadata: {},
+          name,
+        }) as MockedFile;
       bucketBehavior.getFiles = mock(async () => [
         [
-          {
-            delete: mock(async () => {
-              deleted.push("tenant/archive/a.pdf");
-              return [{}];
-            }),
-            metadata: {},
-            name: "tenant/archive/a.pdf",
-          },
-          {
-            delete: mock(async () => {
-              deleted.push("tenant/archive/b.pdf");
-              return [{}];
-            }),
-            metadata: {},
-            name: "tenant/archive/b.pdf",
-          },
+          {metadata: {}, name: "tenant/archive/a.pdf"},
+          {metadata: {}, name: "tenant/archive/b.pdf"},
         ],
         null,
         {prefixes: []},
@@ -633,8 +629,9 @@ describe("DocumentStorageApp", () => {
     it("defaults folderPrefix to empty string", async () => {
       app = buildApp({bucketName: "b"});
       const agent = await authAsUser(app, "admin");
-      bucketBehavior.getFiles = mock(async (opts: {prefix: string}) => {
-        expect(opts.prefix).toBe("");
+      bucketBehavior.getFiles = mock(async (opts: {prefix?: string}) => {
+        // The storage adapter leaves an empty prefix out of the query.
+        expect(opts.prefix ?? "").toBe("");
         return [[], null, {prefixes: []}];
       });
       await agent.get("/documents/").expect(200);

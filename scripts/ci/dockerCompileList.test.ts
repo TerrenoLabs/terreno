@@ -35,7 +35,8 @@ describe("docker-compile-and-export.sh package list", () => {
     const manifests = workspaceManifests();
     assert.isAbove(listed.length, 0);
     const missing: string[] = [];
-    for (const name of listed) {
+    // The final Bun bundle also imports workspace packages directly from the backend.
+    for (const name of [...listed, "@terreno/example-backend"]) {
       const manifest = manifests.get(name);
       assert.isDefined(manifest, `${name} is not a workspace package`);
       for (const type of DEP_TYPES) {

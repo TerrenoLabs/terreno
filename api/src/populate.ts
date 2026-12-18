@@ -145,7 +145,12 @@ export const getOpenApiSpecForModel = <T>(
   {
     populatePaths,
     extraModelProperties,
-  }: {populatePaths?: PopulatePath[]; extraModelProperties?: Record<string, unknown>} = {}
+    omitModelProperties,
+  }: {
+    populatePaths?: PopulatePath[];
+    extraModelProperties?: Record<string, unknown>;
+    omitModelProperties?: string[];
+  } = {}
 ): {properties: Record<string, unknown>; required: string[]} => {
   const description = describeModel(model);
   const {properties, required} = modelDescriptionToOpenApiSpec(description);
@@ -253,9 +258,15 @@ export const getOpenApiSpecForModel = <T>(
     }
   }
 
+  const omitted = new Set(omitModelProperties ?? []);
+  const documentedProperties = Object.fromEntries(
+    Object.entries({...modelSwagger.properties, ...extraModelProperties}).filter(
+      ([name]) => !omitted.has(name)
+    )
+  );
   return {
-    properties: {...modelSwagger.properties, ...extraModelProperties},
-    required: modelSwagger.required ?? [],
+    properties: documentedProperties,
+    required: (modelSwagger.required ?? []).filter((name) => !omitted.has(name)),
   };
 };
 

@@ -281,6 +281,20 @@ describe("SharedDocumentScreen", () => {
     expect(downloads[0].url.includes("sess-1")).toBe(false);
   });
 
+  it("drops the verified session and details when the screen is given another link", async () => {
+    const backend = installBackend();
+    const utils = await renderScreen();
+    await submitEmail(utils, "r@example.com");
+    await submitCode(utils, "123456");
+    expect(utils.getByTestId("share-download-button")).toBeDefined();
+    utils.rerender(<SharedDocumentScreen apiBaseUrl={API} token="tok-other" />);
+    await flush();
+    expect(utils.queryByTestId("share-download-button")).toBeNull();
+    expect(utils.queryByTestId("share-file-name")).toBeNull();
+    expect(utils.getByTestId("share-email-input")).toBeDefined();
+    expect(backend.downloads()).toHaveLength(0);
+  });
+
   it("sends no download request on native and points to a browser", async () => {
     const backend = installBackend();
     const utils = await renderScreen();

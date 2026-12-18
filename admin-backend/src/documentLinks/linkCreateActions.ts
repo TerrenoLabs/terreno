@@ -9,7 +9,7 @@ import {recordLinkEvent, recordRequiredLinkEvent} from "./linkAudit";
 import {buildLinkMail, type LinkMail, type LinkTemplates} from "./linkEmails";
 import {newSecret, normalizeEmail, sha256} from "./linkSecrets";
 import {toLinkView} from "./linkView";
-import {errorNameOf} from "./logSafe";
+import {errorNameOf, headOrFail} from "./logSafe";
 
 const DEFAULT_EXPIRY_HOURS = 168;
 
@@ -85,7 +85,7 @@ export const createShareLink = async ({
     throw new APIError({status: 403, title: "Sharing is not enabled"});
   }
   const storageKey = resolveOwnKey({key: body.key, ownerFolder});
-  const head = await getStore().head({key: storageKey});
+  const head = await headOrFail({key: storageKey, store: getStore()});
   if (!head) {
     throw fileNotFound();
   }

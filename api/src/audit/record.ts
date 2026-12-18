@@ -304,7 +304,11 @@ export const recordRequiredAuditEvent = async (write: AuditEventWrite): Promise<
   try {
     await persistAuditEvent(write);
   } catch (error: unknown) {
-    logger.error("Failed to persist required AuditEvent", error);
+    // The failed insert can quote the row it carried (recipient email, file name), so only the
+    // error's class is logged.
+    logger.error("Failed to persist required AuditEvent", {
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
     throw new APIError({status: 503, title: "Audit log unavailable"});
   }
 };

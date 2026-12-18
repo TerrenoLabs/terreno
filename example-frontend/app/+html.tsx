@@ -12,6 +12,8 @@ export default function Root({children}: {children: React.ReactNode}) {
     <html lang="en" {...htmlAttributes}>
       <head>
         <meta charSet="utf-8" />
+        {/* Recipient links carry a secret in the URL, so no asset request may send it as a referrer. */}
+        <meta content="no-referrer" name="referrer" />
         <meta content="IE=edge" httpEquiv="X-UA-Compatible" />
         <meta content="width=device-width, initial-scale=1, shrink-to-fit=no" name="viewport" />
 

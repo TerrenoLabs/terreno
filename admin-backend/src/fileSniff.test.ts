@@ -12,11 +12,21 @@ const WEBP = Buffer.concat([
 ]);
 const PDF = Buffer.from("%PDF-1.7\n%%EOF");
 const OLE = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0]);
-const zipWith = (entryName: string, padding = 30): Buffer =>
+// A ZIP local file header (signature, fixed fields, name, extra) followed by the entry's data.
+const zipEntry = (name: string, data = Buffer.alloc(10, 1), extra = 0): Buffer => {
+  const header = Buffer.alloc(30);
+  header.set([0x50, 0x4b, 0x03, 0x04], 0);
+  header.writeUInt32LE(data.length, 18);
+  header.writeUInt32LE(data.length, 22);
+  header.writeUInt16LE(Buffer.byteLength(name), 26);
+  header.writeUInt16LE(extra, 28);
+  return Buffer.concat([header, Buffer.from(name), Buffer.alloc(extra, 0), data]);
+};
+// `padding` bytes of data in a first entry push the named entry past the 2 KB window.
+const zipWith = (entryName: string, padding = 0): Buffer =>
   Buffer.concat([
-    Buffer.from([0x50, 0x4b, 0x03, 0x04]),
-    Buffer.alloc(padding, 0),
-    Buffer.from(entryName),
+    ...(padding > 0 ? [zipEntry("padding.bin", Buffer.alloc(padding, 2))] : []),
+    zipEntry(entryName),
     Buffer.alloc(40, 0),
   ]);
 
@@ -62,6 +72,23 @@ describe("checkUploadBytes", () => {
 
   it("refuses text declared as docx", () => {
     expect(checkUploadBytes({buffer: Buffer.from("hello world"), mimeType: DOCX}).ok).toBe(false);
+  });
+
+  it("accepts the entry when it follows another entry inside the window", () => {
+    expect(checkUploadBytes({buffer: zipWith("[Content_Types].xml", 200), mimeType: DOCX})).toEqual(
+      {
+        ok: true,
+      }
+    );
+  });
+
+  it("refuses a ZIP whose only [Content_Types].xml is inside an entry's data", () => {
+    const buffer = Buffer.concat([
+      zipEntry("word/document.xml", Buffer.from("see [Content_Types].xml here")),
+      Buffer.alloc(40, 0),
+    ]);
+    expect(checkUploadBytes({buffer, mimeType: DOCX}).ok).toBe(false);
+    expect(checkUploadBytes({buffer, mimeType: XLSX}).ok).toBe(false);
   });
 
   it("refuses a ZIP without [Content_Types].xml declared as docx", () => {

@@ -1,6 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it} from "bun:test";
 import {createHmac} from "node:crypto";
-import {mkdtemp, rm} from "node:fs/promises";
+import {mkdtemp, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import path from "node:path";
 
@@ -74,6 +74,30 @@ describe("LocalDiskStorageAdapter", () => {
     await expect(
       strict.putCreateOnly({body: Buffer.from("three"), key: "a.txt"})
     ).rejects.toMatchObject({code: "EEXIST"});
+  });
+
+  it("keeps the content type of keys that used to collide in the sidecar tree", async () => {
+    const adapter = build();
+    await adapter.put({body: Buffer.from("1"), contentType: "text/plain", key: "a"});
+    await adapter.put({body: Buffer.from("2"), contentType: "image/png", key: "a.json/x"});
+    expect((await adapter.head({key: "a"}))?.contentType).toBe("text/plain");
+    expect((await adapter.head({key: "a.json/x"}))?.contentType).toBe("image/png");
+    await adapter.delete({key: "a"});
+    expect((await adapter.head({key: "a.json/x"}))?.contentType).toBe("image/png");
+  });
+
+  it("leaves no object visible when its metadata cannot be written", async () => {
+    // A plain file where the metadata directory belongs makes every sidecar write fail.
+    await writeFile(path.join(rootDir, ".terreno-meta"), "not a directory");
+    const adapter = build();
+    await expect(
+      adapter.put({body: Buffer.from("x"), contentType: "text/plain", key: "a.txt"})
+    ).rejects.toThrow();
+    expect(await adapter.head({key: "a.txt"})).toBeNull();
+    await expect(
+      adapter.putCreateOnly({body: Buffer.from("x"), contentType: "text/plain", key: "b.txt"})
+    ).rejects.toThrow();
+    expect(await adapter.head({key: "b.txt"})).toBeNull();
   });
 
   it("rejects non-canonical keys and the reserved metadata directory", async () => {

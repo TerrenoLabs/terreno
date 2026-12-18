@@ -497,6 +497,25 @@ describe("recordRequiredAuditEvent", () => {
     assert.equal(await mongoose.connection.collection("auditevents").countDocuments(), 0);
   });
 
+  it("logs only the error class when the insert error quotes the row", async () => {
+    registerAuditApp();
+    const model = createAuditEventModel(mongoose.connection);
+    const createSpy = spyOn(model, "create").mockRejectedValue(
+      new Error("dup key {recipientEmail: 'jane.doe@example.com', fileName: 'diagnosis.pdf'}")
+    );
+    const errorSpy = spyOn(logger, "error").mockImplementation(() => undefined as never);
+    try {
+      await recordRequiredAuditEvent(shareWrite).catch(() => undefined);
+      const logged = JSON.stringify(errorSpy.mock.calls);
+      assert.notInclude(logged, "jane.doe");
+      assert.notInclude(logged, "diagnosis.pdf");
+      assert.include(logged, "Failed to persist required AuditEvent");
+    } finally {
+      createSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
+  });
+
   it("never uses the enqueue path, even when one is configured", async () => {
     const model = createAuditEventModel(mongoose.connection);
     const enqueue = mock(async (): Promise<void> => undefined);

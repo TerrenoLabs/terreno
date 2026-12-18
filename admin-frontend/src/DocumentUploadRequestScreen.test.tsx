@@ -178,6 +178,30 @@ describe("DocumentUploadRequestScreen", () => {
     expect(textOf(utils.getByTestId("upload-file-status-0"))).toBe("Sent");
   });
 
+  it("drops the verified session and sent rows when the screen is given another link", async () => {
+    installBackend();
+    const utils = await renderScreen();
+    await verifyAs(utils);
+    await pick(utils, [pdf()]);
+    expect(utils.getByTestId("upload-file-row-0")).toBeDefined();
+    utils.rerender(<DocumentUploadRequestScreen apiBaseUrl={API} token="tok-other" />);
+    await flush();
+    expect(utils.queryByTestId("upload-pick-button")).toBeNull();
+    expect(utils.queryByTestId("upload-file-row-0")).toBeNull();
+    expect(utils.getByTestId("share-email-input")).toBeDefined();
+  });
+
+  it("shows the complete message and keeps the sent rows after the last permitted file", async () => {
+    installBackend();
+    const utils = await renderScreen();
+    await verifyAs(utils);
+    await pick(utils, [pdf("a.pdf"), pdf("b.pdf")]);
+    expect(utils.getByTestId("upload-status-used")).toBeDefined();
+    expect(utils.queryByTestId("upload-pick-button")).toBeNull();
+    expect(textOf(utils.getByTestId("upload-file-status-0"))).toBe("Sent");
+    expect(textOf(utils.getByTestId("upload-file-status-1"))).toBe("Sent");
+  });
+
   it("lists each file as sent or failed", async () => {
     installBackend({
       uploads: [

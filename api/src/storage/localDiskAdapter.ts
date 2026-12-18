@@ -1,4 +1,4 @@
-import {createHmac, timingSafeEqual} from "node:crypto";
+import {createHash, createHmac, timingSafeEqual} from "node:crypto";
 import {createReadStream} from "node:fs";
 import {link, mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile} from "node:fs/promises";
 import path from "node:path";
@@ -89,7 +89,10 @@ export class LocalDiskStorageAdapter implements StorageAdapter {
   }
 
   private metaPath(key: string): string {
-    return path.join(this.rootDir, META_DIR, `${key}.json`);
+    // One flat file per key, named by the key's digest: a key such as "a" and a key such as
+    // "a.json/x" can never need the same path as both a file and a directory.
+    const digest = createHash("sha256").update(key).digest("hex");
+    return path.join(this.rootDir, META_DIR, `${digest}.json`);
   }
 
   private async readMeta(key: string): Promise<SidecarMeta> {
@@ -346,8 +349,14 @@ export class LocalDiskStorageAdapter implements StorageAdapter {
       await rm(metaPath, {force: true});
       return;
     }
-    await mkdir(path.dirname(metaPath), {recursive: true});
-    await writeFile(metaPath, JSON.stringify({contentType, metadata} satisfies SidecarMeta));
+    try {
+      await mkdir(path.dirname(metaPath), {recursive: true});
+      await writeFile(metaPath, JSON.stringify({contentType, metadata} satisfies SidecarMeta));
+    } catch (error: unknown) {
+      // A write that could not record its metadata must not stay visible as a finished upload.
+      await rm(filePath, {force: true});
+      throw error;
+    }
   }
 }
 

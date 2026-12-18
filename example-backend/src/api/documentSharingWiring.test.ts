@@ -1,4 +1,6 @@
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn} from "bun:test";
+import {readFileSync} from "node:fs";
+import path from "node:path";
 import {logger} from "@terreno/api";
 import {getCommsService} from "@terreno/comms";
 import {FeatureFlag} from "@terreno/feature-flags";
@@ -65,6 +67,23 @@ describe("example backend document sharing wiring", () => {
       await agent.post("/document-links/share").send({}).expect(404);
       const list = await agent.get("/documents/");
       expect(list.status).toBe(200);
+    });
+  });
+
+  describe("a fresh setup from .env.example", () => {
+    it("carries a development secret that mounts sharing", async () => {
+      const template = readFileSync(path.join(import.meta.dir, "../../.env.example"), "utf8");
+      const line = template.split("\n").find((entry) => entry.startsWith("DOCUMENT_LINK_SECRET="));
+      expect(line).toBeDefined();
+      process.env.DOCUMENT_LINK_SECRET = (line ?? "").slice("DOCUMENT_LINK_SECRET=".length);
+      expect(process.env.DOCUMENT_LINK_SECRET).not.toBe("");
+      const app: express.Application = await start(true);
+      const agent = await signInAs({app, email: "fresh@example.com", isAdmin: false});
+      await uploadDocument(agent, "fresh.txt");
+      const res = await agent
+        .post("/document-links/share")
+        .send({key: "fresh.txt", recipientEmail: "friend@example.com"});
+      expect(res.status).toBeLessThan(300);
     });
   });
 

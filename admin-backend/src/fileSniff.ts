@@ -15,9 +15,38 @@ const IMAGE_AND_PDF_TYPES = new Set([
 
 const ZIP_SIGNATURE = [0x50, 0x4b, 0x03, 0x04];
 const OLE_SIGNATURE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
-// Office files list `[Content_Types].xml` first, so it is always inside this window.
+// Office files list `[Content_Types].xml` first, so its entry header is inside this window.
 const ZIP_ENTRY_WINDOW = 2048;
-const ZIP_ENTRY_NAME = Buffer.from("[Content_Types].xml");
+const ZIP_ENTRY_NAME = "[Content_Types].xml";
+const ZIP_LOCAL_HEADER_SIZE = 30;
+
+// Walks the ZIP local file headers inside the window and looks for an entry with this exact
+// name, so the name appearing inside some entry's data does not count.
+const hasZipEntry = (buffer: Buffer, entryName: string): boolean => {
+  const windowEnd = Math.min(buffer.length, ZIP_ENTRY_WINDOW);
+  let offset = 0;
+  while (
+    offset + ZIP_LOCAL_HEADER_SIZE <= windowEnd &&
+    startsWith(buffer.subarray(offset), ZIP_SIGNATURE)
+  ) {
+    const compressedSize = buffer.readUInt32LE(offset + 18);
+    const nameLength = buffer.readUInt16LE(offset + 26);
+    const extraLength = buffer.readUInt16LE(offset + 28);
+    const nameStart = offset + ZIP_LOCAL_HEADER_SIZE;
+    if (nameStart + nameLength > windowEnd) {
+      return false;
+    }
+    if (buffer.toString("utf8", nameStart, nameStart + nameLength) === entryName) {
+      return true;
+    }
+    // A zero size means the sizes follow the data, so the next header cannot be located.
+    if (compressedSize === 0) {
+      return false;
+    }
+    offset = nameStart + nameLength + extraLength + compressedSize;
+  }
+  return false;
+};
 
 const startsWith = (buffer: Buffer, signature: number[]): boolean =>
   buffer.length >= signature.length && signature.every((byte, index) => buffer[index] === byte);
@@ -73,10 +102,7 @@ export const checkUploadBytes = ({
     return sniffFileBytes(buffer) === declared ? {ok: true} : mismatch(declared);
   }
   if (declared === DOCX || declared === XLSX) {
-    const isZipWithTypes =
-      startsWith(buffer, ZIP_SIGNATURE) &&
-      buffer.subarray(0, ZIP_ENTRY_WINDOW).includes(ZIP_ENTRY_NAME);
-    return isZipWithTypes ? {ok: true} : mismatch(declared);
+    return hasZipEntry(buffer, ZIP_ENTRY_NAME) ? {ok: true} : mismatch(declared);
   }
   if (OLE_TYPES.has(declared)) {
     return startsWith(buffer, OLE_SIGNATURE) ? {ok: true} : mismatch(declared);

@@ -547,6 +547,37 @@ describe("document links: share a file, verify a code, download", () => {
       expect(JSON.stringify(res.body)).not.toContain("a different file");
     });
 
+    it("answers a provider failure when sharing with a generic 500 that keeps the path out of logs", async () => {
+      const head = spyOn(h.adapter, "head").mockRejectedValue(
+        new Error("quota exceeded for users/u1/secret-diagnosis.pdf")
+      );
+      const error = spyOn(logger, "error");
+      const res = await share("note.txt", "r@example.com");
+      head.mockRestore();
+      const logged = JSON.stringify(error.mock.calls);
+      error.mockRestore();
+      expect(res.status).toBe(500);
+      expect(JSON.stringify(res.body)).not.toContain("secret-diagnosis");
+      expect(logged).not.toContain("secret-diagnosis");
+    });
+
+    it("answers a provider failure on an owner replacement with a generic 500 that keeps the path out of logs", async () => {
+      await share("note.txt", "r@example.com");
+      const head = spyOn(h.adapter, "head").mockRejectedValue(
+        new Error("quota exceeded for users/u1/secret-diagnosis.pdf")
+      );
+      const error = spyOn(logger, "error");
+      const res = await owner
+        .post("/documents")
+        .attach("file", Buffer.from("new"), {contentType: "text/plain", filename: "note.txt"});
+      head.mockRestore();
+      const logged = JSON.stringify(error.mock.calls);
+      error.mockRestore();
+      expect(res.status).toBe(500);
+      expect(JSON.stringify(res.body)).not.toContain("secret-diagnosis");
+      expect(logged).not.toContain("secret-diagnosis");
+    });
+
     it("answers a provider failure on verify with a generic 500 that omits the file name", async () => {
       const {token} = await sharedToken();
       await supertest(h.app)

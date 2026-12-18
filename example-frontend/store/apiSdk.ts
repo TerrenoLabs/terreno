@@ -11548,32 +11548,19 @@ export type GetDocumentLinksArgs = {
 
 export type GetDocumentLinksRes = {
   data?: {
-    codeDigest?: string;
-    codeExpiresAt?: string;
-    codesSentAt?: string[];
     downloadCount?: number;
     expiresAt: string;
-    failedCodeAttempts?: number;
     fileName: string;
     filesReceived?: number;
     kind?: "share" | "request";
-    lockedAt?: string;
     maxDownloads?: number;
     maxFiles?: number;
     note?: string;
-    ownerId: string;
-    receivedNames?: string[];
     recipientEmail: string;
     revokedAt?: string;
-    senderName?: string;
-    sessionDigest?: string;
-    sessionExpiresAt?: string;
-    sharedVersion?: string;
-    storageKey: string;
-    tokenDigest: string;
     _id: string;
     created: string;
-    updated: string;
+    status?: "active" | "expired" | "locked" | "revoked" | "used";
   }[];
   limit?: number;
   more?: boolean;
@@ -11618,32 +11605,19 @@ export const useLazyGetDocumentLinksQuery = (
 export type GetDocumentLinksByIdArgs = string;
 
 export type GetDocumentLinksByIdRes = {
-  codeDigest?: string;
-  codeExpiresAt?: string;
-  codesSentAt?: string[];
   downloadCount?: number;
   expiresAt: string;
-  failedCodeAttempts?: number;
   fileName: string;
   filesReceived?: number;
   kind?: "share" | "request";
-  lockedAt?: string;
   maxDownloads?: number;
   maxFiles?: number;
   note?: string;
-  ownerId: string;
-  receivedNames?: string[];
   recipientEmail: string;
   revokedAt?: string;
-  senderName?: string;
-  sessionDigest?: string;
-  sessionExpiresAt?: string;
-  sharedVersion?: string;
-  storageKey: string;
-  tokenDigest: string;
   _id: string;
   created: string;
-  updated: string;
+  status?: "active" | "expired" | "locked" | "revoked" | "used";
 };
 
 export const getDocumentLinksByIdRequest = (arg: GetDocumentLinksByIdArgs): ApiRequestArgs => ({

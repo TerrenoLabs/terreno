@@ -1,5 +1,5 @@
 import {pipeline} from "node:stream/promises";
-import {APIError, isAPIError, logger, type StorageAdapter} from "@terreno/api";
+import {APIError, isAPIError, logger, type StorageAdapter, type StorageObject} from "@terreno/api";
 import type express from "express";
 import {DateTime} from "luxon";
 
@@ -148,6 +148,32 @@ export const streamLinkedFile = async ({
   }
 };
 
+const removeIfStillOwned = async ({
+  key,
+  published,
+  store,
+}: {
+  key: string;
+  published: StorageObject | null;
+  store: StorageAdapter;
+}): Promise<void> => {
+  try {
+    const current = await store.head({key});
+    if (!current) {
+      return;
+    }
+    // A replacement by an owner changes the write time or the size, so it is left alone.
+    if (published && (current.updated !== published.updated || current.size !== published.size)) {
+      return;
+    }
+    await store.delete({key});
+  } catch (cleanupError: unknown) {
+    logger.warn("Could not remove an upload after a failure", {
+      errorName: errorNameOf(cleanupError),
+    });
+  }
+};
+
 // Names are reserved on the link document, so two uploads of one name cannot take the same key.
 // A name already taken gets " (2)" before the extension.
 const reserveName = async ({
@@ -258,8 +284,21 @@ export const receiveLinkedFile = async ({
   await claimSlot(link, req);
   let name: string | undefined;
   let ownedKey: string | undefined;
+  let published: StorageObject | null = null;
   try {
     const putCreateOnly = (store as Partial<CreateOnlyStore>).putCreateOnly?.bind(store);
+    // Without an atomic create-only write a request upload could replace an owner's concurrent
+    // write, so such an adapter cannot accept outside uploads.
+    if (!putCreateOnly) {
+      logger.error("Storage adapter has no create-only write for request uploads", {
+        adapterId: store.id,
+      });
+      throw new APIError({
+        disableExternalErrorTracking: true,
+        status: 500,
+        title: "Failed to store file",
+      });
+    }
     const baseName = safeName(file.originalname);
     // A create-only write (when the adapter has one) makes a key taken by a concurrent writer
     // collide instead of being replaced, and the upload then moves to the next free name.
@@ -272,14 +311,10 @@ export const receiveLinkedFile = async ({
       });
       const key = `${link.storageKey}${name}`;
       const args = {body: file.buffer, contentType: file.mimetype, key};
-      if (!putCreateOnly) {
-        await store.put(args);
-        ownedKey = key;
-        break;
-      }
       try {
         await putCreateOnly(args);
         ownedKey = key;
+        published = await store.head({key});
         break;
       } catch (putError: unknown) {
         if ((putError as {code?: string}).code !== "EEXIST") {
@@ -299,13 +334,10 @@ export const receiveLinkedFile = async ({
   } catch (error: unknown) {
     // The name stays reserved, so no other upload can take the key before the cleanup below.
     await DocumentLink.updateOne({_id: link._id}, {$inc: {filesReceived: -1}});
-    // Only a key this upload created is removed, never one a concurrent writer owns.
+    // Only an object still matching what this upload published is removed, never one an owner
+    // wrote over it in the meantime (the audit wait above is where that window opens).
     if (ownedKey) {
-      await store.delete({key: ownedKey}).catch((deleteError: unknown) => {
-        logger.warn("Could not remove an upload after a failure", {
-          errorName: errorNameOf(deleteError),
-        });
-      });
+      await removeIfStillOwned({key: ownedKey, published, store});
     }
     if (isAPIError(error)) {
       throw error;

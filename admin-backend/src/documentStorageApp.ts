@@ -23,7 +23,7 @@ import type {AccessRateLimit} from "./documentLinks/linkAccessActions";
 import {receiveLinkedFile, streamLinkedFile} from "./documentLinks/linkBytes";
 import type {LinkMail, LinkTemplates} from "./documentLinks/linkEmails";
 import {revokeLinksForStorage} from "./documentLinks/linkRevoke";
-import {errorNameOf} from "./documentLinks/logSafe";
+import {errorNameOf, headOrFail} from "./documentLinks/logSafe";
 import {checkUploadBytes, hasByteCheck, MISMATCH_TITLE} from "./fileSniff";
 import {assertFileUploadsEnabled, type FileUploadsEnabled} from "./fileUploadsGate";
 
@@ -437,7 +437,7 @@ export class DocumentStorageApp implements TerrenoPlugin {
 
         // A share must never serve bytes the recipient was not shared, so replacing a shared
         // key revokes its links first.
-        if (sharing && (await this.store.head({key}))) {
+        if (sharing && (await headOrFail({key, store: this.store}))) {
           await revokeLinksForStorage({key, reason: "fileReplaced", req, userId: userIdOf(req)});
         }
         await this.store.put({body: file.buffer, contentType: file.mimetype, key});

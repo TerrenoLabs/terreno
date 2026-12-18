@@ -1,7 +1,7 @@
 import {apiFetch, isApiError} from "@terreno/syncdb/api";
 import {Box, Button, Heading, Spinner, Text} from "@terreno/ui";
 import {DateTime} from "luxon";
-import React, {useCallback, useEffect, useState} from "react";
+import React, {useCallback, useEffect, useRef, useState} from "react";
 import {Platform} from "react-native";
 
 import {
@@ -73,6 +73,8 @@ export const SharedDocumentScreen: React.FC<SharedDocumentScreenProps> = ({
   const [access, setAccess] = useState<VerifiedAccess | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The link and origin the screen currently shows; a response for another scope is dropped.
+  const scopeRef = useRef("");
 
   // Keep the token out of the Referer header on every request this page makes.
   useEffect(() => {
@@ -90,6 +92,14 @@ export const SharedDocumentScreen: React.FC<SharedDocumentScreenProps> = ({
 
   // Ask the API what state the link is in before showing any form.
   useEffect(() => {
+    // A new link or API origin starts clean, so the previous recipient's session and details
+    // are gone before anything for the new one shows.
+    scopeRef.current = `${apiBaseUrl}|${token}`;
+    setAccess(null);
+    setEndStatus(null);
+    setError(null);
+    setIsDownloading(false);
+    setIsChecking(true);
     let isCurrent = true;
     const check = async (): Promise<void> => {
       try {
@@ -145,6 +155,7 @@ export const SharedDocumentScreen: React.FC<SharedDocumentScreenProps> = ({
       setError("Open this link in a web browser to download the file.");
       return;
     }
+    const scope = scopeRef.current;
     setIsDownloading(true);
     setError(null);
     try {
@@ -154,8 +165,15 @@ export const SharedDocumentScreen: React.FC<SharedDocumentScreenProps> = ({
         parseAs: "blob",
         url: `${apiBaseUrl}${documentsPath}/links/download`,
       });
+      // The screen moved to another link while the bytes were coming, so they are not saved.
+      if (scope !== scopeRef.current) {
+        return;
+      }
       saveBlob({blob: result as Blob, fileName: access.link.fileName ?? "download"});
     } catch (err) {
+      if (scope !== scopeRef.current) {
+        return;
+      }
       if (isApiError(err) && err.status === 410) {
         const refusal = refusalOf(err);
         setEndStatus(isEndStatus(refusal) ? refusal : "used");
@@ -164,7 +182,9 @@ export const SharedDocumentScreen: React.FC<SharedDocumentScreenProps> = ({
       console.warn("Failed to download:", err);
       setError("The download failed. Please try again.");
     } finally {
-      setIsDownloading(false);
+      if (scope === scopeRef.current) {
+        setIsDownloading(false);
+      }
     }
   }, [access, apiBaseUrl, documentsPath, isDownloading]);
 

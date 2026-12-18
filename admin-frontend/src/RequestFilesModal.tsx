@@ -1,5 +1,5 @@
 import {Box, Button, Modal, Text, TextField} from "@terreno/ui";
-import React, {useCallback, useEffect, useState} from "react";
+import React, {useCallback, useEffect, useRef, useState} from "react";
 
 import {
   DEFAULT_EXPIRY_HOURS,
@@ -33,9 +33,12 @@ export const RequestFilesModal: React.FC<RequestFilesModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [emailWarning, setEmailWarning] = useState<string | null>(null);
+  // Counts dialog instances: a reply that arrives after a reopen belongs to a past one.
+  const instanceRef = useRef(0);
 
   // Start every open from a fresh form so a previous link never shows.
   useEffect(() => {
+    instanceRef.current += 1;
     setRecipient("");
     setExpiry(DEFAULT_EXPIRY_HOURS);
     setMaxFiles("10");
@@ -64,6 +67,7 @@ export const RequestFilesModal: React.FC<RequestFilesModalProps> = ({
       return;
     }
     setError(null);
+    const instance = instanceRef.current;
     const trimmedNote = note.trim();
     try {
       const result = (await createRequest({
@@ -73,9 +77,15 @@ export const RequestFilesModal: React.FC<RequestFilesModalProps> = ({
         sendEmail,
         ...(trimmedNote ? {note: trimmedNote} : {}),
       }).unwrap()) as {link?: {emailError?: string}; url: string};
+      if (instance !== instanceRef.current) {
+        return;
+      }
       setEmailWarning(result.link?.emailError ?? null);
       setUrl(result.url);
     } catch (err) {
+      if (instance !== instanceRef.current) {
+        return;
+      }
       setError(readLinkError(err).title ?? "Could not create the link. Please try again.");
     }
   }, [createRequest, expiry, isLoading, maxFiles, note, recipient, sendEmail]);

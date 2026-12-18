@@ -362,6 +362,62 @@ describe("document links: request links", () => {
       expect(await adapter.head({key: `${link?.storageKey}form (2).pdf`})).not.toBeNull();
     });
 
+    it("refuses an adapter with no create-only write and stores nothing", async () => {
+      const {session} = await requestOk();
+      Object.assign(h.adapter, {putCreateOnly: undefined});
+      const res = await uploadFile(h.app, session, "form.pdf", "x");
+      expect(res.status).toBe(500);
+      expect(await keysUnder("")).toHaveLength(0);
+    });
+
+    it("leaves an owner's replacement in place when the audit write fails after publishing", async () => {
+      const {id, session} = await requestOk();
+      const link = await DocumentLink.findById(id);
+      const key = `${link?.storageKey}form.pdf`;
+      const AuditEvent = createAuditEventModel(mongoose.connection);
+      const failure = new Error("audit write failed");
+      const replaceThenFail = async (): Promise<never> => {
+        await h.adapter.put({body: Buffer.from("owner replacement bytes"), key});
+        throw failure;
+      };
+      const spies = [
+        spyOn(AuditEvent, "create").mockImplementation(replaceThenFail),
+        spyOn(AuditEvent, "insertMany").mockImplementation(replaceThenFail),
+        spyOn(AuditEvent.prototype, "save").mockImplementation(replaceThenFail),
+      ];
+      let res: supertest.Response;
+      try {
+        res = await uploadFile(h.app, session, "form.pdf", "x");
+      } finally {
+        for (const spy of spies) {
+          spy.mockRestore();
+        }
+      }
+      expect(res.status).toBe(503);
+      expect((await h.adapter.get({key})).toString()).toBe("owner replacement bytes");
+    });
+
+    it("removes its own object when the audit write fails and nobody replaced it", async () => {
+      const {session} = await requestOk();
+      const AuditEvent = createAuditEventModel(mongoose.connection);
+      const failure = new Error("audit write failed");
+      const spies = [
+        spyOn(AuditEvent, "create").mockRejectedValue(failure),
+        spyOn(AuditEvent, "insertMany").mockRejectedValue(failure),
+        spyOn(AuditEvent.prototype, "save").mockRejectedValue(failure),
+      ];
+      let res: supertest.Response;
+      try {
+        res = await uploadFile(h.app, session, "form.pdf", "x");
+      } finally {
+        for (const spy of spies) {
+          spy.mockRestore();
+        }
+      }
+      expect(res.status).toBe(503);
+      expect(await keysUnder("")).toHaveLength(0);
+    });
+
     it("hides a provider error that quotes a file name from the response", async () => {
       const {session} = await requestOk();
       const put = spyOn(h.adapter, "put").mockRejectedValueOnce(
@@ -447,10 +503,14 @@ describe("document links: request links", () => {
 
     describe("content checks", () => {
       const MISMATCH = {status: 400, title: "File content does not match its type"};
+      const zipHeader = Buffer.alloc(30);
+      zipHeader.set([0x50, 0x4b, 0x03, 0x04], 0);
+      zipHeader.writeUInt32LE(4, 18);
+      zipHeader.writeUInt16LE("[Content_Types].xml".length, 26);
       const ZIP_DOCX = Buffer.concat([
-        Buffer.from([0x50, 0x4b, 0x03, 0x04]),
-        Buffer.alloc(30),
+        zipHeader,
         Buffer.from("[Content_Types].xml"),
+        Buffer.alloc(4),
       ]);
       const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 

@@ -529,6 +529,10 @@ same order), transformer, `preCreate` / `preUpdate` / `preDelete`, body validati
 write guards, Mongoose validation, population, soft delete, post hooks, audit, and
 `responseHandler`.
 
+When a `responseHandler` strips or renames model fields, list them in
+`openApiOmitModelProperties` (and add computed ones with `openApiExtraModelProperties`) so the
+OpenAPI spec and generated SDK types match what the route returns. It changes the spec only.
+
 ```typescript
 modelRouter("/todos", Todo, {
   bulk: true, // or {maxItems: 50, methods: ["update", "delete"]}

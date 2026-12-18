@@ -39,4 +39,42 @@ describe("RequestFilesModal", () => {
     expect(utils.getByTestId("request-link-text")).toBeTruthy();
     expect(utils.getByTestId("request-link-text-email-warning")).toBeTruthy();
   });
+
+  it("discards a reply that arrives after the dialog was closed and reopened", async () => {
+    let resolveReply: (value: unknown) => void = () => undefined;
+    const rpc = (): Promise<unknown> =>
+      new Promise((resolve) => {
+        resolveReply = resolve;
+      });
+    const tree = (visible: boolean): React.ReactElement => (
+      <AdminWidgetContext.Provider
+        value={
+          {
+            adminRpc: rpc,
+            apiBase: "/admin",
+            hostScreens: [],
+            routeBase: "/admin",
+            widgets: {fields: {}, home: {}, screens: {}},
+          } as never
+        }
+      >
+        <RequestFilesModal basePath="/documents" onDismiss={() => undefined} visible={visible} />
+      </AdminWidgetContext.Provider>
+    );
+    const utils = renderWithTheme(tree(true));
+    fireEvent.changeText(utils.getByTestId("request-email-input"), "r@example.com");
+    fireEvent.press(utils.getByTestId("request-create-button"));
+    await flush();
+    utils.rerender(tree(false));
+    await flush();
+    utils.rerender(tree(true));
+    await flush();
+    await act(async () => {
+      resolveReply({data: {link: {}, url: "https://app.test/old-token"}});
+      await Promise.resolve();
+    });
+    await flush();
+    expect(utils.queryByTestId("request-link-text")).toBeNull();
+    expect(utils.getByTestId("request-create-button")).toBeTruthy();
+  });
 });

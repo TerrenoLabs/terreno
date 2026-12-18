@@ -40,6 +40,21 @@ const isOwnerOr404: PermissionMethod<DocumentLinkDocument> = (_method, user, obj
   return true;
 };
 
+const LINK_VIEW_FIELDS = new Set([
+  "_id",
+  "created",
+  "downloadCount",
+  "expiresAt",
+  "fileName",
+  "filesReceived",
+  "kind",
+  "maxDownloads",
+  "maxFiles",
+  "note",
+  "recipientEmail",
+  "revokedAt",
+]);
+
 export const createDocumentLinkRouter = ({
   access,
   canUseOwnerApis,
@@ -123,6 +138,19 @@ export const createDocumentLinkRouter = ({
         summary: "Revoke a link so it stops working",
       },
     },
+    // `toLinkView` returns these, so the spec lists them and leaves out the private fields.
+    openApiExtraModelProperties: {
+      status: {
+        description: "Whether the link can be used now",
+        enum: ["active", "expired", "locked", "revoked", "used"],
+        type: "string",
+      },
+    },
+    openApiOmitModelProperties: [
+      ...Object.keys(DocumentLink.schema.paths).filter(
+        (path) => !LINK_VIEW_FIELDS.has(path) && !path.startsWith("__")
+      ),
+    ],
     permissions: {
       create: [],
       delete: [],

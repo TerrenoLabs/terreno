@@ -490,6 +490,11 @@ export interface ModelRouterOptions<T> {
    */
   openApiExtraModelProperties?: Record<string, unknown>;
   /**
+   * Model properties left out of the documented schema. Use it for fields a `responseHandler`
+   * strips, so the SDK types describe what the route really returns. It changes the spec only.
+   */
+  openApiOmitModelProperties?: string[];
+  /**
    * Enable runtime validation of request bodies against the OpenAPI schema.
    * When enabled, requests that don't match the documented schema will return 400 errors.
    *

@@ -81,4 +81,48 @@ describe("ShareDocumentModal", () => {
     expect(copy).toHaveBeenCalledWith("https://app.test/share/tok");
     copy.mockRestore();
   });
+
+  it("discards a reply that arrives after the dialog was closed and reopened", async () => {
+    let resolveReply: (value: unknown) => void = () => undefined;
+    const rpc = (): Promise<unknown> =>
+      new Promise((resolve) => {
+        resolveReply = resolve;
+      });
+    const tree = (visible: boolean): React.ReactElement => (
+      <AdminWidgetContext.Provider
+        value={
+          {
+            adminRpc: rpc,
+            apiBase: "/admin",
+            hostScreens: [],
+            routeBase: "/admin",
+            widgets: {fields: {}, home: {}, screens: {}},
+          } as never
+        }
+      >
+        <ShareDocumentModal
+          basePath="/documents"
+          fileKey="a.pdf"
+          fileName="a.pdf"
+          onDismiss={() => undefined}
+          visible={visible}
+        />
+      </AdminWidgetContext.Provider>
+    );
+    const utils = renderWithTheme(tree(true));
+    fireEvent.changeText(utils.getByTestId("share-email-input"), "r@example.com");
+    fireEvent.press(utils.getByTestId("share-create-button"));
+    await flush();
+    utils.rerender(tree(false));
+    await flush();
+    utils.rerender(tree(true));
+    await flush();
+    await act(async () => {
+      resolveReply({data: {link: {}, url: "https://app.test/old-token"}});
+      await Promise.resolve();
+    });
+    await flush();
+    expect(utils.queryByTestId("share-link-text")).toBeNull();
+    expect(utils.getByTestId("share-create-button")).toBeTruthy();
+  });
 });

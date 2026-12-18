@@ -1,6 +1,6 @@
 import {apiFetch, isApiError} from "@terreno/syncdb/api";
 import {Box, FilePickerButton, Heading, type SelectedFile, Spinner, Text} from "@terreno/ui";
-import React, {useCallback, useEffect, useState} from "react";
+import React, {useCallback, useEffect, useRef, useState} from "react";
 import {Platform} from "react-native";
 
 import {
@@ -65,6 +65,8 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
   const [filesLeft, setFilesLeft] = useState<number | null>(null);
   const [rows, setRows] = useState<UploadRow[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // The link and origin the screen currently shows; a response for another scope is dropped.
+  const scopeRef = useRef("");
   const [isSending, setIsSending] = useState(false);
 
   // Keep the token out of the Referer header on every request this page makes.
@@ -83,7 +85,17 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
 
   // Ask the API what state the link is in before showing any form.
   useEffect(() => {
+    // A new link or API origin starts clean, so the previous recipient's session and details
+    // are gone before anything for the new one shows.
+    scopeRef.current = `${apiBaseUrl}|${token}`;
+    setAccess(null);
+    setEndStatus(null);
+    setError(null);
+    setIsChecking(true);
     let isCurrent = true;
+    setFilesLeft(null);
+    setRows([]);
+    setIsSending(false);
     const check = async (): Promise<void> => {
       try {
         const {data, refusal, status} = await postLinkJson({
@@ -143,6 +155,7 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
       if (!access) {
         return false;
       }
+      const scope = scopeRef.current;
       try {
         const blob = await (await fetch(file.uri)).blob();
         const form = new FormData();
@@ -154,10 +167,17 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
           parseAs: "json",
           url: `${apiBaseUrl}${documentsPath}/links/upload`,
         });
+        if (scope !== scopeRef.current) {
+          return true;
+        }
         updateRow(index, {status: "sent"});
         setFilesLeft((left) => (left === null ? left : Math.max(0, left - 1)));
         return false;
       } catch (err) {
+        // The screen moved to another link, so this result belongs to nobody on screen.
+        if (scope !== scopeRef.current) {
+          return true;
+        }
         if (isApiError(err) && err.status === 410) {
           const refusal = refusalOf(err);
           // The row keeps its place, so earlier results stay visible beside the end message.
@@ -183,6 +203,7 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
   const handleFilesSelected = useCallback(
     async (files: SelectedFile[]): Promise<void> => {
       const start = rows.length;
+      const scopeAtStart = scopeRef.current;
       setRows((current) => [
         ...current,
         ...files.map((file): UploadRow => ({name: file.name, status: "sending"})),
@@ -190,8 +211,12 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
       // One at a time, so the server's remaining-file count is never raced.
       setIsSending(true);
       try {
+        const scope = scopeRef.current;
         for (const [offset, file] of files.entries()) {
           const isTerminal = await sendFile({file, index: start + offset});
+          if (scope !== scopeRef.current) {
+            break;
+          }
           if (isTerminal) {
             // A terminal refusal ends the batch; the rest are marked unsent, not left spinning.
             for (let rest = offset + 1; rest < files.length; rest++) {
@@ -201,7 +226,9 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
           }
         }
       } finally {
-        setIsSending(false);
+        if (scopeAtStart === scopeRef.current) {
+          setIsSending(false);
+        }
       }
     },
     [rows.length, sendFile, updateRow]
@@ -216,6 +243,8 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
     }
     if (access) {
       const {link} = access;
+      // The last permitted file ends the request the same way the server's "used" refusal does.
+      const finishedStatus = endStatus ?? (filesLeft === 0 ? "used" : null);
       return (
         <Box gap={3}>
           {link.senderName ? <Text>{`From ${link.senderName}`}</Text> : null}
@@ -223,9 +252,9 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
           {filesLeft === null ? null : (
             <Text testID="upload-files-left">{filesLeftText(filesLeft)}</Text>
           )}
-          {endStatus ? (
-            <Text testID={`upload-status-${endStatus}`}>{END_MESSAGES[endStatus]}</Text>
-          ) : isSending || filesLeft === 0 ? null : (
+          {finishedStatus ? (
+            <Text testID={`upload-status-${finishedStatus}`}>{END_MESSAGES[finishedStatus]}</Text>
+          ) : isSending ? null : (
             <FilePickerButton
               multiple
               onFilesSelected={handleFilesSelected}

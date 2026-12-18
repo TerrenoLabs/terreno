@@ -87,81 +87,81 @@ Canvas: none — local design files. New screens in [signing.html](../specs/arbi
 
 Write failing cases first. Each row below is one task's test brief and acceptance contract. Files are relative to api/src/signing unless qualified. Each task owns adjacent Bun tests and matching module reference notes. Use model-router-actions for API actions, debug-with-mcp for live diagnostics, accessibility-testing for UI and update-docs when available. Run focused bun test --only-failures, package compile/typecheck and the listed specs. UI tasks capture the running flow in /opt/cursor/artifacts/. Dependencies follow the shared contracts, real service registration and generated SDK, then the integrated sender flow.
 
-### T1 — Prove the contract
+- [ ] **T1** — Prove the contract
 
-Depends on: none
-Files: contracts.ts, signingApp.ts, api/src/types/models/signingTypes.ts, api/e2e/smoke.ts, api package export, docs/explanation/pdf-signing.md
-Seam: compiled plugin with test-only injected fixture adapters. Interface: register SigningApp and drive actions over HTTP. Cases: one fixture through upload to one marked page and receipt, unregistered routes absent, missing production adapters fail closed. Blast radius: existing consent and storage smokes stay green. Test skills: model-router-actions.
+  Depends on: none
+  Files: contracts.ts, signingApp.ts, api/src/types/models/signingTypes.ts, api/e2e/smoke.ts, api package export, docs/explanation/pdf-signing.md
+  Seam: compiled plugin with test-only injected fixture adapters. Interface: register SigningApp and drive actions over HTTP. Cases: one fixture through upload to one marked page and receipt, unregistered routes absent, missing production adapters fail closed. Blast radius: existing consent and storage smokes stay green. Test skills: model-router-actions.
 
-### T2 — Produce the review copy
+- [ ] **T2** — Produce the review copy
 
-Depends on: T1
-Files: renderer/, root catalog and api/package.json
-Seam: isolated worker. Interface: prepare(stagedGeneration). Cases: enforce caps before allocation, reject spoofed or unsafe PDFs, compare scan, mixed sizes, rotated and cropped fixtures against golden images, prevent replacement after hashing. Blast radius: review and finalizer use identical pixels. Test skills: Bun integration.
+  Depends on: T1
+  Files: renderer/, root catalog and api/package.json
+  Seam: isolated worker. Interface: prepare(stagedGeneration). Cases: enforce caps before allocation, reject spoofed or unsafe PDFs, compare scan, mixed sizes, rotated and cropped fixtures against golden images, prevent replacement after hashing. Blast radius: review and finalizer use identical pixels. Test skills: Bun integration.
 
-### T3 — Seal a draft
+- [ ] **T3** — Seal a draft
 
-Depends on: T1
-Files: envelopes.ts, models/, dispatch.ts
-Seam: Mongo. Interface: start, saveDraft, send. Cases: disabled upload, foreign owner, stale revision, unknown field type, date-only signer, absent or intersecting spots and duplicate emails fail. Valid send snapshots exactly once and schedules one invitation per recipient. Blast radius: replacing or deleting staged upload cannot change sent bytes. Test skills: model-router-actions.
+  Depends on: T1
+  Files: envelopes.ts, models/, dispatch.ts
+  Seam: Mongo. Interface: start, saveDraft, send. Cases: disabled upload, foreign owner, stale revision, unknown field type, date-only signer, absent or intersecting spots and duplicate emails fail. Valid send snapshots exactly once and schedules one invitation per recipient. Blast radius: replacing or deleting staged upload cannot change sent bytes. Test skills: model-router-actions.
 
-### T4 — Authenticate one recipient
+- [ ] **T4** — Authenticate one recipient
 
-Depends on: T1
-Files: access/, mail/
-Seam: guest session. Interface: challenge, verify, resend. Cases: random 256-bit invitation in URL fragment scrubbed immediately, store only digest in authorization records, inert GET, explicit POST sends six-digit code with keyed digest, five attempts and ten-minute TTL. Limit by IP and recipient. Rotate on resend, revoke old sessions, use scoped 15-minute HttpOnly Secure SameSite cookie and CSRF checks on web. T4 also provides a native exchange using a device-generated PKCE challenge at code request and verifier at redemption, issuing a 15-minute scoped bearer. For interrupted signing, POST recover accepts the original consumed invitation as a lookup only. Return a uniform response and rate-limit by IP and recipient. Send a fresh link only to the frozen pending mailbox before deadline, revoke previous credentials on successful redemption and require a new code. If the original link is lost, the owner can resend. Test wrong verifier, replay and revocation. Transactionally enqueue KMS-encrypted invite or code payload with a stable delivery ID per generation. Retry identical payload and provider idempotency key after a crash. Duplicate emails can carry the same valid secret. Suppress superseded or expired jobs, erase ciphertext on acknowledgement or expiry. Sensitive mail audit rows and logs contain no persisted secrets. Blast radius: forwarded URL alone fails, provider failure is visible and retryable. Test skills: model-router-actions.
+  Depends on: T1
+  Files: access/, mail/
+  Seam: guest session. Interface: challenge, verify, resend. Cases: random 256-bit invitation in URL fragment scrubbed immediately, store only digest in authorization records, inert GET, explicit POST sends six-digit code with keyed digest, five attempts and ten-minute TTL. Limit by IP and recipient. Rotate on resend, revoke old sessions, use scoped 15-minute HttpOnly Secure SameSite cookie and CSRF checks on web. T4 also provides a native exchange using a device-generated PKCE challenge at code request and verifier at redemption, issuing a 15-minute scoped bearer. For interrupted signing, POST recover accepts the original consumed invitation as a lookup only. Return a uniform response and rate-limit by IP and recipient. Send a fresh link only to the frozen pending mailbox before deadline, revoke previous credentials on successful redemption and require a new code. If the original link is lost, the owner can resend. Test wrong verifier, replay and revocation. Transactionally enqueue KMS-encrypted invite or code payload with a stable delivery ID per generation. Retry identical payload and provider idempotency key after a crash. Duplicate emails can carry the same valid secret. Suppress superseded or expired jobs, erase ciphertext on acknowledgement or expiry. Sensitive mail audit rows and logs contain no persisted secrets. Blast radius: forwarded URL alone fails, provider failure is visible and retryable. Test skills: model-router-actions.
 
-### T5 — Commit a participant decision
+- [ ] **T5** — Commit a participant decision
 
-Depends on: T3
-Files: decisions.ts, deadlines.ts
-Seam: transactional state machine. Interface: review, sign, decline, void, expire. Cases: require review digest, explicit disclosure acceptance and intent, bounded decoded PNG or typed name rendered with pinned font, exact own spot set. Reject impossible dates, text overflow, altered previews and missing fields. Race final two signers, duplicate clicks, decline, deadline and void. Assert one valid ordering and no orphan decisions. Blast radius: sender counts and worker queue agree with committed events. Test skills: replica-set Bun tests.
+  Depends on: T3
+  Files: decisions.ts, deadlines.ts
+  Seam: transactional state machine. Interface: review, sign, decline, void, expire. Cases: require review digest, explicit disclosure acceptance and intent, bounded decoded PNG or typed name rendered with pinned font, exact own spot set. Reject impossible dates, text overflow, altered previews and missing fields. Race final two signers, duplicate clicks, decline, deadline and void. Assert one valid ordering and no orphan decisions. Blast radius: sender counts and worker queue agree with committed events. Test skills: replica-set Bun tests.
 
-### T6 — Stamp the final copy
+- [ ] **T6** — Stamp the final copy
 
-Depends on: T2,T5
-Files: completion/
-Seam: durable job. Interface: finalize(envelopeId). Cases: place each approved field appearance on the frozen page using displayed dimensions and inverted PDF y axis. Compare rendered bounds within one preview pixel and unchanged background outside marks. Crash after upload and retry without duplicate completion. Blast radius: no completed status or notification before seal. Test skills: worker integration.
+  Depends on: T2,T5
+  Files: completion/
+  Seam: durable job. Interface: finalize(envelopeId). Cases: place each approved field appearance on the frozen page using displayed dimensions and inverted PDF y axis. Compare rendered bounds within one preview pixel and unchanged background outside marks. Crash after upload and retry without duplicate completion. Blast radius: no completed status or notification before seal. Test skills: worker integration.
 
-### T7 — Verify evidence independently
+- [ ] **T7** — Verify evidence independently
 
-Depends on: T1
-Files: evidence/, verifier/, docs/how-to/verify-signing.md
-Seam: deterministic evidence fixture and offline verifier. Interface: sealDecision, sealManifest, verify(bundle, trustedKeys). Cases: require exact equality of required participants and spots with accepted decisions and placements including all date, text and initials values. Independently composite approved marks onto the review pixels and compare decoded lossless final pages at canonical resolution. Reject even validly sealed fixtures with missing signers, duplicate spots or shifted marks. Recompute frozen digest and page hashes, verify each signer seal against them and reject swapped assignments or disclosures. Pass after key rotation and app shutdown. Fail with named reason for missing, swapped or modified artifacts, reordered events, forged certificate or untrusted key. Blast radius: recipient projection never contains raw audit data. Test skills: Bun fixture tests.
+  Depends on: T1
+  Files: evidence/, verifier/, docs/how-to/verify-signing.md
+  Seam: deterministic evidence fixture and offline verifier. Interface: sealDecision, sealManifest, verify(bundle, trustedKeys). Cases: require exact equality of required participants and spots with accepted decisions and placements including all date, text and initials values. Independently composite approved marks onto the review pixels and compare decoded lossless final pages at canonical resolution. Reject even validly sealed fixtures with missing signers, duplicate spots or shifted marks. Recompute frozen digest and page hashes, verify each signer seal against them and reject swapped assignments or disclosures. Pass after key rotation and app shutdown. Fail with named reason for missing, swapped or modified artifacts, reordered events, forged certificate or untrusted key. Blast radius: recipient projection never contains raw audit data. Test skills: Bun fixture tests.
 
-### T8 — Run the complete API
+- [ ] **T8** — Run the complete API
 
-Depends on: T4,T6,T7
-Files: runtime/, example-backend/src signing registration and OpenAPI snapshots, example-frontend/store/apiSdk.ts, E1, docs/reference/api.md
-Seam: configured host. Interface: generated actions and authorized binary transfer. Cases: E1, crash after mail provider acceptance and retry without rotating credentials, hold and disposal, automatic completion mail and owner-triggered POST /:id/resend for completed participants only to their frozen address, no address override, throttled per participant and IP, single-use 24-hour retrieval invitation with fresh code, reject redirects and deny after disposal, old links revoked, no anonymous object URLs. Blast radius: existing SDK operations preserved. Run bun run sdk from example-frontend with signing enabled. Test skills: model-router-actions, debug-with-mcp.
+  Depends on: T4,T6,T7
+  Files: runtime/, example-backend/src signing registration and OpenAPI snapshots, example-frontend/store/apiSdk.ts, E1, docs/reference/api.md
+  Seam: configured host. Interface: generated actions and authorized binary transfer. Cases: E1, crash after mail provider acceptance and retry without rotating credentials, hold and disposal, automatic completion mail and owner-triggered POST /:id/resend for completed participants only to their frozen address, no address override, throttled per participant and IP, single-use 24-hour retrieval invitation with fresh code, reject redirects and deny after disposal, old links revoked, no anonymous object URLs. Blast radius: existing SDK operations preserved. Run bun run sdk from example-frontend with signing enabled. Test skills: model-router-actions, debug-with-mcp.
 
-### T9 — Prepare an agreement
+- [ ] **T9** — Prepare an agreement
 
-Depends on: T8
-Files: ui/src/signing/Placement.tsx, example-frontend/components/SigningSection.tsx, example-frontend/app/(tabs)/documents.tsx and test, E2, docs/reference/ui.md
-Design: #prepare
-Seam: web-only owner tab, hidden and unreachable via native route parameters. Interface: Signing → Upload PDF → Review and send. Cases: E2 plus keyboard, zoom, upload-disabled, error and loading states. Blast radius: section deep links and local viewer unchanged. Test skills: accessibility-testing.
+  Depends on: T8
+  Files: ui/src/signing/Placement.tsx, example-frontend/components/SigningSection.tsx, example-frontend/app/(tabs)/documents.tsx and test, E2, docs/reference/ui.md
+  Design: #prepare
+  Seam: web-only owner tab, hidden and unreachable via native route parameters. Interface: Signing → Upload PDF → Review and send. Cases: E2 plus keyboard, zoom, upload-disabled, error and loading states. Blast radius: section deep links and local viewer unchanged. Test skills: accessibility-testing.
 
-### T10 — Collect signatures
+- [ ] **T10** — Collect signatures
 
-Depends on: T8
-Files: example-frontend/app/sign/, app root guest routing, ui/src/signing/Review.tsx, E3, G2 and guide index
-Design: #sign, #done
-Seam: fresh browser. Interface: invitation through SignatureCaptureField to Finish signing. Cases: E3 plus unsigned spots block finish, preview exact marks, clear and redraw, expired session recovery and copy download. Blast radius: no login redirect or access to other app data. Test skills: accessibility-testing.
+  Depends on: T8
+  Files: example-frontend/app/sign/, app root guest routing, ui/src/signing/Review.tsx, E3, G2 and guide index
+  Design: #sign, #done
+  Seam: fresh browser. Interface: invitation through SignatureCaptureField to Finish signing. Cases: E3 plus unsigned spots block finish, preview exact marks, clear and redraw, expired session recovery and copy download. Blast radius: no login redirect or access to other app data. Test skills: accessibility-testing.
 
-### T11 — Close the sender loop
+- [ ] **T11** — Close the sender loop
 
-Depends on: T9,T10
-Files: example-frontend/components/SigningSection.tsx, E4, G1, G3 and guide index
-Design: #track, #done
-Seam: owner status. Interface: reopen request, resend, void, download and export. Cases: E4 plus failed delivery, worker retry and revoked access. Blast radius: completed recipients retain access through fresh verification, voided recipients cannot sign. Test skills: accessibility-testing, debug-with-mcp.
+  Depends on: T9,T10
+  Files: example-frontend/components/SigningSection.tsx, E4, G1, G3 and guide index
+  Design: #track, #done
+  Seam: owner status. Interface: reopen request, resend, void, download and export. Cases: E4 plus failed delivery, worker retry and revoked access. Blast radius: completed recipients retain access through fresh verification, voided recipients cannot sign. Test skills: accessibility-testing, debug-with-mcp.
 
-### T12 — Sign inside iOS and Android
+- [ ] **T12** — Sign inside iOS and Android
 
-Depends on: T10
-Files: example-frontend/app.json, app/sign/ native bindings, native guest client, E5 harness and flow, G4 (index entry already owned by T10), docs/regression/ui-native.md, docs/how-to/signing-links.md
-Design: #sign, #done on native
-Seam: installed app and real API. Interface: verified HTTPS universal links and Android App Links with browser fallback, guest route reusing T10 review components and generated actions. Document host association files and signing fingerprints. Use an opaque one-time invitation fragment, scrub on entry, and exchange code for an in-memory scoped native bearer via the T4 verify action. No persisted token, app login or sender editor. Cases: E5, NATIVE-006, cold and warm launch, interrupted session re-verification, zoom, finger draw, keyboard, accessible labels, temporary file cleanup after sharing. Blast radius: existing login and consent links unchanged. Test skills: accessibility-testing, debug-with-mcp.
+  Depends on: T10
+  Files: example-frontend/app.json, app/sign/ native bindings, native guest client, E5 harness and flow, G4 (index entry already owned by T10), docs/regression/ui-native.md, docs/how-to/signing-links.md
+  Design: #sign, #done on native
+  Seam: installed app and real API. Interface: verified HTTPS universal links and Android App Links with browser fallback, guest route reusing T10 review components and generated actions. Document host association files and signing fingerprints. Use an opaque one-time invitation fragment, scrub on entry, and exchange code for an in-memory scoped native bearer via the T4 verify action. No persisted token, app login or sender editor. Cases: E5, NATIVE-006, cold and warm launch, interrupted session re-verification, zoom, finger draw, keyboard, accessible labels, temporary file cleanup after sharing. Blast radius: existing login and consent links unchanged. Test skills: accessibility-testing, debug-with-mcp.
 
 ## Open questions (recommendation assumed)
 

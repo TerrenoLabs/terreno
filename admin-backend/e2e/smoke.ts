@@ -97,6 +97,7 @@ const serve = async (): Promise<void> => {
 
   const app = new TerrenoApp({
     loggingOptions: {logRequests: false},
+    signupEnabled: true,
     userModel: User as unknown as ConstructorParameters<typeof TerrenoApp>[0]["userModel"],
   })
     .register(widgetRouter)

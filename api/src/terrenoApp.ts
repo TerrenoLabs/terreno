@@ -17,6 +17,7 @@ import {
   type TerrenoUserModel,
 } from "./auth";
 import {findBetterAuthProvider, getProvidedBetterAuth} from "./betterAuthApp";
+import {isSignUpClosed} from "./betterAuthFeatures";
 import {
   applyJwtPasswordResetToBetterAuth,
   createBetterAuthSessionMiddleware,
@@ -484,9 +485,11 @@ export class TerrenoApp {
       betterAuthProvider.setSignupEnabled(options.signupEnabled);
     }
     // A parallel legacy signup must never bypass a dynamic or closed Better Auth policy.
-    const registration = betterAuthProvider?.getBetterAuthConfig?.().signUp;
+    const authConfig = betterAuthProvider?.getBetterAuthConfig?.();
     const legacySignup =
-      registration?.isOpen || registration?.mode === "closed" ? false : options.signupEnabled;
+      authConfig && (authConfig.signUp?.isOpen || isSignUpClosed(authConfig))
+        ? false
+        : options.signupEnabled;
     // Resolve first so a misconfigured issuer or consent URL fails at boot.
     const mcpServer = resolveMcpServerOption(options.mcpServer);
     const mcpOAuth = resolveMcpOAuthOption(options.mcpOAuth, {

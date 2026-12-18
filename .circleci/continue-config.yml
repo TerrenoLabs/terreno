@@ -514,6 +514,7 @@ commands:
             export PORT=4000
             export MONGO_URI="mongodb://127.0.0.1/terreno-e2e?replicaSet=rs0"
             export TOKEN_ISSUER=terreno-e2e
+            export AUTH_SIGN_UP=open
             # harness-intake asserts the deterministic demo summarizer, never a real provider.
             export CLINIC_DEMO_MODEL=true
             # mcpOAuthConsent drives MCP OAuth consent on the example app's /oauth/consent route.
@@ -2939,6 +2940,7 @@ jobs:
             export BETTER_AUTH_URL=http://localhost:4000
             export BETTER_AUTH_SECRET="${SESSION_SECRET}"
             export TOKEN_ISSUER=terreno-admin-spa-e2e
+            export AUTH_SIGN_UP=open
             bun run src/index.ts
       - run:
           name: Wait for backend health

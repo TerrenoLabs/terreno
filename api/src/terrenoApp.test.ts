@@ -5,6 +5,7 @@ import supertest from "supertest";
 
 import {modelRouter} from "./api";
 import type {UserModel as UserModelType} from "./auth";
+import {BetterAuthApp} from "./betterAuthApp";
 import {configurationPlugin} from "./configurationPlugin";
 import {APIError} from "./errors";
 import {Permissions} from "./permissions";
@@ -54,6 +55,36 @@ describe("TerrenoApp", () => {
       const res = await supertest(app).get("/openapi.json").expect(200);
       expect(res.body.openapi).toBe("3.0.0");
       expect(res.body.requestId).toBeUndefined();
+    });
+
+    it("keeps parallel registration closed under the implicit Better Auth production policy", async () => {
+      process.env.NODE_ENV = "production";
+      process.env.SIGNUP_DISABLED = "false";
+      await setupDb();
+      const app = new TerrenoApp({legacyAuth: true, userModel: typedUserModel})
+        .register(
+          new BetterAuthApp({
+            config: {
+              baseURL: "https://example.test",
+              enabled: true,
+              secret: "test-secret-at-least-32-characters-long",
+            },
+          })
+        )
+        .build();
+      await supertest(app).post("/auth/signup").send({}).expect(404);
+    });
+
+    it("charges OpenAPI and Swagger requests before authorization", async () => {
+      await setupDb();
+      const app = new TerrenoApp({
+        openApiAccess: "admin",
+        rateLimit: {limits: {apiMax: 1}},
+        userModel: typedUserModel,
+      }).build();
+      await supertest(app).get("/openapi.json").expect(401);
+      await supertest(app).get("/swagger/").expect(429);
+      await supertest(app).get("/openapi.json").expect(429);
     });
 
     it("keeps registration and schema endpoints private in production unless opted in", async () => {

@@ -402,7 +402,9 @@ cd admin-spa
 bun run test:ci
 bunx playwright install --with-deps chromium
 bun run test:e2e
-bun run test:integration    # needs Mongo + example-backend; job `admin-spa-integration`
+# Start an isolated example-backend with ADMIN_SPA_ENABLED=true and AUTH_SIGN_UP=open.
+# Run bun src/scripts/seed-admin-spa-admin.ts from example-backend first.
+bun run test:integration    # job `admin-spa-integration`
 ```
 
 For `test:integration`, start example-backend with `ADMIN_SPA_ENABLED=true`,

@@ -3,6 +3,7 @@ import {createServer, type Server as HttpServer} from "node:http";
 import * as Sentry from "@sentry/bun";
 import cors from "cors";
 import express from "express";
+import {rateLimit} from "express-rate-limit";
 import mongoose from "mongoose";
 import qs from "qs";
 import {AccountSecurityApp} from "./accountSecurity/accountSecurityApp";
@@ -58,7 +59,7 @@ import {OrgsApp, type OrgsAppOptions} from "./orgs/orgsApp";
 import {Permissions} from "./permissions";
 import {applyRateLimitTrustProxy} from "./rateLimit/applyTrustProxy";
 import {createRateLimitStore} from "./rateLimit/createStore";
-import {createRateLimitMiddleware} from "./rateLimit/middleware";
+import {createRateLimitMiddleware, memoryRateLimitOptions} from "./rateLimit/middleware";
 import type {RateLimitOptions} from "./rateLimit/types";
 import {RealtimeApp} from "./realtime/realtimeApp";
 import type {RealtimeAppOptions} from "./realtime/types";
@@ -553,13 +554,18 @@ export class TerrenoApp {
     if (rateLimitOptions) {
       const betterAuthBasePath =
         rateLimitOptions.betterAuthBasePath ?? betterAuthForLimiter?.getBetterAuthBasePath?.();
-      const rateLimit = {
+      const limiterOptions = {
         ...rateLimitOptions,
         ...(betterAuthBasePath ? {betterAuthBasePath} : {}),
       };
-      applyRateLimitTrustProxy(app, rateLimit);
-      const store = createRateLimitStore(rateLimit);
-      app.use(createRateLimitMiddleware(store, rateLimit));
+      applyRateLimitTrustProxy(app, limiterOptions);
+      const {store, storeImpl, now} = limiterOptions;
+      if ((store === undefined || store === "memory") && !storeImpl && !now) {
+        app.use(rateLimit(memoryRateLimitOptions(limiterOptions)));
+      } else {
+        // Distributed stores and injected clocks use Terreno's atomic consume operation.
+        app.use(createRateLimitMiddleware(createRateLimitStore(limiterOptions), limiterOptions));
+      }
     }
 
     addTerrenoDevBrowserLogsRoute(app);

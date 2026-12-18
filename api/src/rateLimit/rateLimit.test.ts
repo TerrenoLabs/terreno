@@ -114,6 +114,21 @@ describe("HTTP rate limiting", () => {
     await supertest(app).get("/openapi.json").expect(429);
   });
 
+  for (const store of ["memory", "injected"] as const) {
+    it(`shares one API quota across OpenAPI and model routes with the ${store} store`, async () => {
+      const app = buildApp({
+        limits: {apiMax: 2, authMax: 1},
+        ...(store === "injected" ? {storeImpl: createMemoryRateLimitStore()} : {}),
+      });
+      await supertest(app).get("/openapi.json").expect(401);
+      await supertest(app).get("/food").expect(200);
+      const res = await supertest(app).get("/openapi.yaml").expect(429);
+      assert.equal(res.body.code, "rate-limit-exceeded");
+      assert.include(res.headers.ratelimit, "limit=2, remaining=0");
+      assert.isAbove(Number(res.headers["retry-after"]), 0);
+    });
+  }
+
   it("never rate-limits GET /health", async () => {
     const app = buildApp({limits: {apiMax: 1, authMax: 1}});
     const first = await supertest(app).get("/health");

@@ -53,6 +53,20 @@ describe("lockstep publish package lists", () => {
     assert.deepEqual(parseCircleReleasePackages(circleConfig), expected);
   });
 
+  it("publishes the gateway after the API and bumps both in the tag workflow", () => {
+    assert.include([...PUBLISHED_PACKAGES], "mcp-gateway");
+    assert.include(
+      publishWorkflow,
+      "publish-mcp-gateway:\n    needs: [check-changes, publish-api, publish-test]"
+    );
+    assert.include(publishWorkflow, 'prepare-package-publish.mjs mcp-gateway "$VERSION"');
+    assert.match(
+      publishWorkflow,
+      /update_version mcp-gateway .*needs\.publish-mcp-gateway\.result/
+    );
+    assert.include(publishWorkflow, 'add_status "@terreno/mcp-gateway"');
+  });
+
   it("includes announcements in CircleCI tag publish and master version bump", () => {
     assert.include(circleConfig, "announcements");
     assert.match(

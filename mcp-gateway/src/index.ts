@@ -25,18 +25,53 @@ export interface GatewayGrant {
   tools: GatewayTool[];
 }
 
+interface DiscoveryOptions extends UpstreamConnection {
+  prefix?: string;
+  readOnlyTools?: readonly string[];
+  excludeTools?: readonly string[];
+  retry?: {attempts: number; initialDelayMs: number};
+}
+
+const discoverTools = async (connection: UpstreamConnection, retry: DiscoveryOptions["retry"]) => {
+  const {attempts, initialDelayMs} = retry ?? {attempts: 1, initialDelayMs: 1000};
+  if (
+    !Number.isInteger(attempts) ||
+    attempts < 1 ||
+    attempts > 8 ||
+    !Number.isInteger(initialDelayMs) ||
+    initialDelayMs < 1 ||
+    initialDelayMs > 30000
+  ) {
+    throw new Error("Invalid discovery retry settings");
+  }
+  for (let attempt = 1; ; attempt++) {
+    try {
+      // Without a cursor the SDK aggregates all pages under its pagination limit.
+      return await withUpstream(connection, (client, signal) =>
+        client.listTools(undefined, {signal})
+      );
+    } catch (error) {
+      if (attempt >= attempts) {
+        throw error;
+      }
+      const delay = Math.min(30000, initialDelayMs * 2 ** (attempt - 1));
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+};
+
 /** Snapshot a trusted MCP catalog at startup. New tools receive independent grants. */
 export const discoverGatewayGrants = async ({
   prefix = "",
   readOnlyTools = [],
+  excludeTools = [],
+  retry,
   ...connection
-}: UpstreamConnection & {prefix?: string; readOnlyTools?: readonly string[]}): Promise<
-  GatewayGrant[]
-> =>
-  withUpstream(connection, async (client, signal) => {
-    // Without a cursor the SDK aggregates all pages under its pagination limit.
-    const {tools} = await client.listTools(undefined, {signal});
-    return tools.map((tool): GatewayGrant => {
+}: DiscoveryOptions): Promise<GatewayGrant[]> => {
+  const {tools} = await discoverTools(connection, retry);
+  return tools
+    .filter((tool) => !excludeTools.includes(tool.name))
+    .map((tool): GatewayGrant => {
       const name = prefix + tool.name;
       const access = readOnlyTools.includes(tool.name) ? "read" : "write";
       return {
@@ -53,7 +88,7 @@ export const discoverGatewayGrants = async ({
         ],
       };
     });
-  });
+};
 
 const inputObject = (input: GatewayTool["input"]): z.ZodType =>
   input instanceof z.ZodType ? input : z.strictObject(input);

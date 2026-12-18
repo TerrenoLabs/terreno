@@ -52,7 +52,7 @@ describe("gateway forwarder", () => {
 
   it("discovers the whole catalog and only classifies trusted names as reads", async () => {
     const url = serve((server) => {
-      for (const name of ["lookup", "rename"]) {
+      for (const name of ["lookup", "rename", "relay"]) {
         server.registerTool(
           name,
           {annotations: {readOnlyHint: true}, inputSchema: z.strictObject({id: z.string()})},
@@ -62,8 +62,9 @@ describe("gateway forwarder", () => {
     });
     const grants = await discoverGatewayGrants({
       bearer: () => "token",
+      excludeTools: ["relay"],
       prefix: "team_",
-      readOnlyTools: ["lookup"],
+      readOnlyTools: ["lookup", "relay"],
       url,
     });
     expect(grants.map(({scope, access}) => [scope, access])).toEqual([
@@ -73,6 +74,57 @@ describe("gateway forwarder", () => {
     expect(grants[1].tools[0].upstream.tool).toBe("rename");
     expect(() => createForwarder({bearer: () => "token", tool: " ", url})).toThrow();
   });
+  it("retries discovery on loopback HTTP and forwards the discovered tool once", async () => {
+    let attempts = 0;
+    let calls = 0;
+    const url = serve((server) =>
+      server.registerTool("probe", {inputSchema: z.strictObject({})}, async () => {
+        calls++;
+        return {content: []};
+      })
+    );
+    expect(url).toStartWith("http://127.0.0.1:");
+    const [grant] = await discoverGatewayGrants({
+      bearer: () => {
+        if (++attempts < 3) {
+          throw new Error("not ready");
+        }
+        return "token";
+      },
+      prefix: "amoeba_",
+      retry: {attempts: 3, initialDelayMs: 1},
+      url,
+    });
+    expect(attempts).toBe(3);
+    expect(grant.scope).toBe("tool.amoeba_probe");
+    expect(await createForwarder(grant.tools[0].upstream)({})).toEqual({content: []});
+    expect(calls).toBe(1);
+  });
+
+  it("bounds discovery retries and rejects remote HTTP before reading credentials", async () => {
+    let attempts = 0;
+    const options = {
+      bearer: () => {
+        attempts++;
+        throw new Error("not ready");
+      },
+      url: "http://localhost/mcp",
+    };
+    await expect(
+      discoverGatewayGrants({...options, url: "http://example.com/mcp"})
+    ).rejects.toThrow("Invalid gateway upstream");
+    await expect(
+      discoverGatewayGrants({...options, retry: {attempts: 9, initialDelayMs: 1}})
+    ).rejects.toThrow("Invalid discovery");
+    expect(attempts).toBe(0);
+    await expect(
+      discoverGatewayGrants({...options, retry: {attempts: 2, initialDelayMs: 1}})
+    ).rejects.toThrow("not ready");
+    expect(attempts).toBe(2);
+    await expect(discoverGatewayGrants(options)).rejects.toThrow("not ready");
+    expect(attempts).toBe(3);
+  });
+
   it("accepts successful empty write responses", async () => {
     const url = serve((server) =>
       server.registerTool("probe", {inputSchema: z.strictObject({})}, async () => ({content: []}))

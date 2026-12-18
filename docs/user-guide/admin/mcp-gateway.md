@@ -32,3 +32,54 @@ updated: mcp-gateway
 ## Intended use
 
 Give a support assistant access to issues while keeping log searches with the operations team. To pause access for everyone, open **Connections**, choose **Disable connection** and save. Removing an owner stops their access. Restoring permission can restore an existing approval, so revoke the connection as well when access should end permanently.
+
+## Admin policy API
+
+Use this fallback from a signed-in admin session on the gateway origin, including when the UI is unavailable. An assistant's OAuth token cannot administer policy. On a standalone host, use the account ID printed during [account provisioning](../../reference/mcp-gateway.md#first-run) if there is no **Users** screen.
+
+1. Read `GET /mcp-gateway/policy`. The response's `data` holds the current policy, `catalog`, registered `clients` and service `tokens`. Verify the destination, exact client ID and account ID before granting access.
+2. Send `POST /mcp-gateway/savePolicy` with JSON containing exactly the five fields below. It replaces the whole policy. Preserve entries you want to keep. Each permission is the current `catalog[].scope` including its version suffix. A display label or short `key` cannot grant access.
+3. The initial revision is 0. Each successful save returns the updated policy in `data` and increments the revision. On HTTP 409, fetch again, compare changes and reapply your edit. Never increment the revision locally or overwrite someone else's update.
+
+| JSON field | Value |
+| --- | --- |
+| `revision` | Integer from the last read |
+| `enabledScopes` | Array of enabled scope strings |
+| `ownerIds` | Array of distinct active Terreno account IDs |
+| `apps` | Array of `{clientId, scopes}` for registered public OAuth clients |
+| `machines` | Same shape, using the service token's `tokenId` as `clientId` |
+
+This browser example enables one read connection, adds an owner and grants one registered app that permission. Replace both IDs and the tool key after inspecting the GET response. Use a trusted browser session at the gateway origin.
+
+```js
+const ownerId = "REPLACE_WITH_ACCOUNT_ID";
+const clientId = "REPLACE_WITH_REGISTERED_CLIENT_ID";
+const response = await fetch("/mcp-gateway/policy");
+if (!response.ok) throw new Error("Admin policy unavailable");
+const {data: policy} = await response.json();
+const grant = policy.catalog.find(g => g.key === "tool.amoeba_gcp_query_logs");
+if (!grant || grant.access !== "read") throw new Error("Check the read connection");
+if (!policy.clients.some(c => c.clientId === clientId)) throw new Error("Unknown client");
+const add = (items, value) => [...new Set([...items, value])];
+const apps = policy.apps.map(app => ({...app}));
+const app = apps.find(a => a.clientId === clientId);
+if (app) {
+  app.scopes = add(app.scopes, grant.scope);
+} else {
+  apps.push({clientId, scopes: [grant.scope]});
+}
+const saved = await fetch("/mcp-gateway/savePolicy", {
+  method: "POST",
+  headers: {"Content-Type": "application/json"},
+  body: JSON.stringify({
+    revision: policy.revision,
+    enabledScopes: add(policy.enabledScopes, grant.scope),
+    ownerIds: add(policy.ownerIds, ownerId),
+    apps,
+    machines: policy.machines,
+  }),
+});
+if (saved.status === 409) throw new Error("Reload the policy and review concurrent changes");
+if (!saved.ok) throw new Error(`Policy save failed (${saved.status})`);
+console.info("Saved revision", (await saved.json()).data.revision);
+```

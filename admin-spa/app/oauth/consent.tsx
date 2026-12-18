@@ -1,7 +1,8 @@
 import {useSession} from "@terreno/syncdb/auth";
-import {Box, Button, Card, Heading, Spinner, Text} from "@terreno/ui";
+import {Box, Button, Card, CheckBox, Heading, Spinner, Text} from "@terreno/ui";
 import {useLocalSearchParams} from "expo-router";
 import React, {useCallback, useState} from "react";
+import {Pressable, ScrollView} from "react-native";
 import {
   CONSENT_ERROR_COPY,
   type ConsentErrorKind,
@@ -26,18 +27,20 @@ const ERROR_TEST_IDS: Record<ConsentErrorKind, string> = {
 };
 
 const ConsentFrame: React.FC<{children: React.ReactNode}> = ({children}) => (
-  <Box
-    alignItems="center"
-    color="base"
-    flex="grow"
-    justifyContent="center"
-    padding={6}
-    testID="admin-spa-oauth-consent-screen"
-  >
-    <Box gap={5} maxWidth={480} width="100%">
-      {children}
+  <ScrollView contentContainerStyle={{flexGrow: 1}}>
+    <Box
+      alignItems="center"
+      color="base"
+      flex="grow"
+      justifyContent="center"
+      padding={6}
+      testID="admin-spa-oauth-consent-screen"
+    >
+      <Box gap={5} maxWidth={480} width="100%">
+        {children}
+      </Box>
     </Box>
-  </Box>
+  </ScrollView>
 );
 
 const ConsentMessage: React.FC<{message: string; testID: string; title: string}> = ({
@@ -70,9 +73,19 @@ const OAuthConsentScreen: React.FC = () => {
   const [pendingDecision, setPendingDecision] = useState<Decision | undefined>();
   const [decisionError, setDecisionError] = useState<ConsentErrorKind | undefined>();
 
+  const [selection, setSelection] = useState<{id: string; scopes: string[]}>();
+  const grants = pending?.grants ?? [];
+  const selected = grants
+    .filter(({scope, access}) =>
+      selection && selection.id === requestId ? selection.scopes.includes(scope) : access === "read"
+    )
+    .map(({scope}) => scope);
+  const approvalScope = selected.join(" ");
+  const emptySelection = grants.length > 0 && selected.length === 0;
+
   const decide = useCallback(
     async (decision: Decision): Promise<void> => {
-      if (!requestId || pendingDecision) {
+      if (!requestId || pendingDecision || (decision === "approve" && emptySelection)) {
         return;
       }
       setPendingDecision(decision);
@@ -80,7 +93,7 @@ const OAuthConsentScreen: React.FC = () => {
       try {
         const result =
           decision === "approve"
-            ? await approve(requestId).unwrap()
+            ? await approve({requestId, scope: approvalScope || undefined}).unwrap()
             : await deny(requestId).unwrap();
         // Buttons stay disabled: the browser is leaving for the client's redirect URI.
         window.location.assign(result.redirectUrl);
@@ -90,7 +103,7 @@ const OAuthConsentScreen: React.FC = () => {
         setPendingDecision(undefined);
       }
     },
-    [approve, deny, pendingDecision, requestId]
+    [approvalScope, approve, deny, emptySelection, pendingDecision, requestId]
   );
 
   const handleApprove = useCallback(async (): Promise<void> => {
@@ -165,7 +178,37 @@ const OAuthConsentScreen: React.FC = () => {
 
       <Box gap={1} testID="admin-spa-oauth-consent-scope">
         <Text bold>Requested access</Text>
-        {scopes.length > 0 ? (
+        {grants.length > 0 ? (
+          grants.map((grant) => {
+            const checked = selected.includes(grant.scope);
+            return (
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{checked, disabled: Boolean(pendingDecision)}}
+                disabled={Boolean(pendingDecision)}
+                key={grant.scope}
+                onPress={() =>
+                  setSelection({
+                    id: requestId,
+                    scopes: checked
+                      ? selected.filter((scope) => scope !== grant.scope)
+                      : [...selected, grant.scope],
+                  })
+                }
+                testID={`admin-spa-oauth-consent-scope-${grant.scope}`}
+              >
+                <Box direction="row" gap={2} paddingY={2}>
+                  <CheckBox selected={checked} />
+                  <Box flex="shrink">
+                    <Text bold>{grant.label}</Text>
+                    <Text>{grant.access === "write" ? "Can change data" : "Read only"}</Text>
+                    {grant.description && <Text>{grant.description}</Text>}
+                  </Box>
+                </Box>
+              </Pressable>
+            );
+          })
+        ) : scopes.length > 0 ? (
           scopes.map((scope) => (
             <Text key={scope} testID={`admin-spa-oauth-consent-scope-${scope}`}>
               {scope}
@@ -195,7 +238,7 @@ const OAuthConsentScreen: React.FC = () => {
         </Box>
         <Box flex="grow">
           <Button
-            disabled={Boolean(pendingDecision)}
+            disabled={Boolean(pendingDecision) || emptySelection}
             fullWidth
             loading={pendingDecision === "approve"}
             onClick={handleApprove}

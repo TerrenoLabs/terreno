@@ -10,6 +10,7 @@ interface McpOAuthRequest {
   requestId: string;
   resource?: string;
   scope: string | null;
+  grants?: {scope: string; label: string; access: "read" | "write"; description?: string | null}[];
 }
 
 /** What approve and deny return: where to send the browser next. */
@@ -28,7 +29,8 @@ export const useGetMcpOAuthRequestQuery = (requestId: string | undefined) =>
   useApiQuery<McpOAuthRequest>(requestId ? {method: "GET", url: requestUrl(requestId)} : null);
 
 export const useApproveMcpOAuthRequestMutation = () =>
-  useApiMutation<string, McpOAuthDecision>((requestId) => ({
+  useApiMutation<{requestId: string; scope?: string}, McpOAuthDecision>(({requestId, scope}) => ({
+    body: scope ? {scope} : undefined,
     method: "POST",
     url: `${requestUrl(requestId)}/approve`,
   }));

@@ -97,3 +97,40 @@ test("wrong password shows an error and stays on the login screen", async ({page
   await expect(page.getByTestId("admin-spa-login-error")).toBeVisible({timeout: 20_000});
   await expect(page).toHaveURL(/\/console\/login/);
 });
+
+test("the standalone console loads every managed gateway screen from admin config", async ({
+  page,
+}) => {
+  await page.route("**/mcp-gateway/policy", (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          apps: [],
+          catalog: [],
+          clients: [],
+          enabledScopes: [],
+          machines: [],
+          ownerIds: [],
+          revision: 0,
+          tokens: [],
+        },
+      },
+    })
+  );
+  await page.goto("/console/gateway-connections");
+  await page.getByTestId("admin-spa-login-email").fill(E2E_ADMIN_EMAIL);
+  await page.getByTestId("admin-spa-login-password").fill(E2E_ADMIN_PASSWORD);
+  await page.getByTestId("admin-spa-login-submit").click();
+  await page.waitForURL(/\/console\/gateway-connections$/);
+  for (const [view, title] of [
+    ["connections", "Connections"],
+    ["owners", "Owners"],
+    ["apps", "OAuth apps"],
+    ["machines", "Service tokens"],
+  ]) {
+    await page.goto(`/console/gateway-${view}`);
+    await expect(page.getByTestId(`gateway-${view}-screen`)).toBeVisible();
+    await expect(page.getByText(title, {exact: true}).first()).toBeVisible();
+    await expect(page.getByTestId("gateway-save-button")).toBeVisible();
+  }
+});

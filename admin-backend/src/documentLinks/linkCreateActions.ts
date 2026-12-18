@@ -52,6 +52,11 @@ export interface ShareResult {
 interface CreateShareArgs {
   body: z.infer<typeof shareBodySchema>;
   ownerFolder: string;
+  /**
+   * How the caller's Documents view names their own folder when it browses a wider root
+   * (admins see `users/<id>/` under the whole prefix). A key under it is read as own-folder.
+   */
+  ownerFolderAlias?: string;
   req: express.Request;
   senderName: string;
   settings: ShareSettings;
@@ -64,17 +69,31 @@ const fileNotFound = (): APIError =>
   new APIError({disableExternalErrorTracking: true, status: 404, title: "File not found"});
 
 // The key is relative to the caller's own folder for every caller, so it cannot name anyone
-// else's file.
-const resolveOwnKey = ({key, ownerFolder}: {key: string; ownerFolder: string}): string => {
+// else's file. An admin's browser names that folder by its alias, which is stripped first.
+const resolveOwnKey = ({
+  key,
+  ownerFolder,
+  ownerFolderAlias,
+}: {
+  key: string;
+  ownerFolder: string;
+  ownerFolderAlias?: string;
+}): string => {
   if (key.startsWith("/") || key.split("/").includes("..") || key.endsWith("/")) {
     throw fileNotFound();
   }
-  return `${ownerFolder}${key}`;
+  const relative =
+    ownerFolderAlias && key.startsWith(ownerFolderAlias) ? key.slice(ownerFolderAlias.length) : key;
+  if (relative.length === 0) {
+    throw fileNotFound();
+  }
+  return `${ownerFolder}${relative}`;
 };
 
 export const createShareLink = async ({
   body,
   ownerFolder,
+  ownerFolderAlias,
   req,
   senderName,
   settings,
@@ -84,7 +103,7 @@ export const createShareLink = async ({
   if (settings.canShare && !(await settings.canShare(req))) {
     throw new APIError({status: 403, title: "Sharing is not enabled"});
   }
-  const storageKey = resolveOwnKey({key: body.key, ownerFolder});
+  const storageKey = resolveOwnKey({key: body.key, ownerFolder, ownerFolderAlias});
   const head = await headOrFail({key: storageKey, store: getStore()});
   if (!head) {
     throw fileNotFound();

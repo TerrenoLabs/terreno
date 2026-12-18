@@ -24,6 +24,8 @@ import {toLinkView} from "./linkView";
 export interface DocumentLinkRouterOptions {
   access: AccessSettings;
   ownerFolderFor: (req: express.Request) => string;
+  /** The caller's own folder as their Documents view names it, when that view is wider. */
+  ownerFolderAliasFor?: (req: express.Request) => string | undefined;
   /** Whether a signed-in user may use the owner-side link APIs (the Documents access policy). */
   canUseOwnerApis?: (user: unknown) => boolean;
   share: ShareSettings;
@@ -58,6 +60,7 @@ const LINK_VIEW_FIELDS = new Set([
 export const createDocumentLinkRouter = ({
   access,
   canUseOwnerApis,
+  ownerFolderAliasFor,
   ownerFolderFor,
   share,
 }: DocumentLinkRouterOptions): ModelRouterRegistration => {
@@ -99,6 +102,7 @@ export const createDocumentLinkRouter = ({
             body: shareBodySchema.parse(body),
             getStore: () => access.store,
             ownerFolder: ownerFolderFor(req),
+            ownerFolderAlias: ownerFolderAliasFor?.(req),
             req,
             senderName: userDoc?.name ?? "",
             settings: share,

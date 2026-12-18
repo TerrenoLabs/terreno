@@ -146,6 +146,14 @@ describe("LocalDiskStorageAdapter", () => {
       expect(url.startsWith(`${BASE_URL}/files/k.txt?`)).toBe(true);
     });
 
+    it("trims every trailing slash from basePath and publicBaseUrl", async () => {
+      const url = await build({
+        basePath: `/files${"/".repeat(5000)}`,
+        publicBaseUrl: `${BASE_URL}${"/".repeat(5000)}`,
+      }).getSignedUrl({action: "read", expiresInSeconds: 60, key: "k.txt"});
+      expect(url.startsWith(`${BASE_URL}/files/k.txt?`)).toBe(true);
+    });
+
     it("signs action, key, expires and contentType joined by newlines with HMAC-SHA256", async () => {
       freezeTime("2030-01-01T00:00:00Z");
       const url = await build().getSignedUrl({

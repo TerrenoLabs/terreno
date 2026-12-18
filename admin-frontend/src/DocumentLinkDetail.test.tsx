@@ -145,6 +145,15 @@ describe("DocumentLinkDetail", () => {
     expect(getByText("archived")).toBeDefined();
   });
 
+  it("labels the link's created activity row", async () => {
+    const rpc: Rpc = async () => ({
+      data: [{created: "2026-12-17T10:00:00.000Z", shareAction: "created"}],
+    });
+    const {getByText, queryByText} = await renderDetail({rpc});
+    expect(getByText("Created")).toBeDefined();
+    expect(queryByText("created")).toBeNull();
+  });
+
   it("calls onBack when Back is pressed", async () => {
     let backs = 0;
     const rpc: Rpc = async () => ({data: []});

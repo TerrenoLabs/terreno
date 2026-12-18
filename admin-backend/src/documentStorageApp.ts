@@ -307,6 +307,11 @@ export class DocumentStorageApp implements TerrenoPlugin {
         },
         canUseOwnerApis: (user) =>
           isOpenToUsers || (user as {admin?: boolean} | undefined)?.admin === true,
+        // Admins browse the whole prefix, so their view names their own folder users/<id>/.
+        ownerFolderAliasFor: (req) => {
+          const userId = userIdOf(req);
+          return isAdmin(req) && userId ? `users/${userId}/` : undefined;
+        },
         ownerFolderFor: (req) => {
           const userId = userIdOf(req);
           if (!userId) {

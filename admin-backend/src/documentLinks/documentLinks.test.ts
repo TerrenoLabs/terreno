@@ -21,6 +21,7 @@ import supertest from "supertest";
 
 import type {DocumentStorageOptions} from "../documentStorageApp";
 import {DocumentStorageApp} from "../documentStorageApp";
+import {DocumentLink} from "./documentLinkModel";
 
 type Sharing = NonNullable<DocumentStorageOptions["sharing"]>;
 type Mail = {to: string; subject: string; text: string; html?: string};
@@ -304,6 +305,31 @@ describe("document links: share a file, verify a code, download", () => {
         .send({key: "own.txt", recipientEmail: "r@example.com"});
       expect(res.status).toBe(201);
       expect(res.body.data.link.fileName).toBe("own.txt");
+    });
+
+    it("lets an admin share their own file by the path their Documents view shows", async () => {
+      const adminId = await idOf("admin@example.com");
+      await putFile(h.adapter, `users/${adminId}/own.txt`, "mine");
+      const res = await admin
+        .post("/document-links/share")
+        .send({key: `users/${adminId}/own.txt`, recipientEmail: "r@example.com"});
+      expect(res.status).toBe(201);
+      expect(res.body.data.link.fileName).toBe("own.txt");
+      const saved = await DocumentLink.findById(res.body.data.link._id).lean();
+      expect(saved?.storageKey).toBe(`users/${adminId}/own.txt`);
+    });
+
+    it("answers 404 for an admin's file outside their own folder (D5)", async () => {
+      await putFile(h.adapter, "root.txt", "at the prefix root");
+      const res = await admin
+        .post("/document-links/share")
+        .send({key: "root.txt", recipientEmail: "r@example.com"});
+      expectAPIError(res, {status: 404, title: "File not found"});
+    });
+
+    it("does not read a non-admin's key through the admin folder alias", async () => {
+      const res = await share(`users/${ownerId}/note.txt`);
+      expectAPIError(res, {status: 404, title: "File not found"});
     });
 
     it("answers 503 Audit log unavailable and saves no link without AuditApp", async () => {

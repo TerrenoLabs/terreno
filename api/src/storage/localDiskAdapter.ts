@@ -41,6 +41,15 @@ export interface VerifySignedUrlArgs {
   sig: string;
 }
 
+// A loop instead of `/\/+$/` keeps trimming linear on long runs of slashes.
+const trimTrailingSlashes = (value: string): string => {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") {
+    end -= 1;
+  }
+  return value.slice(0, end);
+};
+
 const isNotFound = (error: unknown): boolean => {
   const code = (error as NodeJS.ErrnoException)?.code;
   return code === "ENOENT" || code === "ENOTDIR" || code === "EISDIR";
@@ -62,9 +71,9 @@ export class LocalDiskStorageAdapter implements StorageAdapter {
     if (!options.signingSecret) {
       throw new APIError({status: 500, title: "LocalDiskStorageAdapter requires signingSecret"});
     }
-    this.basePath = (options.basePath ?? DEFAULT_BASE_PATH).replace(/\/+$/, "");
+    this.basePath = trimTrailingSlashes(options.basePath ?? DEFAULT_BASE_PATH);
     this.overwrite = options.overwrite ?? true;
-    this.publicBaseUrl = options.publicBaseUrl.replace(/\/+$/, "");
+    this.publicBaseUrl = trimTrailingSlashes(options.publicBaseUrl);
     this.rootDir = path.resolve(options.rootDir);
     this.signingSecret = options.signingSecret;
   }

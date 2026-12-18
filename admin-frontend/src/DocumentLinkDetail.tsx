@@ -23,6 +23,7 @@ const STATUS_LABELS: Record<
 
 const ACTION_LABELS: Record<string, string> = {
   codeSent: "Code sent",
+  created: "Created",
   downloaded: "Downloaded",
   fileReceived: "File received",
   locked: "Locked",

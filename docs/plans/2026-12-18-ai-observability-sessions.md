@@ -170,7 +170,7 @@ in-session search) instead of the design's timeline, that is X4.
   - Blast radius: `routes.test.ts` header → trace case still passes; example-summarize and joke tool tests unchanged
   - Test skills: terreno-backend-tests
 
-- [ ] **T4** — Chat thread is the default session
+- [x] **T4** — Chat thread is the default session
   - Depends on: T3
   - Files: ai/src/service/chatTurn.ts, ai/src/routes/routes.test.ts
   - Criteria: chat traces carry a session without any client change, and an explicit id still wins.

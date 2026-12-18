@@ -486,6 +486,14 @@ interface SessionGroupRow {
   userIds: mongoose.Types.ObjectId[];
 }
 
+// `$group` with `$last` needs its input ordered: the last-started trace decides the end time.
+const sessionOrderStage: mongoose.PipelineStage.Sort = {
+  $sort: Object.fromEntries([
+    ["startedAt", 1],
+    ["_id", 1],
+  ]),
+};
+
 const sessionGroupStage = (
   inWindow: {$max: unknown},
   matchesUser: {$max: unknown}
@@ -498,7 +506,7 @@ const sessionGroupStage = (
       firstTraceAt: {$min: "$startedAt"},
       inputTokens: {$sum: {$ifNull: ["$usage.inputTokens", 0]}},
       inWindow,
-      lastEndAt: {$max: {$ifNull: ["$endedAt", "$startedAt"]}},
+      lastEndAt: {$last: {$ifNull: ["$endedAt", "$startedAt"]}},
       lastTraceAt: {$max: "$startedAt"},
       matchesUser,
       outputTokens: {$sum: {$ifNull: ["$usage.outputTokens", 0]}},
@@ -564,6 +572,34 @@ export class LocalTraceStore {
     const flag = (conditions: Array<Record<string, unknown>>): {$max: unknown} => {
       return {$max: {$cond: [{$and: [true, ...conditions]}, 1, 0]}};
     };
+    // Choose candidate sessions from the window and user first, so the full-history grouping
+    // below only reads sessions that can appear on the page.
+    const candidateMatch: Record<string, unknown> = {};
+    if (query.from || query.to) {
+      candidateMatch.startedAt = {
+        ...(query.from ? {$gte: query.from} : {}),
+        ...(query.to ? {$lte: query.to} : {}),
+      };
+    }
+    if (userId) {
+      candidateMatch.userId = userId;
+    }
+    const ObsTraceModel = registerObsTrace();
+    const candidateIds: string[] | undefined =
+      Object.keys(candidateMatch).length > 0
+        ? (
+            await ObsTraceModel.aggregate<{_id: string}>([
+              {
+                $match: {
+                  ...candidateMatch,
+                  deleted: {$ne: true},
+                  sessionId: {$ne: "", $type: "string", ...sessionIdMatch},
+                },
+              },
+              {$group: {_id: "$sessionId"}},
+            ])
+          ).map((row) => row._id)
+        : undefined;
     const sortField = sort.key === "lastTraceAt" ? "lastTraceAt" : sort.key;
     const ObsTrace = registerObsTrace();
     const [result] = await ObsTrace.aggregate<{
@@ -573,9 +609,12 @@ export class LocalTraceStore {
       {
         $match: {
           deleted: {$ne: true},
-          sessionId: {$ne: "", $type: "string", ...sessionIdMatch},
+          sessionId: candidateIds
+            ? {$in: candidateIds}
+            : {$ne: "", $type: "string", ...sessionIdMatch},
         },
       },
+      sessionOrderStage,
       sessionGroupStage(flag(windowClauses), flag(userId ? [{$eq: ["$userId", userId]}] : [])),
       {$match: {inWindow: 1, matchesUser: 1}},
       {
@@ -616,10 +655,11 @@ export class LocalTraceStore {
     const ObsTrace = registerObsTrace();
     const [group] = await ObsTrace.aggregate<SessionGroupRow>([
       {$match: {deleted: {$ne: true}, sessionId}},
+      sessionOrderStage,
       sessionGroupStage({$max: 1}, {$max: 1}),
     ]);
     if (!group) {
-      throw new APIError({status: 404, title: `Unknown session "${sessionId}"`});
+      throw new APIError({status: 404, title: "Session not found"});
     }
     const scoreCounts = await this.sessionScoreCounts([sessionId]);
     const rows = await ObsTrace.find({deleted: {$ne: true}, sessionId})

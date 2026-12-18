@@ -189,6 +189,22 @@ describe("GET /ai/observability/sessions", () => {
     expect(rowsById(res.body).run.durationMs).toBe(30_000);
   });
 
+  it("ends a session at the end of its last-started trace, not the latest end overall", async () => {
+    const t0 = now.minus({hours: 2});
+    await addTrace({
+      endedAt: t0.plus({minutes: 10}).toISO() ?? "",
+      sessionId: "ovl",
+      startedAt: t0,
+    });
+    await addTrace({
+      endedAt: t0.plus({minutes: 3}).toISO() ?? "",
+      sessionId: "ovl",
+      startedAt: t0.plus({minutes: 2}),
+    });
+    const res = await list();
+    expect(rowsById(res.body).ovl.durationMs).toBe(3 * 60_000);
+  });
+
   it("sums tokens and cost, and reports null cost when any trace is unpriced", async () => {
     const t = now.minus({hours: 2});
     await addTrace({
@@ -562,7 +578,9 @@ describe("GET /ai/observability/sessions/:id", () => {
 
   it("returns 404 for an unknown session id", async () => {
     const admin = await authAsUser(app, "admin");
-    expectAPIError(await admin.get(`${BASE}/nope`), {status: 404});
+    const res = await admin.get(`${BASE}/nope`);
+    expectAPIError(res, {status: 404});
+    expect(JSON.stringify(res.body)).not.toContain("nope");
   });
 
   it("caps at 500 traces, oldest first, and sets truncated", async () => {

@@ -1,5 +1,6 @@
 import {Storage, type StorageOptions} from "@google-cloud/storage";
 import {
+  APIError,
   GcsStorageAdapter,
   type GcsStorageAdapterOptions,
   logger,
@@ -65,7 +66,7 @@ export class FileStorageService {
       return;
     }
     if (!bucketName) {
-      throw new Error("FileStorageService requires adapter or bucketName");
+      throw new APIError({status: 500, title: "FileStorageService requires adapter or bucketName"});
     }
     this.adapter = new GcsStorageAdapter({
       bucketName,

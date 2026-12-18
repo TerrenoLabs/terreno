@@ -3,8 +3,8 @@ import {createReadStream} from "node:fs";
 import {mkdir, readdir, readFile, rename, rm, stat, writeFile} from "node:fs/promises";
 import path from "node:path";
 import {PassThrough, type Readable} from "node:stream";
-
 import {DateTime} from "luxon";
+import {APIError} from "../errors";
 
 import {assertValidStorageKey} from "./keys";
 import {
@@ -60,7 +60,7 @@ export class LocalDiskStorageAdapter implements StorageAdapter {
 
   constructor(options: LocalDiskStorageAdapterOptions) {
     if (!options.signingSecret) {
-      throw new Error("LocalDiskStorageAdapter requires signingSecret");
+      throw new APIError({status: 500, title: "LocalDiskStorageAdapter requires signingSecret"});
     }
     this.basePath = (options.basePath ?? DEFAULT_BASE_PATH).replace(/\/+$/, "");
     this.overwrite = options.overwrite ?? true;
@@ -72,11 +72,11 @@ export class LocalDiskStorageAdapter implements StorageAdapter {
   private filePath(key: string): string {
     assertValidStorageKey(key);
     if (key === META_DIR || key.startsWith(`${META_DIR}/`)) {
-      throw new Error("Invalid storage key");
+      throw new APIError({status: 400, title: "Invalid storage key"});
     }
     const resolved = path.resolve(this.rootDir, key);
     if (resolved !== this.rootDir && !resolved.startsWith(this.rootDir + path.sep)) {
-      throw new Error("Invalid storage key");
+      throw new APIError({status: 400, title: "Invalid storage key"});
     }
     return resolved;
   }

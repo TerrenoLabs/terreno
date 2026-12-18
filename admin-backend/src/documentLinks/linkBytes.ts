@@ -1,6 +1,7 @@
 import {pipeline} from "node:stream/promises";
 import {APIError, logger, type StorageAdapter} from "@terreno/api";
 import type express from "express";
+import {DateTime} from "luxon";
 
 import {checkUploadBytes, hasByteCheck, MISMATCH_TITLE} from "../fileSniff";
 import {DocumentLink} from "./documentLinkModel";
@@ -30,7 +31,7 @@ const findLinkBySession = async (session: string | undefined): Promise<DocumentL
   }
   const link = await DocumentLink.findOneOrNone({
     sessionDigest: sha256(session),
-    sessionExpiresAt: {$gt: new Date()},
+    sessionExpiresAt: {$gt: DateTime.now().toJSDate()},
   });
   if (!link) {
     throw new APIError({
@@ -48,7 +49,7 @@ const claimUse = async (link: DocumentLinkDocument, req: express.Request): Promi
     {
       _id: link._id,
       $or: [{maxDownloads: null}, {$expr: {$lt: ["$downloadCount", "$maxDownloads"]}}],
-      expiresAt: {$gt: new Date()},
+      expiresAt: {$gt: DateTime.now().toJSDate()},
       revokedAt: null,
     },
     {$inc: {downloadCount: 1}}
@@ -155,7 +156,7 @@ const claimSlot = async (link: DocumentLinkDocument, req: express.Request): Prom
     {
       _id: link._id,
       $expr: {$lt: ["$filesReceived", "$maxFiles"]},
-      expiresAt: {$gt: new Date()},
+      expiresAt: {$gt: DateTime.now().toJSDate()},
       kind: "request",
       lockedAt: null,
       revokedAt: null,

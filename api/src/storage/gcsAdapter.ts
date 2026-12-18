@@ -1,6 +1,6 @@
 import {PassThrough, type Readable} from "node:stream";
-
 import {DateTime} from "luxon";
+import {APIError} from "../errors";
 
 import {assertValidStorageKey} from "./keys";
 import {
@@ -79,7 +79,7 @@ export class GcsStorageAdapter implements StorageAdapter {
       const {Storage} = load();
       this.storage = new Storage(storageOptions);
     } catch (error) {
-      throw new Error(INSTALL_HINT, {cause: error});
+      throw new APIError({cause: error, status: 500, title: INSTALL_HINT});
     }
   }
 

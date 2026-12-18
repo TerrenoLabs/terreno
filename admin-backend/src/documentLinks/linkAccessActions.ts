@@ -90,7 +90,7 @@ const countWrongCode = async ({
   }
   const locked = await DocumentLink.findOneAndUpdate(
     {_id: link._id, lockedAt: {$exists: false}},
-    {$set: {lockedAt: new Date()}},
+    {$set: {lockedAt: DateTime.now().toJSDate()}},
     {returnDocument: "after"}
   );
   if (!locked) {
@@ -158,7 +158,7 @@ export const registerAccessRoutes = ({
           shareAction: "refused",
         });
       } else if (matches) {
-        link.codesSentAt = [...recentCodes, new Date()];
+        link.codesSentAt = [...recentCodes, DateTime.now().toJSDate()];
         const code = newCode();
         link.codeDigest = digestCode({code, secret: settings.codeSecret});
         link.codeExpiresAt = DateTime.now().plus({minutes: CODE_TTL_MINUTES}).toJSDate();

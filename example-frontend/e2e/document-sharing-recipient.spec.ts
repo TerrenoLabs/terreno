@@ -52,7 +52,8 @@ const openSignedOut = async (browser: Browser, token: string) => {
 test.describe("Document sharing (recipient)", () => {
   test("recipient verifies their email and downloads once", async ({browser, page, request}) => {
     const recipient = "e4-recipient@example.com";
-    const token = await createShareLink({fileName: "note.txt", page, recipient});
+    const noteName = `note-${Date.now()}.txt`;
+    const token = await createShareLink({fileName: noteName, page, recipient});
     const {context, page: recipientPage} = await openSignedOut(browser, token);
 
     await recipientPage.getByTestId("share-email-input").fill(recipient);
@@ -62,12 +63,12 @@ test.describe("Document sharing (recipient)", () => {
     const code = await latestCode(request, recipient);
     await recipientPage.getByTestId("share-code-input").fill(code);
     await recipientPage.getByTestId("share-verify-button").click();
-    await expect(recipientPage.getByTestId("share-file-name")).toContainText("note.txt");
+    await expect(recipientPage.getByTestId("share-file-name")).toContainText(noteName);
 
     const downloadPromise = recipientPage.waitForEvent("download");
     await recipientPage.getByTestId("share-download-button").click();
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toBe("note.txt");
+    expect(download.suggestedFilename()).toBe(noteName);
     const stream = await download.createReadStream();
     const chunks: Buffer[] = [];
     for await (const chunk of stream) {

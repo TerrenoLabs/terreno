@@ -1,4 +1,5 @@
 import {DateTime} from "luxon";
+import {APIError} from "../errors";
 
 import {assertValidStorageKey} from "./keys";
 import {type StorageAdapter, StorageNotFoundError} from "./types";
@@ -10,7 +11,7 @@ export interface StorageAdapterContractCase {
 
 const check = (condition: boolean, message: string): void => {
   if (!condition) {
-    throw new Error(`Storage contract failed: ${message}`);
+    throw new APIError({status: 500, title: `Storage contract failed: ${message}`});
   }
 };
 

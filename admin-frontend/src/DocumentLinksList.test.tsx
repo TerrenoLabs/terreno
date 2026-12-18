@@ -209,6 +209,15 @@ describe("DocumentLinksList", () => {
     expect(getByText("2/5")).toBeDefined();
   });
 
+  it("opens the detail when the recipient email text is pressed", async () => {
+    const fake = makeFake({
+      links: [makeLink({_id: "l1", recipientEmail: "r@example.com", status: "active"})],
+    });
+    const {getByTestId, getByText} = await renderList(fake);
+    await press(getByText("r@example.com"));
+    expect(getByTestId("link-detail")).toBeDefined();
+  });
+
   it("opens the detail with activity labels and IPs when a row is pressed", async () => {
     const fake = makeFake({
       links: [

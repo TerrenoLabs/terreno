@@ -1,6 +1,6 @@
 import {PassThrough, type Readable} from "node:stream";
-
 import {DateTime} from "luxon";
+import {APIError} from "../errors";
 
 import {assertValidStorageKey} from "./keys";
 import {
@@ -124,7 +124,7 @@ const createAwsClient = (
     s3 = require("@aws-sdk/client-s3");
     presigner = require("@aws-sdk/s3-request-presigner");
   } catch (error) {
-    throw new Error(INSTALL_HINT, {cause: error});
+    throw new APIError({cause: error, status: 500, title: INSTALL_HINT});
   }
   const sdk = new s3.S3Client(clientOptions ?? {});
   return {

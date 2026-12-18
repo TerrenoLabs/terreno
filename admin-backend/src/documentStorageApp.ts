@@ -148,7 +148,10 @@ export class DocumentStorageApp implements TerrenoPlugin {
 
   constructor(options: DocumentStorageOptions = {}) {
     if (options.sharing && (!options.sharing.appBaseUrl || !options.sharing.codeSecret)) {
-      throw new Error("DocumentStorageApp sharing requires appBaseUrl and codeSecret");
+      throw new APIError({
+        status: 500,
+        title: "DocumentStorageApp sharing requires appBaseUrl and codeSecret",
+      });
     }
     this.options = options;
   }

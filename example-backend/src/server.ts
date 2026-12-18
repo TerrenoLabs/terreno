@@ -12,6 +12,7 @@ import {HarnessApp} from "@terreno/ai/harness";
 import {AnnouncementsApp} from "@terreno/announcements";
 import {
   AccountSecurityApp,
+  APIError,
   AuditApp,
   BetterAuthApp,
   backfillAdmins,
@@ -471,7 +472,7 @@ export const start = async (
             devOutbox?.record(mail);
             const result = await getCommsService().sendMail(mail, {sensitive: true});
             if (!result.accepted) {
-              throw new Error("Mail was not accepted");
+              throw new APIError({status: 502, title: "Mail was not accepted"});
             }
           },
         }

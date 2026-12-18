@@ -9,7 +9,7 @@ export interface LinkMail {
   to: string;
 }
 
-export interface LinkTemplateData {
+interface LinkTemplateData {
   appName: string;
   code?: string;
   expiresAt: Date;
@@ -17,7 +17,7 @@ export interface LinkTemplateData {
   url?: string;
 }
 
-export type LinkTemplate = (data: LinkTemplateData) => Omit<LinkMail, "to">;
+type LinkTemplate = (data: LinkTemplateData) => Omit<LinkMail, "to">;
 
 export interface LinkTemplates {
   code?: LinkTemplate;
@@ -25,7 +25,7 @@ export interface LinkTemplates {
   shareLink?: LinkTemplate;
 }
 
-export const DEFAULT_APP_NAME = "Terreno";
+const DEFAULT_APP_NAME = "Terreno";
 
 const expiryText = (expiresAt: Date): string =>
   DateTime.fromJSDate(expiresAt).toUTC().toFormat("LLL d, yyyy 'at' HH:mm 'UTC'");

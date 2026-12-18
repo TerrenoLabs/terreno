@@ -1,4 +1,3 @@
-// biome-ignore-all lint/suspicious/noExplicitAny: test mock typing
 import {afterEach, beforeAll, beforeEach, describe, expect, it, mock} from "bun:test";
 import {act, fireEvent, within} from "@testing-library/react-native";
 import React from "react";
@@ -119,7 +118,7 @@ describe("ShareDocumentModal", () => {
   });
 
   describe("Copy", () => {
-    const originalNavigator = (globalThis as any).navigator;
+    const originalNavigator = globalThis.navigator;
     let written: string[];
 
     const stubClipboard = (writeText: (text: string) => Promise<void>): void => {

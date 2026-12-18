@@ -1,6 +1,6 @@
 import {DateTime} from "luxon";
 
-export interface DevOutboxMail {
+interface DevOutboxMail {
   created: string;
   subject: string;
   text: string;

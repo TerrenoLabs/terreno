@@ -14,7 +14,10 @@ test.describe("Document requests", () => {
     page,
     request,
   }) => {
-    const recipient = "family@example.com";
+    // Unique per run: .devdata/storage and the dev outbox persist between runs.
+    const runId = Date.now().toString(36);
+    const recipient = `family-${runId}@example.com`;
+    const uploadName = `form-${runId}.pdf`;
 
     // Arrange through the owner's UI: one request link.
     await page.getByTestId("document-request-files-button").click();
@@ -57,24 +60,38 @@ test.describe("Document requests", () => {
     await chooser.setFiles({
       buffer: Buffer.from("%PDF-1.4\nrequested form\n"),
       mimeType: "application/pdf",
-      name: "form.pdf",
+      name: uploadName,
     });
-    await expect(recipientPage.getByTestId("upload-file-row-0")).toContainText("form.pdf");
+    await expect(recipientPage.getByTestId("upload-file-row-0")).toContainText(uploadName);
     await expect(recipientPage.getByTestId("upload-file-status-0")).toContainText("Sent");
     await context.close();
 
     // The owner sees the file under requests/ and the activity row.
     await page.goto("/documents?section=files");
     await page.getByText("requests/").first().click({timeout: 30_000});
-    await page
-      .getByText(/^\d{4}-\d{2}-\d{2}-\w+\/$/)
-      .first()
-      .click();
-    await expect(page.getByText("form.pdf").first()).toBeVisible();
+    // Request folders are named date-plus-link-id, so open each until the uploaded file shows.
+    const folders = page.getByText(/^\d{4}-\d{2}-\d{2}-\w+\/$/);
+    await folders.first().waitFor({state: "visible"});
+    const folderCount = await folders.count();
+    let found = false;
+    for (let index = 0; index < folderCount && !found; index += 1) {
+      await folders.nth(index).click();
+      found = await page
+        .getByText(uploadName)
+        .waitFor({state: "visible", timeout: 3000})
+        .then(() => true)
+        .catch(() => false);
+      if (!found) {
+        await page.goto("/documents?section=files");
+        await page.getByText("requests/").first().click({timeout: 30_000});
+        await folders.first().waitFor({state: "visible"});
+      }
+    }
+    await expect(page.getByText(uploadName).first()).toBeVisible();
 
     await page.goto("/documents?section=links");
     await page.getByTestId("links-list").waitFor({state: "visible"});
-    await page.getByTestId("links-list").getByText(recipient).first().click();
+    await page.getByTestId("links-list").getByText(recipient).click();
     await page.getByTestId("link-detail").waitFor({state: "visible"});
     await expect(page.getByTestId("link-detail")).toContainText("File received");
   });

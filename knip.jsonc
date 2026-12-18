@@ -132,7 +132,9 @@
         // Test-only helpers: the `bunfig.toml` preload for the shared admin model API double and
         // the observability fetch-stub helpers. Neither is imported from the package entry.
         "src/testing/useAdminModelApiDouble.ts",
-        "src/testing/observabilityTestUtils.tsx"
+        "src/testing/observabilityTestUtils.tsx",
+        // Shared fetch double for the document sharing modal tests; imported only by tests.
+        "src/testing/documentLinksApiMock.ts"
       ]
     },
     "admin-backend": {

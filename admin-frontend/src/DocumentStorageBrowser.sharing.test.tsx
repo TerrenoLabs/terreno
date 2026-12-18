@@ -1,4 +1,3 @@
-// biome-ignore-all lint/suspicious/noExplicitAny: test mock typing
 import {beforeAll, beforeEach, describe, expect, it, mock} from "bun:test";
 import {act, fireEvent} from "@testing-library/react-native";
 import React from "react";
@@ -47,7 +46,7 @@ beforeAll(async () => {
   ({DocumentStorageBrowser} = await import("./DocumentStorageBrowser"));
 });
 
-const press = async (el: any): Promise<void> => {
+const press = async (el: Parameters<typeof fireEvent.press>[0]): Promise<void> => {
   await act(async () => {
     fireEvent.press(el);
   });

@@ -10,7 +10,7 @@ import {
   useDocumentLinksApi,
 } from "./useDocumentLinksApi";
 
-export const STATUS_LABELS: Record<
+const STATUS_LABELS: Record<
   DocumentLinkRow["status"],
   {label: string; surface: "success" | "warning" | "error" | "primary"}
 > = {

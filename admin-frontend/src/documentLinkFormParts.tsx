@@ -2,7 +2,7 @@ import {Box, Button, SelectField, Text, TextField} from "@terreno/ui";
 import React from "react";
 import {Pressable} from "react-native";
 
-export const EXPIRY_OPTIONS = [
+const EXPIRY_OPTIONS = [
   {label: "1 day", value: "24"},
   {label: "7 days", value: "168"},
   {label: "30 days", value: "720"},
@@ -19,7 +19,7 @@ export const readLinkError = (error: unknown): {status?: number; title?: string}
   return {status, title: data?.title};
 };
 
-export const copyToClipboard = async (text: string): Promise<boolean> => {
+const copyToClipboard = async (text: string): Promise<boolean> => {
   try {
     await navigator.clipboard.writeText(text);
     return true;

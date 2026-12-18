@@ -25,7 +25,13 @@ const createShareLink = async ({
     name: fileName,
   });
   await page.getByText(fileName).first().waitFor({state: "visible"});
-  await page.getByLabel("Share").first().click();
+  // The nearest ancestor holding a Share button is this file's row, not the first row listed.
+  await page
+    .getByText(fileName)
+    .first()
+    .locator('xpath=ancestor::*[.//*[@aria-label="Share"]][1]')
+    .getByLabel("Share")
+    .click();
   await page.getByTestId("share-modal").waitFor({state: "visible"});
   await page.getByTestId("share-email-input").fill(recipient);
   await page.getByTestId("share-create-button").click();

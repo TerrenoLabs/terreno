@@ -1,4 +1,3 @@
-// biome-ignore-all lint/suspicious/noExplicitAny: test mock typing
 import {beforeAll, beforeEach, describe, expect, it, mock} from "bun:test";
 import {act, fireEvent, within} from "@testing-library/react-native";
 import React from "react";
@@ -95,7 +94,7 @@ describe("RequestFilesModal", () => {
   });
 
   it("copies the request link url and labels the button Copied", async () => {
-    const originalNavigator = (globalThis as any).navigator;
+    const originalNavigator = globalThis.navigator;
     const written: string[] = [];
     Object.defineProperty(globalThis, "navigator", {
       configurable: true,

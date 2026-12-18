@@ -55,10 +55,10 @@ const findByToken = async (token: string): Promise<DocumentLinkDocument> => {
   return link;
 };
 
-export const MAX_WRONG_CODES = 5;
-export const MAX_CODES_PER_HOUR = 5;
-export const IP_LIMIT = 30;
-export const IP_WINDOW_MINUTES = 15;
+const MAX_WRONG_CODES = 5;
+const MAX_CODES_PER_HOUR = 5;
+const IP_LIMIT = 30;
+const IP_WINDOW_MINUTES = 15;
 
 // One budget per IP across status, start and verify, so the three routes share a bucket.
 const createIpLimiter = (rateLimit: AccessRateLimit | undefined): express.RequestHandler =>

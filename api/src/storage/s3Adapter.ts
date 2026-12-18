@@ -77,8 +77,29 @@ export interface S3StorageAdapterOptions {
   region?: string;
 }
 
-// biome-ignore lint/suspicious/noExplicitAny: the optional AWS SDK is untyped here by design.
-type AnyModule = any;
+type AwsArgs = Record<string, unknown>;
+type AwsCommand = object;
+type AwsCommandClass = new (args: AwsArgs) => AwsCommand;
+
+/** The slice of the optional AWS SDK packages this adapter calls, typed here because they may be absent. */
+interface AwsSdkModule {
+  DeleteObjectCommand: AwsCommandClass;
+  GetObjectCommand: AwsCommandClass;
+  HeadObjectCommand: AwsCommandClass;
+  ListObjectsV2Command: AwsCommandClass;
+  PutObjectCommand: AwsCommandClass;
+  S3Client: new (
+    options: Record<string, unknown>
+  ) => {send: (command: AwsCommand) => Promise<never>};
+}
+
+interface AwsPresignerModule {
+  getSignedUrl: (
+    client: InstanceType<AwsSdkModule["S3Client"]>,
+    command: AwsCommand,
+    options: {expiresIn: number}
+  ) => Promise<string>;
+}
 
 const isNotFound = (error: unknown): boolean => {
   const err = error as {$metadata?: {httpStatusCode?: number}; name?: string} | null;
@@ -97,8 +118,8 @@ const createAwsClient = (
   bucket: string,
   clientOptions: Record<string, unknown> | undefined
 ): S3LikeClient => {
-  let s3: AnyModule;
-  let presigner: AnyModule;
+  let s3: AwsSdkModule;
+  let presigner: AwsPresignerModule;
   try {
     s3 = require("@aws-sdk/client-s3");
     presigner = require("@aws-sdk/s3-request-presigner");

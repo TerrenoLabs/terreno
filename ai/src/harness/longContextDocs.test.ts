@@ -68,12 +68,16 @@ describe("long-context harness docs", () => {
     expect(howTo).toMatch(/already approved/i);
   });
 
-  it("changelog fragment is an Added entry mentioning the feature", () => {
-    const changelog = readDoc(CHANGELOG);
-    expect(changelog).toMatch(/^---\ncategory: Added\n---\n/);
-    expect(changelog).toContain("defineDoc");
-    expect(changelog).toContain("compact");
-  });
+  // A release consumes unreleased fragments, so the check applies only until then.
+  it.skipIf(!existsSync(resolve(repoRoot, CHANGELOG)))(
+    "changelog fragment is an Added entry mentioning the feature",
+    () => {
+      const changelog = readDoc(CHANGELOG);
+      expect(changelog).toMatch(/^---\ncategory: Added\n---\n/);
+      expect(changelog).toContain("defineDoc");
+      expect(changelog).toContain("compact");
+    }
+  );
 
   it("parent task list marks tasks 3.1 to 3.4 done", () => {
     const tasks = readDoc(TASKS);

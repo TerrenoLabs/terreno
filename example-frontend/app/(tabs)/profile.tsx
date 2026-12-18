@@ -8,6 +8,7 @@ import {
   BooleanField,
   Box,
   Button,
+  FileViewerButton,
   FormContainer,
   Heading,
   Page,
@@ -530,6 +531,7 @@ const ProfileScreen: React.FC = () => {
               text="Notification preferences"
               variant="secondary"
             />
+            <FileViewerButton />
             <Button
               iconName="wand-magic-sparkles"
               onClick={handleNavigateToSkills}

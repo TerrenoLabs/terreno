@@ -192,6 +192,14 @@ export const DEMO_COVERAGE_ALLOWLIST: AllowlistEntry[] = [
       "Rendered by ThumbsUpDownFeedback; its With Comment story exercises it with onCommentSubmit",
   },
   {
+    name: "FileViewer",
+    reason: "Tap a file in the AttachmentPreview demo to open the full-screen viewer",
+  },
+  {
+    name: "FileViewerButton",
+    reason: "Example Profile exercises the interactive local file picker",
+  },
+  {
     name: "FilterAccordion",
     reason: "DropdownPanel story already mounts accordion sections",
   },

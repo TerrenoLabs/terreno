@@ -307,6 +307,8 @@
         "react-native-haptic-feedback",
         "react-native-hyperlink",
         "react-native-modalize",
+        // Expo autolinks the viewer imported by @terreno/ui/PdfPreview.native.
+        "react-native-pdf-renderer",
         "react-native-swiper-flatlist",
         "stream-browserify",
         "swiper"
@@ -380,6 +382,8 @@
         // Terreno 58 native module baseline: linked into the binary before any screen imports
         // them, so later features ship as OTA updates (docs/implementationPlans/native-module-baseline.md).
         "expo-device",
+        // Expo autolinks the viewer imported by @terreno/ui/PdfPreview.native.
+        "react-native-pdf-renderer",
         "react-native-purchases",
         "react-native-purchases-ui",
         "jspdf",

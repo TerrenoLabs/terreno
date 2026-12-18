@@ -10,7 +10,7 @@ export const AttachmentPreviewConfiguration: DemoConfiguration = {
   component: AttachmentPreview,
   demo: () => <AttachmentPreviewDemo />,
   demoOptions: {size: "lg"},
-  description: "Thumbnails for attached files with remove.",
+  description: "Tap a file to preview it, or use the remove button to discard it.",
   interfaceName: "AttachmentPreviewProps",
   name: "AttachmentPreview",
   props: {},

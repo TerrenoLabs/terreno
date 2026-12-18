@@ -1,8 +1,9 @@
 import {describe, expect, it, mock} from "bun:test";
-import {fireEvent} from "@testing-library/react-native";
+import {act, fireEvent} from "@testing-library/react-native";
 
 import {AttachmentPreview} from "./AttachmentPreview";
 import type {SelectedFile} from "./FilePickerButton";
+import {FileViewer} from "./FileViewer";
 import {renderWithTheme} from "./test-utils";
 
 const imageFile: SelectedFile = {
@@ -18,6 +19,18 @@ const docFile: SelectedFile = {
 };
 
 describe("AttachmentPreview", () => {
+  it("opens the preview without removing the attachment", async () => {
+    const onRemove = mock(() => {});
+    const view = renderWithTheme(
+      <AttachmentPreview attachments={[imageFile]} onRemove={onRemove} />
+    );
+    await act(async () => {
+      await fireEvent.press(view.getByLabelText("Preview photo.png"));
+    });
+    act(() => view.UNSAFE_getByType(FileViewer).props.onDismiss());
+    expect(view.getByLabelText("Remove photo.png")).toBeTruthy();
+    expect(onRemove).not.toHaveBeenCalled();
+  });
   it("returns null when there are no attachments", () => {
     const {queryByTestId} = renderWithTheme(
       <AttachmentPreview attachments={[]} onRemove={() => {}} />

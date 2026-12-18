@@ -18,6 +18,27 @@ React Native UI component library (a large component library). Layout (Box, Page
 - Fonts: `TERRENO_FONTS` (every bundled font module, for `expo-font`'s `useFonts` or a splash-screen gate), plus the `TERRENO_TEXT_FONTS`, `TERRENO_HEADING_FONTS`, and `TERRENO_SIGNATURE_FONTS` slices that `TerrenoFontProvider` and `TypedSignatureField` load
 - **Type re-exports:** `StyleProp`, `ViewStyle` (re-exported from react-native to avoid version conflicts)
 
+## Local file previews
+
+Add `<FileViewerButton />` from `@terreno/ui` to pick and preview a local file.
+For an existing picker, mount `<FileViewer file={selectedFile} onDismiss={close} />`
+while a file is selected. `AttachmentPreview` opens the same viewer when the user
+taps a filename or thumbnail. Removing a file is a separate action.
+
+PDFs use the native PDF renderer. Images fit the screen. DOCX shows the document
+body as text, without styles or embedded objects. Text, Markdown, CSV and JSON
+display as plain text. The text and DOCX reader limits input and the uncompressed
+Word body to 10 MiB each. Mobile previews use local `file://` URIs from the picker.
+No preview uploads the document or changes which files chat accepts.
+
+**Open externally** uses the Android viewer intent or the iOS share sheet.
+Web uses the picker's data URL and offers **Download**. PDF display on web depends
+on the browser's PDF support.
+See the [DOCX text preview](https://github.com/TerrenoLabs/terreno/blob/master/docs/reference/images/viewer-docx.png) and [PDF preview](https://github.com/TerrenoLabs/terreno/blob/master/docs/reference/images/viewer-pdf.png) on web.
+
+Include `react-native-pdf-renderer` in the native app dependencies and rebuild
+both native apps before shipping this UI update. Expo Go lacks this native view.
+
 ## Performance-sensitive imports
 
 Use a component subpath when startup parse and evaluation cost matters:

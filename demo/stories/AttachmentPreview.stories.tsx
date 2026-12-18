@@ -1,21 +1,35 @@
-import {AttachmentPreview, Box, Text} from "@terreno/ui";
+import {
+  AttachmentPreview,
+  Box,
+  FilePickerButton,
+  fileViewerTypes,
+  type SelectedFile,
+  Text,
+} from "@terreno/ui";
 import type React from "react";
 import {useCallback, useState} from "react";
+import {Platform} from "react-native";
 
-const SAMPLE = [
-  {mimeType: "image/jpeg", name: "photo.jpg", uri: "https://picsum.photos/seed/att/80/80"},
-  {mimeType: "application/pdf", name: "notes.pdf", uri: "file://notes.pdf"},
+const SAMPLE: SelectedFile[] = [
+  {mimeType: "text/plain", name: "notes.txt", uri: "data:text/plain;base64,SGVsbG8gVGVycmVubyE="},
 ];
 
 export const AttachmentPreviewDemo: React.FC = (): React.ReactElement => {
-  const [attachments, setAttachments] = useState(SAMPLE);
+  const [attachments, setAttachments] = useState(Platform.OS === "web" ? SAMPLE : []);
   const onRemove = useCallback((index: number): void => {
     setAttachments((current) => current.filter((_, i) => i !== index));
   }, []);
-  if (attachments.length === 0) {
-    return <Text>All attachments removed.</Text>;
-  }
-  return <AttachmentPreview attachments={attachments} onRemove={onRemove} />;
+  return (
+    <Box gap={2}>
+      <FilePickerButton
+        documentTypes={fileViewerTypes}
+        includeImages={false}
+        onFilesSelected={setAttachments}
+        text="Choose files"
+      />
+      <AttachmentPreview attachments={attachments} onRemove={onRemove} />
+    </Box>
+  );
 };
 
 export const AttachmentPreviewEmpty: React.FC = (): React.ReactElement => {

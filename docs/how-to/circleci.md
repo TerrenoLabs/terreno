@@ -3,6 +3,10 @@
 CircleCI CI/CD source of truth. See
 [`docs/implementationPlans/migrate-cicd-to-circleci.md`](../implementationPlans/migrate-cicd-to-circleci.md).
 
+The path filter uses a full checkout so Git does not fetch missing blobs during setup.
+CircleCI can retry the setup workflow twice if checkout fails before continuation.
+Once the pipeline has continued, retry the failed downstream job directly.
+
 **Status:** CircleCI owns package CI, repo policies, Playwright e2e, Maestro web
 e2e, architectural PR review, semver-tag npm releases, and all continuous
 deploys (Netlify demo / example frontend / docs, GCP terraform, Cloud Run

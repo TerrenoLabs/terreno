@@ -65,7 +65,7 @@ const registerNoteModel = (): void => {
 const buildApp = (): express.Application => {
   const app = express();
   app.use(express.json());
-  mountMCPServer(app, {userModel});
+  mountMCPServer(app, {requireAuth: false, userModel});
   return app;
 };
 
@@ -428,6 +428,7 @@ describe("MCP grant enforcement", () => {
     const app = express();
     app.use(express.json());
     mountMCPServer(app, {
+      requireAuth: false,
       toolProvider: async () => [],
       userModel,
     });

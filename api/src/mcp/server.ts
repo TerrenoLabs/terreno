@@ -82,7 +82,7 @@ export interface MCPServerOptions {
    */
   mcpOAuth?: ResolvedMcpOAuthOptions;
   /**
-   * When true, a request with no valid credential is answered 401 before any MCP method runs
+   * By default, a request with no valid credential is answered 401 before any MCP method runs
    * (including `initialize` and `tools/list`). With OAuth active it gets the OAuth challenge;
    * otherwise a plain JSON 401 with no `WWW-Authenticate` header.
    */
@@ -208,7 +208,7 @@ export const mountMCPServer = (app: Application, options: MCPServerOptions): voi
       });
       return;
     }
-    if (!auth && (options.requireAuth || options.toolProvider)) {
+    if (!auth && (options.requireAuth !== false || options.toolProvider)) {
       res.status(401).json({status: 401, title: "Authentication required"});
       return;
     }

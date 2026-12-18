@@ -763,7 +763,10 @@ describe("org-admin recovery routes", () => {
 
   it("documents the org routes in OpenAPI with orgId and userId path parameters", async () => {
     const {accountSecurityApp, app} = await buildOrgApp();
-    const spec = (await supertest(app).get("/openapi.json").expect(200)).body as {
+    const {token} = await signUp(app, "spec-reader");
+    const spec = (
+      await supertest(app).get("/openapi.json").set("authorization", `Bearer ${token}`).expect(200)
+    ).body as {
       paths: Record<string, Record<string, {parameters?: {in: string; name: string}[]}>>;
     };
     const orgPaths = Object.keys(spec.paths).filter((path) => path.startsWith("/orgs/"));

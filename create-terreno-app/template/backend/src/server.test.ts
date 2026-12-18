@@ -46,6 +46,7 @@ describe("template server.ts registration", () => {
       env: {
         ...process.env,
         AUTH_PROVIDER: "better-auth",
+        AUTH_SIGN_UP: "open",
         BETTER_AUTH_SECRET: "terreno-template-test-better-auth-secret-32",
         BETTER_AUTH_URL: baseUrl,
         MONGO_URI: mongoUriForTestDb(),

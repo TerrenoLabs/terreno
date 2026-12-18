@@ -89,7 +89,7 @@ export const Permissions = {
     if (!user) {
       return false;
     }
-    return Boolean(user.id);
+    return Boolean(user.id && !user.isAnonymous);
   },
   IsAuthenticatedOrReadOnly: (method: RESTMethod, user?: PermissionUser) => {
     if (user?.id && !user?.isAnonymous) {
@@ -100,16 +100,15 @@ export const Permissions = {
   /**
    * Object-level permission for tenant-scoped documents: platform org actors must match the
    * current org context; everyone else needs an active Membership. With no object (list/create)
-   * it returns true and defers to {@link OrganizationQueryFilter}.
+   * it requires a signed-in user and defers list scoping to {@link OrganizationQueryFilter}.
    */
   IsOrganizationMember: isOrgMemberPermission,
   IsOwner: (_method: RESTMethod, user?: PermissionUser, obj?: unknown) => {
-    // When checking if we can possibly perform the action, return true.
+    if (!user?.id || user.isAnonymous) {
+      return false;
+    }
     if (!obj) {
       return true;
-    }
-    if (!user) {
-      return false;
     }
     if (user?.admin) {
       return true;
@@ -120,19 +119,19 @@ export const Permissions = {
     return Boolean(user?.id && ownerId && String(ownerId) === String(user?.id));
   },
   IsOwnerOrReadOnly: (method: RESTMethod, user?: PermissionUser, obj?: unknown) => {
-    // When checking if we can possibly perform the action, return true.
-    if (!obj) {
+    return method === "list" || method === "read" || Permissions.IsOwner(method, user, obj);
+  },
+  /** For account detail routes. Never grants list or create access. */
+  IsSelfOrAdmin: (method: RESTMethod, user?: PermissionUser, obj?: unknown): boolean => {
+    if (!user?.id || user.isAnonymous || method === "create" || method === "list") {
+      return false;
+    }
+    if (obj === undefined || user.admin === true) {
       return true;
     }
-    if (user?.admin) {
-      return true;
-    }
-
-    const withOwner = obj as {ownerId?: unknown};
-    if (user?.id && withOwner.ownerId && String(withOwner.ownerId) === String(user?.id)) {
-      return true;
-    }
-    return method === "list" || method === "read";
+    const account = obj as {id?: unknown; _id?: unknown} | null;
+    const id = account?._id ?? account?.id;
+    return id != null && String(id) === String(user.id);
   },
 };
 

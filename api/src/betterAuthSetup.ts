@@ -295,7 +295,7 @@ export const createBetterAuth = (options: CreateBetterAuthOptions): BetterAuthIn
     secret,
     session: {
       cookieCache: {
-        enabled: true,
+        enabled: false,
         maxAge: 5 * 60, // 5 minutes
       },
     },

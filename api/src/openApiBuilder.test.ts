@@ -159,6 +159,7 @@ describe("OpenApiMiddlewareBuilder", () => {
 
     app = new TerrenoApp({
       configureApp: addRoutesWithBuilder,
+      openApiAccess: "public",
       skipListen: true,
       userModel: UserModel as unknown as AuthUserModel,
     }).build();
@@ -664,6 +665,7 @@ describe("OpenApiMiddlewareBuilder withValidation / buildWithSchemas", () => {
 
       const documentedApp = new TerrenoApp({
         configureApp: addValidatedWidgetRoute,
+        openApiAccess: "public",
         skipListen: true,
         userModel: UserModel as unknown as AuthUserModel,
       }).build();

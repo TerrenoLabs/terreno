@@ -129,6 +129,7 @@ describe("action OpenAPI emission", () => {
     it("includes action operations in openapi.json after first request", async () => {
       const foodRegistration = modelRouter("/food", FoodModel, foodActionRouterOptions);
       const app = new TerrenoApp({
+        openApiAccess: "public",
         skipListen: true,
         userModel: UserModel as unknown as UserMongooseModel,
       })
@@ -160,6 +161,7 @@ describe("action OpenAPI emission", () => {
 
       app = new TerrenoApp({
         configureApp,
+        openApiAccess: "public",
         skipListen: true,
         userModel: UserModel as unknown as UserMongooseModel,
       }).build();

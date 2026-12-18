@@ -111,7 +111,7 @@ describe("RealtimeApp legacyAuth", () => {
       TOKEN_SECRET: "test-secret",
     };
     betterAuthApp = new BetterAuthApp({
-      config: {baseURL: API_ORIGIN, enabled: true, secret: SECRET},
+      config: {baseURL: API_ORIGIN, enabled: true, secret: SECRET, signUp: {mode: "open"}},
       userModel: PlainUser,
     });
   });

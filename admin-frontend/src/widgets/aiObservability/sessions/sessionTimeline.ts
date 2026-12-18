@@ -2,7 +2,7 @@ import {DateTime} from "luxon";
 import type {SessionListItem} from "./sessionTypes";
 
 /** A gap longer than this between two traces is marked on the timeline. */
-export const IDLE_GAP_THRESHOLD_MS = 5 * 60 * 1000;
+const IDLE_GAP_THRESHOLD_MS = 5 * 60 * 1000;
 
 export interface SessionTraceRow {
   endedAt: string | null;

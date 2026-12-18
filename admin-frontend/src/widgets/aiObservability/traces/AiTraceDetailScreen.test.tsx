@@ -51,6 +51,11 @@ const renderScreen = async (
 
 describe("AiTraceDetailScreenWidget session link", () => {
   beforeEach(() => {
+    // Sibling suites mock expo-router with a router lacking replace; spyOn needs the property.
+    const routerShim = expoRouter.router as unknown as {replace?: unknown};
+    if (typeof routerShim.replace !== "function") {
+      routerShim.replace = (): void => undefined;
+    }
     routerReplace = spyOn(expoRouter.router, "replace").mockImplementation(
       () => undefined
     ) as unknown as Mock<(href: unknown) => void>;

@@ -682,4 +682,188 @@ describe("document links: request links", () => {
       expect(root.body.folders).toHaveLength(1);
     });
   });
+
+  describe("races and cleanup", () => {
+    let onUploadGate: (() => Promise<void>) | undefined;
+
+    const setupWithGate = async (): Promise<void> => {
+      onUploadGate = undefined;
+      await setup({
+        fileUploadsEnabled: async (): Promise<boolean> => {
+          await onUploadGate?.();
+          return true;
+        },
+      });
+    };
+
+    const failAuditWrites = (onWrite: () => Promise<void>): Array<{mockRestore: () => void}> => {
+      const AuditEvent = createAuditEventModel(mongoose.connection);
+      const fail = async (): Promise<never> => {
+        await onWrite();
+        throw new Error("audit write failed");
+      };
+      return [
+        spyOn(AuditEvent, "create").mockImplementation(fail),
+        spyOn(AuditEvent, "insertMany").mockImplementation(fail),
+        spyOn(AuditEvent.prototype, "save").mockImplementation(fail),
+      ];
+    };
+
+    it("answers 401 Session required when the session ends between the check and the slot claim", async () => {
+      await setupWithGate();
+      const {id, session} = await requestOk();
+      onUploadGate = async (): Promise<void> => {
+        await DocumentLink.updateOne(
+          {_id: id},
+          {sessionExpiresAt: DateTime.now().minus({minutes: 1}).toJSDate()}
+        );
+      };
+      const res = await uploadFile(h.app, session, "form.pdf", "x");
+      expectAPIError(res, {status: 401, title: "Session required"});
+      expect((await DocumentLink.findById(id))?.filesReceived).toBe(0);
+      expect(await keysUnder("")).toHaveLength(0);
+    });
+
+    it("answers 410 Link already used when another upload takes the last slot first", async () => {
+      await setupWithGate();
+      const {id, session} = await requestOk({maxFiles: 1});
+      onUploadGate = async (): Promise<void> => {
+        await DocumentLink.updateOne({_id: id}, {filesReceived: 1});
+      };
+      const res = await uploadFile(h.app, session, "form.pdf", "x");
+      expectAPIError(res, {status: 410, title: "Link already used"});
+      expect((await DocumentLink.findById(id))?.filesReceived).toBe(1);
+      expect(await keysUnder("")).toHaveLength(0);
+    });
+
+    it("leaves a same-size replacement with different bytes when the audit write fails", async () => {
+      const {id, session} = await requestOk();
+      const link = await DocumentLink.findById(id);
+      const key = `${link?.storageKey}form.pdf`;
+      // uploadFile prefixes "%PDF-", so the stored upload is "%PDF-x": six bytes.
+      const spies = failAuditWrites(async () => {
+        await h.adapter.put({body: Buffer.from("%PDF-y"), key});
+      });
+      let res: supertest.Response;
+      try {
+        res = await uploadFile(h.app, session, "form.pdf", "x");
+      } finally {
+        for (const spy of spies) {
+          spy.mockRestore();
+        }
+      }
+      expect(res.status).toBe(503);
+      expect((await h.adapter.get({key})).toString()).toBe("%PDF-y");
+      expect((await DocumentLink.findById(id))?.filesReceived).toBe(0);
+    });
+
+    it("still answers the audit failure when the cleanup read throws", async () => {
+      const {id, session} = await requestOk();
+      const link = await DocumentLink.findById(id);
+      const key = `${link?.storageKey}form.pdf`;
+      const head = spyOn(h.adapter, "head");
+      const spies = failAuditWrites(async () => {
+        head.mockRejectedValue(new Error("storage unavailable"));
+      });
+      let res: supertest.Response;
+      try {
+        res = await uploadFile(h.app, session, "form.pdf", "x");
+      } finally {
+        for (const spy of spies) {
+          spy.mockRestore();
+        }
+        head.mockRestore();
+      }
+      expect(res.status).toBe(503);
+      // The cleanup could not confirm ownership, so the object is left in place.
+      expect((await h.adapter.get({key})).toString()).toBe("%PDF-x");
+      expect((await DocumentLink.findById(id))?.filesReceived).toBe(0);
+    });
+
+    const shareFile = async (name: string): Promise<{linkId: string; session: string}> => {
+      await h.adapter.put({
+        body: Buffer.from("hello"),
+        contentType: "text/plain",
+        key: `users/${ownerId}/${name}`,
+      });
+      const shared = await owner
+        .post("/document-links/share")
+        .send({key: name, recipientEmail: "family@example.com"})
+        .expect(201);
+      return {
+        linkId: shared.body.data.link._id,
+        session: await verifySession(h, shared.body.data.url.split("/").pop()),
+      };
+    };
+
+    const download = (session: string): supertest.Test =>
+      supertest(h.app)
+        .post("/documents/links/download")
+        .set("Authorization", `DocumentLink ${session}`);
+
+    // Runs `change` on the link just before the download's atomic claim reads it.
+    const changeBeforeClaim = (
+      linkId: string,
+      change: Record<string, unknown>
+    ): {mockRestore: () => void} => {
+      const original = DocumentLink.findOneAndUpdate.bind(DocumentLink);
+      return spyOn(DocumentLink, "findOneAndUpdate").mockImplementationOnce(((
+        ...args: Parameters<typeof DocumentLink.findOneAndUpdate>
+      ) =>
+        DocumentLink.updateOne({_id: linkId}, change).then(() =>
+          original(...args)
+        )) as unknown as typeof DocumentLink.findOneAndUpdate);
+    };
+
+    it("downloads a shared file with an encoded file name and counts the use", async () => {
+      const {linkId, session} = await shareFile("note (1).txt");
+      const res = await download(session).expect(200);
+      expect(res.headers["content-disposition"]).toBe(
+        "attachment; filename*=UTF-8''note%20%281%29.txt"
+      );
+      expect(res.headers["cache-control"]).toBe("no-store");
+      expect((await DocumentLink.findById(linkId))?.downloadCount).toBe(1);
+    });
+
+    it("answers 401 Session required for an unknown session", async () => {
+      const res = await download("not-a-real-session");
+      expectAPIError(res, {status: 401, title: "Session required"});
+    });
+
+    it("answers 404 and gives the use back when the shared file is gone", async () => {
+      const {linkId, session} = await shareFile("note.txt");
+      await h.adapter.delete({key: `users/${ownerId}/note.txt`});
+      const res = await download(session);
+      expectAPIError(res, {status: 404, title: "File not found"});
+      expect((await DocumentLink.findById(linkId))?.downloadCount).toBe(0);
+    });
+
+    it("answers 401 Session required when the session ends between the check and the download claim", async () => {
+      const {linkId, session} = await shareFile("note.txt");
+      const claim = changeBeforeClaim(linkId, {
+        sessionExpiresAt: DateTime.now().minus({minutes: 1}).toJSDate(),
+      });
+      let res: supertest.Response;
+      try {
+        res = await download(session);
+      } finally {
+        claim.mockRestore();
+      }
+      expectAPIError(res, {status: 401, title: "Session required"});
+      expect((await DocumentLink.findById(linkId))?.downloadCount).toBe(0);
+    });
+
+    it("answers 410 Link revoked when the owner revokes between the check and the download claim", async () => {
+      const {linkId, session} = await shareFile("note.txt");
+      const claim = changeBeforeClaim(linkId, {revokedAt: DateTime.now().toJSDate()});
+      let res: supertest.Response;
+      try {
+        res = await download(session);
+      } finally {
+        claim.mockRestore();
+      }
+      expectAPIError(res, {status: 410, title: "Link revoked"});
+      expect((await DocumentLink.findById(linkId))?.downloadCount).toBe(0);
+    });
+  });
 });

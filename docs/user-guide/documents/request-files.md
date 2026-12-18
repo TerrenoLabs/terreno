@@ -33,8 +33,6 @@ not need an account.
    code.
 7. Tap **Create link**, then tap **Copy**.
 
-## What the sender sees
-
 After they enter the code, the sender taps **Choose file** and picks **Photo Library**,
 **Take Photo**, or **Document**. On a phone, **Take Photo** opens the camera. The page
 shows how large each file can be, such as **Up to 25 MB per file**. A file over that limit

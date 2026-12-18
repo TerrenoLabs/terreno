@@ -7,7 +7,6 @@ questions:
   - How do I upload a file?
   - How do I upload a photo from my phone?
   - How big can an uploaded file be?
-  - How do I create a folder?
   - How do I download or delete a file?
   - Where can I see the consent forms I agreed to?
 screens: [example-frontend/app/(tabs)/documents.tsx]

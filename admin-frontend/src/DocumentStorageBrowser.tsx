@@ -315,6 +315,7 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
             accessibilityLabel="Share"
             iconName="share-nodes"
             onClick={() => setShareTarget({key: filePath, name: fileName})}
+            testID={`documents-share-button-${fileName}`}
             tooltipText="Share"
             variant="muted"
           />

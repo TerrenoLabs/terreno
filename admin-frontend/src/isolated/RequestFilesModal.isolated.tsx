@@ -1,18 +1,18 @@
 import {beforeAll, beforeEach, describe, expect, it, mock} from "bun:test";
 import {act, fireEvent, within} from "@testing-library/react-native";
 import React from "react";
-import {renderWithTheme} from "../../ui/src/test-utils";
+import {renderWithTheme} from "../../../ui/src/test-utils";
 import {
   createDocumentLinksApiDouble,
   documentLinksMock,
   resetDocumentLinksMock,
-} from "./testing/documentLinksApiMock";
+} from "../testing/documentLinksApiMock";
 
-let RequestFilesModal: typeof import("./RequestFilesModal").RequestFilesModal;
+let RequestFilesModal: typeof import("../RequestFilesModal").RequestFilesModal;
 
 beforeAll(async () => {
-  mock.module("./useDocumentLinksApi", () => createDocumentLinksApiDouble());
-  ({RequestFilesModal} = await import("./RequestFilesModal"));
+  mock.module("../useDocumentLinksApi", () => createDocumentLinksApiDouble());
+  ({RequestFilesModal} = await import("../RequestFilesModal"));
 });
 
 const settle = async (fn: () => void): Promise<void> => {

@@ -5,6 +5,9 @@ import {
   useAdminRpcQuery,
 } from "./useAdminRpc";
 
+/** Links per page of the owner's Links view. A full page means another page may follow. */
+export const LINKS_PAGE_SIZE = 50;
+
 const DOCUMENT_LINK_TAGS = ["documentLinks"] as const;
 
 export type CreateShareBody = {
@@ -85,12 +88,12 @@ export const useDocumentLinksApi = (_basePath: string) => {
         meta,
       ] as const;
     },
-    useLinksQuery: () =>
+    useLinksQuery: (page = 1) =>
       useAdminRpcQuery<DocumentLinkRow[]>({
         providesTags: DOCUMENT_LINK_TAGS,
         rpc,
         transformResponse: asRows,
-        url: "/document-links",
+        url: `/document-links?limit=${LINKS_PAGE_SIZE}&page=${page}`,
       }),
     useRevokeMutation: () => {
       const [trigger, meta] = useAdminRpcMutation(rpc, options);

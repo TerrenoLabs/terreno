@@ -111,6 +111,7 @@ export const createShareLink = async ({
     ownerId: new mongoose.Types.ObjectId(userId),
     recipientEmail,
     senderName,
+    sharedVersion: head.updated,
     storageKey,
     tokenDigest: sha256(token),
   });

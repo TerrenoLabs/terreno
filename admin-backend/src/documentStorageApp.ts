@@ -12,6 +12,7 @@ import {
   type RouteRateLimitOptions,
   type StorageAdapter,
   StorageNotFoundError,
+  type TerrenoApp,
   type TerrenoPlugin,
 } from "@terreno/api";
 import type express from "express";
@@ -212,7 +213,7 @@ export class DocumentStorageApp implements TerrenoPlugin {
     return DEFAULT_ALLOWED_MIME_TYPES;
   }
 
-  register(app: express.Application): void {
+  register(app: express.Application, openApi?: unknown, terrenoApp?: TerrenoApp): void {
     const basePath = this.options.basePath ?? "/documents";
     const maxFileSize = this.options.maxFileSize ?? DEFAULT_MAX_FILE_SIZE;
 
@@ -282,33 +283,41 @@ export class DocumentStorageApp implements TerrenoPlugin {
     if (sharing) {
       // The adapter is resolved per request, so a missing bucket still fails lazily.
       const documentStorage = this;
+      const linkRegistration = createDocumentLinkRouter({
+        access: {
+          appName: sharing.appName,
+          codeSecret: sharing.codeSecret,
+          rateLimit: sharing.accessRateLimit,
+          sendMail: sharing.sendMail,
+          get store() {
+            return documentStorage.store;
+          },
+          templates: sharing.templates,
+        },
+        canUseOwnerApis: (user) =>
+          isOpenToUsers || (user as {admin?: boolean} | undefined)?.admin === true,
+        ownerFolderFor: (req) => {
+          const userId = userIdOf(req);
+          if (!userId) {
+            throw new APIError({status: 401, title: "Authentication required"});
+          }
+          return `${withTrailingSlash(this.options.folderPrefix)}users/${userId}/`;
+        },
+        share: {
+          appBaseUrl: sharing.appBaseUrl,
+          appName: sharing.appName,
+          canShare: sharing.canShare,
+          sendMail: sharing.sendMail,
+          templates: sharing.templates,
+        },
+      });
+      // Built with the app's OpenAPI context so the owner routes reach the spec and the SDK.
       app.use(
         "/document-links",
-        createDocumentLinkRouter({
-          access: {
-            appName: sharing.appName,
-            codeSecret: sharing.codeSecret,
-            rateLimit: sharing.accessRateLimit,
-            sendMail: sharing.sendMail,
-            get store() {
-              return documentStorage.store;
-            },
-            templates: sharing.templates,
-          },
-          ownerFolderFor: (req) => {
-            const userId = userIdOf(req);
-            if (!userId) {
-              throw new APIError({status: 401, title: "Authentication required"});
-            }
-            return `${withTrailingSlash(this.options.folderPrefix)}users/${userId}/`;
-          },
-          share: {
-            appBaseUrl: sharing.appBaseUrl,
-            appName: sharing.appName,
-            canShare: sharing.canShare,
-            sendMail: sharing.sendMail,
-            templates: sharing.templates,
-          },
+        linkRegistration._buildWithContext({
+          openApi: openApi as Parameters<typeof linkRegistration._buildWithContext>[0]["openApi"],
+          routePath: "/document-links",
+          terrenoApp,
         })
       );
       // The recipient's session is its own credential, so this route skips the sign-in guard.

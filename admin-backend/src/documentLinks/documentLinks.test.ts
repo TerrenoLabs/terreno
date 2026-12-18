@@ -34,9 +34,11 @@ interface Harness {
 }
 
 const buildApp = ({
+  access = "authenticated",
   withAudit = true,
   sharing,
 }: {
+  access?: DocumentStorageOptions["access"];
   withAudit?: boolean;
   sharing?: Partial<Sharing> | null;
 } = {}): Harness => {
@@ -53,7 +55,7 @@ const buildApp = ({
   if (withAudit) {
     new AuditApp().register(app);
   }
-  const options: DocumentStorageOptions = {access: "authenticated", adapter};
+  const options: DocumentStorageOptions = {access, adapter};
   if (sharing !== null) {
     options.sharing = {
       appBaseUrl: APP_BASE_URL,
@@ -201,6 +203,20 @@ describe("document links: share a file, verify a code, download", () => {
         .post("/document-links/share")
         .send({key: "note.txt", recipientEmail: "a@b.co"})
         .expect(201);
+    });
+
+    it("answers 403 to a non-admin on every owner API when Documents is admin-only", async () => {
+      const adminOnly = buildApp({access: "admin"});
+      const agent = await authAsUser(adminOnly.app, "notAdmin");
+      await putFile(adminOnly.adapter, `users/${ownerId}/note.txt`, "hello");
+      await agent
+        .post("/document-links/share")
+        .send({key: "note.txt", recipientEmail: "a@b.co"})
+        .expect(403);
+      await agent.post("/document-links/request").send({recipientEmail: "a@b.co"}).expect(403);
+      await agent.get("/document-links").expect(403);
+      const admin = await authAsUser(adminOnly.app, "admin");
+      await admin.get("/document-links").expect(200);
     });
 
     it("answers 403 Sharing is not enabled when canShare is false, and saves nothing", async () => {
@@ -493,6 +509,91 @@ describe("document links: share a file, verify a code, download", () => {
 
       const read = await owner.get(`/document-links/${linkId}`).expect(200);
       expect(read.body.data.downloadCount).toBe(0);
+    });
+  });
+  describe("download hardening", () => {
+    const sharedToken = async (): Promise<{linkId: string; token: string}> => {
+      const res = await share("note.txt", "r@example.com");
+      expect(res.status).toBe(201);
+      return {linkId: res.body.data.link._id, token: tokenFromUrl(res.body.data.url)};
+    };
+
+    it("refuses a download on a session issued before the link was locked", async () => {
+      const {linkId, token} = await sharedToken();
+      const {session} = await startAndVerify(h, token);
+      await mongoose.connection
+        .collection("documentlinks")
+        .updateOne({_id: new mongoose.Types.ObjectId(linkId)}, {$set: {lockedAt: new Date()}});
+      await downloadBytes(h.app, session).expect(410);
+    });
+
+    it("does not serve a file replaced after it was shared", async () => {
+      const {token} = await sharedToken();
+      const {session} = await startAndVerify(h, token);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await putFile(h.adapter, `users/${ownerId}/note.txt`, "a different file");
+      const res = await downloadBytes(h.app, session);
+      expect(res.status).toBe(410);
+      expect(JSON.stringify(res.body)).not.toContain("a different file");
+    });
+
+    it("issues no session for a file replaced before verification", async () => {
+      const {token} = await sharedToken();
+      await supertest(h.app)
+        .post("/document-links/access/start")
+        .send({email: "r@example.com", token})
+        .expect(202);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await putFile(h.adapter, `users/${ownerId}/note.txt`, "a different file");
+      await supertest(h.app)
+        .post("/document-links/access/verify")
+        .send({code: lastCode(h.mails), email: "r@example.com", token})
+        .expect(410);
+    });
+
+    it("issues one session when two verifications of the same code race", async () => {
+      const {token} = await sharedToken();
+      await supertest(h.app)
+        .post("/document-links/access/start")
+        .send({email: "r@example.com", token})
+        .expect(202);
+      const code = lastCode(h.mails);
+      const results = await Promise.all(
+        [0, 1].map(() =>
+          supertest(h.app)
+            .post("/document-links/access/verify")
+            .send({code, email: "r@example.com", token})
+        )
+      );
+      expect(results.map((r) => r.status).sort()).toEqual([200, 400]);
+    });
+
+    it("answers start with the same 202 when the mail fails, and keeps the resend budget", async () => {
+      const failing = buildApp({
+        sharing: {
+          sendMail: async () => {
+            throw new Error("mail down");
+          },
+        },
+      });
+      const agent = await authAsUser(failing.app, "notAdmin");
+      await putFile(failing.adapter, `users/${ownerId}/note.txt`, "hello");
+      const created = await agent
+        .post("/document-links/share")
+        .send({key: "note.txt", recipientEmail: "r@example.com"})
+        .expect(201);
+      const token = tokenFromUrl(created.body.data.url);
+      for (let i = 0; i < 7; i += 1) {
+        const res = await supertest(failing.app)
+          .post("/document-links/access/start")
+          .send({email: "r@example.com", token});
+        expect(res.status).toBe(202);
+        expect(res.body).toEqual({data: {sent: true}});
+      }
+      const stored = await mongoose.connection
+        .collection("documentlinks")
+        .findOne({_id: new mongoose.Types.ObjectId(created.body.data.link._id)});
+      expect(stored?.codesSentAt).toHaveLength(0);
     });
   });
 });

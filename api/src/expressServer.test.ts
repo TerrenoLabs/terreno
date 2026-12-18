@@ -225,6 +225,27 @@ describe("expressServer", () => {
       }
     });
 
+    it("redacts a storage key in logged request bodies", () => {
+      const logged: string[] = [];
+      const originalDebug = logger.debug;
+      logger.debug = ((message: string) => {
+        logged.push(message);
+      }) as typeof logger.debug;
+      try {
+        const req = {
+          body: {key: "jane-doe-diagnosis.pdf", maxDownloads: 1},
+          method: "POST",
+          url: "/document-links/share",
+        };
+        logRequests(req as never, {locals: {}, on: () => {}} as never, () => {});
+        const combined = logged.join("\n");
+        expect(combined).not.toContain("jane-doe-diagnosis");
+        expect(combined).toContain("maxDownloads");
+      } finally {
+        logger.debug = originalDebug;
+      }
+    });
+
     it("redacts email, recipientEmail, and code in logged request bodies", () => {
       const logged: string[] = [];
       const originalDebug = logger.debug;

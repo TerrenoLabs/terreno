@@ -10,17 +10,19 @@ test.describe("Document sharing (owner)", () => {
   });
 
   test("user can share a file and copy the link", async ({page}) => {
+    // .devdata/storage persists between runs, so each run uses its own file name.
+    const fileName = `note-${Date.now()}.txt`;
     const chooserPromise = page.waitForEvent("filechooser");
     await page.getByTestId("document-upload-button").click();
     const chooser = await chooserPromise;
     await chooser.setFiles({
       buffer: Buffer.from("hello from the owner"),
       mimeType: "text/plain",
-      name: "note.txt",
+      name: fileName,
     });
-    await page.getByText("note.txt").first().waitFor({state: "visible"});
+    await page.getByText(fileName).first().waitFor({state: "visible"});
 
-    await page.getByLabel("Share").first().click();
+    await page.getByTestId(`documents-share-button-${fileName}`).click();
     await page.getByTestId("share-modal").waitFor({state: "visible"});
     await page.getByTestId("share-email-input").fill("recipient@example.com");
     await page.getByTestId("share-send-email-checkbox").click();
@@ -28,20 +30,28 @@ test.describe("Document sharing (owner)", () => {
 
     await expect(page.getByTestId("share-link-text")).toContainText("http://localhost:8082/share/");
     await expect(page.getByTestId("share-copy-button")).toBeVisible();
+
+    // The new link is listed as Active for the file this run uploaded.
+    await page.goto("/documents?section=links");
+    await page.getByTestId("links-list").waitFor({state: "visible"});
+    const row = page.locator('[data-testid^="links-row-"]').filter({hasText: fileName});
+    await expect(row).toHaveCount(1);
+    await expect(row.locator('[data-testid^="links-status-"]')).toHaveText("Active");
   });
   test("user can revoke a link and see its activity", async ({page, request}) => {
     const recipient = "revoke-recipient@example.com";
+    const revokeName = `revoke-note-${Date.now()}.txt`;
     const chooserPromise = page.waitForEvent("filechooser");
     await page.getByTestId("document-upload-button").click();
     const chooser = await chooserPromise;
     await chooser.setFiles({
       buffer: Buffer.from("bytes for the revoke spec"),
       mimeType: "text/plain",
-      name: "revoke-note.txt",
+      name: revokeName,
     });
-    await page.getByText("revoke-note.txt").first().waitFor({state: "visible"});
+    await page.getByText(revokeName).first().waitFor({state: "visible"});
 
-    await page.getByLabel("Share").first().click();
+    await page.getByTestId(`documents-share-button-${revokeName}`).click();
     await page.getByTestId("share-modal").waitFor({state: "visible"});
     await page.getByTestId("share-email-input").fill(recipient);
     await page.getByTestId("share-create-button").click();
@@ -75,7 +85,7 @@ test.describe("Document sharing (owner)", () => {
 
     await page.goto("/documents?section=links");
     await page.getByTestId("links-list").waitFor({state: "visible"});
-    await page.locator('[data-testid^="links-row-"]').filter({hasText: recipient}).first().click();
+    await page.locator('[data-testid^="links-row-"]').filter({hasText: revokeName}).click();
     await page.getByTestId("link-detail").waitFor({state: "visible"});
     await expect(page.getByTestId("link-detail")).toContainText("Code sent");
     await expect(page.getByTestId("link-detail")).toContainText("Verified");

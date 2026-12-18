@@ -1,12 +1,12 @@
 import {beforeAll, beforeEach, describe, expect, it, mock} from "bun:test";
 import {act, fireEvent} from "@testing-library/react-native";
 import React from "react";
-import {renderWithTheme} from "../../ui/src/test-utils";
+import {renderWithTheme} from "../../../ui/src/test-utils";
 import {
   createDocumentLinksApiDouble,
   documentLinksMock,
   resetDocumentLinksMock,
-} from "./testing/documentLinksApiMock";
+} from "../testing/documentLinksApiMock";
 
 const listData = {
   files: [
@@ -16,14 +16,13 @@ const listData = {
   folders: [],
 };
 
-let DocumentStorageBrowser: typeof import("./DocumentStorageBrowser").DocumentStorageBrowser;
+let DocumentStorageBrowser: typeof import("../DocumentStorageBrowser").DocumentStorageBrowser;
 
 beforeAll(async () => {
-  mock.module("react-native-webview", () => ({
-    WebView: (props: Record<string, unknown>) =>
-      React.createElement("WebView", {...props, testID: "mock-webview"}),
-  }));
-  mock.module("./useDocumentStorageApi", () => ({
+  const WebView = (props: Record<string, unknown>) =>
+    React.createElement("WebView", {...props, testID: "mock-webview"});
+  mock.module("react-native-webview", () => ({default: WebView, WebView}));
+  mock.module("../useDocumentStorageApi", () => ({
     useDocumentStorageApi: () => {
       const noop = () => [() => ({unwrap: async () => ({})}), {isLoading: false}];
       return {
@@ -42,8 +41,8 @@ beforeAll(async () => {
       };
     },
   }));
-  mock.module("./useDocumentLinksApi", () => createDocumentLinksApiDouble());
-  ({DocumentStorageBrowser} = await import("./DocumentStorageBrowser"));
+  mock.module("../useDocumentLinksApi", () => createDocumentLinksApiDouble());
+  ({DocumentStorageBrowser} = await import("../DocumentStorageBrowser"));
 });
 
 const press = async (el: Parameters<typeof fireEvent.press>[0]): Promise<void> => {

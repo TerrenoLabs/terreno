@@ -50,6 +50,7 @@ const claimUse = async (link: DocumentLinkDocument, req: express.Request): Promi
       _id: link._id,
       $or: [{maxDownloads: null}, {$expr: {$lt: ["$downloadCount", "$maxDownloads"]}}],
       expiresAt: {$gt: DateTime.now().toJSDate()},
+      lockedAt: null,
       revokedAt: null,
     },
     {$inc: {downloadCount: 1}}
@@ -98,6 +99,10 @@ export const streamLinkedFile = async ({
         title: "File not found",
       });
     }
+    // A replaced file was never shared with this recipient, so it is not served.
+    if (link.sharedVersion && head.updated !== link.sharedVersion) {
+      await refuseLink({link, req, status: "revoked"});
+    }
     await recordRequiredLinkEvent({
       linkId: String(link._id),
       recipientEmail: link.recipientEmail,
@@ -125,24 +130,29 @@ export const streamLinkedFile = async ({
   }
 };
 
-// A name already in the folder gets " (2)" before the extension, so nothing is overwritten.
-const freeName = async ({
-  folder,
+// Names are reserved on the link document, so two uploads of one name cannot take the same key.
+// A name already taken gets " (2)" before the extension.
+const reserveName = async ({
+  linkId,
   name,
-  store,
 }: {
-  folder: string;
+  linkId: DocumentLinkDocument["_id"];
   name: string;
-  store: StorageAdapter;
 }): Promise<string> => {
   const dot = name.lastIndexOf(".");
   const stem = dot > 0 ? name.slice(0, dot) : name;
   const extension = dot > 0 ? name.slice(dot) : "";
   let candidate = name;
-  for (let attempt = 2; await store.head({key: `${folder}${candidate}`}); attempt += 1) {
+  for (let attempt = 2; ; attempt += 1) {
+    const reserved = await DocumentLink.updateOne(
+      {_id: linkId, receivedNames: {$ne: candidate}},
+      {$push: {receivedNames: candidate}}
+    );
+    if (reserved.modifiedCount === 1) {
+      return candidate;
+    }
     candidate = `${stem} (${attempt})${extension}`;
   }
-  return candidate;
 };
 
 const safeName = (original: string): string => {
@@ -213,13 +223,10 @@ export const receiveLinkedFile = async ({
   }
   assertLinkUploadBytes(file);
   await claimSlot(link, req);
+  let name: string | undefined;
   let key: string | undefined;
   try {
-    const name = await freeName({
-      folder: link.storageKey,
-      name: safeName(file.originalname),
-      store,
-    });
+    name = await reserveName({linkId: link._id, name: safeName(file.originalname)});
     key = `${link.storageKey}${name}`;
     await store.put({body: file.buffer, contentType: file.mimetype, key});
     await recordRequiredLinkEvent({
@@ -231,7 +238,11 @@ export const receiveLinkedFile = async ({
     });
     res.status(201).json({data: {name, size: file.buffer.length}});
   } catch (error: unknown) {
-    await DocumentLink.updateOne({_id: link._id}, {$inc: {filesReceived: -1}});
+    await DocumentLink.updateOne(
+      {_id: link._id},
+      {$inc: {filesReceived: -1}, ...(name ? {$pull: {receivedNames: name}} : {})}
+    );
+    // The name was reserved before the write, so this removes only this upload's own file.
     if (key) {
       await store.delete({key}).catch((deleteError: unknown) => {
         logger.warn("Could not remove an upload after a failure", {

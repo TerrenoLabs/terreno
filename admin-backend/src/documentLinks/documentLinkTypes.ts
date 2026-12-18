@@ -20,11 +20,13 @@ interface DocumentLinkFields {
   maxFiles?: number | null;
   note?: string | null;
   ownerId: Types.ObjectId;
+  receivedNames?: string[];
   recipientEmail: string;
   revokedAt?: Date | null;
   senderName: string;
   sessionDigest?: string | null;
   sessionExpiresAt?: Date | null;
+  sharedVersion?: string | null;
   storageKey: string;
   tokenDigest: string;
 }

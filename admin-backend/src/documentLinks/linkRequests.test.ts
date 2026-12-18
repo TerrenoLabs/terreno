@@ -260,6 +260,18 @@ describe("document links: request links", () => {
       expect(rows[0].after?.fileName).toBe("form.pdf");
     });
 
+    it("keeps both files when two uploads with one name race", async () => {
+      const {session} = await requestOk();
+      const [a, b] = await Promise.all([
+        uploadFile(h.app, session, "same.pdf", "first body"),
+        uploadFile(h.app, session, "same.pdf", "second body"),
+      ]);
+      expect([a.status, b.status]).toEqual([201, 201]);
+      expect([a.body.data.name, b.body.data.name].sort()).toEqual(["same (2).pdf", "same.pdf"]);
+      const keys = await keysUnder(`users/${ownerId}/requests/`);
+      expect(keys).toHaveLength(2);
+    });
+
     it("names a repeated file form (2).pdf", async () => {
       const {id, session} = await requestOk();
       const first = await uploadFile(h.app, session, "form.pdf", "one");

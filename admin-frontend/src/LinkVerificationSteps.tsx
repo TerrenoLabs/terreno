@@ -69,7 +69,19 @@ export const LinkVerificationSteps: React.FC<LinkVerificationStepsProps> = ({
     setIsBusy(true);
     setError(null);
     try {
-      await postLinkJson({apiBaseUrl, body: {email: email.trim(), token}, path: "start"});
+      const {refusal, status} = await postLinkJson({
+        apiBaseUrl,
+        body: {email: email.trim(), token},
+        path: "start",
+      });
+      if (status === 410) {
+        onLocked(refusal);
+        return;
+      }
+      if (status !== 202) {
+        setError("Could not send the code. Please try again.");
+        return;
+      }
       // The same message for every address, so the screen never reveals who the link is for.
       setIsSent(true);
     } catch (err) {
@@ -78,7 +90,7 @@ export const LinkVerificationSteps: React.FC<LinkVerificationStepsProps> = ({
     } finally {
       setIsBusy(false);
     }
-  }, [apiBaseUrl, email, isBusy, token]);
+  }, [apiBaseUrl, email, isBusy, onLocked, token]);
 
   const handleVerify = useCallback(async (): Promise<void> => {
     if (isBusy || !code.trim()) {

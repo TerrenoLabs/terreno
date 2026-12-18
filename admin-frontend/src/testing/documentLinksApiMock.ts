@@ -52,7 +52,7 @@ export const createDocumentLinksApiDouble = () => ({
       }),
       {isLoading: documentLinksMock.isLoading},
     ],
-    useLinksQuery: () => realUseDocumentLinksApi(basePath).useLinksQuery(),
+    useLinksQuery: (page?: number) => realUseDocumentLinksApi(basePath).useLinksQuery(page),
     useRevokeMutation: () => realUseDocumentLinksApi(basePath).useRevokeMutation(),
   }),
 });

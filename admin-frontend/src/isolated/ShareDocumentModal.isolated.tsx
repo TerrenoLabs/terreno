@@ -1,18 +1,18 @@
 import {afterEach, beforeAll, beforeEach, describe, expect, it, mock} from "bun:test";
 import {act, fireEvent, within} from "@testing-library/react-native";
 import React from "react";
-import {renderWithTheme} from "../../ui/src/test-utils";
+import {renderWithTheme} from "../../../ui/src/test-utils";
 import {
   createDocumentLinksApiDouble,
   documentLinksMock,
   resetDocumentLinksMock,
-} from "./testing/documentLinksApiMock";
+} from "../testing/documentLinksApiMock";
 
-let ShareDocumentModal: typeof import("./ShareDocumentModal").ShareDocumentModal;
+let ShareDocumentModal: typeof import("../ShareDocumentModal").ShareDocumentModal;
 
 beforeAll(async () => {
-  mock.module("./useDocumentLinksApi", () => createDocumentLinksApiDouble());
-  ({ShareDocumentModal} = await import("./ShareDocumentModal"));
+  mock.module("../useDocumentLinksApi", () => createDocumentLinksApiDouble());
+  ({ShareDocumentModal} = await import("../ShareDocumentModal"));
 });
 
 const settle = async (fn: () => void): Promise<void> => {

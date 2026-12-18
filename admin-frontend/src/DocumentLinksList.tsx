@@ -1,10 +1,10 @@
-import {Box, Heading, Spinner, Text} from "@terreno/ui";
+import {Box, Button, Heading, Spinner, Text} from "@terreno/ui";
 import React, {useCallback, useState} from "react";
 import {Pressable} from "react-native";
 
 import {DocumentLinkDetail, formatLinkTime, StatusBadge} from "./DocumentLinkDetail";
 import {readLinkError} from "./documentLinkFormParts";
-import {type DocumentLinkRow, useDocumentLinksApi} from "./useDocumentLinksApi";
+import {type DocumentLinkRow, LINKS_PAGE_SIZE, useDocumentLinksApi} from "./useDocumentLinksApi";
 
 interface DocumentLinksListProps {
   basePath: string;
@@ -19,7 +19,8 @@ const usedLabel = (link: DocumentLinkRow): string => {
 
 export const DocumentLinksList: React.FC<DocumentLinksListProps> = ({basePath}) => {
   const {useLinksQuery} = useDocumentLinksApi(basePath);
-  const {data, error, isError, isLoading} = useLinksQuery();
+  const [page, setPage] = useState(1);
+  const {data, error, isError, isLoading} = useLinksQuery(page);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // A revoke response is shown at once, ahead of the list's refetch.
   const [revoked, setRevoked] = useState<Record<string, DocumentLinkRow>>({});
@@ -28,6 +29,7 @@ export const DocumentLinksList: React.FC<DocumentLinksListProps> = ({basePath}) 
     setRevoked((current) => ({...current, [link._id]: link}));
   }, []);
 
+  const hasNextPage = (data ?? []).length >= LINKS_PAGE_SIZE;
   const links = (data ?? []).map((link) => revoked[link._id] ?? link);
   const selected = links.find((link) => link._id === selectedId);
 
@@ -55,7 +57,7 @@ export const DocumentLinksList: React.FC<DocumentLinksListProps> = ({basePath}) 
       </Box>
     );
   }
-  if (links.length === 0) {
+  if (links.length === 0 && page === 1) {
     return (
       <Box alignItems="center" padding={4} testID="links-empty">
         <Text>No links yet</Text>
@@ -88,6 +90,25 @@ export const DocumentLinksList: React.FC<DocumentLinksListProps> = ({basePath}) 
           </Pressable>
         );
       })}
+      {page > 1 || hasNextPage ? (
+        <Box alignItems="center" direction="row" gap={2} justifyContent="center">
+          <Button
+            disabled={page <= 1}
+            onClick={() => setPage((current) => Math.max(1, current - 1))}
+            testID="links-prev-page"
+            text="Previous"
+            variant="muted"
+          />
+          <Text>{`Page ${page}`}</Text>
+          <Button
+            disabled={!hasNextPage}
+            onClick={() => setPage((current) => current + 1)}
+            testID="links-next-page"
+            text="Next"
+            variant="muted"
+          />
+        </Box>
+      ) : null}
     </Box>
   );
 };

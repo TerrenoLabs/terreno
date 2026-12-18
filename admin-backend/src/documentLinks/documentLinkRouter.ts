@@ -1,4 +1,10 @@
-import {APIError, modelRouter, type PermissionMethod, Permissions} from "@terreno/api";
+import {
+  APIError,
+  type ModelRouterRegistration,
+  modelRouter,
+  type PermissionMethod,
+  Permissions,
+} from "@terreno/api";
 import type express from "express";
 
 import {DocumentLink} from "./documentLinkModel";
@@ -18,6 +24,8 @@ import {toLinkView} from "./linkView";
 export interface DocumentLinkRouterOptions {
   access: AccessSettings;
   ownerFolderFor: (req: express.Request) => string;
+  /** Whether a signed-in user may use the owner-side link APIs (the Documents access policy). */
+  canUseOwnerApis?: (user: unknown) => boolean;
   share: ShareSettings;
 }
 
@@ -34,10 +42,18 @@ const isOwnerOr404: PermissionMethod<DocumentLinkDocument> = (_method, user, obj
 
 export const createDocumentLinkRouter = ({
   access,
+  canUseOwnerApis,
   ownerFolderFor,
   share,
-}: DocumentLinkRouterOptions): express.Router => {
-  const router = modelRouter(DocumentLink, {
+}: DocumentLinkRouterOptions): ModelRouterRegistration => {
+  // Links follow the Documents policy: when Documents is admin-only, so are the link APIs.
+  const hasDocumentsAccess: PermissionMethod<unknown> = (_method, user) => {
+    if (canUseOwnerApis && !canUseOwnerApis(user)) {
+      throw new APIError({status: 403, title: "Admin access required"});
+    }
+    return true;
+  };
+  const registration = modelRouter("/document-links", DocumentLink, {
     collectionActions: {
       request: {
         body: requestBodySchema,
@@ -54,7 +70,7 @@ export const createDocumentLinkRouter = ({
           });
         },
         method: "POST",
-        permissions: [Permissions.IsAuthenticated],
+        permissions: [Permissions.IsAuthenticated, hasDocumentsAccess],
         status: 201,
         summary: "Ask one recipient to upload files",
       },
@@ -74,7 +90,7 @@ export const createDocumentLinkRouter = ({
           });
         },
         method: "POST",
-        permissions: [Permissions.IsAuthenticated],
+        permissions: [Permissions.IsAuthenticated, hasDocumentsAccess],
         status: 201,
         summary: "Share a file with one recipient",
       },
@@ -84,7 +100,11 @@ export const createDocumentLinkRouter = ({
       activity: {
         handler: async ({doc}) => listLinkActivity(String(doc._id)),
         method: "GET",
-        permissions: [Permissions.IsAuthenticated, isOwnerOr404 as PermissionMethod<unknown>],
+        permissions: [
+          Permissions.IsAuthenticated,
+          hasDocumentsAccess,
+          isOwnerOr404 as PermissionMethod<unknown>,
+        ],
         summary: "List what happened on a link, newest first",
       },
       revoke: {
@@ -94,15 +114,26 @@ export const createDocumentLinkRouter = ({
           return toLinkView(await revokeLink({link: doc, req, userId}));
         },
         method: "POST",
-        permissions: [Permissions.IsAuthenticated, isOwnerOr404 as PermissionMethod<unknown>],
+        permissions: [
+          Permissions.IsAuthenticated,
+          hasDocumentsAccess,
+          isOwnerOr404 as PermissionMethod<unknown>,
+        ],
         summary: "Revoke a link so it stops working",
       },
     },
     permissions: {
       create: [],
       delete: [],
-      list: [Permissions.IsAuthenticated],
-      read: [Permissions.IsAuthenticated, isOwnerOr404],
+      list: [
+        Permissions.IsAuthenticated,
+        hasDocumentsAccess as PermissionMethod<DocumentLinkDocument>,
+      ],
+      read: [
+        Permissions.IsAuthenticated,
+        hasDocumentsAccess as PermissionMethod<DocumentLinkDocument>,
+        isOwnerOr404,
+      ],
       update: [],
     },
     queryFilter: (user) => (user ? {ownerId: user.id} : null),
@@ -110,5 +141,5 @@ export const createDocumentLinkRouter = ({
       Array.isArray(value) ? value.map(toLinkView) : toLinkView(value as DocumentLinkDocument),
     sort: "-created",
   });
-  return router;
+  return registration;
 };

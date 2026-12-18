@@ -167,6 +167,24 @@ describe("SharedDocumentScreen", () => {
     expect(utils.getByTestId("share-code-input")).toBeDefined();
   });
 
+  it("shows the revoked message, not a sent code, when start answers 410", async () => {
+    installBackend({start: refusal("revoked", "Link revoked")});
+    const utils = await renderScreen();
+    await submitEmail(utils, "r@example.com");
+    expect(utils.getByTestId("share-status-revoked")).toBeDefined();
+    expect(utils.queryByTestId("share-sent-text")).toBeNull();
+  });
+
+  it("shows an error, not a sent code, when start answers 429", async () => {
+    installBackend({start: {body: {title: "Too many requests"}, status: 429}});
+    const utils = await renderScreen();
+    await submitEmail(utils, "r@example.com");
+    expect(utils.queryByTestId("share-sent-text")).toBeNull();
+    expect(textOf(utils.getByTestId("share-error-text"))).toBe(
+      "Could not send the code. Please try again."
+    );
+  });
+
   it("shows 'That code didn't work' on a 400 verify and keeps the code step", async () => {
     const backend = installBackend({
       verify: {body: {title: "Invalid code"}, status: 400},

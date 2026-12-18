@@ -2,6 +2,7 @@ import {
   APIError,
   asyncHandler,
   createRouteRateLimitMiddleware,
+  logger,
   type StorageAdapter,
   z,
 } from "@terreno/api";
@@ -158,21 +159,41 @@ export const registerAccessRoutes = ({
           shareAction: "refused",
         });
       } else if (matches) {
-        link.codesSentAt = [...recentCodes, DateTime.now().toJSDate()];
+        const sentAt = DateTime.now().toJSDate();
+        link.codesSentAt = [...recentCodes, sentAt];
         const code = newCode();
         link.codeDigest = digestCode({code, secret: settings.codeSecret});
         link.codeExpiresAt = DateTime.now().plus({minutes: CODE_TTL_MINUTES}).toJSDate();
         await link.save();
-        await settings.sendMail(
-          buildCodeMail({
-            appName: settings.appName,
-            code,
-            expiresAt: link.codeExpiresAt,
-            senderName: link.senderName,
-            templates: settings.templates,
-            to: link.recipientEmail,
-          })
-        );
+        try {
+          await settings.sendMail(
+            buildCodeMail({
+              appName: settings.appName,
+              code,
+              expiresAt: link.codeExpiresAt,
+              senderName: link.senderName,
+              templates: settings.templates,
+              to: link.recipientEmail,
+            })
+          );
+        } catch (error) {
+          // The reply stays the same 202 as for any address, and the unused slot is given back.
+          logger.warn("Document link code email failed", {
+            error: error instanceof Error ? error.message : "unknown",
+          });
+          await DocumentLink.updateOne(
+            {_id: link._id},
+            {$pull: {codesSentAt: sentAt}, $set: {codeDigest: null, codeExpiresAt: null}}
+          );
+          await recordLinkEvent({
+            failed: true,
+            linkId: String(link._id),
+            recipientEmail: link.recipientEmail,
+            req,
+            shareAction: "codeSent",
+          });
+          return res.status(202).json({data: {sent: true}});
+        }
         await recordLinkEvent({
           linkId: String(link._id),
           recipientEmail: link.recipientEmail,
@@ -211,16 +232,41 @@ export const registerAccessRoutes = ({
         }
         throw invalidCode();
       }
-      link.failedCodeAttempts = 0;
-      const session = newSecret();
-      const sessionExpiresAt = DateTime.now().plus({minutes: SESSION_TTL_MINUTES});
-      link.sessionDigest = sha256(session);
-      link.sessionExpiresAt = sessionExpiresAt.toJSDate();
-      link.codeDigest = null;
-      link.codeExpiresAt = null;
-      await link.save();
+      // A replaced file was never shared with this recipient, so no session is issued for it.
       const head =
         link.kind === "request" ? null : await settings.store.head({key: link.storageKey});
+      if (head && link.sharedVersion && head.updated !== link.sharedVersion) {
+        return refuseLink({link, req, status: "revoked"});
+      }
+      const session = newSecret();
+      const sessionExpiresAt = DateTime.now().plus({minutes: SESSION_TTL_MINUTES});
+      // One conditional write consumes the code, so a parallel verification or a lock that landed
+      // since the check above cannot also be issued a session.
+      const consumed = await DocumentLink.updateOne(
+        {
+          _id: link._id,
+          codeDigest: link.codeDigest,
+          lockedAt: null,
+          revokedAt: null,
+        },
+        {
+          $set: {
+            codeDigest: null,
+            codeExpiresAt: null,
+            failedCodeAttempts: 0,
+            sessionDigest: sha256(session),
+            sessionExpiresAt: sessionExpiresAt.toJSDate(),
+          },
+        }
+      );
+      if (consumed.modifiedCount !== 1) {
+        const current = (await DocumentLink.findById(link._id)) ?? link;
+        const currentStatus = statusOf(current);
+        if (currentStatus !== "active") {
+          return refuseLink({link: current, req, status: currentStatus});
+        }
+        throw invalidCode();
+      }
       await recordLinkEvent({
         linkId: String(link._id),
         recipientEmail: link.recipientEmail,

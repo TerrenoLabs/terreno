@@ -84,7 +84,11 @@ const makeFake = ({
           status: 500,
         });
       }
-      return {data: links, limit: 100, more: false, page: 1, total: links.length};
+      const query = new URLSearchParams(url.split("?")[1] ?? "");
+      const limit = Number(query.get("limit") ?? 100);
+      const page = Number(query.get("page") ?? 1);
+      const slice = links.slice((page - 1) * limit, page * limit);
+      return {data: slice, limit, more: page * limit < links.length, page, total: links.length};
     }
     const activityMatch = path.match(/^\/document-links\/([^/]+)\/activity$/);
     if (method === "GET" && activityMatch) {
@@ -280,6 +284,28 @@ describe("DocumentLinksList", () => {
     for (const [, label] of actions) {
       expect(getAllByText(label).length).toBeGreaterThan(0);
     }
+  });
+
+  it("reaches links beyond the first page and revokes one", async () => {
+    const links = Array.from({length: 51}, (_, i) =>
+      makeLink({
+        _id: `l${i + 1}`,
+        fileName: `file-${i + 1}.txt`,
+        recipientEmail: "r@example.com",
+        status: "active",
+      })
+    );
+    const fake = makeFake({links});
+    const {getByTestId, queryByTestId} = await renderList(fake);
+    expect(queryByTestId("links-row-l51")).toBeNull();
+    await press(getByTestId("links-next-page"));
+    expect(fake.calls.some((c) => c.url.includes("page=2"))).toBe(true);
+    await press(getByTestId("links-row-l51"));
+    await press(getByTestId("link-revoke-button"));
+    await press(getByTestId("link-revoke-confirm"));
+    expect(fake.calls.filter((c) => c.method === "POST")).toEqual([
+      {method: "POST", url: "/document-links/l51/revoke"},
+    ]);
   });
 
   it("revokes only after the confirm, with one call, then shows Revoked and no button", async () => {

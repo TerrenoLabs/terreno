@@ -1,6 +1,6 @@
 import {createHmac, timingSafeEqual} from "node:crypto";
 import {createReadStream} from "node:fs";
-import {mkdir, readdir, readFile, rename, rm, stat, writeFile} from "node:fs/promises";
+import {mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile} from "node:fs/promises";
 import path from "node:path";
 import {PassThrough, type Readable} from "node:stream";
 import {DateTime} from "luxon";
@@ -169,7 +169,13 @@ export class LocalDiskStorageAdapter implements StorageAdapter {
   async delete({key}: {key: string}): Promise<void> {
     const filePath = this.filePath(key);
     if (key.endsWith("/")) {
-      await rm(filePath, {force: true, recursive: false}).catch(() => undefined);
+      // Only an empty marker directory is removed; a missing or non-empty one is left alone.
+      await rmdir(filePath).catch((error: unknown) => {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code !== "ENOENT" && code !== "ENOTEMPTY" && code !== "ENOTDIR") {
+          throw error;
+        }
+      });
       return;
     }
     await rm(filePath, {force: true});

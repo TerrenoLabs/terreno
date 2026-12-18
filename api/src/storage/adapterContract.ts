@@ -121,6 +121,15 @@ export const storageAdapterContractCases = (): StorageAdapterContractCase[] => [
     },
   },
   {
+    name: "deleting a folder marker removes the folder from the listing",
+    run: async (adapter) => {
+      await adapter.put({body: Buffer.alloc(0), key: "a/empty/"});
+      await adapter.delete({key: "a/empty/"});
+      const result = await adapter.list({delimiter: "/", prefix: "a/"});
+      check(!result.prefixes.includes("a/empty/"), "deleted folder marker is gone");
+    },
+  },
+  {
     name: "a folder marker lists as a prefix, not an object",
     run: async (adapter) => {
       await adapter.put({body: Buffer.alloc(0), key: "a/empty/"});

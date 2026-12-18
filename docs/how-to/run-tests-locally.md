@@ -361,7 +361,8 @@ the PR's own backend, agrees to the consent forms, reloads, opens the profile, a
 API's origin holds a Better Auth session cookie. It also checks that the Google button's OAuth
 handoff start link redirects (to the provider, or back to `/login?error=provider_not_found`)
 instead of returning 404; `gcp-deploy.sh` sets `BETTER_AUTH_OAUTH_HANDOFF=true` on both backends.
-Production deploys never run it. To re-run it:
+Only PR revisions opt into `AUTH_SIGN_UP=open` with a per-PR database. They do not seed default accounts.
+Production keeps registration closed and never runs this smoke test. To re-run it:
 
 1. Against the PR preview, which takes about 1 minute:
 
@@ -378,7 +379,7 @@ Production deploys never run it. To re-run it:
 
    ```bash
    # Terminal 1, from example-backend/ (the replica-set mongod from step 2 above)
-   AUTH_PROVIDER=better-auth BETTER_AUTH_URL=http://127.0.0.1:4000 PORT=4000 \
+   AUTH_PROVIDER=better-auth AUTH_SIGN_UP=open BETTER_AUTH_URL=http://127.0.0.1:4000 PORT=4000 \
      BETTER_AUTH_OAUTH_HANDOFF=true \
      MONGO_URI="mongodb://127.0.0.1:27017/terreno-smoke?replicaSet=rs0" \
      TOKEN_SECRET=dev TOKEN_ISSUER=dev REFRESH_TOKEN_SECRET=dev SESSION_SECRET=dev \

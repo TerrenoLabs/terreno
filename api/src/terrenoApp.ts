@@ -619,17 +619,17 @@ export class TerrenoApp {
       const checks = Array.isArray(policy)
         ? policy
         : policy === "authenticated"
-          ? [Permissions.IsAuthenticated]
+          ? undefined
           : [Permissions.IsAdmin];
       // Use the same Express path matching as the spec router, before ETags or Swagger assets.
       app.use(
         ["/openapi", "/openapi.json", "/openapi.yaml", "/openapi.yml", "/swagger"],
         async (req, res, next) => {
           res.set("Cache-Control", "private, no-store");
-          if (!req.user || !Permissions.IsAuthenticated("read", req.user)) {
+          if (!(await checkPermissions("read", [Permissions.IsAuthenticated], req.user))) {
             throw new APIError({status: 401, title: "Authentication required"});
           }
-          if (!(await checkPermissions("read", checks, req.user))) {
+          if (checks && !(await checkPermissions("read", checks, req.user))) {
             throw new APIError({status: 403, title: "OpenAPI access denied"});
           }
           next();

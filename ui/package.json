@@ -62,7 +62,7 @@
     "react-native-google-places-autocomplete": "^2.6.4",
     "react-native-markdown-display": "catalog:",
     "react-native-modalize": "catalog:",
-    "react-native-permissions": "^5.6.2",
+    "react-native-permissions": "^5.7.1",
     "react-native-qrcode-svg": "6.3.26",
     "react-native-pdf-renderer": "catalog:",
     "react-native-reanimated": "catalog:",
@@ -121,7 +121,7 @@
   "peerDependencies": {
     "react": "catalog:",
     "react-dom": "^19.2.0",
-    "react-native": "0.88.0"
+    "react-native": "0.88.2"
   },
   "peerDependenciesMeta": {
     "react-dom": {

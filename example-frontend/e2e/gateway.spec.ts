@@ -2,7 +2,13 @@ import {expect, test} from "./fixtures/test";
 import {appUserIdFor} from "./helpers/authFlows";
 import {signUpOrSignInBetterAuth} from "./helpers/betterAuthSession";
 import {loginAs} from "./helpers/login";
-import {callMcp, exchangeCode, OAUTH_API_URL, startAuthorization} from "./helpers/mcpOAuth";
+import {
+  callMcp,
+  exchangeCode,
+  OAUTH_API_URL,
+  startAuthorization,
+  startAuthorizationFor,
+} from "./helpers/mcpOAuth";
 
 interface Policy {
   ownerIds: string[];
@@ -143,7 +149,30 @@ test("gateway enforces separate app and owner policies through consent and revoc
       await expect(page.getByText("Gateway fixture", {exact: true})).toBeVisible({timeout: 60000});
       await expect(page.getByText(`Token ID · ${tokenId}`)).toBeVisible();
       await expect(page.getByText(`User ID · ${ownerIds[0]}`)).toBeVisible();
+      await page.goto("/admin/gateway-connections");
+      await page.getByTestId("gateway-enable-all").click();
+      await page.getByTestId("gateway-save-button").click();
+      await expect(page.getByTestId("gateway-message")).toHaveText("Changes saved");
+      revision++;
+      await page.goto("/admin/gateway-machines");
+      await page.getByTestId(`gateway-machines-all-${tokenId}`).click();
+      await expect(
+        page.getByTestId(`gateway-machines-scope-${tokenId}-Write · save_note`)
+      ).toContainText("Remove permission");
+      await page.getByTestId("gateway-save-button").click();
+      await expect(page.getByTestId("gateway-message")).toHaveText("Changes saved");
+      revision++;
+      const machine = (issued.data ?? issued).token;
+      const visible = await callMcp(agent, machine, "tools/list");
+      expect(visible.result?.tools).toHaveLength(saved.catalog.length);
+      const write = {arguments: {text: "sample"}, name: "save_note"};
+      const forbidden = await callMcp(agent, tokens[0], "tools/call", write);
+      expect(Boolean(forbidden.error) || forbidden.result?.isError).toBe(true);
+      expect((await callMcp(agent, machine, "tools/call", write)).result?.content).toEqual([
+        {text: "Saved sample", type: "text"},
+      ]);
       if (process.env.GATEWAY_SCREENSHOT) {
+        await page.getByText("Gateway fixture", {exact: true}).scrollIntoViewIfNeeded();
         await page.screenshot({path: process.env.GATEWAY_SCREENSHOT});
       }
     } finally {
@@ -172,6 +201,36 @@ test("gateway enforces separate app and owner policies through consent and revoc
       name: "gcp_query_logs",
     });
     expect(Boolean(refusal.error) || refusal.result?.isError).toBe(true);
+
+    // A bulk app grant widens the choices at consent, never the existing OAuth token.
+    await page.getByTestId(`gateway-apps-all-${clients[0].clientId}`).click();
+    await page.getByTestId("gateway-save-button").click();
+    await expect(page.getByTestId("gateway-message")).toHaveText("Changes saved");
+    revision++;
+    expect(await list(0)).toEqual(["gcp_query_logs"]);
+    const pending = await startAuthorizationFor(agent, clients[0].clientId);
+    const writeScope = saved.catalog.find((grant) => grant.key === "tool.save_note")?.scope;
+    expect(writeScope).toBeTruthy();
+    const approval = await api.post(
+      `${OAUTH_API_URL}/oauth/authorize/${pending.requestId}/approve`,
+      {
+        data: {scope: writeScope},
+        headers,
+      }
+    );
+    expect(approval.ok()).toBe(true);
+    const code = new URL((await approval.json()).data.redirectUrl).searchParams.get("code");
+    const writer = await exchangeCode(agent, pending, code ?? "");
+    tokens.push(writer.body.access_token ?? "");
+    expect(await list(2)).toEqual(["save_note"]);
+    expect(
+      (
+        await callMcp(agent, tokens[2], "tools/call", {
+          arguments: {text: "approved"},
+          name: "save_note",
+        })
+      ).result?.content
+    ).toEqual([{text: "Saved approved", type: "text"}]);
   } finally {
     if (revision > saved.revision) {
       await save(saved);

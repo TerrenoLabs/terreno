@@ -7,21 +7,56 @@ import type {
 } from "@terreno/api";
 import {logger} from "@terreno/api";
 import {z} from "zod";
-import {createForwarder, type Upstream} from "./http";
+import {createForwarder, type Upstream, type UpstreamConnection, withUpstream} from "./http";
 
 export interface GatewayTool {
   name: string;
   description: string;
-  input: z.ZodRawShape;
+  input: z.ZodRawShape | z.ZodType;
   upstream: Upstream;
 }
 
 export interface GatewayGrant {
+  /** Curated grants default to read. Discovery treats unclassified tools as writes. */
+  access?: "read" | "write";
   scope: string;
   label: string;
   description?: string;
   tools: GatewayTool[];
 }
+
+/** Snapshot a trusted MCP catalog at startup. New tools receive independent grants. */
+export const discoverGatewayGrants = async ({
+  prefix = "",
+  readOnlyTools = [],
+  ...connection
+}: UpstreamConnection & {prefix?: string; readOnlyTools?: readonly string[]}): Promise<
+  GatewayGrant[]
+> =>
+  withUpstream(connection, async (client, signal) => {
+    // Without a cursor the SDK aggregates all pages under its pagination limit.
+    const {tools} = await client.listTools(undefined, {signal});
+    return tools.map((tool): GatewayGrant => {
+      const name = prefix + tool.name;
+      const access = readOnlyTools.includes(tool.name) ? "read" : "write";
+      return {
+        access,
+        label: name,
+        scope: `tool.${name}`,
+        tools: [
+          {
+            description: tool.description ?? name,
+            input: z.fromJSONSchema(tool.inputSchema as z.core.JSONSchema.JSONSchema),
+            name,
+            upstream: {...connection, tool: tool.name},
+          },
+        ],
+      };
+    });
+  });
+
+const inputObject = (input: GatewayTool["input"]): z.ZodType =>
+  input instanceof z.ZodType ? input : z.strictObject(input);
 
 type ScopeList = readonly string[] | Promise<readonly string[]>;
 
@@ -62,8 +97,14 @@ export const createMcpGateway = ({
   ) {
     throw new Error("Configure gateway grants and a valid identity policy");
   }
-  for (const {scope: key, label, description, tools} of grants) {
-    if (!/^[a-zA-Z0-9:._-]+$/.test(key) || scopes.has(key) || !label.trim() || !tools.length) {
+  for (const {scope: key, access = "read", label, description, tools} of grants) {
+    if (
+      (access !== "read" && access !== "write") ||
+      !/^[a-zA-Z0-9:._-]+$/.test(key) ||
+      scopes.has(key) ||
+      !label.trim() ||
+      !tools.length
+    ) {
       throw new Error("Invalid or duplicate gateway grant");
     }
     // A broader tool set or different target must require a new approval, even after a redeploy.
@@ -71,19 +112,27 @@ export const createMcpGateway = ({
       name,
       upstream.url,
       upstream.tool,
-      z.toJSONSchema(z.strictObject(input), {io: "input"}),
+      z.toJSONSchema(inputObject(input), {io: "input"}),
     ]);
-    const scope = `${key}.${createHash("sha256").update(JSON.stringify(contract)).digest("hex").slice(0, 24)}`;
+    const scope = `${key}.${createHash("sha256")
+      .update(JSON.stringify(access === "write" ? {access, contract} : contract))
+      .digest("hex")
+      .slice(0, 24)}`;
     scopes.set(key, scope);
-    oauthGrants.push({access: "read", description, label, scope});
+    oauthGrants.push({
+      access,
+      description,
+      label: access === "write" ? `Write · ${label}` : label,
+      scope,
+    });
     for (const tool of tools) {
       if (!/^[a-zA-Z0-9._-]{1,128}$/.test(tool.name) || names.has(tool.name)) {
         throw new Error("Invalid or duplicate gateway tool");
       }
       names.add(tool.name);
-      const schema = z.strictObject(tool.input);
+      const schema = inputObject(tool.input);
       catalog.push({
-        access: "read",
+        access,
         description: tool.description,
         handler: createForwarder(tool.upstream),
         inputSchema: {...z.toJSONSchema(schema, {io: "input"}), type: "object"},

@@ -9,7 +9,7 @@
     "mongoose": "catalog:",
     "zod": "catalog:"
   },
-  "description": "Scoped read-only MCP proxy for TerrenoApp",
+  "description": "Scoped read/write MCP proxy for TerrenoApp",
   "devDependencies": {
     "@biomejs/biome": "catalog:",
     "@modelcontextprotocol/server": "catalog:",

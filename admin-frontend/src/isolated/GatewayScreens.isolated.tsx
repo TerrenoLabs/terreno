@@ -17,21 +17,35 @@ mock.module("../AdminScreenPage", () => ({
 const originalFetch = globalThis.fetch;
 let failLoad = false;
 let failSave = false;
+let bulk = false;
 const saved: Record<string, unknown>[] = [];
 
 const makePolicy = (): Record<string, unknown> => ({
   apps: [{clientId: "app-1", scopes: ["todos.read"]}],
   catalog: [
     {
+      access: "read",
       description: "Read todos",
       label: "Todos",
       scope: "todos.read",
       targets: ["a", "a"],
       tools: ["list_todos"],
     },
+    ...(bulk
+      ? [
+          {
+            access: "write",
+            label: "Write · Edit",
+            scope: "todos.write",
+            targets: ["a"],
+            tools: ["edit"],
+          },
+          {access: "read", label: "Paused", scope: "paused", targets: ["a"], tools: ["paused"]},
+        ]
+      : []),
   ],
   clients: [{clientId: "app-1", clientName: "Assistant", redirectUris: ["https://x.test/cb"]}],
-  enabledScopes: [],
+  enabledScopes: bulk ? ["todos.read", "todos.write"] : [],
   machines: [],
   ownerIds: ["user-1"],
   revision: 1,
@@ -54,6 +68,7 @@ const render = async (Screen: React.FC): Promise<ReturnType<typeof renderWithThe
 
 describe("Gateway admin screens", () => {
   beforeEach(() => {
+    bulk = false;
     failLoad = false;
     failSave = false;
     saved.length = 0;
@@ -108,6 +123,35 @@ describe("Gateway admin screens", () => {
     expect(getByTestId("gateway-message").props.children.join("")).toContain("Could not save");
   });
 
+  it("enables all current connections", async () => {
+    bulk = true;
+    const {getByTestId, getByText} = await render(GatewayConnections);
+    expect(getByText("Can change upstream data")).toBeTruthy();
+    fireEvent.press(getByTestId("gateway-enable-all"));
+    await flush();
+    fireEvent.press(getByTestId("gateway-save-button"));
+    await flush();
+    expect(saved[0]?.enabledScopes).toEqual(["todos.read", "todos.write", "paused"]);
+  });
+  it("passes all enabled scopes for one app and allows clearing a machine", async () => {
+    bulk = true;
+    const app = await render(GatewayApps);
+    fireEvent.press(app.getByTestId("gateway-apps-all-app-1"));
+    await flush();
+    fireEvent.press(app.getByTestId("gateway-save-button"));
+    await flush();
+    expect(saved[0]?.apps).toEqual([{clientId: "app-1", scopes: ["todos.read", "todos.write"]}]);
+    expect(saved[0]?.machines).toEqual([]);
+    app.unmount();
+    const machine = await render(GatewayMachines);
+    fireEvent.press(machine.getByTestId("gateway-machines-all-tok-1"));
+    await flush();
+    fireEvent.press(machine.getByTestId("gateway-machines-clear-tok-1"));
+    await flush();
+    fireEvent.press(machine.getByTestId("gateway-save-button"));
+    await flush();
+    expect(saved[1]?.machines).toEqual([]);
+  });
   it("toggles a connection", async () => {
     const {getByTestId} = await render(GatewayConnections);
     fireEvent.press(getByTestId("gateway-connection-toggle-Todos"));

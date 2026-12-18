@@ -77,6 +77,17 @@ describe("gateway access", () => {
       expect(await names(change)).toEqual([]);
     }
   });
+  it("requires a fresh scope for writes without changing existing read approvals", async () => {
+    const grant = base.grants[0];
+    const reads = createMcpGateway({...base, grants: [{...grant, access: "read"}]});
+    expect(await reads.mcpToolProvider(identity)).toHaveLength(1);
+    const writes = createMcpGateway({...base, grants: [{...grant, access: "write"}]});
+    expect(await writes.mcpToolProvider(identity)).toEqual([]);
+    const scopes = await writes.mcpOAuth.consent?.scopesFor?.({clientId, userId: "one"});
+    const tools = await writes.mcpToolProvider({...identity, scopes: scopes?.slice()});
+    expect(tools.map((t) => t.access)).toEqual(["write"]);
+    expect(writes.mcpOAuth.grants).toMatchObject([{access: "write", label: "Write · logs"}]);
+  });
   it("requires fresh consent after expanding a tool set or changing targets", async () => {
     const grant = base.grants[0];
     const tool = grant.tools[0];

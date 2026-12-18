@@ -19,6 +19,7 @@ interface Policy {
   apps: {clientId: string; scopes: string[]}[];
   clients: {clientId: string; clientName?: string; redirectUris: string[]}[];
   catalog: {
+    access: "read" | "write";
     label: string;
     scope: string;
     tools: string[];
@@ -88,15 +89,11 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
       setOwner("");
     }
   }, [policy, owner, update]);
-  const toggle = useCallback(
-    (clientId: string, scope: string): void => {
+  const selectScopes = useCallback(
+    (clientId: string, scopes: string[]): void => {
       if (!policy) {
         return;
       }
-      const current = policy[entryKey].find((app) => app.clientId === clientId)?.scopes ?? [];
-      const scopes = current.includes(scope)
-        ? current.filter((item) => item !== scope)
-        : [...current, scope];
       const apps = policy[entryKey].filter((app) => app.clientId !== clientId);
       if (scopes.length) {
         apps.push({clientId, scopes});
@@ -106,6 +103,10 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
     [policy, update, entryKey]
   );
 
+  const enabled = policy?.enabledScopes ?? [];
+  const writeCount =
+    policy?.catalog.filter((item) => item.access === "write" && enabled.includes(item.scope))
+      .length ?? 0;
   return (
     <AdminScreenPage scroll testID={`gateway-${view}-screen`} title={titles[view]}>
       <Box gap={4} padding={4}>
@@ -165,27 +166,39 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
                   Enable trusted upstream tools here, then grant access to individual OAuth apps or
                   service tokens. Disabling a connection pauses all of its grants.
                 </Text>
+                <Button
+                  disabled={isLoading || enabled.length === policy.catalog.length}
+                  onClick={() =>
+                    update({...policy, enabledScopes: policy.catalog.map((grant) => grant.scope)})
+                  }
+                  testID="gateway-enable-all"
+                  text="Enable all connections"
+                  variant="outline"
+                />
                 {policy.catalog.map((grant) => {
-                  const enabled = policy.enabledScopes.includes(grant.scope);
+                  const connected = policy.enabledScopes.includes(grant.scope);
                   return (
                     <Card key={grant.scope}>
                       <Box gap={2}>
                         <Heading>{grant.label}</Heading>
                         <Text>{[...new Set(grant.targets)].join(", ")}</Text>
                         <Text>{grant.tools.join(", ")}</Text>
+                        <Text>
+                          {grant.access === "write" ? "Can change upstream data" : "Read only"}
+                        </Text>
                         <Button
                           disabled={isLoading}
                           onClick={() =>
                             update({
                               ...policy,
-                              enabledScopes: enabled
+                              enabledScopes: connected
                                 ? policy.enabledScopes.filter((item) => item !== grant.scope)
                                 : [...policy.enabledScopes, grant.scope],
                             })
                           }
                           testID={`gateway-connection-toggle-${grant.label}`}
-                          text={enabled ? "Disable connection" : "Enable connection"}
-                          variant={enabled ? "outline" : "primary"}
+                          text={connected ? "Disable connection" : "Enable connection"}
+                          variant={connected ? "outline" : "primary"}
                         />
                       </Box>
                     </Card>
@@ -206,42 +219,80 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
                       : "No apps registered. Start a connection from an MCP client to register it here."}
                   </Text>
                 )}
-                {clients.map((client) => (
-                  <Card key={client.id}>
-                    <Box gap={3}>
-                      <Heading>{client.name}</Heading>
-                      <Text>
-                        {machine ? "Token ID" : "Client ID"} · {client.id}
-                      </Text>
-                      {client.details.map((detail) => (
-                        <Text key={detail}>{detail}</Text>
-                      ))}
-                      {policy.catalog.map((grant) => {
-                        const enabled = policy[entryKey].some(
-                          (app) => app.clientId === client.id && app.scopes.includes(grant.scope)
-                        );
-                        return (
-                          <Box gap={1} key={grant.scope}>
-                            <Text>
-                              {grant.label} · {grant.tools.join(", ")}
-                            </Text>
-                            {!policy.enabledScopes.includes(grant.scope) && (
-                              <Text>Paused in Connections</Text>
-                            )}
-                            {grant.description && <Text>{grant.description}</Text>}
-                            <Button
-                              disabled={isLoading}
-                              onClick={() => toggle(client.id, grant.scope)}
-                              testID={`gateway-${view}-scope-${client.id}-${grant.label}`}
-                              text={enabled ? "Allowed · Remove permission" : "Allow permission"}
-                              variant={enabled ? "secondary" : "outline"}
-                            />
-                          </Box>
-                        );
-                      })}
-                    </Box>
-                  </Card>
-                ))}
+                {clients.map((client) => {
+                  const selected =
+                    policy[entryKey].find((entry) => entry.clientId === client.id)?.scopes ?? [];
+                  return (
+                    <Card key={client.id}>
+                      <Box gap={3}>
+                        <Heading>{client.name}</Heading>
+                        <Text>
+                          {machine ? "Token ID" : "Client ID"} · {client.id}
+                        </Text>
+                        {client.details.map((detail) => (
+                          <Text key={detail}>{detail}</Text>
+                        ))}
+                        <Text>
+                          Select all currently enabled permissions ({enabled.length}), including{" "}
+                          {writeCount} with write access. New tools require a new grant.
+                        </Text>
+                        <Box direction="row" gap={2}>
+                          <Button
+                            disabled={
+                              isLoading || enabled.every((scope) => selected.includes(scope))
+                            }
+                            onClick={() =>
+                              selectScopes(client.id, [...new Set([...selected, ...enabled])])
+                            }
+                            testID={`gateway-${view}-all-${client.id}`}
+                            text="Pass all tools"
+                            variant="outline"
+                          />
+                          <Button
+                            disabled={isLoading || !selected.length}
+                            onClick={() => selectScopes(client.id, [])}
+                            testID={`gateway-${view}-clear-${client.id}`}
+                            text="Clear permissions"
+                            variant="ghost"
+                          />
+                        </Box>
+                        {policy.catalog.map((grant) => {
+                          const allowed = selected.includes(grant.scope);
+                          return (
+                            <Box gap={1} key={grant.scope}>
+                              <Text>
+                                {grant.label}
+                                {grant.tools.length === 1 &&
+                                (grant.label === grant.tools[0] ||
+                                  grant.label === `Write · ${grant.tools[0]}`)
+                                  ? ""
+                                  : ` · ${grant.tools.join(", ")}`}
+                              </Text>
+                              {!policy.enabledScopes.includes(grant.scope) && (
+                                <Text>Paused in Connections</Text>
+                              )}
+                              {grant.description && <Text>{grant.description}</Text>}
+                              <Button
+                                disabled={isLoading}
+                                onClick={() =>
+                                  selectScopes(
+                                    client.id,
+                                    allowed
+                                      ? selected.filter((scope) => scope !== grant.scope)
+                                      : [...selected, grant.scope]
+                                  )
+                                }
+                                testID={`gateway-${view}-scope-${client.id}-${grant.label}`}
+                                text={allowed ? "Allowed · Remove permission" : "Allow permission"}
+                                variant={allowed ? "secondary" : "outline"}
+                              />
+                            </Box>
+                          );
+                        })}
+                      </Box>
+                    </Card>
+                  );
+                })}
               </>
             )}
             {message && <Text testID="gateway-message">{message}</Text>}

@@ -2,6 +2,7 @@ import {afterAll, describe, expect, it} from "bun:test";
 import {createMcpHandler, McpServer} from "@modelcontextprotocol/server";
 import {z} from "zod";
 import {createForwarder} from "./http";
+import {discoverGatewayGrants} from "./index";
 
 const unavailable = {
   content: [{text: "Upstream unavailable", type: "text" as const}],
@@ -47,6 +48,74 @@ describe("gateway forwarder", () => {
   it("accepts bracketed IPv6 loopback and rejects other plaintext IPv6 endpoints", () => {
     expect(forward("http://[::1]:4000/mcp")).toBeFunction();
     expect(() => forward("http://[2001:db8::1]/mcp")).toThrow("Invalid gateway upstream");
+  });
+
+  it("discovers the whole catalog and only classifies trusted names as reads", async () => {
+    const url = serve((server) => {
+      for (const name of ["lookup", "rename"]) {
+        server.registerTool(
+          name,
+          {annotations: {readOnlyHint: true}, inputSchema: z.strictObject({id: z.string()})},
+          async () => ({content: []})
+        );
+      }
+    });
+    const grants = await discoverGatewayGrants({
+      bearer: () => "token",
+      prefix: "team_",
+      readOnlyTools: ["lookup"],
+      url,
+    });
+    expect(grants.map(({scope, access}) => [scope, access])).toEqual([
+      ["tool.team_lookup", "read"],
+      ["tool.team_rename", "write"],
+    ]);
+    expect(grants[1].tools[0].upstream.tool).toBe("rename");
+    expect(() => createForwarder({bearer: () => "token", tool: " ", url})).toThrow();
+  });
+  it("accepts successful empty write responses", async () => {
+    const url = serve((server) =>
+      server.registerTool("probe", {inputSchema: z.strictObject({})}, async () => ({content: []}))
+    );
+    expect(await forward(url)({})).toEqual({content: []});
+  });
+
+  it("follows tools/list cursors across all pages", async () => {
+    const listener = Bun.serve({
+      fetch: async (request: Request) => {
+        if (request.method !== "POST") {
+          return new Response(null, {status: 405});
+        }
+        const {id, method, params} = (await request.json()) as {
+          id?: number;
+          method: string;
+          params?: {cursor?: string; protocolVersion: string};
+        };
+        if (id === undefined) {
+          return new Response(null, {status: 202});
+        }
+        const result =
+          method === "initialize"
+            ? {
+                capabilities: {tools: {}},
+                protocolVersion: params?.protocolVersion,
+                serverInfo: {name: "fixture", version: "1"},
+              }
+            : {
+                nextCursor: !params?.cursor ? "more" : undefined,
+                tools: [{inputSchema: {type: "object"}, name: params?.cursor ? "second" : "first"}],
+              };
+        return Response.json({id, jsonrpc: "2.0", result});
+      },
+      hostname: "127.0.0.1",
+      port: 0,
+    });
+    servers.push(listener);
+    const upstream = {bearer: () => "token", url: listener.url.href};
+    expect((await discoverGatewayGrants(upstream)).map((grant) => grant.label)).toEqual([
+      "first",
+      "second",
+    ]);
   });
 
   it("returns text from a healthy upstream", async () => {

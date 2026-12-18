@@ -2,4 +2,4 @@
 category: Added
 ---
 
-New `@terreno/mcp-gateway` package: a scoped, read-only MCP proxy for `TerrenoApp`. Owners, OAuth apps and service tokens each get a limited set of upstream tools, managed from new MCP Gateway admin screens in `@terreno/admin-frontend`. `@terreno/api` gains `mcpOAuth.consent.scopesFor` for per-client scope selection and `mcpToolProvider` for per-request tool catalogs.
+New `@terreno/mcp-gateway` package: a scoped MCP proxy for `TerrenoApp` with upstream discovery, write permissions and a **Pass all tools** action. Owners, OAuth apps and service tokens each get a limited set of upstream tools, managed from new MCP Gateway admin screens in `@terreno/admin-frontend`. `@terreno/api` gains `mcpOAuth.consent.scopesFor` for per-client scope selection and `mcpToolProvider` for per-request tool catalogs.

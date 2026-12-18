@@ -7,7 +7,7 @@ import {smokeMongoUri, stopSmokeMongo} from "@terreno/test";
 import express from "express";
 import mongoose from "mongoose";
 import {z} from "zod";
-import {createMcpGateway} from "../dist/index.js";
+import {createMcpGateway, discoverGatewayGrants} from "../dist/index.js";
 
 // Two upstreams expose the same private tool name with different credentials, so a regression
 // that shares one destination or credential between projects shows up as a wrong or missing record.
@@ -22,6 +22,14 @@ const startUpstream = (name: string): ReturnType<typeof Bun.serve> => {
         async ({query}) => {
           calls[name].push(query);
           return {content: [{text: `found in ${name}`, type: "text"}]};
+        }
+      );
+      server.registerTool(
+        "rename",
+        {inputSchema: z.strictObject({title: z.string()})},
+        async ({title}) => {
+          calls[name].push(title);
+          return {content: [{text: "updated", type: "text"}]};
         }
       );
       return server;
@@ -49,28 +57,39 @@ try {
   const users = mongoose.model("GatewayUser", new mongoose.Schema({admin: Boolean}));
   const owner = await users.create({admin: false});
   const issuer = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`;
+  const all = await discoverGatewayGrants({
+    bearer: () => "issues-token",
+    prefix: "project_",
+    readOnlyTools: ["search"],
+    url: upstreams.issues.url.href,
+  });
   const settings = createMcpGateway({
     auth: {
-      apps: [{clientId: "same-client", scopes: ["logs.read", "issues.read"]}],
+      apps: [
+        {clientId: "same-client", scopes: ["logs.read", "issues.read", ...all.map((g) => g.scope)]},
+      ],
       ownerIds: [owner.id],
     },
     consentUrl: `${issuer}/consent`,
-    grants: ["logs", "issues"].map((name) => ({
-      label: name,
-      scope: `${name}.read`,
-      tools: [
-        {
-          description: "Search",
-          input: {query: z.string()},
-          name,
-          upstream: {
-            bearer: () => `${name}-token`,
-            tool: "search",
-            url: upstreams[name as "issues" | "logs"].url.href,
+    grants: [
+      ...all,
+      ...["logs", "issues"].map((name) => ({
+        label: name,
+        scope: `${name}.read`,
+        tools: [
+          {
+            description: "Search",
+            input: {query: z.string()},
+            name,
+            upstream: {
+              bearer: () => `${name}-token`,
+              tool: "search",
+              url: upstreams[name as "issues" | "logs"].url.href,
+            },
           },
-        },
-      ],
-    })),
+        ],
+      })),
+    ],
     issuer,
   });
   mountMCPServer(app, {
@@ -125,6 +144,17 @@ try {
   await denied(logs.client, "logs", {query: "revoked"});
   assert.deepEqual(calls, {issues: ["b"], logs: ["a"]});
   assert.deepEqual(await list(issues.client), ["issues"]);
+  const writer = await connect("tool.project_rename");
+  assert.deepEqual(await list(writer.client), ["project_rename"]);
+  await denied(issues.client, "project_rename", {title: "forbidden"});
+  await denied(writer.client, "project_rename", {query: "bad"});
+  assert.deepEqual(calls.issues, ["b"]);
+  assert.deepEqual((await call(writer.client, "project_rename", {title: "changed"})).content, [
+    {text: "updated", type: "text"},
+  ]);
+  await McpOAuthToken.revokeFamily(writer.family);
+  await denied(writer.client, "project_rename", {title: "revoked"});
+  assert.deepEqual(calls.issues, ["b", "changed"]);
   console.info(
     "Gateway isolated two OAuth grants, proxied each search to its own upstream and enforced revocation."
   );

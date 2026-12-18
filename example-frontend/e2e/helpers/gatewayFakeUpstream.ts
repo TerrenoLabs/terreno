@@ -1,6 +1,6 @@
 /**
  * Loopback stand-in for the private infra MCP backend, started beside the example backend by
- * playwright.config.ts when GATEWAY_FIXTURE=1. It serves the seven read-only search tools the
+ * playwright.config.ts when GATEWAY_FIXTURE=1. It serves the search tools and one write tool the
  * example gateway exposes and answers only the fixture bearer, so no vendor credential is involved.
  */
 import {createMcpHandler, McpServer} from "@modelcontextprotocol/server";
@@ -31,6 +31,13 @@ const handler = createMcpHandler(
         })
       );
     }
+    server.registerTool(
+      "save_note",
+      {inputSchema: z.strictObject({text: z.string()})},
+      async ({text}) => ({
+        content: [{text: `Saved ${text}`, type: "text"}],
+      })
+    );
     return server;
   },
   {legacy: "stateless"}

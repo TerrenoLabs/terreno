@@ -4,7 +4,7 @@ Terreno already authenticates MCP clients and stores the grants a user approves.
 
 ## The idea
 
-Install `@terreno/mcp-gateway` on a dedicated TerrenoApp. Use the existing app-hosted consent screen with explicit read grants such as `logs.read` and `issues.read`. Each connection gets its own OAuth token family. Reauthorize to expand, revoke to disconnect. Admins select multiple owners and configure each registered OAuth app independently. A configurable policy can instead map verified identities to live RBAC scopes and machine token IDs to individual grants. Never treat a user session as proof of OAuth consent.
+Install `@terreno/mcp-gateway` on a dedicated TerrenoApp. Use the existing app-hosted consent screen with explicit read and write grants. Read examples include `logs.read` and `issues.read`. Each connection gets its own OAuth token family. Reauthorize to expand, revoke to disconnect. Admins select multiple owners and configure each registered OAuth app independently. A configurable policy can instead map verified identities to live RBAC scopes and machine token IDs to individual grants. Never treat a user session as proof of OAuth consent.
 
 ## The plan
 
@@ -12,7 +12,7 @@ Install `@terreno/mcp-gateway` on a dedicated TerrenoApp. Use the existing app-h
 | --- | --- | --- | --- | --- |
 | T1 | Isolated tools per request | none | API | authenticated HTTP |
 | T2 | Scope selection and policy | T1 | gateway | matrix |
-| T3 | Proxy reads | T2 | gateway | loopback smoke |
+| T3 | Proxy reads and writes | T2 | gateway | loopback smoke |
 | T4 | Private rollout | T3, T6 | host | consent round trip |
 | T5 | Persist owners and app permissions | T2 | gateway | policy HTTP tests |
 | T6 | Configure gateway in admin | T5 | admin frontend | browser |
@@ -22,15 +22,15 @@ E2E: the gateway smoke covers independent token families. The dedicated browser 
 Regression: covered by automation.
 User guide: admin guide plus existing account flow.
 Design: four custom admin screens, existing account consent.
-Out of scope: vendor code, write access and deployment in the first package slice.
-Open risks: a trusted upstream could return sensitive data. Use separate read credentials and limit results.
+Out of scope: vendor code and deployment in the first package slice.
+Open risks: a trusted upstream could return sensitive data. Use least-privilege credentials and limit results. A write can complete after a timeout.
 Elephant: An upstream can change what a tool means without changing its name or schema. Require a new scope key when expanding its data access.
 
 ## Contract and rollout
 
-Replace the process registry on this mount with a request provider. Keep existing API behavior elsewhere. Generate explicit grants from configured routes. Use the same filtered catalog for discovery and calls. Intersect exact OAuth scopes with current policy on each request. Deny missing grants and unrecognized credential kinds. Allow machine connections only by explicit token ID. Use strict local input schemas and approved read-only tool names. Use separate operator-configured HTTP destinations and credentials, no forwarded headers, redirects or retries. Record metadata without inputs or results. Fail closed on policy or transport errors.
+Replace the process registry on this mount with a request provider. Keep existing API behavior elsewhere. Generate explicit grants from configured routes. Use the same filtered catalog for discovery and calls. Intersect exact OAuth scopes with current policy on each request. Deny missing grants and unrecognized credential kinds. Allow machine connections only by explicit token ID. Support curated and discovered read and write grants. Pass all tools selects the currently enabled scopes per app or token. New scopes require new approval. Use separate operator-configured HTTP destinations and credentials, no forwarded headers, redirects or retries. Record metadata without inputs or results. Fail closed on policy or transport errors.
 
-Start locally with a fake upstream, then stage the [infra backend](https://github.com/TerrenoLabs/terreno/blob/47ce2eb57c386d38970a3ad119b8b8ebe9dd56ec/docs/implementationPlans/infra-mcp.md) on a private network. Revoke grants and remove the mount to roll back. Never publish a direct route to the backend. No token migration. Every tool set is bound to a versioned scope including its names, upstream URL, upstream names and strict input schemas. Broadening a set changes its scope. Operators must explicitly enable that version, then each owner must approve it. Never transfer an old approval to a new scope. Use a separate key for a change invisible to these fields.
+Start locally with a fake upstream, then stage the [infra backend](https://github.com/TerrenoLabs/terreno/blob/master/docs/implementationPlans/infra-mcp.md) on a private network. Revoke grants and remove the mount to roll back. Never publish a direct route to the backend. No token migration. Every tool set is bound to a versioned scope including its names, upstream URL, upstream names and strict input schemas. Broadening a set changes its scope. Operators must explicitly enable that version, then each owner must approve it. Never transfer an old approval to a new scope. Use a separate key for a change invisible to these fields.
 
 Store one revisioned policy per issuer. The Owners screen selects permitted Terreno accounts. OAuth apps lists public authorization-code clients by ID and redirect URI, with individual scope toggles. Reject unknown IDs, duplicate owners, unknown scopes and stale saves. Start empty. Enforce admin permissions on server actions. Supply trusted tools, issuer, consent URL and secret resolvers at host installation. Never accept an arbitrary target with a server-held bearer from the browser. Connections selects trusted upstream tool groups. Service tokens grants individual permissions to specific machine credentials and requires an owner. All four screens govern day-to-day access without a redeploy. The [first-build catalog](../reference/mcp-gateway.md#run-the-example) specifies the seven independent search groups. Vendor implementations belong to the private backend. Read [authentication](../explanation/authentication.md) and [OAuth setup](../how-to/enable-mcp-oauth.md) first.
 
@@ -38,9 +38,9 @@ Store one revisioned policy per issuer. The Owners screen selects permitted Terr
 
 | ID | Spec or flow | Layer | Proves | Written in |
 | --- | --- | --- | --- | --- |
-| E1 | mcp-gateway/e2e/smoke.ts | smoke | real HTTP request reaches only configured upstream with its credential | T3 |
+| E1 | mcp-gateway/e2e/smoke.ts | smoke | real HTTP reads and writes reach only the approved upstream, including revocation checks | T3 |
 | E2 | example-frontend/e2e/mcpOAuthConsent.spec.ts | Playwright | extend existing grant selection to two approvals for the same owner and client ID and revoke one | T4 |
-| E3 | example-frontend/e2e/gateway.spec.ts | Playwright | two owners and two apps with disjoint scopes, remove an owner and a grant live, reject stale writes and non-admin access | T6 |
+| E3 | example-frontend/e2e/gateway.spec.ts | Playwright | a service token with all enabled tools, two owners and two apps with disjoint scopes, remove an owner and a grant live, reject stale writes and non-admin access | T6 |
 
 ## Regression cases
 

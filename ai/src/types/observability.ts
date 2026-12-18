@@ -107,6 +107,25 @@ export interface ObsTraceDocument extends mongoose.Document<mongoose.Types.Objec
   userId?: mongoose.Types.ObjectId;
 }
 
+/** One row of the Sessions list: totals for every trace that shares a `sessionId`. */
+export interface SessionListItem {
+  durationMs: number;
+  errorCount: number;
+  firstTraceAt: string;
+  id: string;
+  lastTraceAt: string;
+  scoreCount: number;
+  traceCount: number;
+  usage: {
+    /** Null when any trace in the session has no priced cost, never a misleading `0`. */
+    costUsd: number | null;
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+  };
+  userIds: string[];
+}
+
 export interface ObsTraceStatics
   extends FindExactlyOnePlugin<ObsTraceDocument>,
     FindOneOrNonePlugin<ObsTraceDocument> {}

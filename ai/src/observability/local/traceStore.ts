@@ -2,6 +2,7 @@ import {APIError, logger} from "@terreno/api";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
 
+import type {SessionListItem} from "../../types/observability";
 import type {ScoreRecord, ScoreSink, TraceRecord, TraceSink} from "../types";
 import {registerObsScore} from "./models/obsScore";
 import {registerObsSpan} from "./models/obsSpan";
@@ -433,7 +434,187 @@ export const resetObsScoreIndexBuild = (): void => {
   obsScoreIndexes = undefined;
 };
 
+export const SESSION_LIST_SORT_KEYS = [
+  "lastTraceAt",
+  "traceCount",
+  "durationMs",
+  "costUsd",
+  "totalTokens",
+] as const;
+export type SessionListSortKey = (typeof SESSION_LIST_SORT_KEYS)[number];
+export const DEFAULT_SESSION_LIST_SORT = "-lastTraceAt";
+
+export const parseSessionListSort = (
+  value?: string
+): {direction: 1 | -1; key: SessionListSortKey} => {
+  const raw = value ?? DEFAULT_SESSION_LIST_SORT;
+  const direction = raw.startsWith("-") ? -1 : 1;
+  const key = raw.replace(/^-/, "");
+  if (!(SESSION_LIST_SORT_KEYS as readonly string[]).includes(key)) {
+    throw new APIError({status: 400, title: `Unknown session sort key "${raw}"`});
+  }
+  return {direction, key: key as SessionListSortKey};
+};
+
+export interface SessionListQuery {
+  from?: Date;
+  limit: number;
+  page: number;
+  /** Session id prefix, matched literally. */
+  q?: string;
+  sort?: string;
+  to?: Date;
+  userId?: string;
+}
+
+const escapeRegex = (value: string): string => {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+};
+
+interface SessionGroupRow {
+  _id: string;
+  costSum: number;
+  durationMs: number;
+  errorCount: number;
+  firstTraceAt: Date;
+  inputTokens: number;
+  lastTraceAt: Date;
+  outputTokens: number;
+  traceCount: number;
+  unpricedCount: number;
+  userIds: mongoose.Types.ObjectId[];
+}
+
 export class LocalTraceStore {
+  /**
+   * Groups traces by `sessionId` at read time. The window and `userId` choose which sessions
+   * appear (a session matches when any of its traces does); the totals always cover the whole
+   * session. Never selects `input` or `output`.
+   */
+  async listSessions(
+    query: SessionListQuery
+  ): Promise<{data: SessionListItem[]; meta: {limit: number; page: number; total: number}}> {
+    const {limit, page} = query;
+    const sort = parseSessionListSort(query.sort);
+    const userId = objectIdOrUndefined(query.userId);
+    if (query.userId && !userId) {
+      throw new APIError({status: 400, title: "userId must be an object id"});
+    }
+    const q = optionalString(query.q, "q");
+    const sessionIdMatch: Record<string, unknown> = q
+      ? {$regex: `^${escapeRegex(q)}`}
+      : {$exists: true};
+    const windowClauses: Array<Record<string, unknown>> = [];
+    if (query.from) {
+      windowClauses.push({$gte: ["$startedAt", query.from]});
+    }
+    if (query.to) {
+      windowClauses.push({$lte: ["$startedAt", query.to]});
+    }
+    const flag = (conditions: Array<Record<string, unknown>>): {$max: unknown} => {
+      return {$max: {$cond: [{$and: [true, ...conditions]}, 1, 0]}};
+    };
+    const sortField = sort.key === "lastTraceAt" ? "lastTraceAt" : sort.key;
+    const ObsTrace = registerObsTrace();
+    const [result] = await ObsTrace.aggregate<{
+      rows: SessionGroupRow[];
+      total: Array<{n: number}>;
+    }>([
+      {
+        $match: {
+          deleted: {$ne: true},
+          sessionId: {$ne: "", $type: "string", ...sessionIdMatch},
+        },
+      },
+      {
+        $group: {
+          _id: "$sessionId",
+          costSum: {$sum: {$ifNull: ["$usage.costUsd", 0]}},
+          errorCount: {$sum: {$cond: [{$eq: ["$status", "error"]}, 1, 0]}},
+          firstTraceAt: {$min: "$startedAt"},
+          inputTokens: {$sum: {$ifNull: ["$usage.inputTokens", 0]}},
+          inWindow: flag(windowClauses),
+          lastEndAt: {$max: {$ifNull: ["$endedAt", "$startedAt"]}},
+          lastTraceAt: {$max: "$startedAt"},
+          matchesUser: flag(userId ? [{$eq: ["$userId", userId]}] : []),
+          outputTokens: {$sum: {$ifNull: ["$usage.outputTokens", 0]}},
+          traceCount: {$sum: 1},
+          unpricedCount: {
+            $sum: {$cond: [{$eq: [{$ifNull: ["$usage.costUsd", null]}, null]}, 1, 0]},
+          },
+          userIds: {$addToSet: "$userId"},
+        },
+      },
+      {$match: {inWindow: 1, matchesUser: 1}},
+      {
+        $addFields: {
+          _sortMissing: {$cond: [{$gt: ["$unpricedCount", 0]}, 1, 0]},
+          durationMs: {$subtract: ["$lastEndAt", "$firstTraceAt"]},
+          totalTokens: {$add: ["$inputTokens", "$outputTokens"]},
+        },
+      },
+      {
+        $sort: Object.fromEntries([
+          ...(sort.key === "costUsd" ? [["_sortMissing", 1]] : []),
+          [sort.key === "costUsd" ? "costSum" : sortField, sort.direction],
+          ["_id", sort.direction],
+        ]),
+      },
+      {
+        $facet: {
+          rows: [{$skip: (page - 1) * limit}, {$limit: limit}],
+          total: [{$count: "n"}],
+        },
+      },
+    ]);
+    const rows = result?.rows ?? [];
+    const scoreCounts = await this.sessionScoreCounts(rows.map((row) => row._id));
+    return {
+      data: rows.map((row) => {
+        return {
+          durationMs: row.durationMs,
+          errorCount: row.errorCount,
+          firstTraceAt: DateTime.fromJSDate(row.firstTraceAt).toUTC().toISO() ?? "",
+          id: row._id,
+          lastTraceAt: DateTime.fromJSDate(row.lastTraceAt).toUTC().toISO() ?? "",
+          scoreCount: scoreCounts.get(row._id) ?? 0,
+          traceCount: row.traceCount,
+          usage: {
+            costUsd: row.unpricedCount > 0 ? null : row.costSum,
+            inputTokens: row.inputTokens,
+            outputTokens: row.outputTokens,
+            totalTokens: row.inputTokens + row.outputTokens,
+          },
+          userIds: row.userIds.map(String).sort(),
+        };
+      }),
+      meta: {limit, page, total: result?.total[0]?.n ?? 0},
+    };
+  }
+
+  private async sessionScoreCounts(sessionIds: string[]): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    if (sessionIds.length === 0) {
+      return counts;
+    }
+    const traces = await registerObsTrace()
+      .find({deleted: {$ne: true}, sessionId: {$in: sessionIds}})
+      .select({_id: 1, sessionId: 1})
+      .lean();
+    const sessionByTrace = new Map(traces.map((trace) => [String(trace._id), trace.sessionId]));
+    const perTrace = await countByTraceId(
+      registerObsScore(),
+      traces.map((trace) => trace._id)
+    );
+    for (const [traceId, n] of perTrace) {
+      const sessionId = sessionByTrace.get(traceId);
+      if (sessionId) {
+        counts.set(sessionId, (counts.get(sessionId) ?? 0) + n);
+      }
+    }
+    return counts;
+  }
+
   async exportTrace(trace: TraceRecord): Promise<{id: string}> {
     const ObsTrace = registerObsTrace();
     const ObsSpan = registerObsSpan();

@@ -123,7 +123,7 @@ in-session search) instead of the design's timeline, that is X4.
 
 ## Tasks
 
-- [ ] **T1** — Sessions list aggregate and `GET /ai/observability/sessions`
+- [x] **T1** — Sessions list aggregate and `GET /ai/observability/sessions`
   - Depends on: none
   - Files: ai/src/observability/local/traceStore.ts, ai/src/observability/local/traceStore.test.ts, ai/src/observability/local/models/obsTrace.ts, ai/src/observability/routes/sessions.ts, ai/src/observability/routes/sessions.test.ts, ai/src/observability/observabilityApp.ts, ai/src/types/observability.ts
   - Criteria: an `aiTrace:list` caller gets paged session rows aggregated from local traces; no prompt/output text in the response; OpenAPI declares every query param.

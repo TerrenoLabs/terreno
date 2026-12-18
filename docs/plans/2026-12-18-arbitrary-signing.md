@@ -87,7 +87,7 @@ Canvas: none — local design files. New screens in [signing.html](../specs/arbi
 
 Write failing cases first. Each row below is one task's test brief and acceptance contract. Files are relative to api/src/signing unless qualified. Each task owns adjacent Bun tests and matching module reference notes. Use model-router-actions for API actions, debug-with-mcp for live diagnostics, accessibility-testing for UI and update-docs when available. Run focused bun test --only-failures, package compile/typecheck and the listed specs. UI tasks capture the running flow in /opt/cursor/artifacts/. Dependencies follow the shared contracts, real service registration and generated SDK, then the integrated sender flow.
 
-- [ ] **T1** — Prove the contract
+- [x] **T1** — Prove the contract
 
   Depends on: none
   Files: contracts.ts, signingApp.ts, api/src/types/models/signingTypes.ts, api/e2e/smoke.ts, api package export, docs/explanation/pdf-signing.md

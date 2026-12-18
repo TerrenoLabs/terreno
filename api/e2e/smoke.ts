@@ -18,6 +18,8 @@ import {DateTime} from "luxon";
 import type {Schema} from "mongoose";
 
 const SERVE_ARG = "serve";
+// Third argument of the child: also register SigningApp with in-memory fixture ports.
+const SIGNING_ARG = "signing";
 // Third argument of the child: serve with `legacyAuth: false` and a user model with no Passport.
 const NO_LEGACY_ARG = "no-legacy";
 
@@ -32,8 +34,15 @@ interface SmokeWidget {
  * imported here, not at the top, so the parent process never loads it.
  */
 const serve = async (): Promise<void> => {
-  const {createdUpdatedPlugin, logger, modelRouter, OwnerQueryFilter, Permissions, TerrenoApp} =
-    await import("@terreno/api");
+  const {
+    createdUpdatedPlugin,
+    logger,
+    modelRouter,
+    OwnerQueryFilter,
+    Permissions,
+    SigningApp,
+    TerrenoApp,
+  } = await import("@terreno/api");
   const {default: mongoose} = await import("mongoose");
   const {default: passportLocalMongoose} = await import("passport-local-mongoose");
 
@@ -86,6 +95,46 @@ const serve = async (): Promise<void> => {
   };
 
   await mongoose.connect(process.env.MONGO_URI as string);
+  const objects = new Map<string, Buffer>();
+  const outbox: {to: string; code?: string; invitation?: string}[] = [];
+  const signingPorts = {
+    jobs: {enqueue: async (): Promise<void> => {}},
+    mail: {
+      send: async (message: {to: string; code?: string; invitation?: string}): Promise<void> => {
+        outbox.push(message);
+      },
+    },
+    renderer: {
+      prepare: async (): Promise<{pages: {height: number; width: number}[]}> => ({
+        pages: [{height: 792, width: 612}],
+      }),
+    },
+    signer: {
+      sign: async (digest: string): Promise<{keyId: string; signature: string}> => ({
+        keyId: "smoke-key",
+        signature: `smoke:${digest}`,
+      }),
+    },
+    storage: {
+      get: async (key: string): Promise<Buffer | undefined> => objects.get(key),
+      put: async (key: string, bytes: Buffer): Promise<void> => {
+        objects.set(key, bytes);
+      },
+    },
+  };
+  const testHarness = {
+    register: (app: express.Application): void => {
+      // Test-only: stands in for the browser's PUT to the scoped upload target.
+      app.put("/smoke-harness/upload/:id", (req, res) => {
+        objects.set(`staging/${req.params.id}`, Buffer.from("%PDF-1.4 smoke"));
+        res.json({ok: true});
+      });
+      app.get("/smoke-harness/outbox", (_req, res) => {
+        res.json({outbox});
+      });
+    },
+  };
+
   const app = new TerrenoApp({
     ...(isLegacyAuthDisabled ? {legacyAuth: false} : {}),
     loggingOptions: {logRequests: false},
@@ -93,6 +142,13 @@ const serve = async (): Promise<void> => {
   })
     .register(widgetRouter)
     .register(healthPlugin);
+  if (process.argv.includes(SIGNING_ARG)) {
+    app
+      .register(testHarness)
+      .register(
+        new SigningApp({ports: signingPorts as unknown as import("@terreno/api").SigningPorts})
+      );
+  }
   app.start();
   await app.whenReady();
   logger.info(`[apiSmoke] serving on port ${process.env.PORT}`);
@@ -145,6 +201,154 @@ const runNoLegacyChecks = async (): Promise<void> => {
     console.info("✅ legacyAuth: false still answers 401 on protected routes");
   } catch (error: unknown) {
     console.error(`--- no-legacy server output ---\n${server.output()}`);
+    throw error;
+  } finally {
+    await server.stop();
+  }
+};
+
+/** Parent: drives the signing tracer from upload to receipt over real HTTP. */
+const runSigningChecks = async (): Promise<void> => {
+  const port = await freePort();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const server = await spawnUntilReady({
+    cmd: [process.execPath, __filename, SERVE_ARG, "default", SIGNING_ARG],
+    env: {
+      MONGO_URI: await smokeMongoUri({databaseName: "apiSmokeSigning"}),
+      PORT: String(port),
+      REFRESH_TOKEN_SECRET: "api-smoke-refresh-secret",
+      SESSION_SECRET: "api-smoke-session-secret",
+      TOKEN_ISSUER: "api-smoke",
+      TOKEN_SECRET: "api-smoke-token-secret",
+    },
+    timeoutMs: 20000,
+    url: `${baseUrl}/health`,
+  });
+  const post = (path: string, body: object, headers: Record<string, string>): Promise<Response> =>
+    fetch(`${baseUrl}${path}`, {
+      body: JSON.stringify(body),
+      headers: {"Content-Type": "application/json", ...headers},
+      method: "POST",
+    });
+  const unwrap = (body: unknown): Record<string, unknown> => {
+    const parsed = body as {data?: Record<string, unknown>};
+    return parsed.data ?? (parsed as Record<string, unknown>);
+  };
+  try {
+    const signup = (await expectStatus(
+      await post(
+        "/auth/signup",
+        {
+          email: `signing-smoke-${DateTime.now().toMillis()}@example.com`,
+          password: "api-smoke-password-1",
+        },
+        {}
+      ),
+      200,
+      "POST /auth/signup (signing)"
+    )) as {data: {token: string}};
+    const auth = {Authorization: `Bearer ${signup.data.token}`};
+
+    const started = unwrap(
+      await expectStatus(await post("/signing/start", {}, auth), 200, "start")
+    );
+    const id = String(started.id);
+    await expectStatus(
+      await fetch(`${baseUrl}/smoke-harness/upload/${id}`, {method: "PUT"}),
+      200,
+      "stage upload"
+    );
+    const draft = unwrap(
+      await expectStatus(await post(`/signing/${id}/prepare`, {revision: 0}, auth), 200, "prepare")
+    );
+    await expectStatus(
+      await post(
+        `/signing/${id}/saveDraft`,
+        {
+          participants: [{email: "Signer@Example.com", id: "p1", name: "Sam Signer"}],
+          revision: draft.revision,
+          spots: [
+            {
+              h: 0.1,
+              id: "s1",
+              label: "Signature",
+              page: 0,
+              participantId: "p1",
+              type: "signature",
+              w: 0.3,
+              x: 0.1,
+              y: 0.8,
+            },
+          ],
+        },
+        auth
+      ),
+      200,
+      "saveDraft"
+    );
+    const saved = unwrap(
+      await expectStatus(
+        await fetch(`${baseUrl}/signing/${id}/draft`, {headers: auth}),
+        200,
+        "draft"
+      )
+    );
+    await expectStatus(
+      await post(`/signing/${id}/send`, {revision: saved.revision}, auth),
+      200,
+      "send"
+    );
+
+    const mailbox = (await (await fetch(`${baseUrl}/smoke-harness/outbox`)).json()) as {
+      outbox: {to: string; code?: string; invitation?: string}[];
+    };
+    const invitation = mailbox.outbox.find((mail) => mail.invitation)?.invitation;
+    if (!invitation) {
+      throw new Error("send: no invitation reached the mail port");
+    }
+    // The guest holds a session cookie from verify.
+    await expectStatus(await post("/signing/challenge", {invitation}, {}), 200, "challenge");
+    const codeMail = (
+      (await (await fetch(`${baseUrl}/smoke-harness/outbox`)).json()) as typeof mailbox
+    ).outbox.find((mail) => mail.code);
+    const verifyRes = await post("/signing/verify", {code: codeMail?.code, invitation}, {});
+    await expectStatus(verifyRes, 200, "verify");
+    const cookie = (verifyRes.headers.getSetCookie?.() ?? [])
+      .map((c) => c.split(";")[0])
+      .join("; ");
+    const guest = {Cookie: cookie};
+    const review = unwrap(
+      await expectStatus(await post("/signing/review", {}, guest), 200, "review")
+    );
+    await expectStatus(
+      await post(
+        "/signing/sign",
+        {
+          acceptedDisclosure: true,
+          digest: review.digest,
+          fields: [{id: "s1", mark: {kind: "typed", text: "Sam Signer"}}],
+          intent: true,
+          requestId: "smoke-req-1",
+        },
+        guest
+      ),
+      200,
+      "sign"
+    );
+    const receiptRes = await post(`/signing/${id}/retrieve`, {kind: "receipt"}, auth);
+    const receiptText = await receiptRes.text();
+    if (receiptRes.status !== 200) {
+      throw new Error(`retrieve receipt: expected 200, got ${receiptRes.status}: ${receiptText}`);
+    }
+    if (!receiptRes.headers.get("cache-control")?.includes("no-store")) {
+      throw new Error("retrieve receipt: missing Cache-Control: no-store");
+    }
+    if (!receiptText.includes("signer@example.com")) {
+      throw new Error("retrieve receipt: signer is missing from the receipt");
+    }
+    console.info("✅ SigningApp carries one fixture from upload to receipt over HTTP");
+  } catch (error: unknown) {
+    console.error(`--- signing server output ---\n${server.output()}`);
     throw error;
   } finally {
     await server.stop();
@@ -222,6 +426,7 @@ const run = async (): Promise<void> => {
     console.info("✅ GET /widgets lists it");
 
     await runNoLegacyChecks();
+    await runSigningChecks();
   } catch (error: unknown) {
     if (server) {
       console.error(`--- server output ---\n${server.output()}`);

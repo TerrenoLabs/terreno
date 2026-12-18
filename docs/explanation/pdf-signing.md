@@ -1,0 +1,31 @@
+# PDF signing
+
+`SigningApp` (`api/src/signing/signingApp.ts`) is an opt-in `@terreno/api` plugin. Nothing under
+`/signing` exists unless a host registers it.
+
+## Ports
+
+The plugin does no I/O itself. A host passes `SigningPorts` (`contracts.ts`): `storage`,
+`renderer`, `signer`, `mail` and `jobs`. Constructing `SigningApp` with any port missing throws,
+so a host cannot run without sealing or delivery. Tests use in-memory fixtures in
+`api/src/signing/tests/fixturePorts.ts`; production adapters are a later task.
+
+## Flow
+
+Sender actions (authenticated, owner only): `start`, `prepare`, `saveDraft`, `draft`, `send`,
+`status`, `retrieve`. Drafts carry a `revision`; a stale revision is a 409. `send` freezes the
+lowercased mailboxes and mails one invitation token per participant.
+
+Guest actions (no login): `challenge` mails a six-digit code for an invitation, `verify` trades
+invitation plus code for an httpOnly session cookie, `review` returns only the caller's spots
+and a digest, and `sign` records marks for exactly those spots. Secrets (invitation, code,
+session) are stored as SHA-256 hashes; codes expire after 10 minutes and lock after 5 misses.
+
+When the last participant signs, the plugin seals the envelope digest through the `signer` port
+and stores the result. `retrieve` with `kind: "receipt"` returns the receipt with
+`Cache-Control: no-store`.
+
+## Not yet built
+
+Real page rendering and PDF output, evidence export, production adapters and the sender and
+guest screens are later tasks in `docs/plans/2026-12-18-arbitrary-signing.md`.

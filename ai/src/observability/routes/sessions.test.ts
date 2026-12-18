@@ -346,3 +346,249 @@ describe("GET /ai/observability/sessions", () => {
     }
   });
 });
+
+interface SessionTraceRowBody {
+  endedAt: string | null;
+  errorSummary: string | null;
+  feedbackComment: string | null;
+  hasFeedbackComment: boolean;
+  id: string;
+  latencyMs: number | null;
+  name: string;
+  prompts: unknown[];
+  scoreCount: number;
+  sensitive: boolean;
+  startedAt: string;
+  status: string;
+  usage: unknown;
+  userId: string | null;
+}
+
+describe("GET /ai/observability/sessions/:id", () => {
+  let app: express.Application;
+  let store: LocalTraceStore;
+  let nextId = 0;
+  const now = DateTime.utc();
+
+  beforeAll(async () => {
+    await ensureTestUsers();
+  });
+
+  afterEach(() => {
+    resetObservabilityApp();
+  });
+
+  beforeEach(async () => {
+    nextId = 0;
+    await registerObsTrace().deleteMany({});
+    await registerObsSpan().deleteMany({});
+    await registerObsScore().deleteMany({});
+    const plugin = createLocalObservabilityPlugin();
+    store = (plugin.traceSink as unknown as {store: LocalTraceStore}).store;
+    app = new TerrenoApp({skipListen: true, userModel: terrenoUserModel})
+      .register(new ObservabilityApp({plugins: [plugin]}))
+      .build();
+  });
+
+  const addTrace = async (
+    overrides: Omit<Partial<TraceRecord>, "startedAt"> & {startedAt: DateTime}
+  ): Promise<string> => {
+    nextId += 1;
+    const {startedAt, ...rest} = overrides;
+    const exported = await store.exportTrace({
+      id: `trace-${nextId}`,
+      name: "chat",
+      prompts: [],
+      sensitive: false,
+      spans: [],
+      status: "ok",
+      ...rest,
+      startedAt: startedAt.toISO() ?? "",
+    });
+    return exported.id;
+  };
+
+  const detail = async (
+    id: string
+  ): Promise<{
+    body: {
+      data: {session: SessionRow; traces: SessionTraceRowBody[]; truncated: boolean};
+      [key: string]: unknown;
+    };
+    status: number;
+  }> => {
+    const agent = await authAsUser(app, "admin");
+    return agent.get(`${BASE}/${encodeURIComponent(id)}`);
+  };
+
+  it("returns traces oldest first with totals equal to the list row", async () => {
+    const t0 = now.minus({hours: 3});
+    const third = await addTrace({
+      endedAt: t0.plus({seconds: 60}).toISO() ?? "",
+      sessionId: "s1",
+      startedAt: t0.plus({seconds: 30}),
+      usage: {costUsd: 0.5, inputTokens: 3, outputTokens: 4},
+      userId: u2,
+    });
+    const first = await addTrace({
+      endedAt: t0.plus({seconds: 5}).toISO() ?? "",
+      sessionId: "s1",
+      startedAt: t0,
+      usage: {costUsd: 0.25, inputTokens: 1, outputTokens: 2},
+      userId: u1,
+    });
+    const second = await addTrace({
+      endedAt: t0.plus({seconds: 20}).toISO() ?? "",
+      sessionId: "s1",
+      startedAt: t0.plus({seconds: 10}),
+      status: "error",
+      userId: u1,
+    });
+
+    const res = await detail("s1");
+    expect(res.status).toBe(200);
+    expect(res.body.data.traces.map((row) => row.id)).toEqual([first, second, third]);
+    expect(res.body.data.truncated).toBe(false);
+
+    const agent = await authAsUser(app, "admin");
+    const listed = await agent.get(BASE);
+    const listRow = (listed.body.data as SessionRow[]).find((row) => row.id === "s1");
+    expect(res.body.data.session).toEqual(listRow as SessionRow);
+    expect(res.body.data.session.traceCount).toBe(3);
+    expect(res.body.data.session.errorCount).toBe(1);
+  });
+
+  it("matches the list row for a session that spans the default window", async () => {
+    await addTrace({sessionId: "s3", startedAt: now.minus({days: 10}), userId: u1});
+    await addTrace({sessionId: "s3", startedAt: now.minus({days: 1}), userId: u2});
+
+    const res = await detail("s3");
+    expect(res.status).toBe(200);
+    expect(res.body.data.traces).toHaveLength(2);
+    expect(res.body.data.session.traceCount).toBe(2);
+    expect(DateTime.fromISO(res.body.data.session.firstTraceAt).toMillis()).toBe(
+      now.minus({days: 10}).toMillis()
+    );
+  });
+
+  it("resolves a URL-encoded session id containing slashes and spaces", async () => {
+    await addTrace({sessionId: "conv/1 a b", startedAt: now.minus({hours: 1})});
+    const res = await detail("conv/1 a b");
+    expect(res.status).toBe(200);
+    expect(res.body.data.session.id).toBe("conv/1 a b");
+    expect(res.body.data.traces).toHaveLength(1);
+  });
+
+  it("exposes a user-feedback comment on a non-sensitive trace", async () => {
+    const withComment = await addTrace({sessionId: "fb", startedAt: now.minus({hours: 2})});
+    const without = await addTrace({sessionId: "fb", startedAt: now.minus({hours: 1})});
+    await store.exportScore({
+      comment: "too long",
+      dataType: "boolean",
+      name: "thumbs",
+      source: "user-feedback",
+      traceId: withComment,
+      value: false,
+    });
+
+    const res = await detail("fb");
+    expect(res.status).toBe(200);
+    const rows = Object.fromEntries(res.body.data.traces.map((row) => [row.id, row]));
+    expect(rows[withComment].feedbackComment).toBe("too long");
+    expect(rows[withComment].hasFeedbackComment).toBe(true);
+    expect(rows[withComment].scoreCount).toBe(1);
+    expect(rows[without].feedbackComment).toBeNull();
+    expect(rows[without].hasFeedbackComment).toBe(false);
+    expect(rows[without].scoreCount).toBe(0);
+  });
+
+  it("hides the feedback comment text on a sensitive trace but reports it exists", async () => {
+    const traceId = await addTrace({
+      sensitive: true,
+      sessionId: "sens",
+      startedAt: now.minus({hours: 1}),
+    });
+    await store.exportScore({
+      comment: "my private note",
+      dataType: "boolean",
+      name: "thumbs",
+      source: "user-feedback",
+      traceId,
+      value: false,
+    });
+
+    const res = await detail("sens");
+    expect(res.status).toBe(200);
+    expect(res.body.data.traces[0].sensitive).toBe(true);
+    expect(res.body.data.traces[0].feedbackComment).toBeNull();
+    expect(res.body.data.traces[0].hasFeedbackComment).toBe(true);
+    expect(JSON.stringify(res.body)).not.toContain("my private note");
+  });
+
+  it("returns exactly the documented trace row keys and no input or output", async () => {
+    await addTrace({
+      input: "secret prompt text",
+      output: "secret reply text",
+      sessionId: "keys",
+      startedAt: now.minus({hours: 1}),
+      userId: u1,
+    });
+    const res = await detail("keys");
+    expect(res.status).toBe(200);
+    expect(Object.keys(res.body.data.traces[0]).sort()).toEqual(
+      [
+        "endedAt",
+        "errorSummary",
+        "feedbackComment",
+        "hasFeedbackComment",
+        "id",
+        "latencyMs",
+        "name",
+        "prompts",
+        "scoreCount",
+        "sensitive",
+        "startedAt",
+        "status",
+        "usage",
+        "userId",
+      ].sort()
+    );
+    const text = JSON.stringify(res.body);
+    expect(text).not.toContain("secret prompt text");
+    expect(text).not.toContain("secret reply text");
+    expect(text).not.toContain('"input"');
+    expect(text).not.toContain('"output"');
+  });
+
+  it("returns 404 for an unknown session id", async () => {
+    const admin = await authAsUser(app, "admin");
+    expectAPIError(await admin.get(`${BASE}/nope`), {status: 404});
+  });
+
+  it("caps at 500 traces, oldest first, and sets truncated", async () => {
+    const t0 = now.minus({hours: 5});
+    for (let start = 0; start < 501; start += 50) {
+      await Promise.all(
+        Array.from({length: Math.min(50, 501 - start)}, (_, offset) =>
+          addTrace({sessionId: "big", startedAt: t0.plus({seconds: start + offset})})
+        )
+      );
+    }
+    const res = await detail("big");
+    expect(res.status).toBe(200);
+    expect(res.body.data.traces).toHaveLength(500);
+    expect(res.body.data.truncated).toBe(true);
+    expect(res.body.data.session.traceCount).toBe(501);
+    const times = res.body.data.traces.map((row) => DateTime.fromISO(row.startedAt).toMillis());
+    expect(times[0]).toBe(t0.toMillis());
+    expect(times[499]).toBe(t0.plus({seconds: 499}).toMillis());
+  });
+
+  it("returns 401 without a token and 403 without aiTrace read access", async () => {
+    await addTrace({sessionId: "s1", startedAt: now.minus({hours: 1})});
+    const anon = await request(app).get(`${BASE}/s1`);
+    expect(anon.status).toBe(401);
+    const user = await authAsUser(app, "notAdmin");
+    expectAPIError(await user.get(`${BASE}/s1`), {status: 403});
+  });
+});

@@ -143,7 +143,7 @@ in-session search) instead of the design's timeline, that is X4.
   - Test skills: terreno-backend-tests, mongo-index-review
   - Docs: docs/reference/ai.md (routes) in T9
 
-- [ ] **T2** — Session detail `GET /ai/observability/sessions/:id`
+- [x] **T2** — Session detail `GET /ai/observability/sessions/:id`
   - Depends on: T1
   - Files: ai/src/observability/local/traceStore.ts, ai/src/observability/local/traceStore.test.ts, ai/src/observability/routes/sessions.ts, ai/src/observability/routes/sessions.test.ts, ai/src/types/observability.ts
   - Criteria: an `aiTrace:read` caller gets the session's totals and trace rows, oldest first, with no I/O text.

@@ -2,7 +2,7 @@ import {APIError, logger} from "@terreno/api";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
 
-import type {SessionListItem} from "../../types/observability";
+import type {SessionDetail, SessionListItem} from "../../types/observability";
 import type {ScoreRecord, ScoreSink, TraceRecord, TraceSink} from "../types";
 import {registerObsScore} from "./models/obsScore";
 import {registerObsSpan} from "./models/obsSpan";
@@ -478,12 +478,62 @@ interface SessionGroupRow {
   errorCount: number;
   firstTraceAt: Date;
   inputTokens: number;
+  lastEndAt: Date;
   lastTraceAt: Date;
   outputTokens: number;
   traceCount: number;
   unpricedCount: number;
   userIds: mongoose.Types.ObjectId[];
 }
+
+const sessionGroupStage = (
+  inWindow: {$max: unknown},
+  matchesUser: {$max: unknown}
+): mongoose.PipelineStage.Group => {
+  return {
+    $group: {
+      _id: "$sessionId",
+      costSum: {$sum: {$ifNull: ["$usage.costUsd", 0]}},
+      errorCount: {$sum: {$cond: [{$eq: ["$status", "error"]}, 1, 0]}},
+      firstTraceAt: {$min: "$startedAt"},
+      inputTokens: {$sum: {$ifNull: ["$usage.inputTokens", 0]}},
+      inWindow,
+      lastEndAt: {$max: {$ifNull: ["$endedAt", "$startedAt"]}},
+      lastTraceAt: {$max: "$startedAt"},
+      matchesUser,
+      outputTokens: {$sum: {$ifNull: ["$usage.outputTokens", 0]}},
+      traceCount: {$sum: 1},
+      unpricedCount: {
+        $sum: {$cond: [{$eq: [{$ifNull: ["$usage.costUsd", null]}, null]}, 1, 0]},
+      },
+      userIds: {$addToSet: "$userId"},
+    },
+  };
+};
+
+const toSessionListItem = (
+  row: SessionGroupRow & {durationMs?: number},
+  scoreCount: number
+): SessionListItem => {
+  return {
+    durationMs: row.durationMs ?? row.lastEndAt.getTime() - row.firstTraceAt.getTime(),
+    errorCount: row.errorCount,
+    firstTraceAt: DateTime.fromJSDate(row.firstTraceAt).toUTC().toISO() ?? "",
+    id: row._id,
+    lastTraceAt: DateTime.fromJSDate(row.lastTraceAt).toUTC().toISO() ?? "",
+    scoreCount,
+    traceCount: row.traceCount,
+    usage: {
+      costUsd: row.unpricedCount > 0 ? null : row.costSum,
+      inputTokens: row.inputTokens,
+      outputTokens: row.outputTokens,
+      totalTokens: row.inputTokens + row.outputTokens,
+    },
+    userIds: row.userIds.map(String).sort(),
+  };
+};
+
+const SESSION_DETAIL_TRACE_CAP = 500;
 
 export class LocalTraceStore {
   /**
@@ -526,25 +576,7 @@ export class LocalTraceStore {
           sessionId: {$ne: "", $type: "string", ...sessionIdMatch},
         },
       },
-      {
-        $group: {
-          _id: "$sessionId",
-          costSum: {$sum: {$ifNull: ["$usage.costUsd", 0]}},
-          errorCount: {$sum: {$cond: [{$eq: ["$status", "error"]}, 1, 0]}},
-          firstTraceAt: {$min: "$startedAt"},
-          inputTokens: {$sum: {$ifNull: ["$usage.inputTokens", 0]}},
-          inWindow: flag(windowClauses),
-          lastEndAt: {$max: {$ifNull: ["$endedAt", "$startedAt"]}},
-          lastTraceAt: {$max: "$startedAt"},
-          matchesUser: flag(userId ? [{$eq: ["$userId", userId]}] : []),
-          outputTokens: {$sum: {$ifNull: ["$usage.outputTokens", 0]}},
-          traceCount: {$sum: 1},
-          unpricedCount: {
-            $sum: {$cond: [{$eq: [{$ifNull: ["$usage.costUsd", null]}, null]}, 1, 0]},
-          },
-          userIds: {$addToSet: "$userId"},
-        },
-      },
+      sessionGroupStage(flag(windowClauses), flag(userId ? [{$eq: ["$userId", userId]}] : [])),
       {$match: {inWindow: 1, matchesUser: 1}},
       {
         $addFields: {
@@ -570,25 +602,74 @@ export class LocalTraceStore {
     const rows = result?.rows ?? [];
     const scoreCounts = await this.sessionScoreCounts(rows.map((row) => row._id));
     return {
-      data: rows.map((row) => {
+      data: rows.map((row) => toSessionListItem(row, scoreCounts.get(row._id) ?? 0)),
+      meta: {limit, page, total: result?.total[0]?.n ?? 0},
+    };
+  }
+
+  /**
+   * One session's totals (always over the whole session, no window) and its traces oldest first,
+   * capped at `SESSION_DETAIL_TRACE_CAP`. Never selects `input` or `output`; a feedback comment
+   * is returned only for a non-sensitive trace.
+   */
+  async getSession(sessionId: string): Promise<SessionDetail> {
+    const ObsTrace = registerObsTrace();
+    const [group] = await ObsTrace.aggregate<SessionGroupRow>([
+      {$match: {deleted: {$ne: true}, sessionId}},
+      sessionGroupStage({$max: 1}, {$max: 1}),
+    ]);
+    if (!group) {
+      throw new APIError({status: 404, title: `Unknown session "${sessionId}"`});
+    }
+    const scoreCounts = await this.sessionScoreCounts([sessionId]);
+    const rows = await ObsTrace.find({deleted: {$ne: true}, sessionId})
+      .select({input: 0, output: 0})
+      .sort([
+        ["startedAt", 1],
+        ["_id", 1],
+      ])
+      .limit(SESSION_DETAIL_TRACE_CAP)
+      .lean();
+    const ids = rows.map((row) => row._id);
+    const scoreCountById = await countByTraceId(registerObsScore(), ids);
+    const comments = await registerObsScore()
+      .find({
+        comment: {$nin: [null, ""]},
+        deleted: {$ne: true},
+        source: "user-feedback",
+        traceId: {$in: ids},
+      })
+      .sort({created: 1})
+      .lean();
+    const commentById = new Map<string, string>();
+    for (const score of comments) {
+      if (score.comment) {
+        commentById.set(String(score.traceId), score.comment);
+      }
+    }
+    return {
+      session: toSessionListItem(group, scoreCounts.get(sessionId) ?? 0),
+      traces: rows.map((row) => {
+        const id = String(row._id);
+        const comment = commentById.get(id);
         return {
-          durationMs: row.durationMs,
-          errorCount: row.errorCount,
-          firstTraceAt: DateTime.fromJSDate(row.firstTraceAt).toUTC().toISO() ?? "",
-          id: row._id,
-          lastTraceAt: DateTime.fromJSDate(row.lastTraceAt).toUTC().toISO() ?? "",
-          scoreCount: scoreCounts.get(row._id) ?? 0,
-          traceCount: row.traceCount,
-          usage: {
-            costUsd: row.unpricedCount > 0 ? null : row.costSum,
-            inputTokens: row.inputTokens,
-            outputTokens: row.outputTokens,
-            totalTokens: row.inputTokens + row.outputTokens,
-          },
-          userIds: row.userIds.map(String).sort(),
+          endedAt: toIso(row.endedAt) ?? null,
+          errorSummary: row.errorSummary ?? null,
+          feedbackComment: row.sensitive ? null : (comment ?? null),
+          hasFeedbackComment: comment !== undefined,
+          id,
+          latencyMs: row.endedAt ? row.endedAt.getTime() - row.startedAt.getTime() : null,
+          name: row.name,
+          prompts: row.prompts,
+          scoreCount: scoreCountById.get(id) ?? 0,
+          sensitive: row.sensitive,
+          startedAt: toIso(row.startedAt) ?? "",
+          status: row.status,
+          usage: usageWithoutUndefinedCost(row.usage) ?? null,
+          userId: row.userId ? String(row.userId) : null,
         };
       }),
-      meta: {limit, page, total: result?.total[0]?.n ?? 0},
+      truncated: group.traceCount > SESSION_DETAIL_TRACE_CAP,
     };
   }
 

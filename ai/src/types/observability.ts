@@ -126,6 +126,31 @@ export interface SessionListItem {
   userIds: string[];
 }
 
+/** One trace in the session timeline. Carries no `input` or `output`. */
+export interface SessionTraceRow {
+  endedAt: string | null;
+  errorSummary: string | null;
+  /** Null on a `sensitive` trace, because the comment is user-typed text. */
+  feedbackComment: string | null;
+  hasFeedbackComment: boolean;
+  id: string;
+  latencyMs: number | null;
+  name: string;
+  prompts: ObsPromptRef[];
+  scoreCount: number;
+  sensitive: boolean;
+  startedAt: string;
+  status: "error" | "ok";
+  usage: ObsPromptUsage | null;
+  userId: string | null;
+}
+
+export interface SessionDetail {
+  session: SessionListItem;
+  traces: SessionTraceRow[];
+  truncated: boolean;
+}
+
 export interface ObsTraceStatics
   extends FindExactlyOnePlugin<ObsTraceDocument>,
     FindOneOrNonePlugin<ObsTraceDocument> {}

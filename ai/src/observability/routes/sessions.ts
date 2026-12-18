@@ -130,4 +130,26 @@ export const addObservabilitySessionRoutes = (
       });
     })
   );
+
+  router.get(
+    `${BASE_PATH}/sessions/:id`,
+    observabilityRouteMiddleware(
+      options.accessControl,
+      {action: "read", resource: "aiTrace"},
+      createOpenApiBuilder(openApiOptions as Parameters<typeof createOpenApiBuilder>[0])
+        .withTags(["observability"])
+        .withSummary("Get one observability session")
+        .withDescription(
+          "Session totals and up to 500 traces, oldest first. No time window applies. " +
+            "Never returns prompt or output text."
+        )
+        .withPathParameter("id", {type: "string"}, {description: "Session id"})
+        .withResponse(200, {data: {type: "object"}})
+        .build()
+    ),
+    asyncHandler(async (req, res) => {
+      const data = await options.store.getSession(String(req.params.id));
+      return res.json({data});
+    })
+  );
 };

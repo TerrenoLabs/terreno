@@ -73,6 +73,19 @@ describe("TerrenoApp", () => {
       await supertest(app).get("/openapi.json").set("If-None-Match", spec.headers.etag).expect(401);
     });
 
+    it("rejects a guest identity before serving OpenAPI or Swagger", async () => {
+      process.env.ENABLE_SWAGGER = "true";
+      const guest: express.RequestHandler = (req, _res, next) => {
+        req.user = {_id: "guest", admin: false, id: "guest", isAnonymous: true};
+        next();
+      };
+      const app = new TerrenoApp({skipListen: true, userModel: typedUserModel})
+        .addMiddleware(guest)
+        .build();
+      await supertest(app).get("/openapi.json").expect(401);
+      await supertest(app).get("/swagger/").expect(401);
+    });
+
     it("can limit the spec and Swagger to administrators or disable both", async () => {
       await setupDb();
       process.env.ENABLE_SWAGGER = "true";

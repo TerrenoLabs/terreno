@@ -218,6 +218,23 @@ export interface TerrenoAppOptions {
   migrations?: StartupMigrationsOption;
 }
 
+/** Apply the same access and cache policy to the spec, its subresources and Swagger. */
+const openApiAccessMiddleware = (access: "authenticated" | "admin"): express.RequestHandler[] => {
+  const requireAccount: express.RequestHandler = (req, res, next) => {
+    // A guest JWT can populate req.user without a signed-in account.
+    if (!Permissions.IsAuthenticated("read", req.user as User | undefined)) {
+      return next(new APIError({status: 401, title: "Unauthorized"}));
+    }
+    res.set("Cache-Control", "private, no-cache");
+    next();
+  };
+  const handlers: express.RequestHandler[] = [authenticateMiddleware(), requireAccount];
+  if (access !== "authenticated") {
+    handlers.push(requireAdminMiddleware);
+  }
+  return handlers;
+};
+
 /**
  * Fluent API for building Express applications with Terreno framework.
  *
@@ -606,17 +623,7 @@ export class TerrenoApp {
         if (swaggerEnabled) {
           paths.push("/swagger");
         }
-        app.use(paths, authenticateMiddleware(), (req, res, next) => {
-          // A guest JWT may have populated req.user without a signed-in account.
-          if (!Permissions.IsAuthenticated("read", req.user as User | undefined)) {
-            return next(new Error("Unauthorized"));
-          }
-          res.set("Cache-Control", "private, no-cache");
-          next();
-        });
-        if (openApiAccess !== "authenticated") {
-          app.use(paths, requireAdminMiddleware);
-        }
+        app.use(paths, openApiAccessMiddleware(openApiAccess));
       }
       app.use(openApiCompatMiddleware);
       app.use(openApiEtagMiddleware);

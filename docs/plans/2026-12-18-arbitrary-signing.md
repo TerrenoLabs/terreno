@@ -123,7 +123,7 @@ Write failing cases first. Each row below is one task's test brief and acceptanc
   Files: completion/
   Seam: durable job. Interface: finalize(envelopeId). Cases: place each approved field appearance on the frozen page using displayed dimensions and inverted PDF y axis. Compare rendered bounds within one preview pixel and unchanged background outside marks. Crash after upload and retry without duplicate completion. Blast radius: no completed status or notification before seal. Test skills: worker integration.
 
-- [ ] **T7** — Verify evidence independently
+- [x] **T7** — Verify evidence independently
 
   Depends on: T1
   Files: evidence/, verifier/, docs/how-to/verify-signing.md

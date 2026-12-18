@@ -160,7 +160,7 @@ in-session search) instead of the design's timeline, that is X4.
   - Blast radius: none (read-only)
   - Test skills: terreno-backend-tests
 
-- [ ] **T3** — Validate `sessionId` at ingest
+- [x] **T3** — Validate `sessionId` at ingest
   - Depends on: none
   - Files: ai/src/service/aiService.ts, ai/src/service/aiService.test.ts, ai/src/observability/sessionId.ts, ai/src/observability/sessionId.test.ts
   - Criteria: every trace built through `AIService` carries a valid `sessionId` or none.

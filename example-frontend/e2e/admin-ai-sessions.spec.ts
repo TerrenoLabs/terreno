@@ -43,7 +43,14 @@ test.describe("Admin AI sessions", () => {
 
     // The session link on trace detail returns to the same session's timeline.
     await page.getByTestId("ai-trace-detail-session-link").click();
-    await page.getByTestId("ai-session-detail-screen").waitFor({state: "visible"});
-    await expect(page.getByTestId(/^ai-session-trace-[0-9a-f]{24}$/)).toHaveCount(2);
+    // The earlier session screen stays mounted (hidden) in the stack, so match visible elements only.
+    await page
+      .getByTestId("ai-session-detail-screen")
+      .locator("visible=true")
+      .first()
+      .waitFor({state: "visible"});
+    await expect(
+      page.getByTestId(/^ai-session-trace-[0-9a-f]{24}$/).locator("visible=true")
+    ).toHaveCount(2);
   });
 });

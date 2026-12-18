@@ -24,7 +24,8 @@ export const AiTraceDetailScreenWidget: React.FC<AdminScreenWidgetProps> = (prop
 
   const handleOpenSession = useCallback(
     (sessionId: string): void => {
-      router.push(`${prefix}/ai-session-detail?id=${encodeURIComponent(sessionId)}`);
+      // Admin screens share one dynamic route, so a push of the same href can resolve to the hidden earlier instance; replace swaps trace detail for the session screen.
+      router.replace(`${prefix}/ai-session-detail?id=${encodeURIComponent(sessionId)}`);
     },
     [prefix]
   );

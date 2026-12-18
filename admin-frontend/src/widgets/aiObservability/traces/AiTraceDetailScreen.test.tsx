@@ -13,7 +13,7 @@ import {AiTraceDetailScreenWidget} from "./AiTraceDetailScreen";
 
 const TRACE_ID = "trace-1";
 const emptyConfig: AdminConfigResponse = {customScreens: [], models: [], scripts: []};
-let routerPush: Mock<(href: unknown) => void>;
+let routerReplace: Mock<(href: unknown) => void>;
 let searchParams: Mock<() => Record<string, string>>;
 let restoreFetch: () => void = () => undefined;
 
@@ -51,7 +51,7 @@ const renderScreen = async (
 
 describe("AiTraceDetailScreenWidget session link", () => {
   beforeEach(() => {
-    routerPush = spyOn(expoRouter.router, "push").mockImplementation(
+    routerReplace = spyOn(expoRouter.router, "replace").mockImplementation(
       () => undefined
     ) as unknown as Mock<(href: unknown) => void>;
     searchParams = spyOn(expoRouter, "useLocalSearchParams").mockImplementation(() => ({
@@ -61,7 +61,7 @@ describe("AiTraceDetailScreenWidget session link", () => {
 
   afterEach(() => {
     restoreFetch();
-    routerPush.mockRestore();
+    routerReplace.mockRestore();
     searchParams.mockRestore();
   });
 
@@ -71,7 +71,7 @@ describe("AiTraceDetailScreenWidget session link", () => {
       fireEvent.press(view.getByTestId("ai-trace-detail-session-link"));
       await Promise.resolve();
     });
-    expect(routerPush).toHaveBeenCalledWith("/admin/ai-session-detail?id=conv%20a%2Fb");
+    expect(routerReplace).toHaveBeenCalledWith("/admin/ai-session-detail?id=conv%20a%2Fb");
   });
 
   it("shows the session id in the link", async () => {

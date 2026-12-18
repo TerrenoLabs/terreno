@@ -1,5 +1,6 @@
 import type {Page} from "@playwright/test";
 import {expect, test} from "./fixtures/test";
+import {addUserRole} from "./helpers/adminAuth";
 import {type ApiUser, newAuthApiContext, signUpApiUser} from "./helpers/authFlows";
 import {acceptPendingConsentForms} from "./helpers/consentForms";
 import {showOtherSignInMethods} from "./helpers/login";
@@ -74,6 +75,8 @@ test.describe("example app MCP OAuth consent", () => {
   }) => {
     const api = await newAuthApiContext(playwright);
     const user = await signUpApiUser(api, {label: "mcp-consent"});
+    // Give the user write access so the narrowed OAuth grant is what blocks creation.
+    await addUserRole(user.email, "todoUser");
     const readRedirect = await captureRedirect(page);
 
     await page.goto(pending.consentPath);

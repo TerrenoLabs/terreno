@@ -5,6 +5,7 @@ import {DateTime} from "luxon";
 import {assertValidStorageKey} from "./keys";
 import {
   type StorageAdapter,
+  StorageExistsError,
   type StorageListResult,
   StorageNotFoundError,
   type StorageObject,
@@ -121,5 +122,19 @@ export class MemoryStorageAdapter implements StorageAdapter {
       metadata,
       updated: DateTime.utc().toISO() as string,
     });
+  }
+
+  /** Create-only write: throws `StorageExistsError` when the key is taken. */
+  async putCreateOnly(args: {
+    body: Buffer;
+    contentType?: string;
+    key: string;
+    metadata?: Record<string, string>;
+  }): Promise<void> {
+    assertValidStorageKey(args.key);
+    if (this.entries.has(args.key)) {
+      throw new StorageExistsError(args.key);
+    }
+    await this.put(args);
   }
 }

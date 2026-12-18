@@ -96,15 +96,23 @@ const createS3Double = () => {
       async ({
         Body,
         ContentType,
+        IfNoneMatch,
         Key,
         Metadata,
       }: {
         Body: Buffer;
         Bucket: string;
         ContentType?: string;
+        IfNoneMatch?: string;
         Key: string;
         Metadata?: Record<string, string>;
       }) => {
+        if (IfNoneMatch === "*" && objects.has(Key)) {
+          throw Object.assign(new Error("PreconditionFailed"), {
+            $metadata: {httpStatusCode: 412},
+            name: "PreconditionFailed",
+          });
+        }
         objects.set(Key, {
           body: Buffer.from(Body),
           contentType: ContentType,
@@ -124,6 +132,15 @@ describe("S3StorageAdapter", () => {
 
   beforeEach(() => {
     double = createS3Double();
+  });
+
+  it("putCreateOnly refuses a taken key with StorageExistsError", async () => {
+    const adapter = build();
+    await adapter.putCreateOnly({body: Buffer.from("one"), key: "a.txt"});
+    await expect(adapter.putCreateOnly({body: Buffer.from("two"), key: "a.txt"})).rejects.toThrow(
+      "already exists"
+    );
+    expect((await adapter.get({key: "a.txt"})).toString()).toBe("one");
   });
 
   it("has id s3", () => {

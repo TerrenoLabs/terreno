@@ -1,8 +1,14 @@
+import {apiFetch, isApiError} from "@terreno/syncdb/api";
 import {Box, FilePickerButton, Heading, type SelectedFile, Spinner, Text} from "@terreno/ui";
 import React, {useCallback, useEffect, useState} from "react";
 import {Platform} from "react-native";
 
-import {LinkVerificationSteps, postLinkJson, type VerifiedAccess} from "./LinkVerificationSteps";
+import {
+  LinkVerificationSteps,
+  postLinkJson,
+  refusalOf,
+  type VerifiedAccess,
+} from "./LinkVerificationSteps";
 
 interface DocumentUploadRequestScreenProps {
   apiBaseUrl: string;
@@ -37,12 +43,11 @@ const MISMATCH_MESSAGE = "This file couldn't be sent: its content doesn't match 
 const filesLeftText = (count: number): string =>
   `You can send ${count} more file${count === 1 ? "" : "s"}`;
 
-const failureMessage = async (response: Response): Promise<string> => {
-  if (response.status === 413) {
+const failureMessage = (error: {data: {title: string}; status: number}): string => {
+  if (error.status === 413) {
     return "This file is too large";
   }
-  const json = (await response.json().catch(() => ({}))) as {title?: unknown};
-  if (response.status === 400 && json.title === "File content does not match its type") {
+  if (error.status === 400 && error.data.title === "File content does not match its type") {
     return MISMATCH_MESSAGE;
   }
   return "This file couldn't be sent. Please try again.";
@@ -60,6 +65,7 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
   const [filesLeft, setFilesLeft] = useState<number | null>(null);
   const [rows, setRows] = useState<UploadRow[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [isSending, setIsSending] = useState(false);
 
   // Keep the token out of the Referer header on every request this page makes.
   useEffect(() => {
@@ -133,36 +139,42 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
   }, []);
 
   const sendFile = useCallback(
-    async ({file, index}: {file: SelectedFile; index: number}): Promise<void> => {
+    async ({file, index}: {file: SelectedFile; index: number}): Promise<boolean> => {
       if (!access) {
-        return;
+        return false;
       }
       try {
         const blob = await (await fetch(file.uri)).blob();
         const form = new FormData();
         form.append("file", blob, file.name);
-        const response = await fetch(`${apiBaseUrl}${documentsPath}/links/upload`, {
+        await apiFetch({
           body: form,
           headers: {Authorization: `DocumentLink ${access.session}`},
           method: "POST",
+          parseAs: "json",
+          url: `${apiBaseUrl}${documentsPath}/links/upload`,
         });
-        if (response.status === 201) {
-          updateRow(index, {status: "sent"});
-          setFilesLeft((left) => (left === null ? left : Math.max(0, left - 1)));
-          return;
-        }
-        if (response.status === 410) {
-          const json = (await response.json().catch(() => ({}))) as {meta?: {status?: unknown}};
-          setEndStatus(isEndStatus(json.meta?.status) ? json.meta.status : "used");
-          return;
-        }
-        updateRow(index, {message: await failureMessage(response), status: "failed"});
+        updateRow(index, {status: "sent"});
+        setFilesLeft((left) => (left === null ? left : Math.max(0, left - 1)));
+        return false;
       } catch (err) {
+        if (isApiError(err) && err.status === 410) {
+          const refusal = refusalOf(err);
+          // The row keeps its place, so earlier results stay visible beside the end message.
+          updateRow(index, {message: "This file wasn't sent.", status: "failed"});
+          setEndStatus(isEndStatus(refusal) ? refusal : "used");
+          return true;
+        }
+        if (isApiError(err) && err.status > 0) {
+          updateRow(index, {message: failureMessage(err), status: "failed"});
+          return false;
+        }
         console.warn("Failed to upload file:", err);
         updateRow(index, {
           message: "This file couldn't be sent. Please try again.",
           status: "failed",
         });
+        return false;
       }
     },
     [access, apiBaseUrl, documentsPath, updateRow]
@@ -176,18 +188,30 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
         ...files.map((file): UploadRow => ({name: file.name, status: "sending"})),
       ]);
       // One at a time, so the server's remaining-file count is never raced.
-      for (const [offset, file] of files.entries()) {
-        await sendFile({file, index: start + offset});
+      setIsSending(true);
+      try {
+        for (const [offset, file] of files.entries()) {
+          const isTerminal = await sendFile({file, index: start + offset});
+          if (isTerminal) {
+            // A terminal refusal ends the batch; the rest are marked unsent, not left spinning.
+            for (let rest = offset + 1; rest < files.length; rest++) {
+              updateRow(start + rest, {message: "This file wasn't sent.", status: "failed"});
+            }
+            break;
+          }
+        }
+      } finally {
+        setIsSending(false);
       }
     },
-    [rows.length, sendFile]
+    [rows.length, sendFile, updateRow]
   );
 
   const renderBody = (): React.ReactNode => {
     if (isChecking) {
       return <Spinner />;
     }
-    if (endStatus) {
+    if (endStatus && !access) {
       return <Text testID={`upload-status-${endStatus}`}>{END_MESSAGES[endStatus]}</Text>;
     }
     if (access) {
@@ -199,12 +223,16 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
           {filesLeft === null ? null : (
             <Text testID="upload-files-left">{filesLeftText(filesLeft)}</Text>
           )}
-          <FilePickerButton
-            multiple
-            onFilesSelected={handleFilesSelected}
-            testID="upload-pick-button"
-            text="Choose file"
-          />
+          {endStatus ? (
+            <Text testID={`upload-status-${endStatus}`}>{END_MESSAGES[endStatus]}</Text>
+          ) : isSending || filesLeft === 0 ? null : (
+            <FilePickerButton
+              multiple
+              onFilesSelected={handleFilesSelected}
+              testID="upload-pick-button"
+              text="Choose file"
+            />
+          )}
           {rows.map((row, index) => (
             <Box
               direction="row"

@@ -66,6 +66,22 @@ describe("LocalDiskStorageAdapter", () => {
     expect(await Bun.file(path.join(rootDir, "..", "escape.txt")).exists()).toBe(false);
   });
 
+  it("a direct put replaces the object even with overwrite:false", async () => {
+    const strict = build({overwrite: false});
+    await strict.put({body: Buffer.from("one"), key: "a.txt"});
+    await strict.put({body: Buffer.from("two"), key: "a.txt"});
+    expect((await strict.get({key: "a.txt"})).toString()).toBe("two");
+    await expect(
+      strict.putCreateOnly({body: Buffer.from("three"), key: "a.txt"})
+    ).rejects.toMatchObject({code: "EEXIST"});
+  });
+
+  it("rejects non-canonical keys and the reserved metadata directory", async () => {
+    for (const key of ["a/./b.txt", "a//b.txt", "./x.txt", "a/b/./", ".terreno-meta/x", "a/../x"]) {
+      await expect(build().put({body: Buffer.from("x"), key})).rejects.toThrow();
+    }
+  });
+
   describe("signed urls", () => {
     it("uses basePath /storage/local by default and the documented query shape", async () => {
       freezeTime("2030-01-01T00:00:00Z");

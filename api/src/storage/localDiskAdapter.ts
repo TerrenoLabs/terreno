@@ -71,10 +71,17 @@ export class LocalDiskStorageAdapter implements StorageAdapter {
 
   private filePath(key: string): string {
     assertValidStorageKey(key);
-    if (key === META_DIR || key.startsWith(`${META_DIR}/`)) {
+    // Segments must already be canonical (a trailing slash marks a folder), so two spellings can
+    // never name one file and the reserved metadata directory cannot be reached by an alias.
+    const segments = (key.endsWith("/") ? key.slice(0, -1) : key).split("/");
+    if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
       throw new APIError({status: 400, title: "Invalid storage key"});
     }
     const resolved = path.resolve(this.rootDir, key);
+    const metaRoot = path.join(this.rootDir, META_DIR);
+    if (resolved === metaRoot || resolved.startsWith(metaRoot + path.sep)) {
+      throw new APIError({status: 400, title: "Invalid storage key"});
+    }
     if (resolved !== this.rootDir && !resolved.startsWith(this.rootDir + path.sep)) {
       throw new APIError({status: 400, title: "Invalid storage key"});
     }
@@ -182,6 +189,21 @@ export class LocalDiskStorageAdapter implements StorageAdapter {
     await rm(this.metaPath(key), {force: true});
   }
 
+  /** Removes the empty directories under a folder prefix, deepest first, and the folder itself. */
+  async pruneEmptyDirectories({prefix}: {prefix: string}): Promise<void> {
+    const root = this.filePath(prefix.endsWith("/") ? prefix : `${prefix}/`);
+    const prune = async (dir: string): Promise<void> => {
+      const entries = await readdir(dir, {withFileTypes: true}).catch(() => []);
+      for (const entry of entries) {
+        if (entry.isDirectory()) {
+          await prune(path.join(dir, entry.name));
+        }
+      }
+      await rmdir(dir).catch(() => undefined);
+    };
+    await prune(root);
+  }
+
   async get({key}: {key: string}): Promise<Buffer> {
     const filePath = this.filePath(key);
     try {
@@ -267,17 +289,39 @@ export class LocalDiskStorageAdapter implements StorageAdapter {
     return `${this.publicBaseUrl}${this.basePath}/${key}`;
   }
 
-  async put({
-    body,
-    contentType,
-    key,
-    metadata,
-  }: {
+  async put(args: {
     body: Buffer;
     contentType?: string;
     key: string;
     metadata?: Record<string, string>;
   }): Promise<void> {
+    await this.publish(args, true);
+  }
+
+  /** Atomic create-only write for signed PUT: throws EEXIST when the key is already taken. */
+  async putCreateOnly(args: {
+    body: Buffer;
+    contentType?: string;
+    key: string;
+    metadata?: Record<string, string>;
+  }): Promise<void> {
+    await this.publish(args, false);
+  }
+
+  private async publish(
+    {
+      body,
+      contentType,
+      key,
+      metadata,
+    }: {
+      body: Buffer;
+      contentType?: string;
+      key: string;
+      metadata?: Record<string, string>;
+    },
+    replace: boolean
+  ): Promise<void> {
     const filePath = this.filePath(key);
     if (key.endsWith("/")) {
       await mkdir(filePath, {recursive: true});
@@ -286,7 +330,7 @@ export class LocalDiskStorageAdapter implements StorageAdapter {
     await mkdir(path.dirname(filePath), {recursive: true});
     const tempPath = `${filePath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
     await writeFile(tempPath, body);
-    if (this.overwrite) {
+    if (replace) {
       await rename(tempPath, filePath);
     } else {
       // A hard link fails with EEXIST when the key is taken, so of two parallel creates only one

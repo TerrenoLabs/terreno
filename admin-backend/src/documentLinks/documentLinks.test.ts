@@ -6,6 +6,7 @@ import {
   apiUnauthorizedMiddleware,
   createAuditEventModel,
   flushAuditRecorderForTests,
+  logger,
   MemoryStorageAdapter,
   resetAuditRecorderForTests,
   setupAuth,
@@ -322,6 +323,15 @@ describe("document links: share a file, verify a code, download", () => {
   });
 
   describe("recipient flow", () => {
+    it("answers 400, not 500, for a malformed anonymous access body", async () => {
+      const empty = await supertest(h.app).post("/document-links/access/status").send({});
+      expect(empty.status).toBe(400);
+      const long = await supertest(h.app)
+        .post("/document-links/access/start")
+        .send({email: "r@example.com", token: "x".repeat(201)});
+      expect(long.status).toBe(400);
+    });
+
     it("status, start, verify and download return the exact bytes", async () => {
       const created = await share();
       const token = tokenFromUrl(created.body.data.url);
@@ -535,6 +545,26 @@ describe("document links: share a file, verify a code, download", () => {
       const res = await downloadBytes(h.app, session);
       expect(res.status).toBe(410);
       expect(JSON.stringify(res.body)).not.toContain("a different file");
+    });
+
+    it("answers a provider failure on verify with a generic 500 that omits the file name", async () => {
+      const {token} = await sharedToken();
+      await supertest(h.app)
+        .post("/document-links/access/start")
+        .send({email: "r@example.com", token})
+        .expect(202);
+      const head = spyOn(h.adapter, "head").mockRejectedValue(
+        new Error("quota exceeded for users/u1/secret-diagnosis.pdf")
+      );
+      const error = spyOn(logger, "error");
+      const res = await supertest(h.app)
+        .post("/document-links/access/verify")
+        .send({code: lastCode(h.mails), email: "r@example.com", token});
+      head.mockRestore();
+      expect(res.status).toBe(500);
+      expect(JSON.stringify(res.body)).not.toContain("secret-diagnosis");
+      expect(JSON.stringify(error.mock.calls)).not.toContain("secret-diagnosis");
+      error.mockRestore();
     });
 
     it("issues no session for a file replaced before verification", async () => {

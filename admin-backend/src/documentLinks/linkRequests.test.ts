@@ -336,6 +336,43 @@ describe("document links: request links", () => {
       expect(kept?.size).toBe(Buffer.from("owner placed").length);
     });
 
+    it("moves to the next name when a concurrent writer takes the key mid-upload", async () => {
+      const {id, session} = await requestOk();
+      const link = await DocumentLink.findById(id);
+      const adapter = h.adapter;
+      let calls = 0;
+      const putCreateOnly = async (args: {
+        body: Buffer;
+        contentType?: string;
+        key: string;
+      }): Promise<void> => {
+        calls += 1;
+        if (calls === 1) {
+          await adapter.put({body: Buffer.from("owner won"), key: args.key});
+          throw Object.assign(new Error("exists"), {code: "EEXIST"});
+        }
+        await adapter.put(args);
+      };
+      Object.assign(adapter, {putCreateOnly});
+      const res = await uploadFile(h.app, session, "form.pdf", "x");
+      expect(res.status).toBe(201);
+      expect(res.body.data.name).toBe("form (2).pdf");
+      const owner1 = await adapter.get({key: `${link?.storageKey}form.pdf`});
+      expect(owner1.toString()).toBe("owner won");
+      expect(await adapter.head({key: `${link?.storageKey}form (2).pdf`})).not.toBeNull();
+    });
+
+    it("hides a provider error that quotes a file name from the response", async () => {
+      const {session} = await requestOk();
+      const put = spyOn(h.adapter, "put").mockRejectedValueOnce(
+        new Error("EACCES /secret/patient-jane-doe.pdf")
+      );
+      const failed = await uploadFile(h.app, session, "form.pdf", "x");
+      put.mockRestore();
+      expect(failed.status).toBe(500);
+      expect(JSON.stringify(failed.body)).not.toContain("patient-jane-doe");
+    });
+
     it("keeps the name reserved and the stored key clean when the write fails", async () => {
       const {id, session} = await requestOk();
       const put = spyOn(h.adapter, "put").mockRejectedValueOnce(new Error("disk full"));

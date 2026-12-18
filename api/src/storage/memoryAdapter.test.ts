@@ -2,7 +2,7 @@ import {describe, expect, it} from "bun:test";
 
 import {storageAdapterContractCases} from "./adapterContract";
 import {MemoryStorageAdapter} from "./memoryAdapter";
-import {StorageNotFoundError} from "./types";
+import {StorageExistsError, StorageNotFoundError} from "./types";
 
 const collect = async (stream: NodeJS.ReadableStream): Promise<Buffer> => {
   const chunks: Buffer[] = [];
@@ -15,6 +15,15 @@ const collect = async (stream: NodeJS.ReadableStream): Promise<Buffer> => {
 describe("MemoryStorageAdapter", () => {
   it("has id memory", () => {
     expect(new MemoryStorageAdapter().id).toBe("memory");
+  });
+
+  it("putCreateOnly refuses a taken key and keeps the first bytes", async () => {
+    const adapter = new MemoryStorageAdapter();
+    await adapter.putCreateOnly({body: Buffer.from("one"), key: "a.txt"});
+    await expect(adapter.putCreateOnly({body: Buffer.from("two"), key: "a.txt"})).rejects.toThrow(
+      StorageExistsError
+    );
+    expect((await adapter.get({key: "a.txt"})).toString()).toBe("one");
   });
 
   it("returns stored bytes from get", async () => {

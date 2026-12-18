@@ -2,6 +2,7 @@ import {afterEach, beforeEach, describe, expect, it} from "bun:test";
 import {act, fireEvent} from "@testing-library/react-native";
 import {DateTime} from "luxon";
 import React from "react";
+import {Platform} from "react-native";
 import {renderWithTheme} from "../../ui/src/test-utils";
 import {SharedDocumentScreen} from "./SharedDocumentScreen";
 
@@ -36,6 +37,8 @@ interface Backend {
 }
 
 let realFetch: typeof globalThis.fetch;
+let realPlatformOS: typeof Platform.OS;
+let isDocumentStubbed = false;
 let realCreateObjectURL: typeof URL.createObjectURL;
 let realRevokeObjectURL: typeof URL.revokeObjectURL;
 
@@ -58,12 +61,7 @@ const installBackend = ({
     const raw = init?.body;
     calls.push({
       body: typeof raw === "string" ? JSON.parse(raw) : undefined,
-      headers: Object.fromEntries(
-        Object.entries((init?.headers ?? {}) as Record<string, string>).map(([k, v]) => [
-          k.toLowerCase(),
-          v,
-        ])
-      ),
+      headers: Object.fromEntries(new Headers(init?.headers).entries()),
       method: init?.method ?? "GET",
       url,
     });
@@ -130,11 +128,26 @@ describe("SharedDocumentScreen", () => {
     realFetch = globalThis.fetch;
     realCreateObjectURL = URL.createObjectURL;
     realRevokeObjectURL = URL.revokeObjectURL;
+    realPlatformOS = Platform.OS;
+    Platform.OS = "web";
+    if (typeof document === "undefined") {
+      (globalThis as {document?: unknown}).document = {
+        body: {appendChild: () => undefined},
+        createElement: () => ({click: () => undefined, remove: () => undefined}),
+        head: {appendChild: () => undefined},
+      };
+      isDocumentStubbed = true;
+    }
     URL.createObjectURL = (() => "blob:test") as typeof URL.createObjectURL;
     URL.revokeObjectURL = (() => undefined) as typeof URL.revokeObjectURL;
   });
 
   afterEach(() => {
+    Platform.OS = realPlatformOS;
+    if (isDocumentStubbed) {
+      delete (globalThis as {document?: unknown}).document;
+      isDocumentStubbed = false;
+    }
     globalThis.fetch = realFetch;
     URL.createObjectURL = realCreateObjectURL;
     URL.revokeObjectURL = realRevokeObjectURL;
@@ -266,6 +279,18 @@ describe("SharedDocumentScreen", () => {
     expect(downloads[0].headers.authorization).toBe("DocumentLink sess-1");
     expect(downloads[0].url.includes(TOKEN)).toBe(false);
     expect(downloads[0].url.includes("sess-1")).toBe(false);
+  });
+
+  it("sends no download request on native and points to a browser", async () => {
+    const backend = installBackend();
+    const utils = await renderScreen();
+    await submitEmail(utils, "r@example.com");
+    await submitCode(utils, "123456");
+    Platform.OS = "ios";
+    fireEvent.press(utils.getByTestId("share-download-button"));
+    await flush();
+    expect(backend.downloads()).toHaveLength(0);
+    expect(textOf(utils.getByTestId("share-error-text"))).toContain("web browser");
   });
 
   it("shows the used message after a refused download (410 used)", async () => {

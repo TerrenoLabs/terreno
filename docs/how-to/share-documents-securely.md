@@ -25,7 +25,10 @@ new TerrenoApp({userModel: User})
         appName: "My App",
         codeSecret: process.env.DOCUMENT_LINK_SECRET ?? "",
         sendMail: async (mail) => {
-          await getCommsService().sendMail(mail, {sensitive: true});
+          const result = await getCommsService().sendMail(mail, {sensitive: true});
+          if (!result.accepted) {
+            throw new Error("Mail was not accepted");
+          }
         },
       },
     })

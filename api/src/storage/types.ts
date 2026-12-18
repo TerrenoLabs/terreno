@@ -42,3 +42,13 @@ export class StorageNotFoundError extends Error {
     this.name = "StorageNotFoundError";
   }
 }
+
+/** Thrown by a create-only write when the key is already taken; `code` is `EEXIST`. */
+export class StorageExistsError extends Error {
+  readonly code = "EEXIST";
+
+  constructor(key: string) {
+    super(`Storage object already exists: ${key}`);
+    this.name = "StorageExistsError";
+  }
+}

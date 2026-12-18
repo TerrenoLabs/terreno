@@ -5,6 +5,7 @@ import {APIError} from "../errors";
 import {assertValidStorageKey} from "./keys";
 import {
   type StorageAdapter,
+  StorageExistsError,
   type StorageListResult,
   StorageNotFoundError,
   type StorageObject,
@@ -196,17 +197,42 @@ export class GcsStorageAdapter implements StorageAdapter {
     return `https://storage.googleapis.com/${this.bucketName}/${key}`;
   }
 
-  async put({
-    body,
-    contentType,
-    key,
-    metadata,
-  }: {
+  async put(args: {
     body: Buffer;
     contentType?: string;
     key: string;
     metadata?: Record<string, string>;
   }): Promise<void> {
+    await this.file(args.key).save(args.body, this.saveOptions(args));
+  }
+
+  /** Create-only write (`ifGenerationMatch: 0`): throws `StorageExistsError` when the key is taken. */
+  async putCreateOnly(args: {
+    body: Buffer;
+    contentType?: string;
+    key: string;
+    metadata?: Record<string, string>;
+  }): Promise<void> {
+    try {
+      await this.file(args.key).save(args.body, {
+        ...this.saveOptions(args),
+        preconditionOpts: {ifGenerationMatch: 0},
+      });
+    } catch (error) {
+      if ((error as {code?: number}).code === 412) {
+        throw new StorageExistsError(args.key);
+      }
+      throw error;
+    }
+  }
+
+  private saveOptions({
+    contentType,
+    metadata,
+  }: {
+    contentType?: string;
+    metadata?: Record<string, string>;
+  }): Record<string, unknown> {
     const options: Record<string, unknown> = {resumable: false};
     if (contentType) {
       options.contentType = contentType;
@@ -214,6 +240,6 @@ export class GcsStorageAdapter implements StorageAdapter {
     if (metadata) {
       options.metadata = {metadata};
     }
-    await this.file(key).save(body, options);
+    return options;
   }
 }

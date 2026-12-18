@@ -1,4 +1,4 @@
-import {Box, Button, SelectField, Text, TextField} from "@terreno/ui";
+import {Box, Button, SelectField, Text, TextField, Unifier} from "@terreno/ui";
 import React from "react";
 import {Pressable} from "react-native";
 
@@ -17,16 +17,6 @@ export const isValidEmail = (value: string): boolean => EMAIL_PATTERN.test(value
 export const readLinkError = (error: unknown): {status?: number; title?: string} => {
   const {status, data} = (error ?? {}) as {status?: number; data?: {title?: string}};
   return {status, title: data?.title};
-};
-
-const copyToClipboard = async (text: string): Promise<boolean> => {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch (error) {
-    console.warn("Failed to copy link:", error);
-    return false;
-  }
 };
 
 interface LabeledCheckboxProps {
@@ -65,23 +55,37 @@ export const LabeledCheckbox: React.FC<LabeledCheckboxProps> = ({
 );
 
 interface LinkResultProps {
+  emailWarning?: string | null;
   copyTestID: string;
   linkTestID: string;
   url: string;
 }
 
 /** The created-link state: the URL and a Copy button. */
-export const LinkResult: React.FC<LinkResultProps> = ({copyTestID, linkTestID, url}) => {
+export const LinkResult: React.FC<LinkResultProps> = ({
+  copyTestID,
+  emailWarning,
+  linkTestID,
+  url,
+}) => {
   const [copied, setCopied] = React.useState(false);
   return (
     <Box gap={2}>
       <Text>Link created. It is shown only once, so copy it now.</Text>
+      {emailWarning ? (
+        <Text color="error" testID={`${linkTestID}-email-warning`}>
+          {emailWarning} Copy the link and send it yourself.
+        </Text>
+      ) : null}
       <Box testID={linkTestID}>
         <Text>{url}</Text>
       </Box>
       <Button
         iconName="copy"
-        onClick={async () => setCopied(await copyToClipboard(url))}
+        onClick={() => {
+          Unifier.utils.copyToClipboard(url);
+          setCopied(true);
+        }}
         testID={copyTestID}
         text={copied ? "Copied" : "Copy"}
         variant="secondary"

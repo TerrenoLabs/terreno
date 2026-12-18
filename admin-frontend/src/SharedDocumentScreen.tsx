@@ -1,9 +1,15 @@
+import {apiFetch, isApiError} from "@terreno/syncdb/api";
 import {Box, Button, Heading, Spinner, Text} from "@terreno/ui";
 import {DateTime} from "luxon";
 import React, {useCallback, useEffect, useState} from "react";
 import {Platform} from "react-native";
 
-import {LinkVerificationSteps, postLinkJson, type VerifiedAccess} from "./LinkVerificationSteps";
+import {
+  LinkVerificationSteps,
+  postLinkJson,
+  refusalOf,
+  type VerifiedAccess,
+} from "./LinkVerificationSteps";
 
 interface SharedDocumentScreenProps {
   apiBaseUrl: string;
@@ -40,8 +46,10 @@ const formatSize = (bytes?: number): string => {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
 
+const canSaveFiles = (): boolean => Platform.OS === "web" && typeof document !== "undefined";
+
 const saveBlob = ({blob, fileName}: {blob: Blob; fileName: string}): void => {
-  if (Platform.OS !== "web" || typeof document === "undefined") {
+  if (!canSaveFiles()) {
     return;
   }
   const objectUrl = URL.createObjectURL(blob);
@@ -132,24 +140,27 @@ export const SharedDocumentScreen: React.FC<SharedDocumentScreenProps> = ({
     if (!access || isDownloading) {
       return;
     }
+    // Native has nowhere to save the bytes, and a request would spend one of the downloads.
+    if (!canSaveFiles()) {
+      setError("Open this link in a web browser to download the file.");
+      return;
+    }
     setIsDownloading(true);
     setError(null);
     try {
-      const response = await fetch(`${apiBaseUrl}${documentsPath}/links/download`, {
+      const {result} = await apiFetch({
         headers: {Authorization: `DocumentLink ${access.session}`},
         method: "POST",
+        parseAs: "blob",
+        url: `${apiBaseUrl}${documentsPath}/links/download`,
       });
-      if (response.status === 410) {
-        const json = (await response.json().catch(() => ({}))) as {meta?: {status?: unknown}};
-        setEndStatus(isEndStatus(json.meta?.status) ? json.meta.status : "used");
-        return;
-      }
-      if (!response.ok) {
-        setError("The download failed. Please try again.");
-        return;
-      }
-      saveBlob({blob: await response.blob(), fileName: access.link.fileName ?? "download"});
+      saveBlob({blob: result as Blob, fileName: access.link.fileName ?? "download"});
     } catch (err) {
+      if (isApiError(err) && err.status === 410) {
+        const refusal = refusalOf(err);
+        setEndStatus(isEndStatus(refusal) ? refusal : "used");
+        return;
+      }
       console.warn("Failed to download:", err);
       setError("The download failed. Please try again.");
     } finally {

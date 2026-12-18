@@ -36,6 +36,45 @@ const signedOutSession = {
 // Signed out (userId null), so flag queries are skipped and this client sends nothing.
 const apiClient = createApiClient({baseUrl: "http://localhost:4000"});
 
+// A signed-in session whose backend either mounts the document links routes or answers 404.
+const buildSignedInWrapper = ({
+  hasSharing,
+}: {
+  hasSharing: boolean;
+}): React.FC<{children: ReactNode}> => {
+  const source = {
+    getSession: async () => ({user: {id: "u1"}, userId: "u1"}),
+    signOut: async (): Promise<void> => {},
+  };
+  const fetchImpl = async (input: string): Promise<Response> => {
+    const isLinks = input.includes("/document-links");
+    if (isLinks && !hasSharing) {
+      return new Response(JSON.stringify({title: "Not found"}), {
+        headers: {"content-type": "application/json"},
+        status: 404,
+      });
+    }
+    return new Response(
+      JSON.stringify(isLinks ? {data: [], limit: 1, more: false, page: 1, total: 0} : {}),
+      {
+        headers: {"content-type": "application/json"},
+        status: 200,
+      }
+    );
+  };
+  const client = createApiClient({baseUrl: "http://localhost:4000", fetchImpl});
+  const SignedInWrapper: React.FC<{children: ReactNode}> = ({children}) => (
+    <SessionProvider source={source as never}>
+      <ApiClientProvider client={client}>
+        <TerrenoProvider>
+          <SafeAreaProvider initialMetrics={SAFE_AREA_METRICS}>{children}</SafeAreaProvider>
+        </TerrenoProvider>
+      </ApiClientProvider>
+    </SessionProvider>
+  );
+  return SignedInWrapper;
+};
+
 const Wrapper: React.FC<{children: ReactNode}> = ({children}) => (
   <SessionProvider source={signedOutSession}>
     <ApiClientProvider client={apiClient}>
@@ -45,6 +84,14 @@ const Wrapper: React.FC<{children: ReactNode}> = ({children}) => (
     </ApiClientProvider>
   </SessionProvider>
 );
+
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 10; i++) {
+    await act(async (): Promise<void> => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+  }
+};
 
 const renderDocuments = (): RenderResult => render(<DocumentsScreen />, {wrapper: Wrapper});
 
@@ -91,8 +138,9 @@ describe("DocumentsScreen", () => {
     assert.exists(view.getByTestId("document-refresh-button"));
   });
 
-  it("switches between Files and Links", (): void => {
-    const view = renderDocuments();
+  it("switches between Files and Links", async (): Promise<void> => {
+    const view = render(<DocumentsScreen />, {wrapper: buildSignedInWrapper({hasSharing: true})});
+    await settle();
     pressSegment(view, "Links");
     assert.deepEqual(setParams.mock.calls[0]?.[0], {section: "links"});
 
@@ -111,5 +159,24 @@ describe("DocumentsScreen", () => {
       fireEvent.press(view.getByLabelText("Storage settings"));
     });
     assert.equal(push.mock.calls[0]?.[0], "/gcs-settings");
+  });
+});
+
+describe("DocumentsScreen sharing availability", () => {
+  afterEach((): void => {
+    searchParams.mockImplementation(() => ({}));
+  });
+
+  it("shows the Links section when the backend mounts sharing", async (): Promise<void> => {
+    const view = render(<DocumentsScreen />, {wrapper: buildSignedInWrapper({hasSharing: true})});
+    await settle();
+    assert.exists(view.UNSAFE_root.findAll((n) => n.children?.includes?.("Links"))[0]);
+  });
+
+  it("hides the Links section when the links routes answer 404", async (): Promise<void> => {
+    const view = render(<DocumentsScreen />, {wrapper: buildSignedInWrapper({hasSharing: false})});
+    await settle();
+    assert.notExists(view.UNSAFE_root.findAll((n) => n.children?.includes?.("Links"))[0]);
+    assert.exists(view.UNSAFE_root.findAll((n) => n.children?.includes?.("Consents"))[0]);
   });
 });

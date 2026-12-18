@@ -209,6 +209,23 @@ describe("document links: verification hardening", () => {
       expect(await linkStatus()).toBe("active");
     });
 
+    it("refuses the right code once the failure count has reached the cap", async () => {
+      await start().expect(202);
+      const code = lastCode(h.mails);
+      await DocumentLink.collection.updateMany({}, {$set: {failedCodeAttempts: 5}});
+      expect((await verify(code)).status).not.toBe(200);
+    });
+
+    it("locks exactly once when parallel wrong codes cross the cap", async () => {
+      await start().expect(202);
+      const code = lastCode(h.mails);
+      await DocumentLink.collection.updateMany({}, {$set: {failedCodeAttempts: 3}});
+      await Promise.all([0, 1, 2].map(() => verify(wrongCodeFor(code))));
+      expect(await linkStatus()).toBe("locked");
+      expect(await auditRows("locked")).toHaveLength(1);
+      expectAPIError(await verify(code), {status: 410, title: "Link locked"});
+    });
+
     it("locks the link after 5 wrong codes: every access route answers 410 Link locked", async () => {
       await start().expect(202);
       const code = lastCode(h.mails);

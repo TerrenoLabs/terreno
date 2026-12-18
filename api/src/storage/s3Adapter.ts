@@ -5,6 +5,7 @@ import {APIError} from "../errors";
 import {assertValidStorageKey} from "./keys";
 import {
   type StorageAdapter,
+  StorageExistsError,
   type StorageListResult,
   StorageNotFoundError,
   type StorageObject,
@@ -58,6 +59,7 @@ export interface S3LikeClient {
     Body: Buffer;
     Bucket: string;
     ContentType?: string;
+    IfNoneMatch?: string;
     Key: string;
     Metadata?: Record<string, string>;
   }) => Promise<unknown>;
@@ -291,7 +293,36 @@ export class S3StorageAdapter implements StorageAdapter {
     return `s3://${this.bucket}/${key}`;
   }
 
-  async put({
+  async put(args: {
+    body: Buffer;
+    contentType?: string;
+    key: string;
+    metadata?: Record<string, string>;
+  }): Promise<void> {
+    assertValidStorageKey(args.key);
+    await this.client.putObject(this.putArgs(args));
+  }
+
+  /** Create-only write (`If-None-Match: *`): throws `StorageExistsError` when the key is taken. */
+  async putCreateOnly(args: {
+    body: Buffer;
+    contentType?: string;
+    key: string;
+    metadata?: Record<string, string>;
+  }): Promise<void> {
+    assertValidStorageKey(args.key);
+    try {
+      await this.client.putObject({...this.putArgs(args), IfNoneMatch: "*"});
+    } catch (error) {
+      const failure = error as {$metadata?: {httpStatusCode?: number}; name?: string};
+      if (failure.$metadata?.httpStatusCode === 412 || failure.name === "PreconditionFailed") {
+        throw new StorageExistsError(args.key);
+      }
+      throw error;
+    }
+  }
+
+  private putArgs({
     body,
     contentType,
     key,
@@ -301,14 +332,19 @@ export class S3StorageAdapter implements StorageAdapter {
     contentType?: string;
     key: string;
     metadata?: Record<string, string>;
-  }): Promise<void> {
-    assertValidStorageKey(key);
-    await this.client.putObject({
+  }): {
+    Body: Buffer;
+    Bucket: string;
+    ContentType?: string;
+    Key: string;
+    Metadata?: Record<string, string>;
+  } {
+    return {
       Body: body,
       Bucket: this.bucket,
       ContentType: contentType,
       Key: key,
       Metadata: metadata,
-    });
+    };
   }
 }

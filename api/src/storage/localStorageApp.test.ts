@@ -190,6 +190,10 @@ describe("LocalStorageApp", () => {
       .expect(404);
   });
 
+  it("answers 405 to other methods under the storage path", async () => {
+    await supertest(buildApp()).delete("/storage/local/k.txt?sig=abc").expect(405);
+  });
+
   it("overwrite:false refuses a write url for an existing key with 409", async () => {
     const strict = new LocalDiskStorageAdapter({
       overwrite: false,

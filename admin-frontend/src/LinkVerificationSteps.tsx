@@ -1,3 +1,4 @@
+import {apiFetch, isApiError} from "@terreno/syncdb/api";
 import {Box, Button, Text, TextField} from "@terreno/ui";
 import React, {useCallback, useState} from "react";
 
@@ -26,6 +27,12 @@ interface LinkVerificationStepsProps {
 
 const SENT_MESSAGE = "If that address matches, we sent a code. It expires in 10 minutes.";
 
+/** The refusal status (`expired`, `revoked`, ...) a 410 answer carries in `meta.status`. */
+export const refusalOf = (error: {data: {meta?: Record<string, unknown>}}): string | undefined => {
+  const status = error.data.meta?.status;
+  return typeof status === "string" ? status : undefined;
+};
+
 /** Posts the token in the body, so the secret never appears in a URL or a server log. */
 export const postLinkJson = async ({
   apiBaseUrl,
@@ -36,17 +43,21 @@ export const postLinkJson = async ({
   body: Record<string, unknown>;
   path: string;
 }): Promise<{data: unknown; refusal?: string; status: number}> => {
-  const response = await fetch(`${apiBaseUrl}/document-links/access/${path}`, {
-    body: JSON.stringify(body),
-    headers: {"Content-Type": "application/json"},
-    method: "POST",
-  });
-  const json = (await response.json().catch(() => ({}))) as {
-    data?: unknown;
-    meta?: {status?: unknown};
-  };
-  const refusal = typeof json.meta?.status === "string" ? json.meta.status : undefined;
-  return {data: json.data, refusal, status: response.status};
+  try {
+    const {response, result} = await apiFetch({
+      body,
+      method: "POST",
+      parseAs: "json",
+      url: `${apiBaseUrl}/document-links/access/${path}`,
+    });
+    return {data: (result as {data?: unknown} | null)?.data, status: response.status};
+  } catch (error) {
+    // An answered refusal is a result for the screen; a request that never got one is thrown.
+    if (isApiError(error) && error.status > 0) {
+      return {data: undefined, refusal: refusalOf(error), status: error.status};
+    }
+    throw error;
+  }
 };
 
 /** Steps 1 and 2 of the recipient flow: email, then the emailed code. */

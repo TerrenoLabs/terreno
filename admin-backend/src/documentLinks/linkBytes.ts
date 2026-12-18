@@ -1,5 +1,5 @@
 import {pipeline} from "node:stream/promises";
-import {APIError, logger, type StorageAdapter} from "@terreno/api";
+import {APIError, isAPIError, logger, type StorageAdapter} from "@terreno/api";
 import type express from "express";
 import {DateTime} from "luxon";
 
@@ -127,7 +127,16 @@ export const streamLinkedFile = async ({
     res.setHeader("Content-Length", String(head.size));
   } catch (error: unknown) {
     await undoClaim(link);
-    throw error;
+    if (isAPIError(error)) {
+      throw error;
+    }
+    // A provider error can quote the file name or storage path, so only its class is logged.
+    logger.error("Document link file access failed", {errorName: errorNameOf(error)});
+    throw new APIError({
+      disableExternalErrorTracking: true,
+      status: 500,
+      title: "Failed to access file",
+    });
   }
   try {
     await pipeline(store.createReadStream({key: link.storageKey}), res);
@@ -167,6 +176,10 @@ const reserveName = async ({
     candidate = `${stem} (${attempt})${extension}`;
   }
 };
+
+interface CreateOnlyStore {
+  putCreateOnly: (args: {body: Buffer; contentType?: string; key: string}) => Promise<void>;
+}
 
 const safeName = (original: string): string => {
   const cleaned = original.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/^\.+/, "_");
@@ -244,16 +257,37 @@ export const receiveLinkedFile = async ({
   assertLinkUploadBytes(file);
   await claimSlot(link, req);
   let name: string | undefined;
-  let key: string | undefined;
+  let ownedKey: string | undefined;
   try {
-    name = await reserveName({
-      isTaken: async (candidate) =>
-        (await store.head({key: `${link.storageKey}${candidate}`})) != null,
-      linkId: link._id,
-      name: safeName(file.originalname),
-    });
-    key = `${link.storageKey}${name}`;
-    await store.put({body: file.buffer, contentType: file.mimetype, key});
+    const putCreateOnly = (store as Partial<CreateOnlyStore>).putCreateOnly?.bind(store);
+    const baseName = safeName(file.originalname);
+    // A create-only write (when the adapter has one) makes a key taken by a concurrent writer
+    // collide instead of being replaced, and the upload then moves to the next free name.
+    for (;;) {
+      name = await reserveName({
+        isTaken: async (candidate) =>
+          (await store.head({key: `${link.storageKey}${candidate}`})) != null,
+        linkId: link._id,
+        name: baseName,
+      });
+      const key = `${link.storageKey}${name}`;
+      const args = {body: file.buffer, contentType: file.mimetype, key};
+      if (!putCreateOnly) {
+        await store.put(args);
+        ownedKey = key;
+        break;
+      }
+      try {
+        await putCreateOnly(args);
+        ownedKey = key;
+        break;
+      } catch (putError: unknown) {
+        if ((putError as {code?: string}).code !== "EEXIST") {
+          throw putError;
+        }
+        // The key is taken by someone else; its name stays reserved, so ask for the next one.
+      }
+    }
     await recordRequiredLinkEvent({
       fileName: name,
       linkId: String(link._id),
@@ -265,14 +299,22 @@ export const receiveLinkedFile = async ({
   } catch (error: unknown) {
     // The name stays reserved, so no other upload can take the key before the cleanup below.
     await DocumentLink.updateOne({_id: link._id}, {$inc: {filesReceived: -1}});
-    // Only this upload can have written the reserved key, so this removes only its own file.
-    if (key) {
-      await store.delete({key}).catch((deleteError: unknown) => {
+    // Only a key this upload created is removed, never one a concurrent writer owns.
+    if (ownedKey) {
+      await store.delete({key: ownedKey}).catch((deleteError: unknown) => {
         logger.warn("Could not remove an upload after a failure", {
           errorName: errorNameOf(deleteError),
         });
       });
     }
-    throw error;
+    if (isAPIError(error)) {
+      throw error;
+    }
+    logger.error("Document link upload failed", {errorName: errorNameOf(error)});
+    throw new APIError({
+      disableExternalErrorTracking: true,
+      status: 500,
+      title: "Failed to store file",
+    });
   }
 };

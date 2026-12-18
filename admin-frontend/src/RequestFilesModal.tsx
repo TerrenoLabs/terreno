@@ -32,6 +32,7 @@ export const RequestFilesModal: React.FC<RequestFilesModalProps> = ({
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [url, setUrl] = useState<string | null>(null);
+  const [emailWarning, setEmailWarning] = useState<string | null>(null);
 
   // Start every open from a fresh form so a previous link never shows.
   useEffect(() => {
@@ -42,6 +43,7 @@ export const RequestFilesModal: React.FC<RequestFilesModalProps> = ({
     setNote("");
     setError(null);
     setUrl(null);
+    setEmailWarning(null);
   }, [visible]);
 
   const handleCreate = useCallback(async (): Promise<void> => {
@@ -70,7 +72,8 @@ export const RequestFilesModal: React.FC<RequestFilesModalProps> = ({
         recipientEmail: recipient.trim(),
         sendEmail,
         ...(trimmedNote ? {note: trimmedNote} : {}),
-      }).unwrap()) as {url: string};
+      }).unwrap()) as {link?: {emailError?: string}; url: string};
+      setEmailWarning(result.link?.emailError ?? null);
       setUrl(result.url);
     } catch (err) {
       setError(readLinkError(err).title ?? "Could not create the link. Please try again.");
@@ -89,7 +92,12 @@ export const RequestFilesModal: React.FC<RequestFilesModalProps> = ({
     >
       <Box gap={3}>
         {url ? (
-          <LinkResult copyTestID="request-copy-button" linkTestID="request-link-text" url={url} />
+          <LinkResult
+            copyTestID="request-copy-button"
+            emailWarning={emailWarning}
+            linkTestID="request-link-text"
+            url={url}
+          />
         ) : (
           <>
             <SharedFields

@@ -4,7 +4,7 @@ import {DateTime} from "luxon";
 
 import {storageAdapterContractCases} from "./adapterContract";
 import {GcsStorageAdapter} from "./gcsAdapter";
-import {StorageNotFoundError} from "./types";
+import {StorageExistsError, StorageNotFoundError} from "./types";
 
 const gcs = registerGcsMock();
 const INSTALL_HINT =
@@ -31,6 +31,25 @@ describe("GcsStorageAdapter", () => {
       await contractCase.run(new GcsStorageAdapter({bucketName: "b", storage: gcs.storage}));
     });
   }
+
+  it("putCreateOnly sends ifGenerationMatch 0 and maps a 412 to StorageExistsError", async () => {
+    const adapter = new GcsStorageAdapter({bucketName: "b", storage: gcs.storage});
+    await adapter.putCreateOnly({body: Buffer.from("one"), key: "a.txt"});
+    const options = gcs.fileMocks.save.mock.calls[0][1] as Record<string, unknown>;
+    expect(options.preconditionOpts).toEqual({ifGenerationMatch: 0});
+    gcs.fileMocks.save.mockImplementationOnce(async () => {
+      throw Object.assign(new Error("conditionNotMet"), {code: 412});
+    });
+    await expect(adapter.putCreateOnly({body: Buffer.from("two"), key: "a.txt"})).rejects.toThrow(
+      StorageExistsError
+    );
+    gcs.fileMocks.save.mockImplementationOnce(async () => {
+      throw new Error("boom");
+    });
+    await expect(adapter.putCreateOnly({body: Buffer.from("x"), key: "b.txt"})).rejects.toThrow(
+      "boom"
+    );
+  });
 
   it("objectUrl matches the URL FileStorageService stores", () => {
     const adapter = new GcsStorageAdapter({bucketName: "b", storage: gcs.storage});

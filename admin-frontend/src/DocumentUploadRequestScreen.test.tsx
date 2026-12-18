@@ -54,12 +54,7 @@ const installBackend = ({
     const raw = init?.body;
     calls.push({
       body: typeof raw === "string" ? JSON.parse(raw) : raw,
-      headers: Object.fromEntries(
-        Object.entries((init?.headers ?? {}) as Record<string, string>).map(([k, v]) => [
-          k.toLowerCase(),
-          v,
-        ])
-      ),
+      headers: Object.fromEntries(new Headers(init?.headers).entries()),
       method: init?.method ?? "GET",
       url,
     });
@@ -230,6 +225,23 @@ describe("DocumentUploadRequestScreen", () => {
     await verifyAs(utils);
     await pick(utils, [pdf()]);
     expect(textOf(utils.getByTestId("upload-status-used"))).toBe("This request is complete");
+    expect(utils.queryByTestId("upload-pick-button")).toBeNull();
+  });
+
+  it("keeps earlier results and stops the batch when a later file is refused with 410", async () => {
+    installBackend({
+      uploads: [
+        {body: {data: {name: "a.pdf", size: 9}}, status: 201},
+        refusal("used", "Link used"),
+      ],
+    });
+    const utils = await renderScreen();
+    await verifyAs(utils);
+    await pick(utils, [pdf("a.pdf"), pdf("b.pdf"), pdf("c.pdf")]);
+    expect(textOf(utils.getByTestId("upload-file-status-0"))).toBe("Sent");
+    expect(textOf(utils.getByTestId("upload-file-status-1"))).not.toBe("Sent");
+    expect(textOf(utils.getByTestId("upload-file-status-2"))).not.toBe("Sending…");
+    expect(utils.getByTestId("upload-status-used")).toBeDefined();
     expect(utils.queryByTestId("upload-pick-button")).toBeNull();
   });
 

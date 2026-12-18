@@ -36,9 +36,14 @@ export class LocalStorageApp {
 
   mount = (req: express.Request, res: express.Response, next: express.NextFunction): void => {
     const prefix = `${this.adapter.basePath}/`;
-    const isStorageMethod = req.method === "GET" || req.method === "PUT";
-    if (!isStorageMethod || !req.path.startsWith(prefix)) {
+    if (!req.path.startsWith(prefix)) {
       next();
+      return;
+    }
+    // Every method under the storage path is answered here, before request logging, so the
+    // signed query string is never logged.
+    if (req.method !== "GET" && req.method !== "PUT") {
+      res.status(405).set("Allow", "GET, PUT").json({title: "Method not allowed"});
       return;
     }
     this.handle(req, res).catch(() => {
@@ -146,11 +151,16 @@ export class LocalStorageApp {
       chunks.push(chunk as Buffer);
     }
     try {
-      await this.adapter.put({
+      const args = {
         body: Buffer.concat(chunks),
         contentType: contentType || undefined,
         key,
-      });
+      };
+      if (this.adapter.overwrite) {
+        await this.adapter.put(args);
+      } else {
+        await this.adapter.putCreateOnly(args);
+      }
     } catch (error) {
       if ((error as {code?: string}).code === "EEXIST") {
         res.status(409).json({title: "Object already exists"});

@@ -43,6 +43,7 @@ export const ShareDocumentModal: React.FC<ShareDocumentModalProps> = ({
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [url, setUrl] = useState<string | null>(null);
+  const [emailWarning, setEmailWarning] = useState<string | null>(null);
 
   // Start every open (and every different file) from a fresh form so a previous link never shows.
   useEffect(() => {
@@ -53,6 +54,7 @@ export const ShareDocumentModal: React.FC<ShareDocumentModalProps> = ({
     setNote("");
     setError(null);
     setUrl(null);
+    setEmailWarning(null);
   }, [visible, fileKey]);
 
   const handleCreate = useCallback(async (): Promise<void> => {
@@ -73,7 +75,8 @@ export const ShareDocumentModal: React.FC<ShareDocumentModalProps> = ({
         recipientEmail: recipient.trim(),
         sendEmail,
         ...(trimmedNote ? {note: trimmedNote} : {}),
-      }).unwrap()) as {url: string};
+      }).unwrap()) as {link?: {emailError?: string}; url: string};
+      setEmailWarning(result.link?.emailError ?? null);
       setUrl(result.url);
     } catch (err) {
       setError(shareErrorMessage(err));
@@ -92,7 +95,12 @@ export const ShareDocumentModal: React.FC<ShareDocumentModalProps> = ({
     >
       <Box gap={3}>
         {url ? (
-          <LinkResult copyTestID="share-copy-button" linkTestID="share-link-text" url={url} />
+          <LinkResult
+            copyTestID="share-copy-button"
+            emailWarning={emailWarning}
+            linkTestID="share-link-text"
+            url={url}
+          />
         ) : (
           <>
             <SharedFields

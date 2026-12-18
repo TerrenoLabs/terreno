@@ -23,6 +23,7 @@ import type {AccessRateLimit} from "./documentLinks/linkAccessActions";
 import {receiveLinkedFile, streamLinkedFile} from "./documentLinks/linkBytes";
 import type {LinkMail, LinkTemplates} from "./documentLinks/linkEmails";
 import {revokeLinksForStorage} from "./documentLinks/linkRevoke";
+import {errorNameOf} from "./documentLinks/logSafe";
 import {checkUploadBytes, hasByteCheck, MISMATCH_TITLE} from "./fileSniff";
 import {assertFileUploadsEnabled, type FileUploadsEnabled} from "./fileUploadsGate";
 
@@ -142,6 +143,10 @@ const withTrailingSlash = (folderPrefix: string | undefined): string => {
   }
   return `${base}/`;
 };
+
+interface DirectoryPruner {
+  pruneEmptyDirectories: (args: {prefix: string}) => Promise<void>;
+}
 
 export class DocumentStorageApp implements TerrenoPlugin {
   private options: DocumentStorageOptions;
@@ -468,7 +473,7 @@ export class DocumentStorageApp implements TerrenoPlugin {
           metadata = await store.head({key});
         } catch (error) {
           logger.error("Document download metadata failed", {
-            error: error instanceof Error ? error.message : String(error),
+            errorName: errorNameOf(error),
           });
           throw new APIError({
             status: 500,
@@ -546,6 +551,9 @@ export class DocumentStorageApp implements TerrenoPlugin {
         const store = this.store;
         const {objects} = await store.list({prefix: folderPrefix});
         await Promise.all(objects.map((object) => store.delete({key: object.key})));
+        // Backends with real directories (local disk) keep a populated folder's directory after
+        // its files go, so they prune the now-empty directories under the prefix.
+        await (store as Partial<DirectoryPruner>).pruneEmptyDirectories?.({prefix: folderPrefix});
         if (this.options.sharing) {
           await revokeLinksForStorage({folderPrefix, req, userId: userIdOf(req)});
         }

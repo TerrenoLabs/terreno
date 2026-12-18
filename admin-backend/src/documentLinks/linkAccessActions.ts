@@ -62,6 +62,23 @@ const findByToken = async (token: string): Promise<DocumentLinkDocument> => {
 };
 
 const MAX_WRONG_CODES = 5;
+
+// A provider error can quote the file name or storage path, so only its class is logged.
+const headForVerify = async (
+  settings: AccessSettings,
+  link: DocumentLinkDocument
+): ReturnType<StorageAdapter["head"]> => {
+  try {
+    return await settings.store.head({key: link.storageKey});
+  } catch (error) {
+    logger.error("Document link file check failed", {errorName: errorNameOf(error)});
+    throw new APIError({
+      disableExternalErrorTracking: true,
+      status: 500,
+      title: "Failed to access file",
+    });
+  }
+};
 const MAX_CODES_PER_HOUR = 5;
 const IP_LIMIT = 30;
 const IP_WINDOW_MINUTES = 15;
@@ -78,7 +95,8 @@ const createIpLimiter = (rateLimit: AccessRateLimit | undefined): express.Reques
 const invalidCode = (): APIError =>
   new APIError({disableExternalErrorTracking: true, status: 400, title: "Invalid code"});
 
-// Atomic, so parallel guesses cannot slip past the cap. The attempt that reaches it locks the link.
+// One pipeline update counts the wrong code and, when it reaches the cap, sets the lock in the
+// same write, so no correct code can slip in between the fifth failure and the lock.
 const countWrongCode = async ({
   link,
   req,
@@ -86,20 +104,32 @@ const countWrongCode = async ({
   link: DocumentLinkDocument;
   req: express.Request;
 }): Promise<void> => {
-  const updated = await DocumentLink.findOneAndUpdate(
+  const nextCount = {$add: [{$ifNull: ["$failedCodeAttempts", 0]}, 1]};
+  const before = await DocumentLink.findOneAndUpdate(
     {_id: link._id},
-    {$inc: {failedCodeAttempts: 1}},
-    {returnDocument: "after"}
+    [
+      {
+        $set: {
+          failedCodeAttempts: nextCount,
+          lockedAt: {
+            $cond: [
+              {
+                $and: [
+                  {$gte: [nextCount, MAX_WRONG_CODES]},
+                  {$eq: [{$ifNull: ["$lockedAt", null]}, null]},
+                ],
+              },
+              DateTime.now().toJSDate(),
+              "$lockedAt",
+            ],
+          },
+        },
+      },
+    ],
+    {returnDocument: "before", updatePipeline: true}
   );
-  if (!updated || updated.failedCodeAttempts < MAX_WRONG_CODES || updated.lockedAt) {
-    return;
-  }
-  const locked = await DocumentLink.findOneAndUpdate(
-    {_id: link._id, lockedAt: {$exists: false}},
-    {$set: {lockedAt: DateTime.now().toJSDate()}},
-    {returnDocument: "after"}
-  );
-  if (!locked) {
+  const reachedCap = before && !before.lockedAt && before.failedCodeAttempts + 1 >= MAX_WRONG_CODES;
+  if (!reachedCap) {
     return;
   }
   await recordLinkEvent({
@@ -289,7 +319,7 @@ const verifyAction = (settings: AccessSettings): AccessAction<z.infer<typeof ver
       throw invalidCode();
     }
     // A replaced file was never shared with this recipient, so no session is issued for it.
-    const head = link.kind === "request" ? null : await settings.store.head({key: link.storageKey});
+    const head = link.kind === "request" ? null : await headForVerify(settings, link);
     if (head && link.sharedVersion && head.updated !== link.sharedVersion) {
       return refuseLink({link, req, status: "revoked"});
     }
@@ -303,6 +333,7 @@ const verifyAction = (settings: AccessSettings): AccessAction<z.infer<typeof ver
         codeDigest: link.codeDigest,
         codeExpiresAt: {$gt: DateTime.now().toJSDate()},
         expiresAt: {$gt: DateTime.now().toJSDate()},
+        failedCodeAttempts: {$lt: MAX_WRONG_CODES},
         lockedAt: null,
         revokedAt: null,
       },
@@ -412,7 +443,15 @@ export const registerAccessRoutes = ({
       ipLimit,
       ...docs,
       asyncHandler(async (req: express.Request, res: express.Response) => {
-        const body = (action.body as z.ZodType).parse(req.body);
+        const parsed = (action.body as z.ZodType).safeParse(req.body);
+        if (!parsed.success) {
+          throw new APIError({
+            disableExternalErrorTracking: true,
+            status: 400,
+            title: "Validation failed",
+          });
+        }
+        const body = parsed.data;
         const result = await action.handler({body, req} as never);
         return res.status(action.status ?? 200).json({data: result});
       })

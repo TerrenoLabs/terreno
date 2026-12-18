@@ -71,7 +71,9 @@ describe("DocumentStorageBrowser sharing", () => {
   });
 
   it("shows a Share action on every file row", () => {
-    const {getAllByLabelText} = renderWithTheme(<DocumentStorageBrowser allowSharing basePath="/documents" />);
+    const {getAllByLabelText} = renderWithTheme(
+      <DocumentStorageBrowser allowSharing basePath="/documents" />
+    );
     expect(getAllByLabelText("Share")).toHaveLength(2);
   });
 

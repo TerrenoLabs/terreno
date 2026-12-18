@@ -46,6 +46,7 @@ describe("template server.ts registration", () => {
       env: {
         ...process.env,
         AUTH_PROVIDER: "better-auth",
+        AUTH_SIGN_UP: "open",
         BETTER_AUTH_SECRET: "terreno-template-test-better-auth-secret-32",
         BETTER_AUTH_URL: baseUrl,
         MONGO_URI: mongoUriForTestDb(),
@@ -85,6 +86,20 @@ describe("template server.ts registration", () => {
   // terreno:example-start
   it("mounts the owner-scoped /todos route", async () => {
     const token = await signUp("todo-owner", false);
+    const profile = await supertest(baseUrl)
+      .get("/auth/me")
+      .set("authorization", `Bearer ${token}`)
+      .expect(200);
+    expect(profile.body.data.roles).toEqual([]);
+    await supertest(baseUrl)
+      .post("/todos")
+      .set("authorization", `Bearer ${token}`)
+      .send({title: "before approval"})
+      .expect(405);
+    await User.collection.updateOne(
+      {email: profile.body.data.email},
+      {$set: {roles: ["todoUser"]}}
+    );
     const created = await supertest(baseUrl)
       .post("/todos")
       .set("authorization", `Bearer ${token}`)

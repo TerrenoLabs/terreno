@@ -246,7 +246,11 @@ NODE_ENV=production
 `;
 };
 
-const DEFAULT_SEED_USERS = `const SEED_USERS = [
+const DEFAULT_SEED_USERS = `if (process.env.NODE_ENV === "production") {
+  throw new Error("Development seed users cannot be created in production");
+}
+
+const SEED_USERS = [
   {
     admin: false,
     email: "test@example.com",
@@ -294,7 +298,12 @@ const dropTodoSeed = (text: string): string => {
   if (stepStart === -1 || stepEnd === -1) {
     throw new Error("The seed template no longer has the todos step the MCP scaffold removes");
   }
-  const withoutStep = `${text.slice(0, stepStart).trimEnd()}${text.slice(stepEnd)}`;
+  const withoutStep = `${text.slice(0, stepStart).trimEnd()}${text.slice(stepEnd)}`
+    .replace('import {DEFAULT_USER_ROLE} from "../rbacRoles";\n', "")
+    .replace(
+      / {8}if \(!definition.admin && !roles.includes\(DEFAULT_USER_ROLE\)\) \{[^}]*\}\n/,
+      ""
+    );
   return mustReplace(
     mustReplace(
       withoutStep,
@@ -306,23 +315,8 @@ const dropTodoSeed = (text: string): string => {
   );
 };
 
-// The MCP scaffold has no todos, so new users keep Terreno's `member` role instead of the
-// full scaffold's `todoUser` role, and rbacRoles.ts is not shipped.
 const generateMcpUser = (args: BootstrapArgs): string =>
-  backendTemplate({
-    args,
-    path: "src/models/user.ts",
-    transform: (text) =>
-      mustReplace(
-        mustReplace(
-          mustReplace(text, 'import {DEFAULT_USER_ROLE} from "../rbacRoles";\n', ""),
-          "New users get the `todoUser` role (rbacRoles.ts);",
-          "New users get Terreno's `member` role;"
-        ),
-        "{defaultRoles: [DEFAULT_USER_ROLE]}",
-        '{defaultRoles: ["member"]}'
-      ),
-  });
+  backendTemplate({args, path: "src/models/user.ts"});
 
 const generateMcpSeed = (args: BootstrapArgs): string =>
   backendTemplate({
@@ -680,6 +674,7 @@ export const start = async (skipListen = false): Promise<express.Application> =>
     mcpRequireAuth: true,
     mcpServiceTokens: {enabled: true, publicMcpUrl: publicApiUrl},
     mcpToolSettings: true,
+    openApiAccess: "admin",
     organizations: {
       settingsSchema: organizationSettingsSchema,
     },

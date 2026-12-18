@@ -58,7 +58,7 @@ describe("tools", () => {
       expect(content).toContain("interface ProductModel");
       expect(content).toContain("productSchema");
       expect(content).toContain('strict: "throw"');
-      expect(content).toContain("addDefaultPlugins");
+      expect(content).toContain(".plugin(createdUpdatedPlugin)");
       expect(content).toContain("title: { type: String");
       expect(content).toContain("price: { type: Number");
     });
@@ -125,7 +125,30 @@ describe("tools", () => {
       expect(content).toContain("addProductRoutes");
       expect(content).toContain("modelRouter");
       expect(content).toContain('"/products"');
-      expect(content).toContain("Permissions.IsAuthenticated");
+      expect(content.match(/Permissions\.IsAdmin/g)).toHaveLength(5);
+      expect(content).not.toContain("Permissions.IsAuthenticated");
+    });
+
+    test("defaults omitted and unknown policies to admin", async () => {
+      const result = await handleToolCall("terreno_generate_route", {
+        modelName: "Post",
+        permissions: {list: "any", update: "unknown"},
+        routePath: "/posts",
+      });
+      expect(result.content[0].text.match(/Permissions\.IsAdmin/g)).toHaveLength(4);
+    });
+
+    test("scopes explicit owner list access without opening other methods", async () => {
+      const result = await handleToolCall("terreno_generate_route", {
+        modelName: "Task",
+        permissions: {list: "owner"},
+        routePath: "/tasks",
+      });
+      const content = result.content[0].text;
+      expect(content).toContain("@terreno/api/expressUser");
+      expect(content).toContain("queryFilter: OwnerQueryFilter");
+      expect(content).toContain('excludeFromUpdate: ["ownerId"]');
+      expect(content.match(/Permissions\.IsAdmin/g)).toHaveLength(4);
     });
 
     test("should generate route with custom permissions", async () => {
@@ -158,9 +181,10 @@ describe("tools", () => {
       const content = result.content[0].text;
 
       expect(content).toContain("OwnerQueryFilter");
+      expect(content.match(/Permissions\.IsOwner/g)).toHaveLength(3);
       expect(content).toContain("preCreate");
       expect(content).toContain("ownerId");
-      expect(content).toContain("UserDocument");
+      expect(content).toContain("ownerId: new Types.ObjectId(String(req.user._id))");
     });
 
     test("should generate route with query fields", async () => {
@@ -649,7 +673,7 @@ describe("tools", () => {
       const content = result.content[0].text;
 
       expect(content).toContain("OwnerQueryFilter");
-      expect(content).toContain("UserDocument");
+      expect(content).toContain("ownerId: new Types.ObjectId(String(req.user._id))");
       expect(content).toContain("Permissions.IsOwner");
       expect(content).toContain("Permissions.IsAdmin");
       expect(content).toContain("Permissions.IsAny");

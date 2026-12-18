@@ -222,8 +222,8 @@ describe("HTTP rate limiting", () => {
       rateLimitKey({ip: "203.0.113.10", user: {id: "session-user"}} as never, "api"),
       "user:session-user"
     );
-    assert.isTrue(shouldSkipRateLimit({method: "GET", originalUrl: "/openapi.json"} as never));
-    assert.isTrue(shouldSkipRateLimit({method: "GET", originalUrl: "/swagger"} as never));
+    assert.isFalse(shouldSkipRateLimit({method: "GET", originalUrl: "/openapi.json"} as never));
+    assert.isFalse(shouldSkipRateLimit({method: "GET", originalUrl: "/swagger"} as never));
     assert.isTrue(
       shouldSkipRateLimit({method: "GET", originalUrl: "/food"} as never, (req) =>
         req.originalUrl.startsWith("/food")
@@ -256,7 +256,7 @@ describe("HTTP rate limiting", () => {
     assert.isFalse(
       shouldSkipRateLimit({method: "POST", path: "/swagger/%2e%2e/api/auth/sign-in/email"} as never)
     );
-    assert.isTrue(shouldSkipRateLimit({method: "GET", path: "/openapi.json"} as never));
+    assert.isFalse(shouldSkipRateLimit({method: "GET", path: "/openapi.json"} as never));
   });
 
   it("honors rateLimit.skip for extra paths", async () => {

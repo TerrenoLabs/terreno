@@ -106,6 +106,7 @@ describe("buildBetterAuthConfig auth features", () => {
     const config = requireConfig();
     expect(config.passkey).toBeUndefined();
     const methods = await methodsFor(config);
+    expect(methods.signUp).toBe(false);
     expect(methods.passkey).toBe(false);
     expect(methods.twoFactor).toBe(true);
 

@@ -110,6 +110,7 @@ const serve = async (): Promise<void> => {
   await mongoose.connect(process.env.MONGO_URI as string);
   const app = new TerrenoApp({
     loggingOptions: {logRequests: false},
+    signupEnabled: true,
     userModel: User as unknown as ConstructorParameters<typeof TerrenoApp>[0]["userModel"],
   })
     .register(new AiApp({aiService: new AIService({model})}))

@@ -14,8 +14,12 @@ const hashAll = (appDisplayName = "X"): Record<string, string> => {
   const sorted = [...files].sort((a, b) => a.path.localeCompare(b.path));
   const result: Record<string, string> = {};
   for (const file of sorted) {
+    const content =
+      file.path === "backend/.env"
+        ? file.content.replace(/^BETTER_AUTH_SECRET=[a-f0-9]{64}$/m, "BETTER_AUTH_SECRET=fixture")
+        : file.content;
     result[file.path] = createHash("sha256")
-      .update(file.content.split(PACKAGE_VERSION).join("0.0.0-fixture"))
+      .update(content.split(PACKAGE_VERSION).join("0.0.0-fixture"))
       .digest("hex");
   }
   return result;
@@ -36,7 +40,7 @@ describe("generateAllFiles output is unchanged", () => {
 });
 
 describe("generateAllFiles output for a punctuated label is unchanged", () => {
-  test("every file hashes to the value produced before the MCP generator existed", () => {
+  test("every file hashes to the punctuation fixture's value", () => {
     const actual = hashAll(PUNCTUATED_LABEL);
     const changed = Object.keys(punctuationFixture).filter(
       (path) => actual[path] !== (punctuationFixture as Record<string, string>)[path]

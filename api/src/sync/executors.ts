@@ -422,7 +422,8 @@ export const executeCreate = async <T>({
     options.accessControl,
     cleanedBody,
     (request as express.Request & {terrenoAllowUserAdminWrite?: boolean})
-      .terrenoAllowUserAdminWrite === true
+      .terrenoAllowUserAdminWrite === true,
+    {actor: user, model}
   ) as typeof cleanedBody;
   if (cleanedBody === undefined) {
     throw new BadRequestError({
@@ -651,7 +652,8 @@ export const executeUpdate = async <T>({
     options.accessControl,
     cleanedBody,
     (request as express.Request & {terrenoAllowUserAdminWrite?: boolean})
-      .terrenoAllowUserAdminWrite === true
+      .terrenoAllowUserAdminWrite === true,
+    {actor: user, model, update: true}
   ) as typeof cleanedBody;
 
   await validateAccessWritePayload({

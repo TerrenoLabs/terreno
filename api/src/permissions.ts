@@ -89,7 +89,7 @@ export const Permissions = {
     if (!user) {
       return false;
     }
-    return Boolean(user.id);
+    return Boolean(user.id && !user.isAnonymous);
   },
   IsAuthenticatedOrReadOnly: (method: RESTMethod, user?: PermissionUser) => {
     if (user?.id && !user?.isAnonymous) {
@@ -104,12 +104,11 @@ export const Permissions = {
    */
   IsOrganizationMember: isOrgMemberPermission,
   IsOwner: (_method: RESTMethod, user?: PermissionUser, obj?: unknown) => {
-    // When checking if we can possibly perform the action, return true.
+    if (!user?.id || user.isAnonymous) {
+      return false;
+    }
     if (!obj) {
       return true;
-    }
-    if (!user) {
-      return false;
     }
     if (user?.admin) {
       return true;
@@ -120,19 +119,7 @@ export const Permissions = {
     return Boolean(user?.id && ownerId && String(ownerId) === String(user?.id));
   },
   IsOwnerOrReadOnly: (method: RESTMethod, user?: PermissionUser, obj?: unknown) => {
-    // When checking if we can possibly perform the action, return true.
-    if (!obj) {
-      return true;
-    }
-    if (user?.admin) {
-      return true;
-    }
-
-    const withOwner = obj as {ownerId?: unknown};
-    if (user?.id && withOwner.ownerId && String(withOwner.ownerId) === String(user?.id)) {
-      return true;
-    }
-    return method === "list" || method === "read";
+    return method === "list" || method === "read" || Permissions.IsOwner(method, user, obj);
   },
 };
 

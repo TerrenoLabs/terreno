@@ -60,7 +60,7 @@ jobs:
     resource_class: small
     steps:
       - checkout:
-          method: blobless
+          method: full
       - run:
           name: Map changed files to pipeline parameters
           environment:
@@ -74,6 +74,9 @@ jobs:
 
 workflows:
   setup:
+    # Checkout is a special step. Retry setup on transient GitHub failures before
+    # continuation, which must remain the last step because it can only run once.
+    max_auto_reruns: 2
     unless:
       or:
         - << pipeline.parameters.run-e2e-load >>

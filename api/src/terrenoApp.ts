@@ -12,10 +12,12 @@ import {
   addAuthRoutes,
   addMeRoutes,
   type PassportUserModel,
+  registerAuthUserModel,
   setupAuth,
   type TerrenoUserModel,
 } from "./auth";
 import {findBetterAuthProvider, getProvidedBetterAuth} from "./betterAuthApp";
+import {isSignUpClosed} from "./betterAuthFeatures";
 import {
   applyJwtPasswordResetToBetterAuth,
   createBetterAuthSessionMiddleware,
@@ -52,6 +54,7 @@ import {checkMongoDeployment, describeStandaloneMongo} from "./mongoDiagnosis";
 import {openApiCompatMiddleware, patchAppUse} from "./openApiCompat";
 import {openApiEtagMiddleware} from "./openApiEtag";
 import {OrgsApp, type OrgsAppOptions} from "./orgs/orgsApp";
+import {checkPermissions, type PermissionMethod, Permissions} from "./permissions";
 import {applyRateLimitTrustProxy} from "./rateLimit/applyTrustProxy";
 import {createRateLimitStore} from "./rateLimit/createStore";
 import {createRateLimitMiddleware} from "./rateLimit/middleware";
@@ -63,6 +66,7 @@ import {
   requestContextMiddleware,
   updateRequestContextFromRequest,
 } from "./requestContext";
+import {isLocalEnvironment} from "./securityDefaults";
 import {ensureSyncIndexes} from "./sync/registry";
 import {SyncApp} from "./sync/syncApp";
 import type {TerrenoPlugin} from "./terrenoPlugin";
@@ -115,6 +119,10 @@ export interface TerrenoAppOptions {
    * Omitted behaves as `true` and logs a warning; the default becomes `false` in Terreno 60.
    */
   legacyAuth?: boolean;
+  /** Control public registration across the built-in auth providers. Omit to use provider policy. */
+  signupEnabled?: boolean;
+  /** Public in development and test, admin elsewhere. Custom checks require a signed-in user. */
+  openApiAccess?: "admin" | "authenticated" | "public" | "disabled" | PermissionMethod<unknown>[];
   /** Skip calling app.listen() in start() method (useful for testing) */
   skipListen?: boolean;
   /**
@@ -201,7 +209,7 @@ export interface TerrenoAppOptions {
   /**
    * When true, `/mcp` answers 401 to any request without a valid credential, including
    * `initialize` and `tools/list`. With `mcpOAuth` active the 401 carries the OAuth challenge;
-   * otherwise it is a plain JSON 401. Defaults to false (anonymous catalog access).
+   * otherwise it is a plain JSON 401. Defaults to true outside development and test.
    */
   mcpRequireAuth?: boolean;
   /**
@@ -448,6 +456,7 @@ export class TerrenoApp {
 
     const app = express();
     const options = this.options;
+    registerAuthUserModel(options.userModel);
     const legacyAuth = options.legacyAuth !== false;
     if (options.legacyAuth === undefined) {
       logger.warn(
@@ -466,6 +475,21 @@ export class TerrenoApp {
     // instance exists, so the app User guard and sync are installed with it.
     const betterAuthProvider = findBetterAuthProvider(this.registrations);
     betterAuthProvider?.adoptUserModel?.(options.userModel);
+    if (options.signupEnabled !== undefined && betterAuthProvider) {
+      if (!betterAuthProvider.setSignupEnabled) {
+        throw new APIError({
+          status: 500,
+          title: "Better Auth provider does not support signupEnabled",
+        });
+      }
+      betterAuthProvider.setSignupEnabled(options.signupEnabled);
+    }
+    // A parallel legacy signup must never bypass a dynamic or closed Better Auth policy.
+    const authConfig = betterAuthProvider?.getBetterAuthConfig?.();
+    const legacySignup =
+      authConfig && (authConfig.signUp?.isOpen || isSignUpClosed(authConfig))
+        ? false
+        : options.signupEnabled;
     // Resolve first so a misconfigured issuer or consent URL fails at boot.
     const mcpServer = resolveMcpServerOption(options.mcpServer);
     const mcpOAuth = resolveMcpOAuthOption(options.mcpOAuth, {
@@ -555,7 +579,7 @@ export class TerrenoApp {
       openapi: "3.0.0",
     });
     if (legacyAuth) {
-      addAuthRoutes(app, passportUserModel(options.userModel), authOptions, oapi);
+      addAuthRoutes(app, passportUserModel(options.userModel), authOptions, oapi, legacySignup);
     }
 
     if (options.logRequests !== false && options.loggingOptions?.logRequests !== false) {
@@ -589,18 +613,44 @@ export class TerrenoApp {
     });
 
     // OpenAPI
-    app.use(openApiCompatMiddleware);
-    app.use(openApiEtagMiddleware);
+    const policy = options.openApiAccess ?? (isLocalEnvironment() ? "public" : "admin");
+    const publishDocs = policy !== "disabled";
+    if (publishDocs && policy !== "public") {
+      const checks = Array.isArray(policy)
+        ? policy
+        : policy === "authenticated"
+          ? undefined
+          : [Permissions.IsAdmin];
+      // Use the same Express path matching as the spec router, before ETags or Swagger assets.
+      app.use(
+        ["/openapi", "/openapi.json", "/openapi.yaml", "/openapi.yml", "/swagger"],
+        async (req, res, next) => {
+          res.set("Cache-Control", "private, no-store");
+          if (!(await checkPermissions("read", [Permissions.IsAuthenticated], req.user))) {
+            throw new APIError({status: 401, title: "Authentication required"});
+          }
+          if (checks && !(await checkPermissions("read", checks, req.user))) {
+            throw new APIError({status: 403, title: "OpenAPI access denied"});
+          }
+          next();
+        }
+      );
+    }
+    if (publishDocs) {
+      app.use(openApiCompatMiddleware);
+      app.use(openApiEtagMiddleware);
+    }
     app.use(jsonResponseRequestIdMiddleware);
-    app.use(oapi);
-
-    if (process.env.ENABLE_SWAGGER === "true") {
-      app.use("/swagger", oapi.swaggerui());
+    if (publishDocs) {
+      app.use(oapi);
+      if (process.env.ENABLE_SWAGGER === "true") {
+        app.use("/swagger", oapi.swaggerui());
+      }
     }
 
     // GitHub OAuth
     if (options.githubAuth) {
-      setupGitHubAuth(app, passportUserModel(options.userModel), options.githubAuth);
+      setupGitHubAuth(app, passportUserModel(options.userModel), options.githubAuth, legacySignup);
       addGitHubAuthRoutes(
         app,
         passportUserModel(options.userModel),
@@ -677,7 +727,7 @@ export class TerrenoApp {
       mcpOAuth,
       mcpServiceTokens: mcpServiceTokens.enabled,
       requestLog: resolveMcpRequestLogOption(options.mcpRequestLog),
-      requireAuth: options.mcpRequireAuth === true,
+      requireAuth: options.mcpRequireAuth,
       serverInfo: mcpServer,
       toolSettings: options.mcpToolSettings === true,
       userModel: options.userModel,

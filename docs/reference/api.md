@@ -108,6 +108,44 @@ All stay exported and behave as before until removal.
 
 ## Server Setup
 
+### Registration and schema access
+
+Set these options when constructing `TerrenoApp`. They apply before any routes mount.
+
+```ts
+const app = new TerrenoApp({
+  userModel: User,
+  signupEnabled: false,
+  openApiAccess: "admin",
+  mcpRequireAuth: true,
+});
+```
+
+`signupEnabled: false` blocks new accounts through Better Auth, Passport signup and
+legacy GitHub login. Existing users can still sign in. Use `true` to open registration.
+An existing Better Auth `signUp.isOpen` callback still decides at request time.
+When the callback is present or Better Auth registration is closed, the parallel
+legacy signup route stays off. Omit the flag to use provider configuration.
+Without overrides, registration is closed outside development and test.
+
+Public registration starts with no RBAC roles or organization IDs, overriding schema
+defaults. Legacy signup accepts only email, password and a string display name.
+Assign roles explicitly after approval. Review custom hooks, permission sources and
+routes with `IsAuthenticated`, which grant access independently of stored roles.
+
+| `openApiAccess` | Who can fetch the full schema |
+| --- | --- |
+| `"admin"` | Signed-in admins. Default outside development and test. |
+| `"authenticated"` | Any signed-in, non-anonymous user, including a new signup. |
+| Permission array | Signed-in users who pass every `read` check. An empty array denies access. |
+| `"public"` | Anyone. Default in development and test for local SDK generation. |
+| `"disabled"` | No schema routes are mounted. |
+
+For an RBAC check, use `openApiAccess: [async (_method, user) => Boolean(user && (await access.can({user, permissions: {admin: ["access"]}})).allowed)]`.
+The same policy protects JSON, YAML, component and validation endpoints, and
+Swagger when `ENABLE_SWAGGER=true`. Protected routes return 401 without authentication
+and 403 for insufficient permissions. A successful check grants the entire document.
+
 Build a Terreno API with `TerrenoApp`.
 
 ### Removed: modelRouter `realtime`
@@ -214,7 +252,7 @@ new TerrenoApp({
 | `limits.apiMax` | 600 / 15 min | modelRouter and other HTTP |
 | `trustProxy` | `false` | Express `trust proxy`. Use `1` on Cloud Run. Unauthenticated key is `req.ip` |
 
-Skip: `GET /health`, `/healthz`, `/openapi.json`, `/swagger` (trailing slashes and letter case ignored). 429 is `APIError` `code: "rate-limit-exceeded"` with `Retry-After` and `RateLimit` / `RateLimit-Policy`. JWT login/signup/refresh ignore a stale access token. Operator guide: [Rate limiting](../how-to/rate-limiting.md).
+Only `GET /health` and `GET /healthz` skip by default (trailing slashes and letter case ignored). OpenAPI and Swagger count toward the API limit before authorization. 429 is `APIError` `code: "rate-limit-exceeded"` with `Retry-After` and `RateLimit` / `RateLimit-Policy`. JWT login/signup/refresh ignore a stale access token. Operator guide: [Rate limiting](../how-to/rate-limiting.md).
 
 #### Per-route limits
 
@@ -256,12 +294,12 @@ new TerrenoApp({
   userModel: User,
   mcpRequestLog: {enabled: true, retentionDays: 30}, // `true` is {enabled: true, retentionDays: 30}
   mcpToolSettings: true,
-  mcpRequireAuth: true, // default false
+  mcpRequireAuth: true, // production default
 });
 ```
 
 - `mcpRequestLog` writes one `McpRequestLog` row per `tools/call`: `toolName`, `userId`, `credential`, `serviceTokenId` or `oauthClientId` + `oauthFamilyId`, `durationMs`, `outcome` (`ok`, `tool_error`, `exception`), `errorName` (the error class only), and `expiresAt` (TTL index). Tool arguments, results, and error messages are never stored. Writes are fire-and-forget: a failed write is logged at debug level and never fails or delays the tool call. `retentionDays` must be positive; it applies to rows written after a change.
-- `mcpRequireAuth` makes `/mcp` answer `401` to any request without a valid credential, including `initialize` and `tools/list`. With `mcpOAuth` active the 401 is the OAuth challenge; otherwise it is JSON `{title: "Authentication required"}` with no `WWW-Authenticate` header. Unset or `false` keeps anonymous catalog access.
+- `mcpRequireAuth` makes `/mcp` answer `401` to any request without a valid credential, including `initialize` and `tools/list`. With `mcpOAuth` active the 401 is the OAuth challenge; otherwise it is JSON `{title: "Authentication required"}` with no `WWW-Authenticate` header. It defaults to `true` outside development and test. Explicit `false` permits anonymous catalog access when OAuth is off.
 - `mcpToolSettings` upserts one `McpToolSetting` row per tool when `/mcp` mounts (`name`, `description`, `source`: `model` or `custom`, `registered`, `lastRegisteredAt`). `enabled` is set to `true` only on insert, so a restart never undoes an admin's switch. Tools no longer registered get `registered: false`; rows are never deleted. Each `/mcp` request leaves out tools with `enabled: false`, so they are missing from `tools/list` and `tools/call` answers with an unknown-tool error. A tool without a row is served. `McpToolSetting.disabledNames()` caches the disabled set per process for 5 seconds; any write through the model clears it, so other instances see a switch within 5 seconds. A failed read reuses the last known set, or fails the request when there is none.
 - `MCPAuthResult` carries `serviceTokenId`, `oauthClientId`, and `oauthFamilyId` (identifiers, never secrets) for these rows.
 
@@ -382,10 +420,23 @@ check, as they skip the other modelRouter permissions.
 
 ## modelRouter list queries
 
-`GET /{path}` accepts filters on fields listed in `queryFields` (qs syntax, so operators work:
-`?status[$in][0]=open&created[$gte]=2026-01-01`), plus the reserved `limit`, `page`, `sort`
-and `totalMode`. `limit` is clamped to `maxLimit` (default 500); the response echoes the
-applied `limit` with `{data, limit, more, page, total}`.
+REST and MCP list filters accept scalar values on `queryFields` by default. To retain structured
+filters when upgrading, enable only the operators each field needs. For example,
+`?status[$in][0]=open&created[$gte]=2026-01-01` requires these router options.
+
+```ts
+queryFields: ["status", "created"],
+queryOperators: {status: ["$in"], created: ["$gte"]},
+```
+
+The same checks apply inside `$and` and `$or`. The operators `$in`, `$nin`, and `$all`
+take arrays of scalar values. Other enabled operators take a single scalar.
+Undeclared operators, nested operands and bare arrays return HTTP 400. Server-side
+`queryFilter` can still construct trusted MongoDB conditions.
+
+`limit` and `page` must be positive decimal integers. The router clamps `limit` to
+`maxLimit` (default 500) and rejects offsets above 1,000,000. Use cursor pagination
+for deeper scans. The response echoes the applied limit in `{data, limit, more, page, total}`.
 
 ### List totals
 
@@ -915,7 +966,7 @@ and sends `${publicAppUrl}/verifyEmail?token=...` so the user can complete verif
 - `SESSION_SECRET` — Express session secret (required)
 - `TOKEN_EXPIRES_IN` — Token expiration (default: `15m`)
 - `REFRESH_TOKEN_EXPIRES_IN` — Refresh token expiration (default: `30d`)
-- `SIGNUP_DISABLED` — Set to `"true"` to disable user signup endpoint
+- `SIGNUP_DISABLED` — Set to `"false"` to opt into legacy signup in production, or `"true"` to disable it everywhere
 
 ### GitHub OAuth Authentication
 
@@ -1217,7 +1268,7 @@ the same name is present; other names, including session cookies, are ignored. T
 **Endpoints (when enabled):**
 - `GET /api/auth/terreno/methods` — Enabled sign-in methods (public)
 - `POST /api/auth/terreno/set-password` — Add a first password for the signed-in user
-- `POST /api/auth/signup/email` — Email/password signup
+- `POST /api/auth/sign-up/email` — Email/password signup
 - `POST /api/auth/signin/email` — Email/password signin
 - `GET /api/auth/signin/{provider}` — Initiate OAuth (google, github, apple)
 - `GET /api/auth/callback/{provider}` — OAuth callback
@@ -3118,7 +3169,7 @@ Complete reference of environment variables used by @terreno/api:
 | `SESSION_SECRET` | Yes | — | Express session secret |
 | `TOKEN_EXPIRES_IN` | No | `15m` | Access token expiration (e.g., "15m", "1h") |
 | `REFRESH_TOKEN_EXPIRES_IN` | No | `30d` | Refresh token expiration (e.g., "7d", "30d") |
-| `SIGNUP_DISABLED` | No | — | Set to `"true"` to disable POST /auth/signup endpoint |
+| `SIGNUP_DISABLED` | No | `false` in development and test, otherwise `true` | Disables legacy signup and new GitHub identities |
 
 ### Server Configuration
 
@@ -3128,7 +3179,7 @@ Complete reference of environment variables used by @terreno/api:
 | `NODE_ENV` | No | `development` | Environment: `development`, `production`, `test` |
 | `MONGO_URI` or `MONGO_CONNECTION` | Yes | — | MongoDB connection string |
 | `ALLOW_MIGRATIONS` | No | unset | Set to `"true"` plus CLI `--force` for production wet `up`/`down` |
-| `ENABLE_SWAGGER` | No | — | Set to `"true"` to enable Swagger UI at `/docs` |
+| `ENABLE_SWAGGER` | No | — | Set to `"true"` to serve Swagger UI at `/swagger` when OpenAPI is enabled |
 | `WEBSOCKET_PORT` | No | `PORT + 1` | Socket.io server port (if using WebSockets) |
 
 ### Logging & Monitoring

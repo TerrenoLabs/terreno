@@ -92,7 +92,7 @@ const getBaseServer = () => {
   });
   app.use(express.json());
   setupAuth(app, UserModel as unknown as UserMongooseModel);
-  addAuthRoutes(app, UserModel as unknown as UserMongooseModel);
+  addAuthRoutes(app, UserModel as unknown as UserMongooseModel, undefined, undefined, false);
 
   const addRoutes = (
     router: express.Router,
@@ -122,6 +122,9 @@ const getBaseServer = () => {
     loggingOptions: {
       level: "debug",
     },
+    mcpRequireAuth: true,
+    openApiAccess: "admin",
+    signupEnabled: false,
     userModel: UserModel,
   }).build();
 };

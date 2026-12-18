@@ -181,7 +181,7 @@ ${hasOwnerBool ? "- ownerId: ObjectId (reference to User, required)" : ""}
 2. **Routes File** (\`routes/${name.toLowerCase()}.ts\`):
    - Use \`modelRouter\` for CRUD operations
    - Configure appropriate permissions:
-     ${hasOwnerBool ? "- Use Permissions.IsOwner for read/update/delete" : "- Use Permissions.IsAuthenticated"}
+     ${hasOwnerBool ? "- Require sign-in for create/list and Permissions.IsOwner for read/update/delete" : "- Use Permissions.IsAdmin unless the app defines a narrower resource permission"}
      ${hasOwnerBool ? "- Add OwnerQueryFilter for list queries" : ""}
      ${hasOwnerBool ? "- Add preCreate hook to set ownerId" : ""}
    - Add queryFields for filterable fields

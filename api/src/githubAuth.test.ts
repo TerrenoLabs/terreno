@@ -531,7 +531,7 @@ describe("GitHub strategy verify callback", () => {
     expect(result.err?.status).toBe(400);
   });
 
-  it("links GitHub to existing email user when allowAccountLinking is not false", async () => {
+  it("requires an explicit authenticated link for an existing email", async () => {
     await GitHubTestUserModel.create({
       email: "emailuser@example.com",
     });
@@ -547,9 +547,9 @@ describe("GitHub strategy verify callback", () => {
       id: "gh-email-link-1",
       username: "emailuserghuser",
     });
-    expect(result.err).toBeNull();
-    expect(result.user?.githubId).toBe("gh-email-link-1");
-    expect(result.user?.email).toBe("emailuser@example.com");
+    expect(result.err).toBeDefined();
+    expect(result.user).toBeUndefined();
+    expect(await GitHubTestUserModel.countDocuments({githubId: "gh-email-link-1"})).toBe(0);
   });
 
   it("rejects email-link when allowAccountLinking=false", async () => {

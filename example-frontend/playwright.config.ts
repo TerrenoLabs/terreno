@@ -189,6 +189,7 @@ export default defineConfig({
       command: "bun run --cwd ../example-backend src/index.ts",
       env: {
         AUTH_PROVIDER: "better-auth",
+        AUTH_SIGN_UP: "open",
         BETTER_AUTH_SECRET:
           process.env.BETTER_AUTH_SECRET ?? "terreno-example-e2e-better-auth-secret-32",
         BETTER_AUTH_URL: "http://localhost:4000",
@@ -220,9 +221,10 @@ export default defineConfig({
               PUBLIC_API_URL: "http://localhost:4000",
             }),
       },
-      port: 4000,
       // The cross-site run needs the backend's OAuth settings above, so it never reuses one.
       reuseExistingServer: !isCrossSiteBearerRun,
+      // The backend opens the port before initialization and returns 503 until it is ready.
+      url: "http://localhost:4000/health",
     },
     {
       command: process.env.CI ? "bun expo start --web --port 8082" : "bun run web",

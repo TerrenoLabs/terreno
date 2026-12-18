@@ -107,6 +107,11 @@ describe("query and list methods", () => {
           "tags",
           "eatenBy",
         ],
+        queryOperators: {
+          created: ["$gt", "$gte", "$lt", "$lte"],
+          eatenBy: ["$in"],
+          name: ["$regex", "$options", "$in"],
+        },
         sort: {created: "descending"},
       })
     );
@@ -136,6 +141,33 @@ describe("query and list methods", () => {
     expect(res.body.data[1].lastEatenWith).toEqual(undefined);
     expect(res.body.more).toBe(true);
     expect(res.body.total).toBe(3);
+  });
+
+  it("rejects structured filters unless explicitly enabled for that field", async () => {
+    for (const query of [
+      {hidden: {$ne: "true"}},
+      {tags: ["a", "b"]},
+      {name: {$where: "x"}},
+      {name: {$in: [{$ne: "x"}]}},
+      {$or: [{calories: {$gt: 0}}]},
+      {$and: "bad"},
+    ]) {
+      await agent.get(`/food?${qs.stringify(query)}`).expect(400);
+    }
+  });
+
+  it("rejects invalid paging and excessive offsets", async () => {
+    for (const query of [
+      "limit=-1",
+      "limit=0",
+      "limit=2.5",
+      "page=-1",
+      "page=Infinity",
+      "page=1&page=2",
+      "page=1000002",
+    ]) {
+      await agent.get(`/food?${query}`).expect(400);
+    }
   });
 
   it("list limit", async () => {

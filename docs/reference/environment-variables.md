@@ -41,7 +41,7 @@ Comprehensive guide to environment variables used across Terreno packages and ex
 | `SESSION_SECRET` | `@terreno/api` | ✅ if JWT | — | Yes | server |
 | `TOKEN_EXPIRES_IN` | `@terreno/api` | ❌ | `15m` | No | server |
 | `REFRESH_TOKEN_EXPIRES_IN` | `@terreno/api` | ❌ | `30d` | No | server |
-| `SIGNUP_DISABLED` | `@terreno/api` | ❌ | `false` | No | server |
+| `SIGNUP_DISABLED` | `@terreno/api` | ❌ | `false` in development and test, otherwise `true` | No | server |
 
 ## Auth — Better Auth
 
@@ -57,7 +57,7 @@ Comprehensive guide to environment variables used across Terreno packages and ex
 | `GITHUB_CLIENT_SECRET` | `@terreno/api` | ❌ | — | Yes | server |
 | `GITHUB_CALLBACK_URL` | `@terreno/api` | ❌ | — | No | server |
 | `AUTH_ACCOUNT_LINKING` | example-backend `accountLinking.mode`: `verified-email`, `explicit`, or `never` ([details](../how-to/configure-better-auth.md#auth-features-in-example-backend)) | ❌ | `verified-email` | No | server |
-| `AUTH_SIGN_UP` | example-backend `signUp.mode`: `open` or `closed` ([details](../how-to/configure-better-auth.md#auth-features-in-example-backend)) | ❌ | `open` | No | server |
+| `AUTH_SIGN_UP` | example-backend `signUp.mode`: `open` or `closed` ([details](../how-to/configure-better-auth.md#auth-features-in-example-backend)) | ❌ | `open` in example tests, otherwise `closed` | No | server |
 | `PASSKEY_RP_ID` | example-backend `passkey.rpID`: the `FRONTEND_URL` host or a parent domain of it ([details](../how-to/configure-better-auth.md#auth-features-in-example-backend)) | ❌ | the `FRONTEND_URL` host | No | server |
 
 Better Auth setup reports every missing required variable in one error: `BETTER_AUTH_SECRET and BETTER_AUTH_URL must be set in env (or pass config.secret and config.baseURL).` With one unset, the error names only that one.

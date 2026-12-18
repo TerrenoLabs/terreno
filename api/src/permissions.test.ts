@@ -69,6 +69,24 @@ describe("permissions", () => {
   });
 
   describe("anonymous food", () => {
+    it("rejects anonymous owner-scoped creates before persistence", async () => {
+      app.use(
+        "/owner-food",
+        modelRouter(FoodModel, {
+          allowAnonymous: true,
+          permissions: {
+            create: [Permissions.IsOwnerOrReadOnly],
+            delete: [],
+            list: [],
+            read: [],
+            update: [],
+          },
+        })
+      );
+      const before = await FoodModel.countDocuments();
+      await server.post("/owner-food").send({calories: 15, name: "Broccoli"}).expect(405);
+      expect(await FoodModel.countDocuments()).toBe(before);
+    });
     it("list", async () => {
       const res = await server.get("/food").expect(200);
       expect(res.body.data).toHaveLength(4);
@@ -94,7 +112,7 @@ describe("permissions", () => {
       const res2 = await server.patch(`/food/${res.body.data[0]._id}`).send({
         name: "Broccoli",
       });
-      expect(res2.status).toBe(403);
+      expect(res2.status).toBe(405);
     });
 
     it("delete", async () => {
@@ -226,6 +244,15 @@ const testUser = (
 });
 
 describe("permissions module", () => {
+  it("rejects anonymous creates even before a document exists", async () => {
+    for (const user of [undefined, testUser({isAnonymous: true})]) {
+      expect(Permissions.IsAuthenticated("create", user)).toBe(false);
+      expect(Permissions.IsOwner("create", user)).toBe(false);
+      expect(Permissions.IsOwnerOrReadOnly("create", user)).toBe(false);
+      expect(Permissions.IsOwnerOrReadOnly("read", user)).toBe(true);
+      expect(await Permissions.IsOrganizationMember("create", user)).toBe(false);
+    }
+  });
   describe("OwnerQueryFilter", () => {
     it("returns ownerId filter when user is provided", () => {
       const user = testUser();

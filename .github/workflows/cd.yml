@@ -601,7 +601,7 @@ jobs:
             MONGO_DB_NAME=terreno-example-pr-${{ github.event.pull_request.number }}
             GCS_BUCKET=${{ env.GCP_DOCUMENTS_BUCKET }}
             GCS_FOLDER_PREFIX=pr-${{ github.event.pull_request.number }}/
-            SEED_DEFAULTS=true
+            AUTH_SIGN_UP=open
             JOBS_START_WORKER=true
             ${{ steps.jobs.outputs.env_vars }}
             ${{ steps.better-auth.outputs.env_vars }}

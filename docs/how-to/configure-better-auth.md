@@ -167,7 +167,7 @@ const config: BetterAuthConfig = {
 | `emailAndPassword.onPasswordReset` | `userModel` | Syncing the new password to JWT credentials |
 | `terreno-credential-sync` plugin (always registered with `userModel`) | `userModel` | Not overridable; syncs change-password and session revocation to JWT credentials |
 | `emailVerification.sendOnSignUp`, `emailVerification.sendVerificationEmail` | `sendMail` | Terreno's verification email on sign-up |
-| `session.cookieCache` | `{enabled: true, maxAge: 300}` | The 5-minute session cookie cache |
+| `session.cookieCache` | `{enabled: false, maxAge: 300}` | Opting in can delay revocation by five minutes |
 | `advanced.defaultCookieAttributes` | `crossDomainCookies` | `SameSite=None; Secure` cookies for cross-site frontends |
 | `rateLimit` | `disableRateLimit` | Turning Better Auth's limiter off |
 | `socialProviders` | `googleOAuth`, `githubOAuth`, `appleOAuth`, `signUp` | The configured social providers (`options` adds to them per provider) |
@@ -191,7 +191,7 @@ after them. `GET {basePath}/terreno/methods` reports `twoFactor`, `passkey`, `mu
 | `accountLinking: {mode, trustedProviders?}` | `account.accountLinking`: `verified-email` = linking on; `explicit` = `disableImplicitLinking: true`; `never` = `enabled: false`. `requireLocalEmailVerified` is `true` in every mode. `trustedProviders` skip the verified-email check, including on `/link-social`: list only providers that prove email ownership | Better Auth's default (`verified-email`) |
 | `twoFactor: {issuer, backupCodes?: {amount?, length?}, trustDeviceDays?}` | `twoFactor()` from `better-auth/plugins` (TOTP + backup codes; adds the `twoFactor` collection and `user.twoFactorEnabled`) | Off. When on: 10 backup codes of 10 characters, 30 trusted days |
 | `passkey: {rpID, rpName, origin: string[]}` | `passkey()` from `@better-auth/passkey` (adds the `passkey` collection; registering needs a session). Each origin must be a bare origin on `rpID` or a subdomain | Off |
-| `signUp: {mode: "open" \| "closed"}` | `closed`: `emailAndPassword.disableSignUp`, plus `disableSignUp` and `disableImplicitSignUp` on every social and `genericOAuth` provider (not on other sign-in plugins) | `open` |
+| `signUp: {mode: "open" \| "closed"}` | `closed`: `emailAndPassword.disableSignUp`, plus `disableSignUp` and `disableImplicitSignUp` on every social and `genericOAuth` provider (not on other sign-in plugins) | `open` in development and test, otherwise `closed` |
 | `lastLoginMethod: true` | `lastLoginMethod({storeInDatabase: true})` (a cookie plus `user.lastLoginMethod`) | Off |
 | `multiSession: {maximumSessions?}` | `multiSession()` | Off. When on: 5 sessions |
 | `oauthProxy: {productionURL}` | `oAuthProxy()`. Turn it on for previews and for the production server (naming itself), with one shared `secret`. When `productionURL` is on the server's own `baseURL` origin, Terreno also sets `currentURL`, so the production server's own sign-ins skip the proxy and keep the state-cookie check. See [Set up social login](set-up-social-login.md#how-previews-sign-in) | Off |
@@ -270,7 +270,7 @@ example-backend (`src/utils/betterAuthConfig.ts`) turns every feature on; `oauth
 | Env var | Sets | Default |
 | --- | --- | --- |
 | `AUTH_ACCOUNT_LINKING` | `accountLinking.mode`: `verified-email`, `explicit`, or `never` | `verified-email` |
-| `AUTH_SIGN_UP` | `signUp.mode`: `open` or `closed` | `open` |
+| `AUTH_SIGN_UP` | `signUp.mode`: `open` or `closed` | `closed` except in example tests |
 | `FRONTEND_URL` | The first `passkey.origin` (its origin) and the default `passkey.rpID` (its host); also the auth mail links | `http://localhost:8082` |
 | `PASSKEY_RP_ID` | `passkey.rpID`. Must be the `FRONTEND_URL` host or a parent domain of it, such as `example.com` for `https://app.example.com` | The `FRONTEND_URL` host |
 | `OAUTH_PROXY_PRODUCTION_URL` | `oauthProxy.productionURL` (its origin): the stable backend that owns the registered OAuth callbacks | Unset (off) |
@@ -300,6 +300,12 @@ open.
 
 #### Auth features in generated apps
 
+Generated apps default to closed registration in every environment. Set
+`AUTH_SIGN_UP=open` to allow registration. The example backend also requires
+the runtime `auth.signUpOpen` setting to permit it. The MCP-only scaffold uses
+that runtime switch directly. New users start without roles. Grant the minimum
+role required through the admin panel after approval.
+
 [create-terreno-app](../reference/create-terreno-app.md) generates the same suite in
 `backend/src/utils/betterAuthConfig.ts`, with the same env vars (`AUTH_ACCOUNT_LINKING`,
 `AUTH_SIGN_UP`, `FRONTEND_URL`, `PASSKEY_RP_ID`) and the same production rule for passkeys on a
@@ -313,7 +319,7 @@ loopback `FRONTEND_URL`, and `getWebOrigins` adds the `FRONTEND_URL` origin to C
   screens show them once `/terreno/methods` lists them.
 - `server.ts` registers `AuditApp` and then `AccountSecurityApp({accessControl: access})`, so
   operators get the recovery routes at `/users/:id/security/*`.
-- The seed builds its own instance with `signUp` unset, so `AUTH_SIGN_UP=closed` still seeds.
+- The seed builds its own instance with `signUp: {mode: "open"}`, so `AUTH_SIGN_UP=closed` still seeds.
 - It sets no `sendMail`. Until the app passes `@terreno/comms` `sendMail` and `renderAuthMail`
   (as example-backend does), nothing that sends mail works: forgot-password, the operator
   recovery actions `send-password-reset` and `issue-sign-in-link` (they answer 501), any flow

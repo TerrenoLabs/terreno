@@ -17,6 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import {expect, test} from "@playwright/test";
 import {DateTime} from "luxon";
+import {addUserRole} from "./helpers/adminAuth";
 import {signUpOrSignInBetterAuth} from "./helpers/betterAuthSession";
 import {acceptPendingConsentForms} from "./helpers/consentForms";
 import {loginAs} from "./helpers/login";
@@ -57,6 +58,7 @@ const defineBrowserTest = (): void => {
       }
       // A fresh database has no smoke user, and active consent forms would gate the todos screen.
       const token = await signUpOrSignInBetterAuth(request, SMOKE_USER);
+      await addUserRole(SMOKE_USER.email, "todoUser");
       await acceptPendingConsentForms(request, token);
     });
 
@@ -191,7 +193,12 @@ const run = async (): Promise<void> => {
 
     const mongoUri = await smokeMongoUri({databaseName: "exampleFrontendSmoke"});
     backend = await spawnExampleBackend({
-      env: {AUTH_PROVIDER: "better-auth", BETTER_AUTH_URL: apiUrl, CORS_ORIGINS: webUrl},
+      env: {
+        AUTH_PROVIDER: "better-auth",
+        AUTH_SIGN_UP: "open",
+        BETTER_AUTH_URL: apiUrl,
+        CORS_ORIGINS: webUrl,
+      },
       mongoUri,
       port: apiPort,
       timeoutMs: BACKEND_READY_TIMEOUT_MS,
@@ -212,7 +219,7 @@ const run = async (): Promise<void> => {
       ],
       bin: "node",
       cwd: PACKAGE_DIR,
-      env: {[BASE_URL_ENV]: webUrl, BACKEND_URL: apiUrl, FRONTEND_URL: webUrl},
+      env: {[BASE_URL_ENV]: webUrl, BACKEND_URL: apiUrl, FRONTEND_URL: webUrl, MONGO_URI: mongoUri},
       timeoutMs: PLAYWRIGHT_TIMEOUT_MS,
     });
     if (playwright.exitCode !== 0) {

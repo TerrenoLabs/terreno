@@ -1258,17 +1258,17 @@ describe("createBetterAuth options and plugins passthrough", () => {
     expect(response.status).toBe(403);
     expect(auth.options.emailAndPassword?.enabled).toBe(true);
     expect(auth.options.emailAndPassword?.revokeSessionsOnPasswordReset).toBe(true);
-    expect(auth.options.session?.cookieCache).toEqual({enabled: true, maxAge: 300});
+    expect(auth.options.session?.cookieCache).toEqual({enabled: false, maxAge: 300});
   });
 
   it("lets an explicit option override a Terreno default", async () => {
     await setup;
     const auth = createBetterAuth({
-      config: {...config, options: {session: {cookieCache: {enabled: false}}}},
+      config: {...config, options: {session: {cookieCache: {enabled: true}}}},
       mongoClient: getClient(),
     });
 
-    expect(auth.options.session?.cookieCache).toEqual({enabled: false, maxAge: 300});
+    expect(auth.options.session?.cookieCache).toEqual({enabled: true, maxAge: 300});
   });
 
   it("replaces arrays instead of merging them by index", async () => {
@@ -1430,6 +1430,33 @@ describe("createBetterAuthSessionMiddleware with disabled users", () => {
 
     const after = await supertest(app).get("/protected").set("authorization", `Bearer ${token}`);
     expect(after.status).toBe(401);
+  });
+
+  it("rejects the original browser cookies immediately after sign-out", async () => {
+    await setup;
+    const auth = createBetterAuth({config, mongoClient: getClient()});
+    const email = "cookie-signout@example.com";
+    await signUpLinkedUser(auth, email, false);
+    const server = supertest(buildApp(auth));
+    const origin = "http://localhost:3000";
+    const login = await server
+      .post("/api/auth/sign-in/email")
+      .set("origin", origin)
+      .send({email, password: "password-123456"})
+      .expect(200);
+    const setCookie: unknown = login.headers["set-cookie"];
+    const cookies = (Array.isArray(setCookie) ? setCookie : [setCookie])
+      .map((entry) => String(entry).split(";")[0])
+      .join("; ");
+    expect(cookies).toContain("session_token=");
+    await server.get("/protected").set("cookie", cookies).expect(200);
+    await server
+      .post("/api/auth/sign-out")
+      .set("origin", origin)
+      .set("cookie", cookies)
+      .send({})
+      .expect(200);
+    await server.get("/protected").set("cookie", cookies).expect(401);
   });
 
   it("still lets a disabled user sign out", async () => {

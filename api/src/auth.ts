@@ -29,6 +29,7 @@ import {
   setRequestContext,
   updateRequestContextFromRequest,
 } from "./requestContext";
+import {isLocalEnvironment} from "./securityDefaults";
 
 export interface User {
   _id: ObjectId | string;
@@ -60,7 +61,7 @@ export type TerrenoUserModel = Model<any>;
 
 export interface PassportUserModel extends TerrenoUserModel {
   createAnonymousUser?: (id?: string) => Promise<User>;
-  // Allows additional setup during signup. This will be passed the rest of req.body from the signup
+  // Receives only the public profile fields accepted during signup.
   postCreate?: (body: Record<string, unknown>) => Promise<void>;
 
   // Provided by passport-local-mongoose:
@@ -157,6 +158,11 @@ export const authenticateMiddleware = (anonymous = false) => {
  */
 export const PRIVILEGED_USER_FIELDS = [
   "admin",
+  "isAdmin",
+  "isStaff",
+  "isSuperuser",
+  "permissions",
+  "role",
   "roles",
   "organizationIds",
   "emailVerified",
@@ -170,7 +176,7 @@ export const PRIVILEGED_USER_FIELDS = [
  */
 export const USER_CREDENTIAL_FIELDS = ["hash", "salt", "attempts", "last"] as const;
 
-const RBAC_USER_WRITE_BLOCKED_FIELDS = [...PRIVILEGED_USER_FIELDS, ...USER_CREDENTIAL_FIELDS];
+const USER_WRITE_BLOCKED_FIELDS = [...PRIVILEGED_USER_FIELDS, ...USER_CREDENTIAL_FIELDS];
 
 /**
  * Fields self-service requests (anonymous signup, `PATCH /me`) must never set: the
@@ -283,16 +289,18 @@ const checkCurrentPassword = async (
   return {status: "no-password"};
 };
 
-const omitPrivilegedFieldsFromObject = (item: unknown, allowAdminWrite: boolean): unknown => {
+const omitPrivilegedFieldsFromObject = (
+  item: unknown,
+  allowAdminWrite: boolean,
+  blocked: readonly string[]
+): unknown => {
   if (!item || typeof item !== "object" || Array.isArray(item)) {
     return item;
   }
   const record = item as Record<string, unknown>;
   // Only the exact `admin` key is an authorized legacy-admin write; `admin.x` is never one.
   const fieldsToDrop = Object.keys(record).filter(
-    (key) =>
-      isWriteKeyForAnyField(key, RBAC_USER_WRITE_BLOCKED_FIELDS) &&
-      !(key === "admin" && allowAdminWrite)
+    (key) => isWriteKeyForAnyField(key, blocked) && !(key === "admin" && allowAdminWrite)
   );
   if (fieldsToDrop.length === 0) {
     return item;
@@ -305,25 +313,64 @@ const omitPrivilegedFieldsFromObject = (item: unknown, allowAdminWrite: boolean)
   return next;
 };
 
+// Track the actual model so custom names work without RBAC or a process-wide name match.
+const authUserModels = new WeakSet<object>();
+export const registerAuthUserModel = (model: object): void => {
+  authUserModels.add(model);
+};
+
 /**
- * When RBAC is enabled, authority-bearing User fields must not flow through ordinary mongoose
+ * Authority-bearing User fields must not flow through ordinary mongoose
  * writes on `/users`, sync, or MCP. AdminApp captures role assignments before this runs and
  * explicitly marks authorized legacy-admin writes after its additional checks. The user model is
- * recognized by {@link isRbacUserModelName}.
+ * recognized by registration, the conventional User name, or RBAC.
  */
 export const omitUserRolesFromWriteBody = (
   modelName: string,
   accessControl: unknown,
   body: unknown,
-  allowAdminWrite = false
+  allowAdminWrite = false,
+  context?: {model: {modelName: string}; actor?: User; update?: boolean}
 ): unknown => {
-  if (!isRbacUserModelName(modelName, accessControl) || body == null) {
+  const model = context?.model;
+  const names = [modelName, model?.modelName ?? modelName];
+  const isRbacUser = names.some((name) => isRbacUserModelName(name, accessControl));
+  if (
+    body == null ||
+    !(isRbacUser || names.includes("User") || (model && authUserModels.has(model)))
+  ) {
     return body;
   }
-  if (Array.isArray(body)) {
-    return body.map((item) => omitPrivilegedFieldsFromObject(item, allowAdminWrite));
+  // Without RBAC's identity permission, keep identity changes on dedicated auth flows.
+  let blocked: readonly string[] = USER_WRITE_BLOCKED_FIELDS;
+  if (!isRbacUser && !context?.actor?.admin) {
+    blocked = context?.update
+      ? [...SELF_SERVICE_BLOCKED_USER_FIELDS, "email"]
+      : SELF_SERVICE_BLOCKED_USER_FIELDS;
   }
-  return omitPrivilegedFieldsFromObject(body, allowAdminWrite);
+  const sanitize = (item: unknown): unknown =>
+    omitPrivilegedFieldsFromObject(item, allowAdminWrite, blocked);
+  return Array.isArray(body) ? body.map(sanitize) : sanitize(body);
+};
+
+/** Explicit values override Mongoose defaults on first registration only. */
+export const signupAccessDefaults = (model: TerrenoUserModel): Record<string, unknown> => {
+  const defaults: Record<string, unknown> = {admin: false};
+  for (const field of ["isAdmin", "isStaff", "isSuperuser", "emailVerified"]) {
+    if (model.schema?.path(field)) {
+      defaults[field] = false;
+    }
+  }
+  if (model.schema?.path("role")) {
+    defaults.role = null;
+  }
+  for (const field of ["roles", "organizationIds", "permissions"]) {
+    const path = model.schema?.path(field);
+    if (path) {
+      defaults[field] = path.instance === "Array" ? [] : {};
+    }
+  }
+  return defaults;
 };
 
 export const signupUser = async (
@@ -332,10 +379,11 @@ export const signupUser = async (
   password: string,
   body?: Record<string, unknown>
 ) => {
-  // Strip email and password from the body. They can cause mongoose to throw an error if strict is
-  // set.
-  const {email: _email, password: _password, ...rawBody} = body ?? {};
-  const bodyRest = stripPrivilegedUserFields(rawBody, "signup");
+  // Public signup accepts no arbitrary model fields, including app-specific access flags.
+  if (typeof email !== "string" || typeof password !== "string") {
+    throw new APIError({status: 400, title: "Invalid signup credentials"});
+  }
+  const profile = typeof body?.name === "string" ? {name: body.name} : {};
 
   try {
     const registrableModel = userModel as UserModel & {
@@ -349,11 +397,14 @@ export const signupUser = async (
         }
       >;
     };
-    const user = await registrableModel.register({email, ...bodyRest}, password);
+    const user = await registrableModel.register(
+      {email, ...profile, ...signupAccessDefaults(userModel)},
+      password
+    );
 
     if (user.postCreate) {
       try {
-        await user.postCreate(bodyRest);
+        await user.postCreate(profile);
       } catch (error: unknown) {
         logger.error(`Error in user.postCreate: ${error}`);
         throw error;
@@ -571,6 +622,7 @@ export const setupAuth = (app: express.Application, userModel: UserModel): void 
   passportApps.add(app);
 
   passport.use(new AnonymousStrategy());
+  registerAuthUserModel(userModel);
   passport.use(userModel.createStrategy());
   passport.use(
     "signup",
@@ -732,11 +784,17 @@ export const setupAuth = (app: express.Application, userModel: UserModel): void 
   app.use(express.urlencoded({extended: false}) as unknown as express.RequestHandler);
 };
 
+export const isLegacySignupDisabled = (): boolean =>
+  isLocalEnvironment()
+    ? process.env.SIGNUP_DISABLED === "true"
+    : process.env.SIGNUP_DISABLED !== "false";
+
 export const addAuthRoutes = (
   app: express.Application,
   userModel: UserModel,
   authOptions?: AuthOptions,
-  openApi?: OpenApiMiddleware
+  openApi?: OpenApiMiddleware,
+  signupEnabled?: boolean
 ): void => {
   const router = express.Router();
   router.post("/login", async (req, res, next) => {
@@ -830,8 +888,7 @@ export const addAuthRoutes = (
     return res.status(401).json({message: "Invalid refresh token"});
   });
 
-  const signupDisabled = process.env.SIGNUP_DISABLED === "true";
-  if (!signupDisabled) {
+  if (signupEnabled ?? !isLegacySignupDisabled()) {
     router.post(
       "/signup",
       // Custom callback instead of `failWithError` — passport's internal
@@ -977,7 +1034,7 @@ const buildMeOpenApi = ({
       .withTags(["auth"])
       .withSummary("Update the current user")
       .withDescription(
-        "Partial update of the current user. Privileged fields (admin, roles, organizationIds, emailVerified, tokenEpoch) are ignored."
+        "Partial update of the current user. Privileged fields (admin, isAdmin, roles, organizationIds, emailVerified, tokenEpoch) are ignored."
       )
       .withRequestBody(patchBody)
       .withResponse(200, {data: patchedUser}, {required: ["data"]})

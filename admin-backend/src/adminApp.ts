@@ -19,6 +19,7 @@ import {
   findSyncEntryByModelName,
   getOrgContext,
   isAccountModel,
+  isProtectedAccountWriteKey,
   isRbacUserModelName,
   isWriteKeyForField,
   type JSONValue,
@@ -33,7 +34,6 @@ import {
   type PermissionMethod,
   Permissions,
   type PopulatePath,
-  PRIVILEGED_USER_FIELDS,
   publicFrameworkModelName,
   registerAdminBroadcastScope,
   registerAdminWindowMutationScope,
@@ -42,7 +42,6 @@ import {
   type ScriptRunner,
   scrubAdminFields,
   type TerrenoApp,
-  USER_CREDENTIAL_FIELDS,
   type User,
   updateSyncRegistryOptions,
   VersionConfig,
@@ -959,9 +958,7 @@ export class AdminApp {
             ) {
               return true;
             }
-            return ![...PRIVILEGED_USER_FIELDS, ...USER_CREDENTIAL_FIELDS].some((field) =>
-              isWriteKeyForField(key, field)
-            );
+            return !isProtectedAccountWriteKey(key);
           })
         : requestedBulkFields;
       const isOrgScopedModel = this.isOrganizationScoped(config);

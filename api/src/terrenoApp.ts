@@ -49,7 +49,7 @@ import {
   type McpServiceTokensAppOption,
   resolveMcpServiceTokensOption,
 } from "./mcp/serviceTokens";
-import {jsonResponseRequestIdMiddleware} from "./middleware";
+import {jsonResponseRequestIdMiddleware, requireAdminMiddleware} from "./middleware";
 import {runStartupMigrations, type StartupMigrationsOption} from "./migrations/runner";
 import {checkMongoDeployment, describeStandaloneMongo} from "./mongoDiagnosis";
 import {openApiCompatMiddleware, patchAppUse} from "./openApiCompat";
@@ -607,16 +607,16 @@ export class TerrenoApp {
           paths.push("/swagger");
         }
         app.use(paths, authenticateMiddleware(), (req, res, next) => {
-          const user = req.user as User | undefined;
-          if (!Permissions.IsAuthenticated("read", user)) {
-            return next(new APIError({status: 401, title: "Unauthorized"}));
-          }
-          if (openApiAccess !== "authenticated" && !Permissions.IsAdmin("read", user)) {
-            return next(new APIError({status: 403, title: "Admin access required"}));
+          // A guest JWT may have populated req.user without a signed-in account.
+          if (!Permissions.IsAuthenticated("read", req.user as User | undefined)) {
+            return next(new Error("Unauthorized"));
           }
           res.set("Cache-Control", "private, no-cache");
           next();
         });
+        if (openApiAccess !== "authenticated") {
+          app.use(paths, requireAdminMiddleware);
+        }
       }
       app.use(openApiCompatMiddleware);
       app.use(openApiEtagMiddleware);

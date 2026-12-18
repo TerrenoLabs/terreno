@@ -171,7 +171,7 @@ export const PRIVILEGED_USER_FIELDS = [
  */
 export const USER_CREDENTIAL_FIELDS = ["hash", "salt", "attempts", "last"] as const;
 
-const RBAC_USER_WRITE_BLOCKED_FIELDS = [...PRIVILEGED_USER_FIELDS, ...USER_CREDENTIAL_FIELDS];
+const ACCOUNT_WRITE_BLOCKED_FIELDS = [...PRIVILEGED_USER_FIELDS, ...USER_CREDENTIAL_FIELDS];
 
 /**
  * Fields self-service requests (anonymous signup, `PATCH /me`) must never set: the
@@ -284,6 +284,10 @@ const checkCurrentPassword = async (
   return {status: "no-password"};
 };
 
+/** Applies the same protected paths to ordinary account writes and admin bulk edits. */
+export const isProtectedAccountWriteKey = (key: string): boolean =>
+  isWriteKeyForAnyField(key, ACCOUNT_WRITE_BLOCKED_FIELDS);
+
 const omitPrivilegedFieldsFromObject = (item: unknown, allowAdminWrite: boolean): unknown => {
   if (!item || typeof item !== "object" || Array.isArray(item)) {
     return item;
@@ -291,9 +295,7 @@ const omitPrivilegedFieldsFromObject = (item: unknown, allowAdminWrite: boolean)
   const record = item as Record<string, unknown>;
   // Only the exact `admin` key is an authorized legacy-admin write; `admin.x` is never one.
   const fieldsToDrop = Object.keys(record).filter(
-    (key) =>
-      isWriteKeyForAnyField(key, RBAC_USER_WRITE_BLOCKED_FIELDS) &&
-      !(key === "admin" && allowAdminWrite)
+    (key) => isProtectedAccountWriteKey(key) && !(key === "admin" && allowAdminWrite)
   );
   if (fieldsToDrop.length === 0) {
     return item;
@@ -333,11 +335,7 @@ export const omitUserRolesFromWriteBody = (
 ): unknown => {
   if (
     body == null ||
-    !(
-      modelName === "User" ||
-      isRbacUserModelName(modelName, accessControl) ||
-      (model && isAccountModel(model, accessControl))
-    )
+    !(isAccountModel({modelName}, accessControl) || (model && isAccountModel(model, accessControl)))
   ) {
     return body;
   }

@@ -19,6 +19,7 @@ const OLE_SIGNATURE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 const ZIP_ENTRY_WINDOW = 2048;
 const ZIP_ENTRY_NAME = "[Content_Types].xml";
 const ZIP_LOCAL_HEADER_SIZE = 30;
+const ZIP_DATA_DESCRIPTOR_FLAG = 0x0008;
 
 // Walks the ZIP local file headers inside the window and looks for an entry with this exact
 // name, so the name appearing inside some entry's data does not count.
@@ -39,8 +40,10 @@ const hasZipEntry = (buffer: Buffer, entryName: string): boolean => {
     if (buffer.toString("utf8", nameStart, nameStart + nameLength) === entryName) {
       return true;
     }
-    // A zero size means the sizes follow the data, so the next header cannot be located.
-    if (compressedSize === 0) {
+    // Flag bit 3 means the sizes follow the data, so the next header cannot be located. A zero
+    // size without that flag is an ordinary empty entry, such as a directory.
+    const usesDataDescriptor = (buffer.readUInt16LE(offset + 6) & ZIP_DATA_DESCRIPTOR_FLAG) !== 0;
+    if (usesDataDescriptor && compressedSize === 0) {
       return false;
     }
     offset = nameStart + nameLength + extraLength + compressedSize;

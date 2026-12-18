@@ -1,5 +1,5 @@
 import {pipeline} from "node:stream/promises";
-import {APIError, isAPIError, logger, type StorageAdapter, type StorageObject} from "@terreno/api";
+import {APIError, isAPIError, logger, type StorageAdapter} from "@terreno/api";
 import type express from "express";
 import {DateTime} from "luxon";
 
@@ -148,22 +148,25 @@ export const streamLinkedFile = async ({
   }
 };
 
+// The adapter contract has no conditional delete, so ownership is decided by the bytes: only an
+// object that still holds exactly what this upload wrote is removed. That holds even when the
+// replacement landed before this upload's own metadata read, which a write-time check would
+// miss. A replacement between the final read and the delete stays a residual race.
 const removeIfStillOwned = async ({
+  body,
   key,
-  published,
   store,
 }: {
+  body: Buffer;
   key: string;
-  published: StorageObject | null;
   store: StorageAdapter;
 }): Promise<void> => {
   try {
     const current = await store.head({key});
-    if (!current) {
+    if (!current || current.size !== body.length) {
       return;
     }
-    // A replacement by an owner changes the write time or the size, so it is left alone.
-    if (published && (current.updated !== published.updated || current.size !== published.size)) {
+    if (!body.equals(await store.get({key}))) {
       return;
     }
     await store.delete({key});
@@ -202,10 +205,6 @@ const reserveName = async ({
     candidate = `${stem} (${attempt})${extension}`;
   }
 };
-
-interface CreateOnlyStore {
-  putCreateOnly: (args: {body: Buffer; contentType?: string; key: string}) => Promise<void>;
-}
 
 const safeName = (original: string): string => {
   const cleaned = original.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/^\.+/, "_");
@@ -284,9 +283,8 @@ export const receiveLinkedFile = async ({
   await claimSlot(link, req);
   let name: string | undefined;
   let ownedKey: string | undefined;
-  let published: StorageObject | null = null;
   try {
-    const putCreateOnly = (store as Partial<CreateOnlyStore>).putCreateOnly?.bind(store);
+    const putCreateOnly = store.putCreateOnly?.bind(store);
     // Without an atomic create-only write a request upload could replace an owner's concurrent
     // write, so such an adapter cannot accept outside uploads.
     if (!putCreateOnly) {
@@ -314,7 +312,6 @@ export const receiveLinkedFile = async ({
       try {
         await putCreateOnly(args);
         ownedKey = key;
-        published = await store.head({key});
         break;
       } catch (putError: unknown) {
         if ((putError as {code?: string}).code !== "EEXIST") {
@@ -334,10 +331,10 @@ export const receiveLinkedFile = async ({
   } catch (error: unknown) {
     // The name stays reserved, so no other upload can take the key before the cleanup below.
     await DocumentLink.updateOne({_id: link._id}, {$inc: {filesReceived: -1}});
-    // Only an object still matching what this upload published is removed, never one an owner
-    // wrote over it in the meantime (the audit wait above is where that window opens).
+    // Only an object still holding this upload's bytes is removed, never one an owner wrote over
+    // it in the meantime (the audit wait above is where that window opens).
     if (ownedKey) {
-      await removeIfStillOwned({key: ownedKey, published, store});
+      await removeIfStillOwned({body: file.buffer, key: ownedKey, store});
     }
     if (isAPIError(error)) {
       throw error;

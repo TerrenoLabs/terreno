@@ -109,9 +109,13 @@ describe("GcsStorageAdapter", () => {
       metadata: {size: "1", updated: "2026-12-17T12:00:00Z"},
       name,
     });
+    // The shared mock types getFiles as the single-page shape; the SDK's paginated shape is wider.
+    type Page = Awaited<ReturnType<typeof gcs.getFiles>>;
+    const page = (files: string[], next: unknown, prefixes: string[]): Page =>
+      [files.map(file), next, {prefixes}] as unknown as Page;
     gcs.getFiles
-      .mockResolvedValueOnce([[file("r/a.txt")], {pageToken: "p2"}, {prefixes: ["r/one/"]}])
-      .mockResolvedValueOnce([[file("r/b.txt")], null, {prefixes: ["r/two/", "r/one/"]}]);
+      .mockResolvedValueOnce(page(["r/a.txt"], {pageToken: "p2"}, ["r/one/"]))
+      .mockResolvedValueOnce(page(["r/b.txt"], null, ["r/two/", "r/one/"]));
     const adapter = new GcsStorageAdapter({bucketName: "b", storage: gcs.storage});
     const listed = await adapter.list({delimiter: "/", prefix: "r/"});
     expect(listed.objects.map((object) => object.key)).toEqual(["r/a.txt", "r/b.txt"]);

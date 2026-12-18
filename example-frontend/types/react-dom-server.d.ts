@@ -4,4 +4,5 @@ declare module "react-dom/server" {
   import type {ReactNode} from "react";
 
   export const renderToString: (element: ReactNode) => string;
+  export const renderToStaticMarkup: (element: ReactNode) => string;
 }

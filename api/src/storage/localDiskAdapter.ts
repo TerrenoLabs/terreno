@@ -333,29 +333,63 @@ export class LocalDiskStorageAdapter implements StorageAdapter {
     await mkdir(path.dirname(filePath), {recursive: true});
     const tempPath = `${filePath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
     await writeFile(tempPath, body);
-    if (replace) {
-      await rename(tempPath, filePath);
-    } else {
-      // A hard link fails with EEXIST when the key is taken, so of two parallel creates only one
-      // publishes; rename would silently replace the winner.
-      try {
-        await link(tempPath, filePath);
-      } finally {
-        await rm(tempPath, {force: true});
-      }
-    }
     const metaPath = this.metaPath(key);
-    if (contentType === undefined && metadata === undefined) {
+    const hasMeta = contentType !== undefined || metadata !== undefined;
+    const sidecar = JSON.stringify({contentType, metadata} satisfies SidecarMeta);
+    if (replace) {
+      await this.replaceObject({filePath, hasMeta, metaPath, sidecar, tempPath});
+      return;
+    }
+    // A hard link fails with EEXIST when the key is taken, so of two parallel creates only one
+    // publishes; rename would silently replace the winner.
+    try {
+      await link(tempPath, filePath);
+    } finally {
+      await rm(tempPath, {force: true});
+    }
+    if (!hasMeta) {
       await rm(metaPath, {force: true});
       return;
     }
     try {
       await mkdir(path.dirname(metaPath), {recursive: true});
-      await writeFile(metaPath, JSON.stringify({contentType, metadata} satisfies SidecarMeta));
+      await writeFile(metaPath, sidecar);
     } catch (error: unknown) {
-      // A write that could not record its metadata must not stay visible as a finished upload.
+      // The create just made this file, so a write that could not record its metadata must not
+      // stay visible as a finished upload.
       await rm(filePath, {force: true});
       throw error;
+    }
+  }
+
+  // The new sidecar is staged and swapped in before the bytes, so a sidecar that cannot be
+  // written leaves the previous bytes and metadata untouched.
+  private async replaceObject({
+    filePath,
+    hasMeta,
+    metaPath,
+    sidecar,
+    tempPath,
+  }: {
+    filePath: string;
+    hasMeta: boolean;
+    metaPath: string;
+    sidecar: string;
+    tempPath: string;
+  }): Promise<void> {
+    const metaTempPath = `${metaPath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+    try {
+      if (hasMeta) {
+        await mkdir(path.dirname(metaPath), {recursive: true});
+        await writeFile(metaTempPath, sidecar);
+        await rename(metaTempPath, metaPath);
+      } else {
+        await rm(metaPath, {force: true});
+      }
+      await rename(tempPath, filePath);
+    } finally {
+      await rm(tempPath, {force: true});
+      await rm(metaTempPath, {force: true});
     }
   }
 }

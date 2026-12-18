@@ -336,7 +336,7 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
         </Box>
       );
     },
-    [handleDownload, handleDelete, handleDeleteFolder, allowDelete]
+    [handleDownload, handleDelete, handleDeleteFolder, allowDelete, allowSharing]
   );
 
   const customColumnComponentMap: DataTableCustomComponentMap = useMemo(

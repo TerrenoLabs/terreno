@@ -150,7 +150,7 @@ interface DirectoryPruner {
 
 export class DocumentStorageApp implements TerrenoPlugin {
   private options: DocumentStorageOptions;
-  private defaultAdapter: StorageAdapter | undefined;
+  private defaultAdapter: {adapter: StorageAdapter; bucketName: string} | undefined;
 
   constructor(options: DocumentStorageOptions = {}) {
     if (options.sharing && (!options.sharing.appBaseUrl || !options.sharing.codeSecret)) {
@@ -181,12 +181,18 @@ export class DocumentStorageApp implements TerrenoPlugin {
         title: "Storage not configured",
       });
     }
-    this.defaultAdapter ??= new GcsStorageAdapter({
-      bucketName,
-      // The adapter's client shape is a structural subset of the real client.
-      storage: new Storage() as unknown as GcsStorageClient,
-    });
-    return this.defaultAdapter;
+    // The fallback bucket is read on every request, so the cached adapter follows it.
+    if (this.defaultAdapter?.bucketName !== bucketName) {
+      this.defaultAdapter = {
+        adapter: new GcsStorageAdapter({
+          bucketName,
+          // The adapter's client shape is a structural subset of the real client.
+          storage: new Storage() as unknown as GcsStorageClient,
+        }),
+        bucketName,
+      };
+    }
+    return this.defaultAdapter.adapter;
   }
 
   // Keys come from request paths, so refuse the ones an adapter would reject.
@@ -440,7 +446,17 @@ export class DocumentStorageApp implements TerrenoPlugin {
         if (sharing && (await headOrFail({key, store: this.store}))) {
           await revokeLinksForStorage({key, reason: "fileReplaced", req, userId: userIdOf(req)});
         }
-        await this.store.put({body: file.buffer, contentType: file.mimetype, key});
+        try {
+          await this.store.put({body: file.buffer, contentType: file.mimetype, key});
+        } catch (error: unknown) {
+          // The raw error can quote the document's path, so only its class is logged or reported.
+          logger.error("Document upload failed", {errorName: errorNameOf(error)});
+          throw new APIError({
+            disableExternalErrorTracking: true,
+            status: 500,
+            title: "Failed to store file",
+          });
+        }
 
         const documentFile: DocumentFile = {
           contentType: file.mimetype,

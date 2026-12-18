@@ -1,6 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it} from "bun:test";
 import {createHmac} from "node:crypto";
-import {mkdtemp, rm, writeFile} from "node:fs/promises";
+import {mkdir, mkdtemp, readdir, rm, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import path from "node:path";
 
@@ -98,6 +98,22 @@ describe("LocalDiskStorageAdapter", () => {
       adapter.putCreateOnly({body: Buffer.from("x"), contentType: "text/plain", key: "b.txt"})
     ).rejects.toThrow();
     expect(await adapter.head({key: "b.txt"})).toBeNull();
+  });
+
+  it("keeps the previous bytes when a replacement's metadata cannot be written", async () => {
+    const adapter = build();
+    await adapter.put({body: Buffer.from("old"), contentType: "text/plain", key: "a.txt"});
+    // A non-empty directory where the sidecar file belongs makes swapping in a new sidecar fail.
+    const metaRoot = path.join(rootDir, ".terreno-meta");
+    const [sidecarName] = await readdir(metaRoot);
+    const sidecarPath = path.join(metaRoot, sidecarName);
+    await rm(sidecarPath, {force: true});
+    await mkdir(path.join(sidecarPath, "blocker"), {recursive: true});
+    await expect(
+      adapter.put({body: Buffer.from("new"), contentType: "text/html", key: "a.txt"})
+    ).rejects.toThrow();
+    expect(await adapter.head({key: "a.txt"})).not.toBeNull();
+    expect((await adapter.get({key: "a.txt"})).toString()).toBe("old");
   });
 
   it("rejects non-canonical keys and the reserved metadata directory", async () => {

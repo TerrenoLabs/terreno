@@ -276,6 +276,14 @@ const runAuditWrite = async (write: AuditEventWrite): Promise<void> => {
     }
     await persistAuditEvent(write);
   } catch (error: unknown) {
+    // A failed insert or enqueue can quote the row it carried, and a sharing row holds the
+    // recipient's email and a file name, so only the error's class is logged for those.
+    if (write.source === "share") {
+      logger.error("Failed to persist AuditEvent", {
+        errorName: error instanceof Error ? error.name : "UnknownError",
+      });
+      return;
+    }
     logger.error("Failed to persist AuditEvent", error);
   }
 };

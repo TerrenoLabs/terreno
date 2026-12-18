@@ -26,10 +26,13 @@ interface StorageAdapter {
   list({delimiter?, prefix?}): Promise<StorageListResult>;
   objectUrl({key}): string;                  // unsigned locator, not necessarily fetchable
   put({body, contentType?, key, metadata?}): Promise<void>;
+  putCreateOnly?({body, contentType?, key, metadata?}): Promise<void>; // optional, see below
 }
 ```
 
 `assertValidStorageKey(key)` rejects empty keys, path traversal and other unsafe keys; every adapter calls it. `StorageNotFoundError` names the missing key.
+
+`putCreateOnly` is an optional atomic create-only write: it throws `StorageExistsError` (code `EEXIST`) when the key is taken instead of replacing the object. All built-in adapters have it. Request links accept uploads from outside the app, so `DocumentStorageApp` refuses to issue one (400 "Storage cannot receive uploads") when the adapter lacks it. A custom adapter that wants request links implements it with a conditional write, such as an `If-None-Match: *` PUT or a hard link.
 
 ## Options
 

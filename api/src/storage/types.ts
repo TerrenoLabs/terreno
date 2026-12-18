@@ -34,6 +34,17 @@ export interface StorageAdapter {
     key: string;
     metadata?: Record<string, string>;
   }): Promise<void>;
+  /**
+   * Optional atomic create-only write: it throws `StorageExistsError` (code `EEXIST`) when the key
+   * is already taken, instead of replacing the object. Request links, which accept uploads from
+   * outside the app, need it so an upload can never overwrite an owner's file.
+   */
+  putCreateOnly?(args: {
+    body: Buffer;
+    contentType?: string;
+    key: string;
+    metadata?: Record<string, string>;
+  }): Promise<void>;
 }
 
 export class StorageNotFoundError extends Error {

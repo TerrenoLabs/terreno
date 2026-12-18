@@ -176,6 +176,19 @@ describe("DocumentStorageBrowser", () => {
     expect(toJSON()).toBeDefined();
   });
 
+  it("shows Share on a file row when allowSharing turns on after first render", () => {
+    listState.data = {
+      files: [{contentType: "text/plain", fullPath: "a.txt", name: "a.txt", size: 1, updated: ""}],
+      folders: [],
+    };
+    const {queryByTestId, rerender} = renderWithTheme(
+      <DocumentStorageBrowser allowSharing={false} basePath="/documents" />
+    );
+    expect(queryByTestId("documents-share-button-a.txt")).toBeNull();
+    rerender(<DocumentStorageBrowser allowSharing basePath="/documents" />);
+    expect(queryByTestId("documents-share-button-a.txt")).not.toBeNull();
+  });
+
   it("refreshes the list when refresh is pressed", async () => {
     listState.data = {files: [], folders: []};
     const {getByTestId} = renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);

@@ -131,16 +131,26 @@ export const createShareLink = async ({
 // because keys appear in logged URL paths.
 export const createRequestLink = async ({
   body,
+  getStore,
   ownerFolder,
   req,
   senderName,
   settings,
   userId,
-}: Omit<CreateShareArgs, "body" | "getStore"> & {
+}: Omit<CreateShareArgs, "body"> & {
   body: z.infer<typeof requestBodySchema>;
 }): Promise<ShareResult> => {
   if (settings.canShare && !(await settings.canShare(req))) {
     throw new APIError({status: 403, title: "Sharing is not enabled"});
+  }
+  // A link whose uploads could only fail must not be issued.
+  if (typeof getStore().putCreateOnly !== "function") {
+    throw new APIError({
+      detail: "The storage adapter has no create-only write, so it cannot accept uploaded files.",
+      disableExternalErrorTracking: true,
+      status: 400,
+      title: "Storage cannot receive uploads",
+    });
   }
   const token = newSecret();
   const recipientEmail = normalizeEmail(body.recipientEmail);

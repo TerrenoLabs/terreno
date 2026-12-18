@@ -1,8 +1,9 @@
-import {afterEach, beforeEach, describe, expect, it} from "bun:test";
+import {afterEach, beforeEach, describe, expect, it, spyOn} from "bun:test";
 import {
   addAuthRoutes,
   apiErrorMiddleware,
   apiUnauthorizedMiddleware,
+  logger,
   MemoryStorageAdapter,
   StorageNotFoundError,
   setupAuth,
@@ -175,6 +176,26 @@ describe("DocumentStorageApp with a storage adapter", () => {
 
     const res = await agent.get("/documents/").expect(200);
     expect(res.body).toEqual({files: [], folders: [], prefix: ""});
+  });
+
+  it("answers 500 without the document path when the store rejects a write", async () => {
+    class FailingPutAdapter extends MemoryStorageAdapter {
+      put(): Promise<never> {
+        return Promise.reject(new Error("EACCES: /var/docs/secret-diagnosis.txt"));
+      }
+    }
+    app = buildApp({adapter: new FailingPutAdapter()});
+    const agent = await authAsUser(app, "admin");
+    const errorSpy = spyOn(logger, "error").mockImplementation(() => undefined as never);
+    try {
+      const file = textUpload("secret-diagnosis.txt", "hi");
+      const res = await agent.post("/documents/").attach("file", file.body, file.options);
+      expect(res.status).toBe(500);
+      expect(JSON.stringify(res.body)).not.toContain("secret-diagnosis");
+      expect(JSON.stringify(errorSpy.mock.calls)).not.toContain("secret-diagnosis");
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it("does not answer 503 when an adapter is set and GCS_BUCKET is unset", async () => {

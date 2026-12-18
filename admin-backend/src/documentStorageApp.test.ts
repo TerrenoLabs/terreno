@@ -17,11 +17,12 @@ interface BucketBehavior {
 }
 
 const bucketBehavior: BucketBehavior = {};
+const requestedBuckets: string[] = [];
 
 mock.module("@google-cloud/storage", () => {
   class Storage {
     bucket(name: string) {
-      void name;
+      requestedBuckets.push(name);
       return {
         file: (path: string) => {
           if (bucketBehavior.fileFactory) {
@@ -714,6 +715,23 @@ describe("DocumentStorageApp", () => {
       } else {
         delete process.env.GCS_BUCKET;
       }
+    });
+
+    it("follows a GCS_BUCKET change on the same app instance", async () => {
+      const originalBucket = process.env.GCS_BUCKET;
+      requestedBuckets.length = 0;
+      app = buildApp({bucketName: ""});
+      const agent = await authAsUser(app, "admin");
+      process.env.GCS_BUCKET = "first-bucket";
+      await agent.get("/documents/").expect(200);
+      process.env.GCS_BUCKET = "second-bucket";
+      await agent.get("/documents/").expect(200);
+      if (originalBucket !== undefined) {
+        process.env.GCS_BUCKET = originalBucket;
+      } else {
+        delete process.env.GCS_BUCKET;
+      }
+      expect(requestedBuckets).toEqual(["first-bucket", "second-bucket"]);
     });
 
     it("defaults folderPrefix to empty string", async () => {

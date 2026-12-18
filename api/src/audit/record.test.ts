@@ -497,6 +497,30 @@ describe("recordRequiredAuditEvent", () => {
     assert.equal(await mongoose.connection.collection("auditevents").countDocuments(), 0);
   });
 
+  it("logs only the error class when a best-effort share write fails on insert or enqueue", async () => {
+    registerAuditApp();
+    const model = createAuditEventModel(mongoose.connection);
+    const quote = new Error("dup key {recipientEmail: 'jane.doe@example.com', fileName: 'dx.pdf'}");
+    const createSpy = spyOn(model, "create").mockRejectedValue(quote);
+    const errorSpy = spyOn(logger, "error").mockImplementation(() => undefined as never);
+    try {
+      await recordAuditEvent(shareWrite);
+      installAuditRecorder(model, {
+        enqueue: async () => {
+          throw quote;
+        },
+      });
+      await recordAuditEvent(shareWrite);
+      const logged = JSON.stringify(errorSpy.mock.calls);
+      assert.equal(errorSpy.mock.calls.length, 2);
+      assert.notInclude(logged, "jane.doe");
+      assert.notInclude(logged, "dx.pdf");
+    } finally {
+      createSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
+  });
+
   it("logs only the error class when the insert error quotes the row", async () => {
     registerAuditApp();
     const model = createAuditEventModel(mongoose.connection);

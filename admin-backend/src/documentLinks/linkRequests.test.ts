@@ -362,6 +362,14 @@ describe("document links: request links", () => {
       expect(await adapter.head({key: `${link?.storageKey}form (2).pdf`})).not.toBeNull();
     });
 
+    it("refuses to issue a request link when the adapter has no create-only write", async () => {
+      const before = await DocumentLink.countDocuments({kind: "request"});
+      Object.assign(h.adapter, {putCreateOnly: undefined});
+      const res = await request();
+      expect(res.status).toBe(400);
+      expect(await DocumentLink.countDocuments({kind: "request"})).toBe(before);
+    });
+
     it("refuses an adapter with no create-only write and stores nothing", async () => {
       const {session} = await requestOk();
       Object.assign(h.adapter, {putCreateOnly: undefined});
@@ -395,6 +403,30 @@ describe("document links: request links", () => {
       }
       expect(res.status).toBe(503);
       expect((await h.adapter.get({key})).toString()).toBe("owner replacement bytes");
+    });
+
+    it("leaves a same-size owner replacement in place when the audit write fails", async () => {
+      const {id, session} = await requestOk();
+      const link = await DocumentLink.findById(id);
+      const key = `${link?.storageKey}form.pdf`;
+      const AuditEvent = createAuditEventModel(mongoose.connection);
+      const replaceThenFail = async (): Promise<never> => {
+        await h.adapter.put({body: Buffer.from("y"), key});
+        throw new Error("audit write failed");
+      };
+      const spies = [
+        spyOn(AuditEvent, "create").mockImplementation(replaceThenFail),
+        spyOn(AuditEvent, "insertMany").mockImplementation(replaceThenFail),
+        spyOn(AuditEvent.prototype, "save").mockImplementation(replaceThenFail),
+      ];
+      try {
+        await uploadFile(h.app, session, "form.pdf", "x");
+      } finally {
+        for (const spy of spies) {
+          spy.mockRestore();
+        }
+      }
+      expect((await h.adapter.get({key})).toString()).toBe("y");
     });
 
     it("removes its own object when the audit write fails and nobody replaced it", async () => {

@@ -91,6 +91,22 @@ describe("checkUploadBytes", () => {
     expect(checkUploadBytes({buffer, mimeType: XLSX}).ok).toBe(false);
   });
 
+  it("accepts [Content_Types].xml after an empty directory entry", () => {
+    const buffer = Buffer.concat([
+      zipEntry("word/", Buffer.alloc(0)),
+      zipEntry("[Content_Types].xml"),
+      Buffer.alloc(40, 0),
+    ]);
+    expect(checkUploadBytes({buffer, mimeType: DOCX})).toEqual({ok: true});
+  });
+
+  it("refuses when a data-descriptor entry hides where the next header starts", () => {
+    const first = zipEntry("a.bin", Buffer.alloc(0));
+    first.writeUInt16LE(0x0008, 6);
+    const buffer = Buffer.concat([first, zipEntry("[Content_Types].xml"), Buffer.alloc(40, 0)]);
+    expect(checkUploadBytes({buffer, mimeType: DOCX}).ok).toBe(false);
+  });
+
   it("refuses a ZIP without [Content_Types].xml declared as docx", () => {
     expect(checkUploadBytes({buffer: zipWith("other.xml"), mimeType: DOCX}).ok).toBe(false);
     expect(checkUploadBytes({buffer: zipWith("other.xml"), mimeType: XLSX}).ok).toBe(false);

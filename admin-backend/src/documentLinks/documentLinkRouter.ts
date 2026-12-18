@@ -77,6 +77,7 @@ export const createDocumentLinkRouter = ({
           const userId = userDoc?.id ?? String(userDoc?._id);
           return createRequestLink({
             body: requestBodySchema.parse(body),
+            getStore: () => access.store,
             ownerFolder: ownerFolderFor(req),
             req,
             senderName: userDoc?.name ?? "",

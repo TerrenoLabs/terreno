@@ -93,7 +93,7 @@ Write failing cases first. Each row below is one task's test brief and acceptanc
   Files: contracts.ts, signingApp.ts, api/src/types/models/signingTypes.ts, api/e2e/smoke.ts, api package export, docs/explanation/pdf-signing.md
   Seam: compiled plugin with test-only injected fixture adapters. Interface: register SigningApp and drive actions over HTTP. Cases: one fixture through upload to one marked page and receipt, unregistered routes absent, missing production adapters fail closed. Blast radius: existing consent and storage smokes stay green. Test skills: model-router-actions.
 
-- [ ] **T2** — Produce the review copy
+- [x] **T2** — Produce the review copy
 
   Depends on: T1
   Files: renderer/, root catalog and api/package.json

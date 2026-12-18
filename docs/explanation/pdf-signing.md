@@ -34,7 +34,19 @@ When the last participant signs, the plugin seals the envelope digest through th
 and stores the result. `retrieve` with `kind: "receipt"` returns the receipt with
 `Cache-Control: no-store`.
 
+## Review copy
+
+`prepare({envelopeId, storage, limits?})` in `api/src/signing/renderer/prepare.ts` freezes the
+staged upload. It reads `staging/<envelopeId>` once and hashes those exact bytes, so replacing
+the staged object afterwards changes nothing. Size, page and pixel caps (defaults 20 MiB, 100
+pages, 20 million pixels per page) are checked before any page is rasterized. Encrypted, already
+signed, scripted, launch, embedded-file and non-PDF inputs are rejected with a stable
+`SigningRenderError.code`. Pages render with PDFium (`@hyzyla/pdfium`, WebAssembly) at one pixel
+per PDF point on the displayed, rotated and cropped box, so the review and the final copy share
+identical pixels. Outputs (`review/<envelopeId>/original.pdf` and `page-<n>.png`) are written
+create-only, and only after every page rendered.
+
 ## Not yet built
 
-Real page rendering and PDF output, evidence export, production adapters and the sender and
+PDF output, evidence export, production adapters and the sender and
 guest screens are later tasks in `docs/plans/2026-12-18-arbitrary-signing.md`.

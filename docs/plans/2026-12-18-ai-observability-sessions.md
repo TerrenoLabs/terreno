@@ -217,7 +217,7 @@ in-session search) instead of the design's timeline, that is X4.
   - Blast radius: none (read-only)
   - Test skills: terreno-frontend-tests
 
-- [ ] **T8** — Session link on trace detail and session deep link on Traces
+- [x] **T8** — Session link on trace detail and session deep link on Traces
   - Depends on: T7
   - Files: admin-frontend/src/widgets/aiObservability/traces/AiTraceDetailView.tsx, admin-frontend/src/widgets/aiObservability/traces/AiTracesListScreen.tsx, admin-frontend/src/widgets/aiObservability/traces/AiTracesListView.tsx, admin-frontend/src/widgets/aiObservability/traces/*.test.tsx, example-frontend/e2e/admin-ai-sessions.spec.ts
   - Criteria: the session id on trace detail is a link to `ai-session-detail`. The Traces list accepts a `sessionId` screen param that pre-fills the filter, and list rows show the session id.

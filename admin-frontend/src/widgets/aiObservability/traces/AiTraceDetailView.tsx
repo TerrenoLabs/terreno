@@ -18,6 +18,8 @@ import {
 export interface AiTraceDetailViewProps {
   detail: TraceDetail;
   onBack: () => void;
+  /** Opens the session timeline this trace belongs to; the session link shows only when set. */
+  onOpenSession?: (sessionId: string) => void;
 }
 
 type SpanColumnStyle = {
@@ -136,7 +138,11 @@ const promptLabel = (prompt: TraceDetail["prompts"][number]): string => {
   return `${prompt.name} v${prompt.version}${prompt.label ? ` (${prompt.label})` : ""}`;
 };
 
-export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onBack}) => {
+export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({
+  detail,
+  onBack,
+  onOpenSession,
+}) => {
   const flat = useMemo(() => flattenSpans(detail.spans), [detail.spans]);
   const maxDuration = useMemo(() => {
     return Math.max(1, ...flat.map((row) => row.span.durationMs ?? 0));
@@ -149,6 +155,13 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
   const handleSelect = useCallback((span: TraceSpanNode): void => {
     setSelectedId(span.id);
   }, []);
+
+  const {sessionId} = detail;
+  const handleOpenSession = useCallback((): void => {
+    if (sessionId) {
+      onOpenSession?.(sessionId);
+    }
+  }, [onOpenSession, sessionId]);
 
   const collapse = useSectionCollapse();
   // The root span usually carries the trace's own I/O; skip trace-level sections the selected
@@ -182,10 +195,18 @@ export const AiTraceDetailView: React.FC<AiTraceDetailViewProps> = ({detail, onB
             <Text color="secondaryDark">{formatLatency(detail)}</Text>
           </Box>
           <Text color="secondaryDark" size="sm">
-            {`id ${detail.id}${detail.userId ? ` · user ${detail.userId}` : ""}${
-              detail.sessionId ? ` · session ${detail.sessionId}` : ""
-            }`}
+            {`id ${detail.id}${detail.userId ? ` · user ${detail.userId}` : ""}`}
           </Text>
+          {detail.sessionId ? (
+            <Box alignItems="start">
+              <Button
+                onClick={handleOpenSession}
+                testID="ai-trace-detail-session-link"
+                text={`Session ${detail.sessionId}`}
+                variant="ghost"
+              />
+            </Box>
+          ) : undefined}
           {detail.tags && detail.tags.length > 0 ? (
             <Text color="secondaryDark" size="sm" testID="ai-trace-tags">
               {`tags ${detail.tags.join(", ")}`}

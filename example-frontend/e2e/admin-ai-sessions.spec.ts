@@ -40,5 +40,10 @@ test.describe("Admin AI sessions", () => {
     await expect(page.getByText("Session e2e turn 2").first()).toBeVisible();
     await page.getByTestId(`ai-session-trace-open-${firstId}`).click();
     await page.getByTestId("ai-trace-detail").waitFor({state: "visible"});
+
+    // The session link on trace detail returns to the same session's timeline.
+    await page.getByTestId("ai-trace-detail-session-link").click();
+    await page.getByTestId("ai-session-detail-screen").waitFor({state: "visible"});
+    await expect(page.getByTestId(/^ai-session-trace-[0-9a-f]{24}$/)).toHaveCount(2);
   });
 });

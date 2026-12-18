@@ -22,6 +22,13 @@ export const AiTraceDetailScreenWidget: React.FC<AdminScreenWidgetProps> = (prop
     router.push(backHref);
   }, [backHref]);
 
+  const handleOpenSession = useCallback(
+    (sessionId: string): void => {
+      router.push(`${prefix}/ai-session-detail?id=${encodeURIComponent(sessionId)}`);
+    },
+    [prefix]
+  );
+
   if (!id) {
     return (
       <AiObservabilityChrome {...props} backHref={backHref} screenName="ai-trace-detail">
@@ -60,7 +67,7 @@ export const AiTraceDetailScreenWidget: React.FC<AdminScreenWidgetProps> = (prop
 
   return (
     <AiObservabilityChrome {...props} backHref={backHref} screenName="ai-trace-detail">
-      <AiTraceDetailView detail={detail} onBack={handleBack} />
+      <AiTraceDetailView detail={detail} onBack={handleBack} onOpenSession={handleOpenSession} />
     </AiObservabilityChrome>
   );
 };

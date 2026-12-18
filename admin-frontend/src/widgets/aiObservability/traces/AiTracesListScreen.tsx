@@ -1,5 +1,5 @@
-import {Box} from "@terreno/ui";
-import {router} from "expo-router";
+import {Box, TextField} from "@terreno/ui";
+import {router, useLocalSearchParams} from "expo-router";
 import React, {useCallback, useEffect, useMemo, useState} from "react";
 import type {AdminScreenWidgetProps} from "../../../types";
 import {unwrapDatasetList} from "../datasets/datasetTypes";
@@ -48,7 +48,13 @@ export const AiTracesScreenWidget: React.FC<AiTracesScreenWidgetProps> = (props)
   } = useAiObservabilityTracesApi();
   const {useAddTracesMutation, useListQuery: useDatasetsQuery} = useAiObservabilityDatasetsApi();
   const {useListQuery: usePromptsQuery} = useAiObservabilityPromptsApi();
-  const [filters, setFilters] = useState<TraceListFilters>(emptyTraceFilters);
+  const params = useLocalSearchParams<{sessionId?: string | string[]}>();
+  const sessionIdParam = Array.isArray(params.sessionId) ? params.sessionId[0] : params.sessionId;
+  // A session deep link opens the list already narrowed to that session's traces.
+  const [filters, setFilters] = useState<TraceListFilters>(() => ({
+    ...emptyTraceFilters(),
+    sessionId: sessionIdParam ?? "",
+  }));
   const [sort, setSort] = useState(DEFAULT_TRACE_SORT);
   const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -118,6 +124,12 @@ export const AiTracesScreenWidget: React.FC<AiTracesScreenWidgetProps> = (props)
 
   const handleFilterValuesChange = useCallback((next: Record<string, unknown>): void => {
     setFilters((current) => filterValuesToTraceFilters(next, current));
+    setPage(1);
+    setSelectedIds([]);
+  }, []);
+
+  const handleSessionFilterChange = useCallback((next: string): void => {
+    setFilters((current) => ({...current, sessionId: next.trim()}));
     setPage(1);
     setSelectedIds([]);
   }, []);
@@ -245,6 +257,15 @@ export const AiTracesScreenWidget: React.FC<AiTracesScreenWidgetProps> = (props)
           tracesTestID="ai-traces-toggle-traces"
         />
       </Box>
+      {sessionIdParam ? (
+        <Box marginBottom={3} testID="ai-traces-session-filter">
+          <TextField
+            onChange={handleSessionFilterChange}
+            title="Session"
+            value={filters.sessionId}
+          />
+        </Box>
+      ) : null}
       <AiTracesListView
         addToDatasetError={addToDatasetError}
         datasetId={datasetId}

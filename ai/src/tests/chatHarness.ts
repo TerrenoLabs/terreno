@@ -394,7 +394,7 @@ const collectSse = (
 
 const parseSse = (body: string): SseEvent[] =>
   body
-    .split("\n\n")
+    .split("\n")
     .filter((chunk) => chunk.startsWith("data: "))
     .map((chunk) => JSON.parse(chunk.slice("data: ".length)) as SseEvent);
 

@@ -315,7 +315,48 @@ GPT project with persistent context and memories. Registered lazily: `getProject
 
 Generated images (image-output models such as `gemini-3-pro-image`) arrive as SSE `image` events: `{image: {mimeType, url}}` with a base64 data URL. Each image is sent once, even when the model reports it both as a stream file part and in the final step content. Draft images a model returns while it reasons (Gemini tags them `thought: true` under the `google` or `vertex` provider metadata) are not sent or saved; the last draft is kept only when the reply has no final image. The saved assistant prompt stores one `image` content part per image and `text: ""` when there is no text. On later turns, `buildMessages` sends an image-only assistant prompt to the model as the text `[Generated image]`, because providers reject empty assistant turns.
 
-AI resolution order: `x-ai-api-key` header + `createModelFn` → `createServerModelFn(modelId)` → configured `aiService`. When none resolves, `/gpt/prompt` streams a canned demo reply and `/gpt/remix` returns it. This happens whether or not `demoMode` is set.
+Default engine resolution order: `x-ai-api-key` header + `createModelFn` → `createServerModelFn(modelId)` → configured `aiService`. When none resolves, `/gpt/prompt` streams a canned demo reply and `/gpt/remix` returns it. This happens whether or not `demoMode` is set.
+
+#### Durable text chat
+
+Pass `durableChat` to `AiApp` or `addGptRoutes` to run text prompts on a registered
+agent. The default remains the request-scoped engine. Connect to a MongoDB replica
+set and configure [harness prerequisites](ai-harness.md) before opening the harness.
+
+```typescript
+import {AiApp, createLocalObservabilityPlugin, gptHistoryProjection} from "@terreno/ai";
+import {defineAgent, Harness} from "@terreno/ai/harness";
+
+createLocalObservabilityPlugin();
+const agent = defineAgent({
+  instructions: "Answer in plain text.",
+  model: {modelId: model.modelId, provider: model.provider},
+  name: "support.chat",
+});
+const harness = await Harness.open({models: () => model, projections: [gptHistoryProjection], registry: [agent]});
+new AiApp({durableChat: {agent, harness}}).register(app);
+await harness.start();
+```
+
+Here `model` is a server-configured AI SDK language model and `app` is your Express
+application. Register the same agent and history projection on all workers, including workers that serve no HTTP routes. Stop the harness at shutdown.
+
+1. Send `POST /gpt/prompt` with `{"prompt":"Hello"}` and a fresh opaque
+   `x-request-id` of up to 256 characters. Keep the same id for retries, including
+   a lost first response. Without the header each POST gets a fresh id.
+2. Save the `historyId` and `streamId` from the `started` event. Include `historyId` in
+   the next POST. A different prompt while a reply runs gets 409. Sending a history
+   to the other engine also gets 409. Start a new history when switching engines.
+3. Reconnect with `GET /gpt/histories/:id/stream?streamId=...` and the last delta's
+   SSE id in `Last-Event-ID`. Append `text` unless `replace: true` asks you to replace
+   the reply. A missing or expired cursor can replay partial text. Reconnect with
+   the same stream id if the connection ends before `done`.
+
+This mode accepts only `prompt` and optional `historyId`. Extra fields such as
+attachments, ask responses, model overrides and interrupt requests, or the
+`x-ai-api-key` header, receive 400. Configure the instructions and credentials on the
+agent and model resolver. The chat stream exposes text only. Client edits to the
+durable transcript are rejected. [How recovery works](../explanation/durable-agent-harness.md#durable-text-chat).
 
 #### Default system prompt
 

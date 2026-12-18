@@ -461,6 +461,11 @@ export interface ImageGenerationOptions {
 }
 
 export interface GptRouteOptions {
+  /** Opt in to durable text chat with a registered server-configured agent. */
+  durableChat?: {
+    agent: import("./harness").HarnessAgentDefinition;
+    harness: import("../harness/harness").Harness;
+  };
   /** Pre-configured AIService. Optional when using per-request keys or demo mode. */
   aiService?: import("../service/aiService").AIService;
   /**

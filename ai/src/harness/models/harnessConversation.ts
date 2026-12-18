@@ -55,6 +55,7 @@ const harnessConversationSchema = new mongoose.Schema<
       ref: "HarnessTask",
       type: mongoose.Schema.Types.ObjectId,
     },
+    creationRequestId: {immutable: true, type: String},
     ownerKey: {
       description:
         "Deterministic key of the rt.runAgent call (phase visit, attempt, call index) that created this subagent conversation",
@@ -85,6 +86,7 @@ const harnessConversationSchema = new mongoose.Schema<
         type: Number,
       },
     },
+    projectionName: {immutable: true, type: String},
     queued: {
       default: [],
       description:
@@ -133,6 +135,14 @@ harnessConversationSchema.plugin(createdUpdatedPlugin);
 harnessConversationSchema.plugin(isDeletedPlugin);
 harnessConversationSchema.plugin(findOneOrNone);
 harnessConversationSchema.plugin(findExactlyOne);
+// The first POST can lose its response before the client learns the history id.
+harnessConversationSchema.index(
+  {creationRequestId: 1, projectionName: 1, userId: 1},
+  {
+    partialFilterExpression: {creationRequestId: {$type: "string"}},
+    unique: true,
+  }
+);
 harnessConversationSchema.index({created: -1, userId: 1});
 harnessConversationSchema.index({"ownership.id": 1, "ownership.kind": 1});
 // The sweep finds busy conversations whose active turn already ended.

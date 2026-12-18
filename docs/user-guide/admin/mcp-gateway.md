@@ -29,11 +29,7 @@ updated: mcp-gateway
 
 **Pass all tools** includes enabled writes and applies only to the selected app or token. Newly added tools need another grant. Owners must reconnect and approve added permissions. Service token changes take effect as soon as you save. Use **Clear permissions** and save to remove all access for one app or token.
 
-## Intended use
-
-Give a support assistant access to issues while keeping log searches with the operations team. To pause access for everyone, open **Connections**, choose **Disable connection** and save. Removing an owner stops their access. Restoring permission can restore an existing approval, so revoke the connection as well when access should end permanently.
-
-## Admin policy API
+### Admin policy API
 
 Use this fallback from a signed-in admin session on the gateway origin, including when the UI is unavailable. An assistant's OAuth token cannot administer policy. On a standalone host, use the account ID printed during [account provisioning](../../reference/mcp-gateway.md#first-run) if there is no **Users** screen.
 
@@ -83,3 +79,7 @@ if (saved.status === 409) throw new Error("Reload the policy and review concurre
 if (!saved.ok) throw new Error(`Policy save failed (${saved.status})`);
 console.info("Saved revision", (await saved.json()).data.revision);
 ```
+
+## Intended use
+
+Give a support assistant access to issues while keeping log searches with the operations team. To pause access for everyone, open **Connections**, choose **Disable connection** and save. Removing an owner stops their access. Restoring permission can restore an existing approval, so revoke the connection as well when access should end permanently.

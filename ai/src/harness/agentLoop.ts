@@ -608,22 +608,6 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     });
   };
 
-  /**
-   * Free the conversation inside a turn's terminal commit, so `idle` lands with the
-   * outcome. Fenced on this turn; the runner's post-commit release covers thrown failures.
-   */
-  const releaseConversationIn: HarnessCommitWrites = async ({session, task}) => {
-    await models.conversation.updateOne(
-      {
-        _id: (task.input as AgentTurnInput).conversationId,
-        activeTurnTaskId: task._id,
-        status: "busy",
-      },
-      {$set: {status: "idle"}, $unset: {activeTurnTaskId: 1}},
-      {session}
-    );
-  };
-
   /** Extensions a conversation uses, from its snapshot. */
   const conversationExtensions = (
     conversation: HarnessConversationDocument
@@ -851,20 +835,17 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         // past the window would only be rejected by the provider, so stop here.
         const contextWindow = agent.context?.contextWindow ?? 0;
         if ((await estimateHistoryTokens({boundary, history, models})) >= contextWindow) {
-          await internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites(
-            {
-              terminal: {
-                error: errorMessage(
-                  harnessError({
-                    detail: `The request is estimated past the ${contextWindow}-token context window even after compaction, so the turn was stopped`,
-                    kind: "contextOverflow",
-                  })
-                ),
-                status: "failed",
-              },
+          await rt.commit({
+            terminal: {
+              error: errorMessage(
+                harnessError({
+                  detail: `The request is estimated past the ${contextWindow}-token context window even after compaction, so the turn was stopped`,
+                  kind: "contextOverflow",
+                })
+              ),
+              status: "failed",
             },
-            releaseConversationIn
-          );
+          });
           return;
         }
       } else if (estimate >= thresholds.backgroundAt) {
@@ -1050,7 +1031,6 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
           ],
           {session: context.session}
         );
-        await releaseConversationIn(context);
       });
       return;
     }
@@ -1126,22 +1106,18 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       await commit({phase: "tools", state: {step, text, toolCalls}}, writes);
       return;
     }
-    const finalWrites: HarnessCommitWrites = async (writeContext) => {
-      await writes(writeContext);
-      await releaseConversationIn(writeContext);
-    };
     const structured = outputSchema
       ? {error: result.invalidOutput, output: result.output}
       : parseStructuredOutput(agent, text);
     if (structured.error) {
-      await commit({terminal: {error: structured.error, status: "failed"}}, finalWrites);
+      await commit({terminal: {error: structured.error, status: "failed"}}, writes);
       return;
     }
     const done: HarnessTurnResult = {finishReason: "stop", steps: step, text};
     if (structured.output !== undefined) {
       done.output = structured.output;
     }
-    await commit({terminal: {result: done, status: "completed"}}, finalWrites);
+    await commit({terminal: {result: done, status: "completed"}}, writes);
   };
 
   const runTools = async (
@@ -1268,10 +1244,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     if (step >= conversation.agent.maxSteps) {
       await commit(
         {terminal: {result: {finishReason: "max-steps", steps: step, text}, status: "completed"}},
-        async (writeContext) => {
-          await writes(writeContext);
-          await releaseConversationIn(writeContext);
-        }
+        writes
       );
       return;
     }
@@ -1295,7 +1268,6 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
           requestId: `handoff:${writeContext.task._id}`,
           session: writeContext.session,
         });
-        await releaseConversationIn(writeContext);
       }
     );
   };

@@ -49,6 +49,7 @@ const harnessConversationSchema = new mongoose.Schema<
         type: [String],
       },
     },
+    chatRequestId: {immutable: true, type: String},
     compactionTaskId: {
       description:
         "Compaction task holding the conversation's single compaction slot; free once that task has ended",
@@ -133,6 +134,14 @@ harnessConversationSchema.plugin(createdUpdatedPlugin);
 harnessConversationSchema.plugin(isDeletedPlugin);
 harnessConversationSchema.plugin(findOneOrNone);
 harnessConversationSchema.plugin(findExactlyOne);
+// The first POST can lose its response before the client learns the history id.
+harnessConversationSchema.index(
+  {chatRequestId: 1, userId: 1},
+  {
+    partialFilterExpression: {chatRequestId: {$type: "string"}},
+    unique: true,
+  }
+);
 harnessConversationSchema.index({created: -1, userId: 1});
 harnessConversationSchema.index({"ownership.id": 1, "ownership.kind": 1});
 // The sweep finds busy conversations whose active turn already ended.

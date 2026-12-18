@@ -20,6 +20,7 @@ import type express from "express";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
 
+import {isHarnessChat} from "../harness/chatHistory";
 import {GptHistory} from "../models/gptHistory";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
 import {resolveStoredAttachmentUrls, runBufferedChatTurn, staleAskError} from "../service/chatTurn";
@@ -446,6 +447,12 @@ export const addGptHistoryRoutes = (
       } as GptHistoryDocument;
     },
     preUpdate: async (body, req): Promise<GptHistoryDocument> => {
+      if (
+        Object.keys(body).some((key) => isPromptsKey(key) || key === "userId") &&
+        (await isHarnessChat(String(req.params.id)))
+      ) {
+        throw new APIError({status: 409, title: "The harness owns this chat transcript"});
+      }
       const update = await withoutClientTraceIds(
         await withoutClientGcsKeys(withoutPendingAsk(body), req.params.id),
         req.params.id

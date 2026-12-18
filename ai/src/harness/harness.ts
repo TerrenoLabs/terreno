@@ -1,6 +1,7 @@
 import type {RESTMethod, User} from "@terreno/api";
 import {DateTime, Duration, type DurationLike} from "luxon";
 import mongoose from "mongoose";
+import {GptHistory} from "../models/gptHistory";
 import {getObservabilityApp} from "../observability/observabilityAppRegistry";
 import type {ModelPrice} from "../observability/types";
 import type {
@@ -86,6 +87,7 @@ import {
   recoverExpiredTasks,
   runClaimedTask,
 } from "./runtime";
+import {inTransaction} from "./transaction";
 import {sendEventRecords} from "./waits";
 
 export type {
@@ -740,10 +742,12 @@ export class Harness {
    */
   async createConversation({
     agent,
+    chatRequestId,
     extensions,
     userId,
   }: {
     agent: HarnessAgentDefinition;
+    chatRequestId?: string;
     extensions?: ReadonlyArray<HarnessExtensionDefinition | string>;
     userId?: mongoose.Types.ObjectId | string;
   }): Promise<HarnessConversationHandle> {
@@ -768,11 +772,27 @@ export class Harness {
         });
       }
     }
-    const document = await this.models.conversation.create({
+    const fields = {
       agent: conversationAgentSnapshot({agent, extensionNames, extensions: this.extensions}),
-      ownership: {kind: "root"},
+      ownership: {kind: "root" as const},
       userId,
-    });
+    };
+    if (chatRequestId !== undefined && (!userId || !chatRequestId.trim())) {
+      throw harnessError({
+        detail: "A chat requires an owner and a request id",
+        kind: "invalidRequest",
+      });
+    }
+    const document = chatRequestId
+      ? await inTransaction(async (session) => {
+          const [conversation] = await this.models.conversation.create(
+            [{...fields, chatRequestId}],
+            {session}
+          );
+          await GptHistory.create([{_id: conversation._id, userId}], {session});
+          return conversation;
+        })
+      : await this.models.conversation.create(fields);
     return new HarnessConversationHandle(this.conversationContext(), document);
   }
 

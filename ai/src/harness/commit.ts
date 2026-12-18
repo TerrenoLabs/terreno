@@ -39,6 +39,7 @@ import {
 } from "../types/harness";
 import type {ObsSpanModel, ObsTraceModel} from "../types/observability";
 import {AGENT_TURN_TASK_NAME} from "./agentTaskNames";
+import {finishChatReply} from "./chatHistory";
 import {HarnessDefinitionError} from "./definitionError";
 import {HARNESS_ERRORS, harnessError} from "./errors";
 import {appendTaskTransitionEvents} from "./events";
@@ -651,11 +652,14 @@ const releaseTurnConversation = async ({
   if (typeof conversationId !== "string") {
     return;
   }
-  await models.conversation.updateOne(
+  const released = await models.conversation.findOneAndUpdate(
     {_id: conversationId, activeTurnTaskId: task._id, status: "busy"},
     {$set: {status: "idle"}, $unset: {activeTurnTaskId: 1}},
-    {session}
+    {projection: {chatRequestId: 1, userId: 1}, session}
   );
+  if (released?.chatRequestId) {
+    await finishChatReply({conversation: released, session, task});
+  }
 };
 
 /** Fence for every commit made by the run that holds `task`'s current lease. */

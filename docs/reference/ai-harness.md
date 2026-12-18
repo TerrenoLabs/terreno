@@ -1201,12 +1201,18 @@ conversation stable when the agent definition changes; tool code, `modelRetry`, 
 
 | Member | Description |
 | --- | --- |
-| `harness.createConversation({agent, extensions?, userId?})` | Creates an `idle` conversation. `agent` must be the registered definition. `extensions` (definitions or names) replaces the agent's extension list for this conversation; each must be registered. Returns a `HarnessConversationHandle`. |
+| `harness.createConversation({agent, chatRequestId?, extensions?, userId?})` | Creates an `idle` conversation. `agent` must be the registered definition. `extensions` (definitions or names) replaces the agent's extension list for this conversation; each must be registered. Returns a `HarnessConversationHandle`. |
 | `harness.conversation(id)` | Loads a handle. |
 | `handle.id`, `handle.document` | Id and the conversation as loaded. |
 | `handle.messages()` | Every `HarnessMessage`, in `seq` order. |
 | `handle.submit({content, requestId})` | Starts a turn now, or throws while one runs. See below. |
 | `handle.send({content, requestId, whenBusy})` | Starts a turn, or queues or steers the message while one runs. See [send](#send-queue-and-steer). |
+
+The [durable text chat](ai.md#durable-text-chat) routes supply `chatRequestId` only
+for the first send. It requires a user id and creates a GPT history with the same id
+as the conversation in one transaction. Install the partial unique index on
+`{chatRequestId: 1, userId: 1}` for string request ids before enabling the routes
+if you manage indexes manually. Ordinary conversations omit this field.
 
 `submit`, in one transaction:
 

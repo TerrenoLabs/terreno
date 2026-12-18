@@ -948,6 +948,8 @@ export interface HarnessQueuedSubmission {
 }
 
 export interface HarnessConversationDocument extends mongoose.Document<mongoose.Types.ObjectId> {
+  /** A server-created GPT history shares this conversation's id and owner. */
+  chatRequestId?: string;
   activeTurnTaskId?: mongoose.Types.ObjectId;
   /** The compaction task that holds this conversation's single compaction slot. */
   compactionTaskId?: mongoose.Types.ObjectId;

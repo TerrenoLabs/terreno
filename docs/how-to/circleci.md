@@ -123,6 +123,11 @@ because demo tests load it through `demoConfig.tsx`. Coverage-script unit tests 
 
 Playwright runs seven shards after `e2e-prepare` (`auth`, `app-todos`, `app-shell`,
 `app-ai`, `admin-core`, `admin-table`, `syncdb`) instead of one container per spec file.
+`e2e-prepare` performs one full checkout and archives the tracked files at `HEAD` with
+`git archive`. The shards, cross-site tests and load tests restore this source archive
+and the corresponding builds from the CircleCI workspace. They need no GitHub checkout
+or Git credentials. If checkout fails, inspect `e2e-prepare` before rerunning the workflow.
+
 `e2e-prepare` compiles the workspace and exports the web app at the same time: the export
 bundles `@terreno/*` from source (`TERRENO_METRO_FROM_SOURCE`), and compile writes `dist`
 for the backend. Smoke does the same split across jobs: `smoke-compile` and one

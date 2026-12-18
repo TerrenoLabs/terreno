@@ -26,7 +26,13 @@ const buildApp = ({
   mcpOAuth?: McpOAuthOptions;
   mcpServer?: McpServerAppOption;
 }): express.Application =>
-  new TerrenoApp({mcpOAuth, mcpServer, skipListen: true, userModel: typedUserModel}).build();
+  new TerrenoApp({
+    mcpOAuth,
+    mcpRequireAuth: false,
+    mcpServer,
+    skipListen: true,
+    userModel: typedUserModel,
+  }).build();
 
 interface ServerInfo {
   name: string;

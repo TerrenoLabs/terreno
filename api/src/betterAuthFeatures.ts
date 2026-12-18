@@ -171,7 +171,7 @@ export const buildFeatureOptions = (config: BetterAuthConfig): BetterAuthOptions
  * closed: the runtime sign-up plugin decides per request instead.
  */
 export const isSignUpClosed = (config: BetterAuthConfig): boolean =>
-  !config.signUp?.isOpen && config.signUp?.mode === "closed";
+  !config.signUp?.isOpen && config.signUp?.mode !== "open";
 
 /** Runs `signUp.isOpen`; a throw or rejection counts as closed. */
 export const resolveSignUpOpen = async (

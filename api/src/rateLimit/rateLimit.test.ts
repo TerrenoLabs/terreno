@@ -108,6 +108,27 @@ describe("HTTP rate limiting", () => {
     assert.include(limited.headers.ratelimit, "limit=3");
   });
 
+  it("charges anonymous OpenAPI requests to the API bucket before authorization", async () => {
+    const app = buildApp({limits: {apiMax: 1, authMax: 1}});
+    await supertest(app).get("/openapi.json").expect(401);
+    await supertest(app).get("/openapi.json").expect(429);
+  });
+
+  for (const store of ["memory", "injected"] as const) {
+    it(`shares one API quota across OpenAPI and model routes with the ${store} store`, async () => {
+      const app = buildApp({
+        limits: {apiMax: 2, authMax: 1},
+        ...(store === "injected" ? {storeImpl: createMemoryRateLimitStore()} : {}),
+      });
+      await supertest(app).get("/openapi.json").expect(401);
+      await supertest(app).get("/food").expect(200);
+      const res = await supertest(app).get("/openapi.yaml").expect(429);
+      assert.equal(res.body.code, "rate-limit-exceeded");
+      assert.include(res.headers.ratelimit, "limit=2, remaining=0");
+      assert.isAbove(Number(res.headers["retry-after"]), 0);
+    });
+  }
+
   it("never rate-limits GET /health", async () => {
     const app = buildApp({limits: {apiMax: 1, authMax: 1}});
     const first = await supertest(app).get("/health");
@@ -222,8 +243,8 @@ describe("HTTP rate limiting", () => {
       rateLimitKey({ip: "203.0.113.10", user: {id: "session-user"}} as never, "api"),
       "user:session-user"
     );
-    assert.isTrue(shouldSkipRateLimit({method: "GET", originalUrl: "/openapi.json"} as never));
-    assert.isTrue(shouldSkipRateLimit({method: "GET", originalUrl: "/swagger"} as never));
+    assert.isFalse(shouldSkipRateLimit({method: "GET", originalUrl: "/openapi.json"} as never));
+    assert.isFalse(shouldSkipRateLimit({method: "GET", originalUrl: "/swagger"} as never));
     assert.isTrue(
       shouldSkipRateLimit({method: "GET", originalUrl: "/food"} as never, (req) =>
         req.originalUrl.startsWith("/food")
@@ -256,7 +277,7 @@ describe("HTTP rate limiting", () => {
     assert.isFalse(
       shouldSkipRateLimit({method: "POST", path: "/swagger/%2e%2e/api/auth/sign-in/email"} as never)
     );
-    assert.isTrue(shouldSkipRateLimit({method: "GET", path: "/openapi.json"} as never));
+    assert.isFalse(shouldSkipRateLimit({method: "GET", path: "/openapi.json"} as never));
   });
 
   it("honors rateLimit.skip for extra paths", async () => {

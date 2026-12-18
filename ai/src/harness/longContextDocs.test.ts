@@ -13,7 +13,7 @@ const readDoc = (relativePath: string): string => {
 const REFERENCE = "docs/reference/ai-harness.md";
 const EXPLANATION = "docs/explanation/durable-agent-harness.md";
 const HOW_TO = "docs/how-to/build-a-durable-workflow.md";
-const CHANGELOG = "changelog/unreleased/harness-long-context.md";
+const CHANGELOG = "CHANGELOG.md";
 const TASKS = "docs/tasks/durable-agent-harness.md";
 
 const NEW_EXPORTS = [
@@ -68,16 +68,13 @@ describe("long-context harness docs", () => {
     expect(howTo).toMatch(/already approved/i);
   });
 
-  // A release consumes unreleased fragments, so the check applies only until then.
-  it.skipIf(!existsSync(resolve(repoRoot, CHANGELOG)))(
-    "changelog fragment is an Added entry mentioning the feature",
-    () => {
-      const changelog = readDoc(CHANGELOG);
-      expect(changelog).toMatch(/^---\ncategory: Added\n---\n/);
-      expect(changelog).toContain("defineDoc");
-      expect(changelog).toContain("compact");
-    }
-  );
+  it("lists long context under Added in the 58.4.0 release notes", () => {
+    const release = readDoc(CHANGELOG).split("## [58.4.0]")[1]?.split("\n## ")[0];
+    const added = release?.split("### Added")[1]?.split("\n### ")[0];
+    const entry = added?.split("\n").find((line) => line.includes("defineDoc"));
+    expect(entry).toContain("@terreno/ai/harness");
+    expect(entry).toContain("compact");
+  });
 
   it("parent task list marks tasks 3.1 to 3.4 done", () => {
     const tasks = readDoc(TASKS);

@@ -14,6 +14,7 @@ const REFERENCE = "docs/reference/ai-harness.md";
 const EXPLANATION = "docs/explanation/durable-agent-harness.md";
 const HOW_TO = "docs/how-to/build-a-durable-workflow.md";
 const CHANGELOG = "changelog/unreleased/harness-long-context.md";
+const RELEASED_CHANGELOG = "CHANGELOG.md";
 const TASKS = "docs/tasks/durable-agent-harness.md";
 
 const NEW_EXPORTS = [
@@ -68,11 +69,21 @@ describe("long-context harness docs", () => {
     expect(howTo).toMatch(/already approved/i);
   });
 
-  it("changelog fragment is an Added entry mentioning the feature", () => {
-    const changelog = readDoc(CHANGELOG);
-    expect(changelog).toMatch(/^---\ncategory: Added\n---\n/);
-    expect(changelog).toContain("defineDoc");
-    expect(changelog).toContain("compact");
+  it("changelog records the feature as Added", () => {
+    // Release assembly folds unreleased fragments into CHANGELOG.md, so accept either home.
+    if (existsSync(resolve(repoRoot, CHANGELOG))) {
+      const changelog = readDoc(CHANGELOG);
+      expect(changelog).toMatch(/^---\ncategory: Added\n---\n/);
+      expect(changelog).toContain("defineDoc");
+      expect(changelog).toContain("compact");
+      return;
+    }
+    const released = readDoc(RELEASED_CHANGELOG);
+    const section = released.slice(released.indexOf("## [58.4.0]"));
+    const addedStart = section.indexOf("### Added");
+    const added = section.slice(addedStart, section.indexOf("\n### ", addedStart + 1));
+    expect(added).toContain("defineDoc");
+    expect(added).toContain("compact");
   });
 
   it("parent task list marks tasks 3.1 to 3.4 done", () => {

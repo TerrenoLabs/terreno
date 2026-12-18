@@ -1,5 +1,5 @@
 import path from "node:path";
-import {LocalDiskStorageAdapter, type StorageAdapter} from "@terreno/api";
+import {APIError, LocalDiskStorageAdapter, type StorageAdapter} from "@terreno/api";
 
 const DEV_SIGNING_SECRET = "terreno-example-local-storage-secret";
 const LOCAL_NODE_ENVS = new Set([undefined, "", "development", "test"]);
@@ -27,9 +27,11 @@ export const storageAdapterFromEnv = (env: NodeJS.ProcessEnv): StorageAdapter | 
   }
   const publicBaseUrl = env.PUBLIC_API_URL ?? `http://localhost:${env.PORT ?? "4000"}`;
   if (!env.LOCAL_STORAGE_SIGNING_SECRET && !isLoopbackUrl(publicBaseUrl)) {
-    throw new Error(
-      "LOCAL_STORAGE_SIGNING_SECRET is required when local disk storage is served from a non-loopback PUBLIC_API_URL"
-    );
+    throw new APIError({
+      status: 500,
+      title:
+        "LOCAL_STORAGE_SIGNING_SECRET is required when local disk storage is served from a non-loopback PUBLIC_API_URL",
+    });
   }
   return new LocalDiskStorageAdapter({
     publicBaseUrl,

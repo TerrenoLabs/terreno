@@ -352,7 +352,8 @@ describe("GET /ai/observability/sessions", () => {
   });
 
   it("declares every query param in the OpenAPI spec", async () => {
-    const res = await request(app).get("/openapi.json");
+    const admin = await authAsUser(app, "admin");
+    const res = await admin.get("/openapi.json");
     expect(res.status).toBe(200);
     const op = res.body.paths?.[BASE]?.get;
     expect(op).toBeDefined();

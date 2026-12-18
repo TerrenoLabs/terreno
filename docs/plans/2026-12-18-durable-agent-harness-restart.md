@@ -1,6 +1,6 @@
 # Durable text chat, first server slice
 
-Status: In review in [PR #1824](https://github.com/TerrenoLabs/terreno/pull/1824)
+Status: Complete ([PR #1824](https://github.com/TerrenoLabs/terreno/pull/1824))
 
 This slice of [Phase 4](../implementationPlans/durable-agent-harness-durable-chat.md)
 addresses text chat recovery for server-configured agents. The existing engine remains

@@ -67,6 +67,8 @@ Without a mail provider, use the dev outbox in the example backend (`example-bac
 
 Full list: [Document links](../reference/admin-backend.md#document-links).
 
+Template values such as `senderName` come from the sharer's account and reach your template unescaped. A template that builds `html` must HTML-escape every value it inserts; the default templates send plain text only.
+
 ## Troubleshooting
 
 - **503 on create or download:** the audit row could not be written. Register `AuditApp` and check Mongo.

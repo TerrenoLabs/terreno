@@ -111,7 +111,11 @@ describe("gateway forwarder", () => {
       url: "http://localhost/mcp",
     };
     await expect(
-      discoverGatewayGrants({...options, url: "http://example.com/mcp"})
+      discoverGatewayGrants({
+        ...options,
+        retry: {attempts: 2, initialDelayMs: 30000},
+        url: "http://example.com/mcp",
+      })
     ).rejects.toThrow("Invalid gateway upstream");
     await expect(
       discoverGatewayGrants({...options, retry: {attempts: 9, initialDelayMs: 1}})

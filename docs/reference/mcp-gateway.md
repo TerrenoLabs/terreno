@@ -220,7 +220,7 @@ List every verified read by its original remote name, before adding the prefix. 
 
 ### Startup and catalog changes
 
-Discovery and forwarding both accept plain HTTP only for `127.0.0.1`, `[::1]` and `localhost`. Use HTTPS elsewhere. Discovery runs once per host start. The default is one attempt. Set `retry: {attempts: 6, initialDelayMs: 1000}` for up to six attempts with delays of 1, 2, 4, 8 and 16 seconds. Each attempt has a ten-second deadline. Valid settings are 1–8 attempts and 1–30,000 ms initial delay, doubling up to 30 seconds. Only credential lookup, connection and listing are retried. Exhaustion or an incompatible input schema rejects startup. Use curated grants to start offline.
+Discovery and forwarding both accept plain HTTP only for `127.0.0.1`, `[::1]` and `localhost`. Use HTTPS elsewhere. Discovery runs once per host start. The default is one attempt. Set `retry: {attempts: 6, initialDelayMs: 1000}` for up to six attempts with delays of 1, 2, 4, 8 and 16 seconds. Each attempt has a ten-second deadline. Valid settings are 1–8 attempts and 1–30,000 ms initial delay, doubling up to 30 seconds. Invalid endpoint URLs fail immediately. Only credential lookup, connection and listing are retried. Each retry logs its attempt number and delay without the endpoint or bearer. Exhaustion or an incompatible input schema rejects startup. Use curated grants to start offline.
 
 For systemd, put `After=network-online.target mongod.service amoeba.service` and `Wants=network-online.target mongod.service amoeba.service` in the gateway unit's `[Unit]` section, adjusting service names locally. Ordering does not guarantee readiness. Set `Restart=on-failure` and `RestartSec=30s` under `[Service]` for longer outages.
 

@@ -16,7 +16,7 @@ const DEADLINE_MS = 10000;
 
 export type UpstreamConnection = Omit<Upstream, "tool">;
 
-const upstreamEndpoint = (url: string): URL => {
+export const upstreamEndpoint = (url: string): URL => {
   const endpoint = new URL(url);
   const local =
     endpoint.protocol === "http:" &&

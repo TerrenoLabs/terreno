@@ -7,7 +7,13 @@ import type {
 } from "@terreno/api";
 import {logger} from "@terreno/api";
 import {z} from "zod";
-import {createForwarder, type Upstream, type UpstreamConnection, withUpstream} from "./http";
+import {
+  createForwarder,
+  type Upstream,
+  type UpstreamConnection,
+  upstreamEndpoint,
+  withUpstream,
+} from "./http";
 
 export interface GatewayTool {
   name: string;
@@ -44,6 +50,8 @@ const discoverTools = async (connection: UpstreamConnection, retry: DiscoveryOpt
   ) {
     throw new Error("Invalid discovery retry settings");
   }
+  // A malformed or untrusted URL cannot become valid during backoff.
+  upstreamEndpoint(connection.url);
   for (let attempt = 1; ; attempt++) {
     try {
       // Without a cursor the SDK aggregates all pages under its pagination limit.
@@ -55,6 +63,7 @@ const discoverTools = async (connection: UpstreamConnection, retry: DiscoveryOpt
         throw error;
       }
       const delay = Math.min(30000, initialDelayMs * 2 ** (attempt - 1));
+      logger.warn("MCP gateway discovery failed, retrying", {attempt, attempts, delayMs: delay});
       await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }

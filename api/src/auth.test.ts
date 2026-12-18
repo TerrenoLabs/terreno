@@ -151,6 +151,7 @@ describe("auth tests", () => {
       );
     }
     app = new TerrenoApp({
+      authOptions: {allowSignup: true},
       configureApp: addRoutes,
       skipListen: true,
       userModel: UserModel as unknown as AuthUserModel,
@@ -1001,6 +1002,7 @@ describe("privileged user fields", () => {
     setSystemTime();
     await setupTestData();
     app = new TerrenoApp({
+      authOptions: {allowSignup: true},
       configureApp: () => {},
       skipListen: true,
       userModel: UserModel as unknown as AuthUserModel,
@@ -1018,6 +1020,7 @@ describe("privileged user fields", () => {
         admin: true,
         age: 42,
         emailVerified: true,
+        isAdmin: true,
         name: "Someone",
         organizationIds: ["other-tenant"],
         roles: ["superadmin"],
@@ -1036,6 +1039,7 @@ describe("privileged user fields", () => {
   it("lists admin, roles, organizationIds, emailVerified, and tokenEpoch as privileged", () => {
     expect([...PRIVILEGED_USER_FIELDS]).toEqual([
       "admin",
+      "isAdmin",
       "roles",
       "organizationIds",
       "emailVerified",
@@ -1073,9 +1077,17 @@ describe("privileged user fields", () => {
       admin: true,
       roles: ["superadmin"],
     });
-    expect(omitUserRolesFromWriteBody("User", undefined, {roles: ["superadmin"]})).toEqual({
-      roles: ["superadmin"],
-    });
+    expect(
+      omitUserRolesFromWriteBody("User", undefined, {
+        admin: true,
+        hash: "x",
+        isAdmin: true,
+        "isAdmin.x": true,
+        name: "kept",
+        roles: ["superadmin"],
+        salt: "x",
+      })
+    ).toEqual({name: "kept"});
   });
 
   it("does not let anonymous signup self-assign admin or organizations", async () => {
@@ -1454,6 +1466,7 @@ describe("PATCH /auth/me email change step-up", () => {
 
 interface IdentityUser {
   admin: boolean;
+  isAdmin: boolean;
   betterAuthId?: string;
   email?: string;
   githubId?: string;
@@ -1471,6 +1484,7 @@ const identityUserSchema = new Schema<IdentityUser>({
   admin: {default: false, description: "Admin flag", type: Boolean},
   betterAuthId: {description: "Better Auth user id", type: String},
   email: {description: "Email", type: String},
+  isAdmin: {default: false, description: "Alternate admin flag", type: Boolean},
   name: {description: "Name", type: String},
   oauthProvider: {description: "Social provider", type: String},
   tokenEpoch: {default: 0, description: "Refresh token epoch", type: Number},
@@ -1494,6 +1508,7 @@ describe("self-service identity and credential fields", () => {
     githubProfileUrl: "https://example.com/victim",
     githubUsername: "victim",
     hash: "attacker-hash",
+    isAdmin: true,
     last: new Date(0).toISOString(),
     oauthProvider: "github",
     salt: "attacker-salt",
@@ -1503,7 +1518,21 @@ describe("self-service identity and credential fields", () => {
   beforeEach(async () => {
     await IdentityUserModel.deleteMany({});
     const app = new TerrenoApp({
-      configureApp: () => {},
+      authOptions: {allowSignup: true},
+      configureApp: (app) => {
+        app.use(
+          "/users",
+          modelRouter(IdentityUserModel, {
+            permissions: {
+              create: [],
+              delete: [],
+              list: [],
+              read: [Permissions.IsSelfOrAdmin],
+              update: [Permissions.IsSelfOrAdmin],
+            },
+          })
+        );
+      },
       skipListen: true,
       userModel: IdentityUserModel as unknown as AuthUserModel,
     }).build();
@@ -1540,10 +1569,41 @@ describe("self-service identity and credential fields", () => {
       .expect(200);
 
     const created = await IdentityUserModel.findOne({email: "signup-binder@example.com"}).lean();
+    assert.isFalse(created?.isAdmin);
     assert.isUndefined(created?.betterAuthId);
     assert.isUndefined(created?.githubId);
     assert.isUndefined(created?.githubUsername);
     assert.isUndefined(created?.oauthProvider);
+  });
+
+  it("protects a custom account model on a non-RBAC router", async () => {
+    const email = "profile@example.com";
+    const signup = await agent
+      .post("/auth/signup")
+      .send({email, password: "Password123!"})
+      .expect(200);
+    const other = await IdentityUserModel.create({email: "another@example.com"});
+    await agent
+      .get(`/users/${other.id}`)
+      .set("Authorization", `Bearer ${signup.body.data.token}`)
+      .expect(403);
+    await agent
+      .patch(`/users/${other.id}`)
+      .set("Authorization", `Bearer ${signup.body.data.token}`)
+      .send({name: "Denied"})
+      .expect(403);
+    const before = await IdentityUserModel.findOne({email}).select("+hash +salt").orFail();
+    await agent
+      .patch(`/users/${before.id}`)
+      .set("Authorization", `Bearer ${signup.body.data.token}`)
+      .send({admin: true, hash: "changed", isAdmin: true, name: "Updated", salt: "changed"})
+      .expect(200);
+    const after = await IdentityUserModel.findById(before.id).select("+hash +salt").orFail();
+    expect(after.name).toBe("Updated");
+    expect(after.admin).toBe(false);
+    expect(after.isAdmin).toBe(false);
+    expect(after.hash).toBe(before.hash);
+    expect(after.salt).toBe(before.salt);
   });
 
   it("does not let PATCH /auth/me bind credentials or overwrite the password hash", async () => {

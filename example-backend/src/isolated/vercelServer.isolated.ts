@@ -31,11 +31,9 @@ describe("Vercel entry", () => {
     baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
 
-  it("serves the Express app on the host's server", async () => {
+  it("requires a session to read the OpenAPI spec on the host's server", async () => {
     const res = await fetch(`${baseUrl}/openapi.json`);
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as {openapi: string};
-    expect(body.openapi).toBe("3.0.0");
+    expect(res.status).toBe(401);
   });
 
   it("mounts socket.io on the same server", async () => {

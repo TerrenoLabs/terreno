@@ -320,6 +320,7 @@ describe("FeatureFlagsApp", () => {
   describe("OpenAPI", () => {
     it("documents GET /feature-flags/flagConfiguration as a map of flag definitions", async () => {
       const terrenoApp = new TerrenoApp({
+        openApiAccess: "public",
         rateLimit: false,
         skipListen: true,
         userModel: UserModel as unknown as UserModelType,

@@ -7,7 +7,8 @@ import * as Sentry from "@sentry/bun";
 import express, {type NextFunction, type Request, type Response} from "express";
 import cloneDeep from "lodash/cloneDeep";
 import {DateTime} from "luxon";
-import mongoose, {type Document, type Model} from "mongoose";
+import type mongoose from "mongoose";
+import type {Document, Model} from "mongoose";
 
 import {
   assertNoActionCollisions,
@@ -61,6 +62,7 @@ import {
 } from "./openApi";
 import {
   buildQuerySchemaFromFields,
+  isEscapedRegexLiteral,
   type ModelRouterValidationOptions,
   validateModelRequestBody,
   validateQueryParams,
@@ -610,6 +612,56 @@ const mergeDateRangeQueryParams = <T>(
   return result;
 };
 
+// This boundary also applies when optional OpenAPI schema validation is off.
+const isFilterScalar = (value: unknown): boolean =>
+  value === null || ["string", "number", "boolean"].includes(typeof value);
+
+const validFieldFilter = (value: unknown): boolean => {
+  if (isFilterScalar(value)) {
+    return true;
+  }
+  if (Array.isArray(value)) {
+    return value.every(isFilterScalar);
+  }
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  const entries = Object.entries(value);
+  if (entries.length === 1 && "$in" in value) {
+    return Array.isArray(value.$in) && value.$in.every(isFilterScalar);
+  }
+  if ("$regex" in value) {
+    return (
+      typeof value.$regex === "string" &&
+      isEscapedRegexLiteral(value.$regex) &&
+      entries.every(([key, item]) => key === "$regex" || (key === "$options" && item === "i"))
+    );
+  }
+  return (
+    entries.length > 0 &&
+    entries.every(
+      ([key, item]) => ["$gt", "$gte", "$lt", "$lte"].includes(key) && isFilterScalar(item)
+    )
+  );
+};
+
+const positiveListInteger = (key: "limit" | "page", raw: unknown): number => {
+  if (
+    (typeof raw !== "string" && typeof raw !== "number") ||
+    !/^\d+$/.test(String(raw)) ||
+    !Number.isSafeInteger(Number(raw)) ||
+    Number(raw) < 1
+  ) {
+    throw new BadRequestError({
+      code: `invalid-${key}`,
+      detail: `Invalid ${key}: ${typeof raw === "object" ? "object" : String(raw)}`,
+      source: {parameter: key},
+      title: `Invalid ${key}`,
+    });
+  }
+  return Number(raw);
+};
+
 // Ensures query params are allowed. Also checks nested query params when using $and/$or.
 // The error names the field, the model, and the allowed list so a missing `queryFields`
 // entry is obvious from the client (syncdb raises it as QueryFieldNotAllowedError).
@@ -619,18 +671,27 @@ const checkQueryParamAllowed = (
   queryFields: string[] = [],
   modelName = "this model"
 ) => {
-  // Cast for iteration through complex query values
-  const complexValue = queryParamValue as Array<Record<string, unknown>>;
-  // Check the values of each of the complex query params. We don't support recursive queries here,
-  // just one level of and/or
   if (COMPLEX_QUERY_PARAMS.includes(queryParam)) {
-    // Complex query of the form `$and: [{key1: value1}, {key2: value2}]`
-    for (const subQuery of complexValue) {
-      for (const subKey of Object.keys(subQuery)) {
-        checkQueryParamAllowed(subKey, subQuery[subKey], queryFields, modelName);
+    if (!Array.isArray(queryParamValue) || !queryParamValue.length) {
+      throw new BadRequestError("Expected a nonempty array of filters");
+    }
+    for (const clause of queryParamValue) {
+      if (
+        !clause ||
+        typeof clause !== "object" ||
+        Array.isArray(clause) ||
+        !Object.keys(clause).length
+      ) {
+        throw new BadRequestError("Expected a filter object");
+      }
+      for (const [field, value] of Object.entries(clause)) {
+        checkQueryParamAllowed(field, value, queryFields, modelName);
       }
     }
     return;
+  }
+  if (queryParam.startsWith("$") || !validFieldFilter(queryParamValue)) {
+    throw new BadRequestError("Unsupported query operator or filter value");
   }
   if (!queryFields.includes(queryParam)) {
     const allowed = queryFields.length > 0 ? queryFields.join(", ") : "(none)";
@@ -1103,18 +1164,14 @@ const _buildModelRouter = <T>(
 
       query = mergeDateRangeQueryParams(model, query);
 
-      // Special operators. NOTE: these request Mongo Atlas.
-      if (req.query.$search) {
-        mongoose.connection.db?.collection(model.collection.collectionName);
-      }
-
-      if (req.query.$autocomplete) {
-        mongoose.connection.db?.collection(model.collection.collectionName);
-      }
-
-      let limit = options.defaultLimit ?? 100;
-      if (Number(req.query.limit)) {
-        limit = Math.min(Number(req.query.limit), options.maxLimit ?? 500);
+      const limit = Math.min(
+        positiveListInteger("limit", req.query.limit ?? options.defaultLimit ?? 100),
+        positiveListInteger("limit", options.maxLimit ?? 500)
+      );
+      const page = positiveListInteger("page", req.query.page ?? 1);
+      const offset = (page - 1) * limit;
+      if (offset > 1_000_000) {
+        throw new BadRequestError("Page offset exceeds 1000000. Use cursor pagination.");
       }
 
       const isCursorMode = isListCursorRequest(req.query);
@@ -1202,16 +1259,8 @@ const _buildModelRouter = <T>(
       }
 
       let builtQuery = model.find(findQuery).limit(limit + 1);
-      if (req.query.page) {
-        if (Number(req.query.page) === 0 || Number.isNaN(Number(req.query.page))) {
-          throw new BadRequestError({
-            code: "invalid-page",
-            detail: `Invalid page: ${req.query.page}`,
-            source: {parameter: "page"},
-            title: "Invalid page",
-          });
-        }
-        builtQuery = builtQuery.skip((Number(req.query.page) - 1) * limit);
+      if (offset) {
+        builtQuery = builtQuery.skip(offset);
       }
 
       // Query param sort takes precedence over options.sort.
@@ -1676,7 +1725,8 @@ const _buildModelRouter = <T>(
       model.modelName,
       options.accessControl,
       body,
-      (req as Request & {terrenoAllowUserAdminWrite?: boolean}).terrenoAllowUserAdminWrite === true
+      (req as Request & {terrenoAllowUserAdminWrite?: boolean}).terrenoAllowUserAdminWrite === true,
+      model
     ) as typeof body;
 
     if (options.access && options.accessControl && body && typeof body === "object") {

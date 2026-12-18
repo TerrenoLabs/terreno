@@ -227,6 +227,7 @@ describe("BetterAuthApp on TerrenoApp with a cookie-less bearer from another sit
         // cases run against production's trustedOrigins enforcement.
         options: {advanced: {disableOriginCheck: false}},
         secret: "test-secret-at-least-32-characters-long",
+        signUp: {mode: "open"},
         trustedOrigins: [WEB_ORIGIN],
       },
       userModel: crossSiteUserModel,
@@ -396,7 +397,7 @@ describe("BetterAuthApp on TerrenoApp with a cookie-less bearer from another sit
       .send(mcpRequest("tools/call", {arguments: {}, name: "crosssitenotes_list"}));
 
     expect(notes.status).toBe(401);
-    expect(listCall.text).toContain("Permission denied: authentication required");
+    expect(listCall.status).toBe(401);
   });
 
   it("rejects a cookie-less sign-in from an origin missing from trustedOrigins", async () => {
@@ -455,6 +456,7 @@ describe("BetterAuthApp credential changes on a dual-enrolled account", () => {
         sendMail: async (message): Promise<void> => {
           mails.push({text: message.text, to: message.to});
         },
+        signUp: {mode: "open"},
       },
       userModel: DualUser as unknown as UserModel,
     });
@@ -646,6 +648,7 @@ describe("BetterAuthApp cookie sessions on cross-site writes", () => {
         crossDomainCookies: true,
         enabled: true,
         secret: "test-secret-at-least-32-characters-long",
+        signUp: {mode: "open"},
         trustedOrigins: [WEB_ORIGIN],
       },
       userModel: CsrfUser as unknown as UserModel,

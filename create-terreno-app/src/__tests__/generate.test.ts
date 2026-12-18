@@ -704,7 +704,7 @@ describe("generated auth suite", () => {
     assert.include(config, "lastLoginMethod: true");
     assert.include(config, "multiSession: {}");
     assert.include(config, "nativeApps: true");
-    assert.include(config, 'process.env.AUTH_SIGN_UP || "open"');
+    assert.include(config, 'process.env.AUTH_SIGN_UP || "closed"');
     assert.include(config, "signUp: {mode: getSignUpMode()}");
     assert.include(config, "publicAppUrl: getFrontendUrl()");
   });
@@ -741,7 +741,7 @@ describe("generated auth suite", () => {
   test("seed builds its own Better Auth instance with sign-up open", () => {
     const seed = read("backend/src/scripts/seed.ts");
 
-    assert.include(seed, "config: {...config, signUp: undefined}");
+    assert.include(seed, 'config: {...config, signUp: {mode: "open"}}');
   });
 
   test("profile leaves passwords to the Security screen and notes the email limit", () => {

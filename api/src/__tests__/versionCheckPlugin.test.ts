@@ -358,7 +358,7 @@ describe("VersionCheckPlugin direct usage", () => {
 
 describe("VersionCheckPlugin OpenAPI", () => {
   const buildApp = (): ReturnType<TerrenoApp["build"]> =>
-    new TerrenoApp({skipListen: true, userModel: typedUserModel})
+    new TerrenoApp({openApiAccess: "public", skipListen: true, userModel: typedUserModel})
       .register(new VersionCheckPlugin())
       .build();
 

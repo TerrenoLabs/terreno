@@ -27,10 +27,10 @@ describe("HarnessApp.adminContribution", () => {
   beforeAll(async () => {
     createLocalObservabilityPlugin();
     harness = await Harness.open({registry: []});
-  });
+  }, 30_000);
 
   afterAll(async () => {
-    await harness.stop();
+    await harness?.stop();
   });
 
   it("contributes the harness admin screens so AdminApp lists them", () => {

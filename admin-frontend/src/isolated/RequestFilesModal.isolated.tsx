@@ -1,4 +1,5 @@
 import {beforeAll, beforeEach, describe, expect, it, mock} from "bun:test";
+import {Unifier} from "@terreno/ui";
 import {act, fireEvent, within} from "@testing-library/react-native";
 import React from "react";
 import {renderWithTheme} from "../../../ui/src/test-utils";
@@ -94,20 +95,11 @@ describe("RequestFilesModal", () => {
   });
 
   it("copies the request link url and labels the button Copied", async () => {
-    const originalNavigator = globalThis.navigator;
+    const originalCopy = Unifier.utils.copyToClipboard;
     const written: string[] = [];
-    Object.defineProperty(globalThis, "navigator", {
-      configurable: true,
-      value: {
-        ...(originalNavigator ?? {}),
-        clipboard: {
-          writeText: async (text: string): Promise<void> => {
-            written.push(text);
-          },
-        },
-      },
-      writable: true,
-    });
+    Unifier.utils.copyToClipboard = (text: string): void => {
+      written.push(text);
+    };
     try {
       const {getByTestId} = renderModal();
       fireEvent.changeText(getByTestId("request-email-input"), "family@example.com");
@@ -117,11 +109,7 @@ describe("RequestFilesModal", () => {
       expect(written).toEqual(["http://localhost:8082/upload/req-token"]);
       expect(within(getByTestId("request-copy-button")).getByText("Copied")).toBeDefined();
     } finally {
-      Object.defineProperty(globalThis, "navigator", {
-        configurable: true,
-        value: originalNavigator,
-        writable: true,
-      });
+      Unifier.utils.copyToClipboard = originalCopy;
     }
   });
 

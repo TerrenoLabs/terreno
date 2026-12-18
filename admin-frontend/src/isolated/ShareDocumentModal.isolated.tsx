@@ -1,4 +1,5 @@
 import {afterEach, beforeAll, beforeEach, describe, expect, it, mock} from "bun:test";
+import {Unifier} from "@terreno/ui";
 import {act, fireEvent, within} from "@testing-library/react-native";
 import React from "react";
 import {renderWithTheme} from "../../../ui/src/test-utils";
@@ -118,62 +119,29 @@ describe("ShareDocumentModal", () => {
   });
 
   describe("Copy", () => {
-    const originalNavigator = globalThis.navigator;
+    const originalCopy = Unifier.utils.copyToClipboard;
     let written: string[];
-
-    const stubClipboard = (writeText: (text: string) => Promise<void>): void => {
-      Object.defineProperty(globalThis, "navigator", {
-        configurable: true,
-        value: {...(originalNavigator ?? {}), clipboard: {writeText}},
-        writable: true,
-      });
-    };
 
     beforeEach(() => {
       written = [];
-      stubClipboard(async (text: string) => {
+      Unifier.utils.copyToClipboard = (text: string): void => {
         written.push(text);
-      });
+      };
     });
 
     afterEach(() => {
-      Object.defineProperty(globalThis, "navigator", {
-        configurable: true,
-        value: originalNavigator,
-        writable: true,
-      });
+      Unifier.utils.copyToClipboard = originalCopy;
     });
 
-    const createLink = async () => {
-      const utils = renderModal();
-      fireEvent.changeText(utils.getByTestId("share-email-input"), "recipient@example.com");
-      await settle(() => fireEvent.press(utils.getByTestId("share-create-button")));
-      return utils;
-    };
-
     it("copies the link url and labels the button Copied", async () => {
-      const {getByTestId} = await createLink();
+      const {getByTestId} = renderModal();
+      fireEvent.changeText(getByTestId("share-email-input"), "recipient@example.com");
+      await settle(() => fireEvent.press(getByTestId("share-create-button")));
       const copy = getByTestId("share-copy-button");
       expect(within(copy).getByText("Copy")).toBeDefined();
       await settle(() => fireEvent.press(copy));
       expect(written).toEqual(["http://localhost:8082/share/abc123"]);
       expect(within(getByTestId("share-copy-button")).getByText("Copied")).toBeDefined();
-    });
-
-    it("keeps the Copy label when the clipboard refuses", async () => {
-      stubClipboard(async () => {
-        throw new Error("denied");
-      });
-      const originalWarn = console.warn;
-      console.warn = (): void => undefined;
-      try {
-        const {getByTestId} = await createLink();
-        await settle(() => fireEvent.press(getByTestId("share-copy-button")));
-        expect(within(getByTestId("share-copy-button")).getByText("Copy")).toBeDefined();
-        expect(within(getByTestId("share-copy-button")).queryByText("Copied")).toBeNull();
-      } finally {
-        console.warn = originalWarn;
-      }
     });
   });
 

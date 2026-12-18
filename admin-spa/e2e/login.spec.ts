@@ -106,7 +106,13 @@ test("the standalone console loads every managed gateway screen from admin confi
       json: {
         data: {
           apps: [],
-          catalog: [],
+          catalog: ["search", "edit"].map((name, index) => ({
+            access: index ? "write" : "read",
+            endpoint: "https://host/mcp",
+            label: name,
+            scope: name,
+            tools: [name],
+          })),
           clients: [],
           enabledScopes: [],
           machines: [],
@@ -131,6 +137,17 @@ test("the standalone console loads every managed gateway screen from admin confi
     await page.goto(`/console/gateway-${view}`);
     await expect(page.getByTestId(`gateway-${view}-screen`)).toBeVisible();
     await expect(page.getByText(title, {exact: true}).first()).toBeVisible();
+    if (view === "connections") {
+      const edit = page.getByTestId("gateway-connection-edit");
+      await expect(edit).toHaveCount(1);
+      await edit.click();
+      const all = page.getByTestId("gateway-connection-all");
+      await all.click();
+      await expect(page.getByTestId("gateway-connection-toggle-search")).toBeChecked();
+      await page.getByTestId("gateway-connection-toggle-edit").press("Space");
+      await expect(all).toHaveAttribute("aria-checked", "mixed");
+      await expect(page.getByTestId("gateway-connection-toggle-edit")).not.toBeChecked();
+    }
     await expect(page.getByTestId("gateway-save-button")).toBeVisible();
   }
 });

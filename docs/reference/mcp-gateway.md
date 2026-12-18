@@ -155,7 +155,7 @@ if (provision) {
 ### First run
 
 1. Run the bootstrap command below once, with the listener stopped. Record the printed Terreno account ID. To provision a separate owner, repeat with a different email and `add-user` in place of `bootstrap-admin`. The bootstrap command refuses to create another admin.
-2. Start `bun host.ts`. Sign in at `/console` as the admin. Under **MCP Gateway → Connections**, verify the target and enable the desired tools. Save changes. Under **Owners**, add the printed ID and save. Admin rights alone give no MCP access.
+2. Start `bun host.ts`. Sign in at `/console` as the admin. Under **MCP Gateway → Connections**, find the server address, select **Edit**, check the desired tools and save changes. Under **Owners**, add the printed ID and save. Admin rights alone give no MCP access.
 3. In Claude, start adding a custom connector for `https://gateway.example.org/mcp`. This registers a public OAuth client. Access stays blocked until an admin grants permissions. Open **OAuth apps** in another tab, verify the exact client ID and callback at `claude.ai`, select the required grants and save. The redirect allowlist also permits `chatgpt.com`. Each registration needs its own grant.
 4. Resume or retry the connection as the owner. If the client registered again, verify the new ID before granting it. At `/console/oauth/consent`, check the destination, choose at least one permission and approve. Reads start selected. Writes require an explicit choice. Verify the connector lists only approved tools.
 
@@ -228,12 +228,16 @@ Restart to refresh the catalog. Adding a tool preserves unchanged grants and iss
 
 ## Authorization
 
-1. In **Connections**, an admin enables selected grants or chooses **Enable all connections**. The initial policy is empty.
+1. In **Connections**, select **Edit** on one MCP server. Check individual tools or **All tools** and save. All tools includes current writes on this server only. The initial policy is empty.
 2. In **Owners**, add eligible accounts. In **OAuth apps**, verify the registered client ID and destination and select permissions for each app.
    For a single app or service token, **Pass all tools** adds every currently enabled grant, including writes, to its draft. Save to apply. Existing paused permissions stay paused. **Clear permissions** removes every grant for that client, including paused grants. Neither action changes other clients. The server stores exact scopes, so a new tool needs a new assignment.
 3. Each owner signs in and selects a nonempty subset on each connection. The server checks the request, client and account again at approval. Each authorization has its own refresh family.
 4. For a machine, assign permissions in **Service tokens** by token ID. The verified token's user must also be an owner. Login sessions, legacy JWTs and OAuth client credentials cannot run gateway tools.
 5. Every discovery and call intersects current policy with the approved scopes. Pausing and re-enabling a permission can restore existing unexpired approvals. Revoke the token or OAuth family for permanent disconnection.
+
+Each row in **Connections** represents one normalized MCP endpoint URL, including the path. The admin catalog exposes this URL as `endpoint`. Keep credentials in the bearer resolver and out of URLs. The editor shows how many tools are enabled. Clearing every tool pauses the server while retaining client assignments. **All tools** never grants access to future tools.
+
+Managed discovery already creates one scope per tool. For a curated grant with multiple tools, `createManagedGateway` issues separate keys of the form `<grant key>.<tool name>` so an admin can enable each independently. If upgrading a bundled grant, reassign these permissions and reconnect OAuth clients. Existing single-tool keys and scopes are unchanged. The custom-policy constructor retains its configured grant boundaries.
 
 Configuration is stored by issuer in MongoDB. GET `/mcp-gateway/policy` and POST `/mcp-gateway/savePolicy` are admin-only model actions. A stale revision returns 409. Service token metadata includes `tokenId`, `name` and `userId`. The console saves the token ID as the `clientId` of a machine grant. It never receives the bearer secret. Access changes affect subsequent requests, including on other instances.
 

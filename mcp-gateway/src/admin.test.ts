@@ -22,7 +22,7 @@ const grants = ["logs", "issues"].map((scope) => ({
 }));
 const gateway = createManagedGateway({
   consentUrl: `${issuer}/consent`,
-  grants,
+  grants: [{label: "Search", scope: "search", tools: grants.flatMap((grant) => grant.tools)}],
   issuer,
   userModel: UserModel as unknown as TerrenoUserModel,
 });
@@ -93,7 +93,10 @@ describe("managed gateway policy", () => {
     expect(res.body.data.revision).toBe(0);
     expect(res.body.data.tokens).toEqual([{name: "Machine", tokenId, userId: otherId}]);
     expect(res.body.data.ownerIds).toEqual([]);
-    expect(res.body.data.catalog).toHaveLength(2);
+    expect(res.body.data.catalog).toMatchObject([
+      {endpoint: "https://private.example/mcp", key: "search.logs", tools: ["logs"]},
+      {endpoint: "https://private.example/mcp", key: "search.issues", tools: ["issues"]},
+    ]);
     expect([401, 403, 405]).toContain((await notAdmin.get("/mcp-gateway/policy")).status);
     expect([401, 403, 405]).toContain(
       (await notAdmin.post("/mcp-gateway/savePolicy").send(policy(0))).status

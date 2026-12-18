@@ -26,21 +26,34 @@ const makePolicy = (): Record<string, unknown> => ({
     {
       access: "read",
       description: "Read todos",
+      endpoint: "https://host/a",
       label: "Todos",
       scope: "todos.read",
-      targets: ["a", "a"],
       tools: ["list_todos"],
     },
     ...(bulk
       ? [
           {
             access: "write",
+            endpoint: "https://host/a",
             label: "Write · Edit",
             scope: "todos.write",
-            targets: ["a"],
             tools: ["edit"],
           },
-          {access: "read", label: "Paused", scope: "paused", targets: ["a"], tools: ["paused"]},
+          {
+            access: "read",
+            endpoint: "https://host/b",
+            label: "Other",
+            scope: "other",
+            tools: ["other"],
+          },
+          {
+            access: "read",
+            endpoint: "https://host/a",
+            label: "Paused",
+            scope: "paused",
+            tools: ["paused"],
+          },
         ]
       : []),
   ],
@@ -123,15 +136,51 @@ describe("Gateway admin screens", () => {
     expect(getByTestId("gateway-message").props.children.join("")).toContain("Could not save");
   });
 
-  it("enables all current connections", async () => {
+  it("groups tools by endpoint and scopes All tools to the edited server", async () => {
     bulk = true;
-    const {getByTestId, getByText} = await render(GatewayConnections);
-    expect(getByText("Can change upstream data")).toBeTruthy();
-    fireEvent.press(getByTestId("gateway-enable-all"));
+    const {getByTestId, getAllByTestId, getByText, queryByText} = await render(GatewayConnections);
+    const edits = getAllByTestId("gateway-connection-edit");
+    expect(edits).toHaveLength(2);
+    expect(queryByText("list_todos")).toBeNull();
+    fireEvent.press(edits[0]);
     await flush();
+    expect(getByText("Write")).toBeTruthy();
+    expect(getByText("list_todos")).toBeTruthy();
+    expect(queryByText("other")).toBeNull();
+    const all = getByTestId("gateway-connection-all");
+    expect(all.props.accessibilityState.checked).toBe("mixed");
+    fireEvent.press(all);
+    expect(all.props.accessibilityState.checked).toBe(true);
+    fireEvent.press(getByTestId("gateway-connection-toggle-Todos"));
+    expect(all.props.accessibilityState.checked).toBe("mixed");
     fireEvent.press(getByTestId("gateway-save-button"));
     await flush();
-    expect(saved[0]?.enabledScopes).toEqual(["todos.read", "todos.write", "paused"]);
+    expect(saved[0]?.enabledScopes).toEqual(["todos.write", "paused"]);
+    expect(saved[0]?.apps).toEqual([{clientId: "app-1", scopes: ["todos.read"]}]);
+    expect(getAllByTestId("gateway-connection-edit")).toHaveLength(2);
+  });
+
+  it("discards canceled changes and preserves another server when clearing all", async () => {
+    bulk = true;
+    const {getByTestId, getAllByTestId} = await render(GatewayConnections);
+    const edit = (index: number): void => {
+      fireEvent.press(getAllByTestId("gateway-connection-edit")[index]);
+    };
+    edit(0);
+    await flush();
+    fireEvent.press(getByTestId("gateway-connection-all"));
+    fireEvent.press(getByTestId("gateway-connection-cancel"));
+    await flush();
+    expect(saved).toHaveLength(0);
+    edit(1);
+    await flush();
+    const all = getByTestId("gateway-connection-all");
+    expect(all.props.accessibilityState.checked).toBe(false);
+    fireEvent.press(all);
+    fireEvent.press(all);
+    fireEvent.press(getByTestId("gateway-save-button"));
+    await flush();
+    expect(saved[0]?.enabledScopes).toEqual(["todos.read", "todos.write"]);
   });
   it("passes all enabled scopes for one app and allows clearing a machine", async () => {
     bulk = true;
@@ -154,6 +203,8 @@ describe("Gateway admin screens", () => {
   });
   it("toggles a connection", async () => {
     const {getByTestId} = await render(GatewayConnections);
+    fireEvent.press(getByTestId("gateway-connection-edit"));
+    await flush();
     fireEvent.press(getByTestId("gateway-connection-toggle-Todos"));
     await flush();
     fireEvent.press(getByTestId("gateway-save-button"));

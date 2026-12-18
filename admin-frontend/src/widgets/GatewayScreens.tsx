@@ -1,6 +1,7 @@
-import {Box, Button, Card, Heading, Spinner, Text, TextField} from "@terreno/ui";
+import {Box, Button, Card, CheckBox, Heading, Icon, Spinner, Text, TextField} from "@terreno/ui";
 import type React from "react";
 import {useCallback, useState} from "react";
+import {Pressable} from "react-native";
 import {AdminScreenPage} from "../AdminScreenPage";
 import {asJsonBody} from "../adminRpc";
 import {
@@ -23,10 +24,184 @@ interface Policy {
     label: string;
     scope: string;
     tools: string[];
-    targets: string[];
+    endpoint: string;
     description?: string;
   }[];
 }
+
+interface ToolCheckboxProps {
+  checked: boolean | "mixed";
+  disabled: boolean;
+  onPress: () => void;
+  testID: string;
+  children: React.ReactNode;
+}
+
+const ToolCheckbox: React.FC<ToolCheckboxProps> = ({
+  checked,
+  disabled,
+  onPress,
+  testID,
+  children,
+}) => {
+  // React Native Web only maps Space to press automatically for button roles.
+  const onKeyDown = useCallback(
+    (event: {key: string; preventDefault: () => void}): void => {
+      if (!disabled && event.key === " ") {
+        event.preventDefault();
+        onPress();
+      }
+    },
+    [disabled, onPress]
+  );
+  return (
+    <Pressable
+      accessibilityState={{checked, disabled}}
+      aria-checked={checked}
+      aria-disabled={disabled}
+      disabled={disabled}
+      onPress={onPress}
+      role="checkbox"
+      {...({onKeyDown} as Record<string, unknown>)}
+      testID={testID}
+    >
+      <Box alignItems="center" direction="row" gap={3} paddingY={2}>
+        {checked === "mixed" ? (
+          <Icon color="link" iconName="square-minus" size="md" />
+        ) : (
+          <CheckBox selected={checked} />
+        )}
+        {children}
+      </Box>
+    </Pressable>
+  );
+};
+
+interface ConnectionToolsProps {
+  policy: Policy;
+  endpoint?: string;
+  disabled: boolean;
+  onEdit: (endpoint: string) => void;
+  onChange: (policy: Policy) => void;
+}
+
+const ConnectionTools: React.FC<ConnectionToolsProps> = ({
+  policy,
+  endpoint,
+  disabled,
+  onEdit,
+  onChange,
+}) => {
+  const connections = new Map<string, Policy["catalog"]>();
+  for (const grant of policy.catalog) {
+    const group = connections.get(grant.endpoint) ?? [];
+    group.push(grant);
+    connections.set(grant.endpoint, group);
+  }
+  const enabled = new Set(policy.enabledScopes);
+  const tools = endpoint && connections.get(endpoint);
+  const toggle = useCallback(
+    (scopes: string[], checked: boolean): void => {
+      const next = new Set(policy.enabledScopes);
+      for (const scope of scopes) {
+        if (checked) {
+          next.delete(scope);
+        } else {
+          next.add(scope);
+        }
+      }
+      onChange({...policy, enabledScopes: [...next]});
+    },
+    [policy, onChange]
+  );
+
+  if (!tools) {
+    return (
+      <>
+        <Text>
+          Edit an MCP server to choose which tools are available to apps and service tokens.
+        </Text>
+        {!connections.size && <Text>No MCP servers configured.</Text>}
+        {Array.from(connections, ([address, grants]) => (
+          <Card key={address}>
+            <Box alignItems="center" direction="row" gap={3}>
+              <Box flex="grow" gap={1}>
+                <Heading>{address}</Heading>
+                <Text>
+                  {grants.filter((grant) => enabled.has(grant.scope)).length} of {grants.length}{" "}
+                  tools enabled
+                </Text>
+              </Box>
+              <Button
+                onClick={() => onEdit(address)}
+                testID="gateway-connection-edit"
+                text="Edit"
+                variant="outline"
+              />
+            </Box>
+          </Card>
+        ))}
+      </>
+    );
+  }
+  const count = tools.filter((tool) => enabled.has(tool.scope)).length;
+  const all = count === tools.length;
+  const writes = tools.filter((tool) => tool.access === "write").length;
+  return (
+    <>
+      <Box gap={1}>
+        <Heading>{endpoint}</Heading>
+        <Text>
+          {count} of {tools.length} tools enabled. Unchecking a tool pauses access for every app and
+          service token.
+        </Text>
+      </Box>
+      <Card>
+        <Box gap={3}>
+          <ToolCheckbox
+            checked={count > 0 && !all ? "mixed" : all}
+            disabled={disabled}
+            onPress={() =>
+              toggle(
+                tools.map((tool) => tool.scope),
+                all
+              )
+            }
+            testID="gateway-connection-all"
+          >
+            <Box flex="shrink" gap={1}>
+              <Text bold>All tools</Text>
+              <Text color="secondaryDark">
+                Select all current tools on this server, including {writes} with write access.
+              </Text>
+            </Box>
+          </ToolCheckbox>
+          {tools.map((tool) => {
+            const checked = enabled.has(tool.scope);
+            return (
+              <ToolCheckbox
+                checked={checked}
+                disabled={disabled}
+                key={tool.scope}
+                onPress={() => toggle([tool.scope], checked)}
+                testID={`gateway-connection-toggle-${tool.label}`}
+              >
+                <Box flex="grow" gap={1}>
+                  <Text bold>{tool.tools[0]}</Text>
+                  {tool.label !== tool.tools[0] && tool.label !== `Write · ${tool.tools[0]}` && (
+                    <Text>{tool.label}</Text>
+                  )}
+                  {tool.description && <Text color="secondaryDark">{tool.description}</Text>}
+                </Box>
+                <Text bold>{tool.access === "write" ? "Write" : "Read only"}</Text>
+              </ToolCheckbox>
+            );
+          })}
+        </Box>
+      </Card>
+    </>
+  );
+};
 
 const titles = {
   apps: "OAuth apps",
@@ -46,6 +221,17 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
   });
   const [save, {isLoading}] = useAdminRpcMutation(rpc);
   const [draft, setDraft] = useState<Policy>();
+  const [endpoint, setEndpoint] = useState<string>();
+  const edit = useCallback((address?: string): void => {
+    setEndpoint(address);
+    setDraft(undefined);
+    setMessage("");
+  }, []);
+  const cancel = useCallback((): void => {
+    if (!isLoading) {
+      edit();
+    }
+  }, [edit, isLoading]);
   const [owner, setOwner] = useState("");
   const [message, setMessage] = useState("");
   const policy = draft ?? query.data;
@@ -78,6 +264,7 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
       }).unwrap();
       setDraft(undefined);
       await query.refetch();
+      setEndpoint(undefined);
       setMessage("Changes saved");
     } catch {
       setMessage("Could not save. Check user IDs and reload to see the latest permissions.");
@@ -108,7 +295,12 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
     policy?.catalog.filter((item) => item.access === "write" && enabled.includes(item.scope))
       .length ?? 0;
   return (
-    <AdminScreenPage scroll testID={`gateway-${view}-screen`} title={titles[view]}>
+    <AdminScreenPage
+      onBack={endpoint ? cancel : undefined}
+      scroll
+      testID={`gateway-${view}-screen`}
+      title={endpoint ? "Edit connection" : titles[view]}
+    >
       <Box gap={4} padding={4}>
         {query.isLoading ? (
           <Spinner testID="gateway-loading" />
@@ -161,50 +353,13 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
                 ))}
               </>
             ) : view === "connections" ? (
-              <>
-                <Text>
-                  Enable trusted upstream tools here, then grant access to individual OAuth apps or
-                  service tokens. Disabling a connection pauses all of its grants.
-                </Text>
-                <Button
-                  disabled={isLoading || enabled.length === policy.catalog.length}
-                  onClick={() =>
-                    update({...policy, enabledScopes: policy.catalog.map((grant) => grant.scope)})
-                  }
-                  testID="gateway-enable-all"
-                  text="Enable all connections"
-                  variant="outline"
-                />
-                {policy.catalog.map((grant) => {
-                  const connected = policy.enabledScopes.includes(grant.scope);
-                  return (
-                    <Card key={grant.scope}>
-                      <Box gap={2}>
-                        <Heading>{grant.label}</Heading>
-                        <Text>{[...new Set(grant.targets)].join(", ")}</Text>
-                        <Text>{grant.tools.join(", ")}</Text>
-                        <Text>
-                          {grant.access === "write" ? "Can change upstream data" : "Read only"}
-                        </Text>
-                        <Button
-                          disabled={isLoading}
-                          onClick={() =>
-                            update({
-                              ...policy,
-                              enabledScopes: connected
-                                ? policy.enabledScopes.filter((item) => item !== grant.scope)
-                                : [...policy.enabledScopes, grant.scope],
-                            })
-                          }
-                          testID={`gateway-connection-toggle-${grant.label}`}
-                          text={connected ? "Disable connection" : "Enable connection"}
-                          variant={connected ? "outline" : "primary"}
-                        />
-                      </Box>
-                    </Card>
-                  );
-                })}
-              </>
+              <ConnectionTools
+                disabled={isLoading}
+                endpoint={endpoint}
+                onChange={update}
+                onEdit={edit}
+                policy={policy}
+              />
             ) : (
               <>
                 <Text>
@@ -296,13 +451,26 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
               </>
             )}
             {message && <Text testID="gateway-message">{message}</Text>}
-            <Button
-              disabled={!draft}
-              loading={isLoading}
-              onClick={submit}
-              testID="gateway-save-button"
-              text="Save changes"
-            />
+            {(view !== "connections" || endpoint) && (
+              <Box direction="row" gap={2}>
+                <Button
+                  disabled={!draft}
+                  loading={isLoading}
+                  onClick={submit}
+                  testID="gateway-save-button"
+                  text="Save changes"
+                />
+                {endpoint && (
+                  <Button
+                    disabled={isLoading}
+                    onClick={cancel}
+                    testID="gateway-connection-cancel"
+                    text="Cancel"
+                    variant="ghost"
+                  />
+                )}
+              </Box>
+            )}
           </>
         )}
       </Box>

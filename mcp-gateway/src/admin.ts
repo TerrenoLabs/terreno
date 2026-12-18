@@ -77,6 +77,18 @@ export const createManagedGateway = ({
       .filter((item) => policy.enabledScopes.includes(item.scope) && selected.includes(item.scope))
       .map((item) => item.key);
   };
+  // Each checkbox must control exactly one tool, even for a curated bundle.
+  // Preserve existing wire scopes for discovery and other single-tool grants.
+  const toolGrants = options.grants.flatMap((grant) =>
+    grant.tools.length <= 1
+      ? [grant]
+      : grant.tools.map((tool) => ({
+          ...grant,
+          label: `${grant.label} · ${tool.name}`,
+          scope: `${grant.scope}.${tool.name}`,
+          tools: [tool],
+        }))
+  );
   const settings = createMcpGateway({
     ...options,
     auth: {
@@ -84,6 +96,7 @@ export const createManagedGateway = ({
       scopesForServiceToken: ({userId, serviceTokenId}) =>
         allowed(userId, serviceTokenId, "machines"),
     },
+    grants: toolGrants,
   });
   const grants = settings.mcpOAuth.grants;
   if (!Array.isArray(grants)) {
@@ -91,9 +104,10 @@ export const createManagedGateway = ({
   }
   const catalog = grants.map((grant, i) => ({
     ...grant,
-    key: options.grants[i].scope,
-    targets: options.grants[i].tools.map((tool) => new URL(tool.upstream.url).origin),
-    tools: options.grants[i].tools.map((t) => t.name),
+    endpoint: new URL(toolGrants[i].tools[0].upstream.url).href,
+    key: toolGrants[i].scope,
+    targets: toolGrants[i].tools.map((tool) => new URL(tool.upstream.url).origin),
+    tools: toolGrants[i].tools.map((t) => t.name),
   }));
   const clients = async () =>
     McpOAuthClient.find({

@@ -99,6 +99,8 @@ test("gateway enforces separate app and owner policies through consent and revoc
     expect(await list(1)).toEqual(["sentry_search_issues"]);
     await loginAs(page, admin);
     await page.goto("/admin/gateway-connections");
+    await expect(page.getByTestId("gateway-connection-edit")).toHaveCount(1, {timeout: 60000});
+    await page.getByTestId("gateway-connection-edit").click();
     await expect(page.getByTestId(`gateway-connection-toggle-${catalogLabel(logs)}`)).toBeVisible({
       timeout: 60000,
     });
@@ -150,7 +152,8 @@ test("gateway enforces separate app and owner policies through consent and revoc
       await expect(page.getByText(`Token ID · ${tokenId}`)).toBeVisible();
       await expect(page.getByText(`User ID · ${ownerIds[0]}`)).toBeVisible();
       await page.goto("/admin/gateway-connections");
-      await page.getByTestId("gateway-enable-all").click();
+      await page.getByTestId("gateway-connection-edit").click();
+      await page.getByTestId("gateway-connection-all").click();
       await page.getByTestId("gateway-save-button").click();
       await expect(page.getByTestId("gateway-message")).toHaveText("Changes saved");
       revision++;

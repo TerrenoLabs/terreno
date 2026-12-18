@@ -227,7 +227,7 @@ in-session search) instead of the design's timeline, that is X4.
   - Blast radius: `aiTracesTable.isolated.tsx` column assertions
   - Test skills: terreno-frontend-tests
 
-- [ ] **T9** — Docs, user guide, and the Phase 3 task split
+- [x] **T9** — Docs, user guide, and the Phase 3 task split
   - Depends on: T4, T5, T8
   - Files: docs/explanation/ai-observability.md, docs/reference/ai.md, docs/how-to/observe-llm-calls.md, docs/user-guide/admin/review-ai-sessions.md, docs/user-guide/admin/review-ai-feedback.md, docs/tasks/ai-observability.md, docs/implementationPlans/ai-observability.md
   - Criteria: docs describe what a session is, its precedence (body → header → chat history → harness conversation), validation, and the routes and screens. User guide pages G1 and G2 exist. Task 3.1 is split, with sessions marked done and users/costs left open.

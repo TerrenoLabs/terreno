@@ -834,7 +834,7 @@ Each image content part renders with testID `gpt-message-image-{messageIndex}-{p
 />
 ```
 
-The attach control (`FilePickerButton`) opens an anchored dropdown with **Photo Library** and **Document**. On web both open a browser file input from the press itself and return `data:` URLs, so attachments survive a reload; on native they use `expo-image-picker` and `expo-document-picker`.
+The attach control (`FilePickerButton`) opens an anchored dropdown with **Photo Library** and **Document**. On web both open a browser file input from the press itself and return `data:` URLs, so attachments survive a reload; on native they use `expo-image-picker` and `expo-document-picker`. `includeCamera` adds **Take Photo**, and `maxImageDimension` shrinks and re-encodes picked photos on the device before upload (see the props table under [AskCard](#askcard)).
 
 ```tsx
 <GPTChat
@@ -1258,8 +1258,13 @@ File ref helpers:
 | Prop | Type | Description |
 | --- | --- | --- |
 | `documentTypes` | `string[]` | MIME types the document picker offers. Defaults to PDF, text, CSV, and JSON. An empty list hides Document. |
-| `includeImages` | boolean | Offer Photo Library. Defaults to `true`. When `false`, the button opens the document picker directly. |
+| `includeCamera` | boolean | Offer **Take Photo** (test ID `{testID}-camera`). Defaults to `false`. Native asks for camera permission, then opens the camera. Web opens an `image/*` file input with `capture="environment"`: phones open the rear camera, desktop browsers show a normal file dialog. |
+| `includeImages` | boolean | Offer Photo Library. Defaults to `true`. |
+| `maxImageDimension` | number | Re-encode every picked image except GIFs as JPEG (quality 0.8) with `expo-image-manipulator`, scaled down so the longest side is at most this many pixels. Never upscales. Re-encoding also turns HEIC into JPEG and drops EXIF metadata, including GPS location. The result is `image/jpeg` with a `.jpg` name; on web its `uri` stays a `data:` URL and `size` is the new size (native omits `size`). If re-encoding fails, the original file is kept and a warning without the file name or URI is logged. |
+| `onError` | `(message: string) => void` | Called when a pick cannot start. Today only a denied camera permission: "Camera permission is needed to take a photo." |
 | `text` | string | Shows an outline button with this label instead of the paperclip icon |
+
+The button shows a dropdown when more than one source (Photo Library, Take Photo, Document) is on. With exactly one, it opens that source directly.
 
 `SelectedFile.size` is the file's size in bytes when the picker reports it.
 

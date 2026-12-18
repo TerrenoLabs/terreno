@@ -56,6 +56,8 @@ export interface SigningEnvelopeDocument extends mongoose.Document {
   spots: SigningSpot[];
   marks: SigningMark[];
   digest?: string;
+  frozenKey?: string;
+  sourceDigest?: string;
   signature?: {keyId: string; signature: string};
   created: Date;
   updated: Date;

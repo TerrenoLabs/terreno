@@ -99,7 +99,7 @@ Write failing cases first. Each row below is one task's test brief and acceptanc
   Files: renderer/, root catalog and api/package.json
   Seam: isolated worker. Interface: prepare(stagedGeneration). Cases: enforce caps before allocation, reject spoofed or unsafe PDFs, compare scan, mixed sizes, rotated and cropped fixtures against golden images, prevent replacement after hashing. Blast radius: review and finalizer use identical pixels. Test skills: Bun integration.
 
-- [ ] **T3** — Seal a draft
+- [x] **T3** — Seal a draft
 
   Depends on: T1
   Files: envelopes.ts, models/, dispatch.ts

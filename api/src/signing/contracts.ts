@@ -48,5 +48,7 @@ export interface SigningPorts {
 export const SIGNING_PORT_NAMES = ["jobs", "mail", "renderer", "signer", "storage"] as const;
 
 export interface SigningAppOptions {
+  /** When false (or a function that returns false), `start` is refused with 403. Defaults to true. */
+  fileUploadsEnabled?: boolean | (() => boolean);
   ports?: Partial<SigningPorts>;
 }

@@ -5,6 +5,7 @@ import type {SigningEnvelopeDocument, SigningEnvelopeModel} from "../types/model
 const signingEnvelopeSchema = new mongoose.Schema<SigningEnvelopeDocument, SigningEnvelopeModel>(
   {
     digest: {description: "Digest of the frozen document and assignments", type: String},
+    frozenKey: {description: "Storage key of the private copy frozen at send", type: String},
     marks: {default: [], description: "Recorded signer marks", type: mongoose.Schema.Types.Mixed},
     ownerId: {description: "The sender", index: true, required: true, type: String},
     pages: {default: [], description: "Prepared page sizes", type: mongoose.Schema.Types.Mixed},
@@ -15,6 +16,10 @@ const signingEnvelopeSchema = new mongoose.Schema<SigningEnvelopeDocument, Signi
     },
     revision: {default: 0, description: "Draft revision for stale-write checks", type: Number},
     signature: {description: "Seal over the digest", type: mongoose.Schema.Types.Mixed},
+    sourceDigest: {
+      description: "Digest of the staged upload the pages were prepared from",
+      type: String,
+    },
     spots: {default: [], description: "Field placements", type: mongoose.Schema.Types.Mixed},
     status: {
       default: "draft",

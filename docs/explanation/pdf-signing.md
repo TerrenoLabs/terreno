@@ -16,6 +16,15 @@ Sender actions (authenticated, owner only): `start`, `prepare`, `saveDraft`, `dr
 `status`, `retrieve`. Drafts carry a `revision`; a stale revision is a 409. `send` freezes the
 lowercased mailboxes and mails one invitation token per participant.
 
+Validation: shape errors are 400; semantic draft errors are 422 (unknown field type, spot off the
+page or on a missing page, overlapping spots on one page, unknown participant, duplicate emails
+ignoring case). `send` also needs a prepared document and a signature spot for every participant
+(a date-only signer is refused). `saveDraft`, `prepare` and `send` update conditionally on
+`status: draft` and the revision, so concurrent sends produce one winner (200) and a 409. `send`
+copies the staged PDF to a private `frozen/<id>` key and refuses (409) if the staged upload changed
+since `prepare`, so replacing the upload afterwards cannot change what was sent. `start` returns 403
+when the host passes `fileUploadsEnabled: false` (or a function returning false).
+
 Guest actions (no login): `challenge` mails a six-digit code for an invitation, `verify` trades
 invitation plus code for an httpOnly session cookie, `review` returns only the caller's spots
 and a digest, and `sign` records marks for exactly those spots. Secrets (invitation, code,

@@ -54,6 +54,10 @@ const noStore = (res: Response): void => {
 };
 
 const stagingKey = (envelopeId: string): string => `staging/${envelopeId}`;
+const frozenKey = (envelopeId: string): string => `frozen/${envelopeId}`;
+
+const staleDraft = (): APIError =>
+  new APIError({code: "stale-revision", status: 409, title: "Draft revision is stale"});
 
 const assertPorts = (ports: Partial<SigningPorts> | undefined): SigningPorts => {
   const missing = SIGNING_PORT_NAMES.filter((name) => !ports?.[name]);
@@ -113,6 +117,81 @@ const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const requireOwner = (doc: SigningEnvelopeDocument, userId: string | undefined): void => {
   if (!userId || doc.ownerId !== userId) {
     throw new APIError({status: 404, title: "Envelope not found"});
+  }
+};
+
+const SPOT_TYPES = ["signature", "initials", "date", "text"] as const;
+const GEOMETRY_EPSILON = 1e-9;
+
+const invalidDraft = (title: string): APIError => new APIError({status: 422, title});
+
+interface DraftParticipantInput {
+  email: string;
+  id: string;
+}
+
+// Semantic checks the sender can fix; shape errors are already rejected by Zod as 400.
+const assertValidLayout = ({
+  pageCount,
+  participants,
+  spots,
+}: {
+  pageCount: number;
+  participants: DraftParticipantInput[];
+  spots: SigningSpot[];
+}): void => {
+  const ids = new Set(participants.map((p) => p.id));
+  if (ids.size !== participants.length) {
+    throw invalidDraft("Participant ids must be unique");
+  }
+  const emails = new Set(participants.map((p) => p.email.trim().toLowerCase()));
+  if (emails.size !== participants.length) {
+    throw invalidDraft("Participant emails must be unique");
+  }
+  if (new Set(spots.map((spot) => spot.id)).size !== spots.length) {
+    throw invalidDraft("Spot ids must be unique");
+  }
+  for (const spot of spots) {
+    if (!(SPOT_TYPES as readonly string[]).includes(spot.type)) {
+      throw invalidDraft(`Unknown field type: ${spot.type}`);
+    }
+    if (!ids.has(spot.participantId)) {
+      throw invalidDraft("Spots must reference listed participants");
+    }
+    if (spot.page >= Math.max(pageCount, 1)) {
+      throw invalidDraft("Spot is on a page that does not exist");
+    }
+    if (spot.x + spot.w > 1 + GEOMETRY_EPSILON || spot.y + spot.h > 1 + GEOMETRY_EPSILON) {
+      throw invalidDraft("Spot extends beyond the page");
+    }
+  }
+  for (const [index, a] of spots.entries()) {
+    for (const b of spots.slice(index + 1)) {
+      const isOverlapping =
+        a.page === b.page &&
+        a.x < b.x + b.w - GEOMETRY_EPSILON &&
+        b.x < a.x + a.w - GEOMETRY_EPSILON &&
+        a.y < b.y + b.h - GEOMETRY_EPSILON &&
+        b.y < a.y + a.h - GEOMETRY_EPSILON;
+      if (isOverlapping) {
+        throw invalidDraft("Spots must not overlap");
+      }
+    }
+  }
+};
+
+const assertSendable = (doc: SigningEnvelopeDocument): void => {
+  if (doc.pages.length === 0) {
+    throw invalidDraft("Prepare a document before sending");
+  }
+  if (doc.participants.length === 0 || doc.spots.length === 0) {
+    throw invalidDraft("Add participants and spots before sending");
+  }
+  const everyoneSigns = doc.participants.every((p) =>
+    doc.spots.some((s) => s.participantId === p.id && s.type === "signature")
+  );
+  if (!everyoneSigns) {
+    throw invalidDraft("Every participant needs a signature spot");
   }
 };
 
@@ -181,8 +260,17 @@ const sessionFor = async (
 export class SigningApp implements TerrenoPlugin {
   private readonly ports: SigningPorts;
 
+  private readonly fileUploadsEnabled: boolean | (() => boolean);
+
   constructor(options: SigningAppOptions) {
     this.ports = assertPorts(options.ports);
+    this.fileUploadsEnabled = options.fileUploadsEnabled ?? true;
+  }
+
+  private isUploadEnabled(): boolean {
+    return typeof this.fileUploadsEnabled === "function"
+      ? this.fileUploadsEnabled()
+      : this.fileUploadsEnabled;
   }
 
   /** Seals an envelope once every participant has signed. */
@@ -282,6 +370,9 @@ export class SigningApp implements TerrenoPlugin {
       start: {
         ...sender,
         handler: async ({user}) => {
+          if (!this.isUploadEnabled()) {
+            throw new APIError({status: 403, title: "File uploads are disabled"});
+          }
           const doc = await SigningEnvelope.create({ownerId: user?.id});
           return {id: doc.id, upload: {key: stagingKey(doc.id)}};
         },
@@ -353,11 +444,15 @@ export class SigningApp implements TerrenoPlugin {
             throw new APIError({status: 400, title: "No upload has been staged"});
           }
           const {pages} = await this.ports.renderer.prepare({bytes, envelopeId: doc.id});
-          doc.pages = pages;
-          doc.revision += 1;
-          doc.markModified("pages");
-          await doc.save();
-          return {pages: doc.pages, revision: doc.revision};
+          const updated = await SigningEnvelope.findOneAndUpdate(
+            {_id: doc._id, revision: doc.revision, status: "draft"},
+            {$inc: {revision: 1}, $set: {pages, sourceDigest: sha256(bytes.toString("base64"))}},
+            {new: true}
+          );
+          if (!updated) {
+            throw staleDraft();
+          }
+          return {pages: updated.pages, revision: updated.revision};
         },
         method: "POST",
       },
@@ -395,27 +490,23 @@ export class SigningApp implements TerrenoPlugin {
           requireOwner(doc, user?.id);
           const input = body as z.infer<typeof saveDraftBody>;
           requireDraft(doc, input.revision);
-          const ids = new Set(input.participants.map((p) => p.id));
-          const isConsistent =
-            ids.size === input.participants.length &&
-            input.spots.every(
-              (spot) => ids.has(spot.participantId) && spot.page < Math.max(doc.pages.length, 1)
-            );
-          if (!isConsistent) {
-            throw new APIError({status: 400, title: "Spots must reference listed participants"});
-          }
-          doc.participants = input.participants.map((p) => ({
+          const spots = input.spots as SigningSpot[];
+          assertValidLayout({pageCount: doc.pages.length, participants: input.participants, spots});
+          const participants: SigningParticipant[] = input.participants.map((p) => ({
             email: p.email.trim().toLowerCase(),
             id: p.id,
             name: p.name,
             sessionHashes: [],
           }));
-          doc.spots = input.spots as SigningSpot[];
-          doc.revision += 1;
-          doc.markModified("participants");
-          doc.markModified("spots");
-          await doc.save();
-          return {revision: doc.revision};
+          const updated = await SigningEnvelope.findOneAndUpdate(
+            {_id: doc._id, revision: doc.revision, status: "draft"},
+            {$inc: {revision: 1}, $set: {participants, spots}},
+            {new: true}
+          );
+          if (!updated) {
+            throw staleDraft();
+          }
+          return {revision: updated.revision};
         },
         method: "POST",
       },
@@ -425,28 +516,45 @@ export class SigningApp implements TerrenoPlugin {
         handler: async ({body, doc, user}) => {
           requireOwner(doc, user?.id);
           requireDraft(doc, (body as z.infer<typeof revisionBody>).revision);
-          const hasWork =
-            doc.pages.length > 0 &&
-            doc.participants.length > 0 &&
-            doc.participants.every((p) => doc.spots.some((s) => s.participantId === p.id));
-          if (!hasWork) {
+          assertSendable(doc);
+          assertValidLayout({
+            pageCount: doc.pages.length,
+            participants: doc.participants,
+            spots: doc.spots,
+          });
+          const staged = await this.ports.storage.get(stagingKey(doc.id));
+          if (!staged || sha256(staged.toString("base64")) !== doc.sourceDigest) {
             throw new APIError({
-              status: 400,
-              title: "Every participant needs a spot on a prepared document",
+              status: 409,
+              title: "The staged upload changed since it was prepared",
             });
           }
+          // Sent bytes live under their own key so replacing the staged upload cannot alter them.
+          await this.ports.storage.put(frozenKey(doc.id), Buffer.from(staged));
           const invitations = doc.participants.map((participant) => {
             const invitation = randomBytes(32).toString("base64url");
-            participant.invitationHash = sha256(invitation);
-            return {invitation, to: participant.email};
+            return {invitation, invitationHash: sha256(invitation), participant};
           });
-          doc.status = "sent";
-          doc.markModified("participants");
-          await doc.save();
-          for (const message of invitations) {
-            await this.ports.mail.send(message);
+          const participants = invitations.map(({invitationHash, participant}) => ({
+            ...plain(participant),
+            invitationHash,
+          }));
+          // The status guard makes concurrent sends race to one winner.
+          const sent = await SigningEnvelope.findOneAndUpdate(
+            {_id: doc._id, revision: doc.revision, status: "draft"},
+            {
+              $inc: {revision: 1},
+              $set: {frozenKey: frozenKey(doc.id), participants, status: "sent"},
+            },
+            {new: true}
+          );
+          if (!sent) {
+            throw new APIError({status: 409, title: "Envelope is no longer a draft"});
           }
-          return {status: doc.status};
+          for (const {invitation, participant} of invitations) {
+            await this.ports.mail.send({invitation, to: participant.email});
+          }
+          return {status: sent.status};
         },
         method: "POST",
       },

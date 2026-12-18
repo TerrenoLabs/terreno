@@ -192,6 +192,28 @@ describe("DocumentStorageBrowser", () => {
     expect(queryByTestId("documents-share-button-a.txt")).not.toBeNull();
   });
 
+  it("hides Share on files outside the shareable prefix, as for an admin at the root", () => {
+    listState.data = {
+      files: [
+        {contentType: "text/plain", fullPath: "root.txt", name: "root.txt", size: 1, updated: ""},
+        {
+          contentType: "text/plain",
+          fullPath: "users/admin-1/mine.txt",
+          name: "mine.txt",
+          size: 1,
+          updated: "",
+        },
+      ],
+      folders: [],
+      shareablePrefix: "users/admin-1/",
+    };
+    const {queryByTestId} = renderWithTheme(
+      <DocumentStorageBrowser allowSharing basePath="/documents" />
+    );
+    expect(queryByTestId("documents-share-button-root.txt")).toBeNull();
+    expect(queryByTestId("documents-share-button-mine.txt")).not.toBeNull();
+  });
+
   it("refreshes the list when refresh is pressed", async () => {
     listState.data = {files: [], folders: []};
     const {getByTestId} = renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);

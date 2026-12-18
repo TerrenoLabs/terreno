@@ -425,6 +425,12 @@ export interface DocumentListResponse {
   files: DocumentFile[];
   folders: string[];
   prefix: string;
+  /**
+   * Present when sharing is on: files whose `fullPath` starts with it can be shared or put
+   * behind a link. Empty for users confined to their own folder; `users/<id>/` for admins, who
+   * browse the whole prefix but may only share their own files.
+   */
+  shareablePrefix?: string;
 }
 
 export interface DocumentStorageBrowserProps {

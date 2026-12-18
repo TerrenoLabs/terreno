@@ -349,7 +349,9 @@ const STRIPPERS: Record<string, (bytes: Buffer) => Buffer> = {
  * EXIF orientation). Other types are returned unchanged. Throws when the image cannot be walked.
  */
 const stripImageMetadata = ({bytes, mimeType}: {bytes: Buffer; mimeType: string}): Buffer => {
-  const strip = STRIPPERS[normalizeType(mimeType)];
+  const type = normalizeType(mimeType);
+  // Own keys only: a client-sent type such as "constructor" must not reach Object.prototype.
+  const strip = Object.hasOwn(STRIPPERS, type) ? STRIPPERS[type] : undefined;
   return strip ? strip(bytes) : bytes;
 };
 
@@ -369,7 +371,7 @@ export const storableUploadBytes = ({
   const unreadable = (): APIError =>
     new APIError({disableExternalErrorTracking: true, status: 400, title: UNREADABLE_IMAGE_TITLE});
   const sniffed = sniffFileBytes(buffer);
-  const imageType = sniffed in STRIPPERS ? sniffed : mimeType;
+  const imageType = Object.hasOwn(STRIPPERS, sniffed) ? sniffed : mimeType;
   let stripped: Buffer;
   try {
     stripped = stripImageMetadata({bytes: buffer, mimeType: imageType});

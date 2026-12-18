@@ -320,6 +320,14 @@ describe("stripImageMetadata: other types", () => {
 });
 
 describe("storableUploadBytes", () => {
+  it.each(["constructor", "__proto__", "toString", "hasOwnProperty"])(
+    "returns non-image bytes unchanged for the client-sent type %s",
+    (mimeType) => {
+      const bytes = Buffer.from("plain text, not an image");
+      expect(storableUploadBytes({buffer: bytes, mimeType})).toEqual(bytes);
+    }
+  );
+
   it("returns cleaned bytes that still match the declared type", () => {
     const stored = storableUploadBytes({
       buffer: jpeg([exifSegment({orientation: 8})]),

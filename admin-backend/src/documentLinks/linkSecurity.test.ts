@@ -320,6 +320,13 @@ describe("document links: security", () => {
       expect(await DocumentLink.countDocuments({})).toBe(0);
     });
 
+    it("lists the shareable prefix: the admin's own folder, and everything for a user", async () => {
+      const adminList = await admin.get("/documents/").expect(200);
+      expect(adminList.body.shareablePrefix).toBe(`users/${adminId}/`);
+      const ownerList = await owner.get("/documents/").expect(200);
+      expect(ownerList.body.shareablePrefix).toBe("");
+    });
+
     it("answers 404 to an admin for a lookalike or escaping path next to their own folder", async () => {
       for (const key of [
         `users/${adminId}x/secret.txt`,

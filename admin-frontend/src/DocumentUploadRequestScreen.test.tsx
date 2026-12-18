@@ -243,6 +243,15 @@ describe("DocumentUploadRequestScreen", () => {
     expect(textOf(utils.getByTestId("upload-files-left"))).toBe("You can send 2 more files");
   });
 
+  it("shows the server's reason for other 400s, such as a refused HEIC photo", async () => {
+    const title = "HEIC photos are not supported. Upload a JPEG or PNG.";
+    installBackend({uploads: [{body: {status: 400, title}, status: 400}]});
+    const utils = await renderScreen();
+    await verifyAs(utils);
+    await pick(utils, [pdf()]);
+    expect(textOf(utils.getByTestId("upload-file-status-0"))).toBe(title);
+  });
+
   it("shows 'This file is too large' on a 413", async () => {
     installBackend({uploads: [{body: {title: "Too large"}, status: 413}]});
     const utils = await renderScreen();

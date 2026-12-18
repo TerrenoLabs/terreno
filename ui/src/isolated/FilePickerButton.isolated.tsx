@@ -79,6 +79,7 @@ mock.module("expo-document-picker", () => ({getDocumentAsync}));
 // A fake image manipulator: the source image has `sourceSize`, resize scales it proportionally.
 let sourceSize = {height: 3000, width: 4000};
 let renderError: Error | undefined;
+let resizeRenderError: Error | undefined;
 let omitBase64 = false;
 const resizeCalls: Array<{height?: number; width?: number}> = [];
 const manipulatedUris: string[] = [];
@@ -108,6 +109,9 @@ const manipulate = (uri: string) => {
     renderAsync: async () => {
       if (renderError) {
         throw renderError;
+      }
+      if (resizeRenderError && resizeCalls.length > 0) {
+        throw resizeRenderError;
       }
       return makeImageRef(size);
     },
@@ -437,8 +441,30 @@ describe("FilePickerButton camera and image preparation", () => {
       expect(warn).toHaveBeenCalledTimes(1);
       const logged = JSON.stringify(warn.mock.calls);
       expect(logged).not.toContain("secret");
-      expect(logged).toContain("decode failed");
+      expect(logged).not.toContain("decode failed");
+      expect(logged).toContain("Error");
     } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("releases the probe when the resize render fails", async () => {
+    resizeRenderError = new Error("resize failed at file:///secret.png");
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    libraryResult = {
+      assets: [{fileName: "secret.png", mimeType: "image/png", uri: "file:///secret.png"}],
+      canceled: false,
+    };
+    try {
+      const {files, view} = renderPicker({documentTypes: [], maxImageDimension: 1600});
+      fireEvent.press(view.getByTestId("file-picker-button"));
+      await waitFor(() => expect(files).toHaveLength(1));
+      expect(files[0][0]).toMatchObject({mimeType: "image/png", uri: "file:///secret.png"});
+      // The probe context, the probe image and the resize context are all released.
+      expect(releaseCalls).toHaveBeenCalledTimes(3);
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("secret");
+    } finally {
+      resizeRenderError = undefined;
       warn.mockRestore();
     }
   });

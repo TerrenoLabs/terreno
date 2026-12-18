@@ -101,6 +101,13 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
     error: {status?: number; originalStatus?: number} | undefined;
     refetch: () => void;
   };
+  const shareablePrefix = listData?.shareablePrefix;
+  // Admins browse every folder but may only share their own files, so other rows hide Share.
+  const canShare = useCallback(
+    (filePath: string): boolean =>
+      shareablePrefix === undefined || filePath.startsWith(shareablePrefix),
+    [shareablePrefix]
+  );
   const [uploadFile, {isLoading: isUploading}] = useUploadMutation();
   const [deleteFile] = useDeleteMutation();
   const [deleteFolder] = useDeleteFolderMutation();
@@ -316,7 +323,7 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
               variant="muted"
             />
           )}
-          {allowSharing && (
+          {allowSharing && canShare(filePath) && (
             <IconButton
               accessibilityLabel="Share"
               iconName="share-nodes"
@@ -340,7 +347,7 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
         </Box>
       );
     },
-    [handleDownload, handleDelete, handleDeleteFolder, allowDelete, allowSharing]
+    [handleDownload, handleDelete, handleDeleteFolder, allowDelete, allowSharing, canShare]
   );
 
   const customColumnComponentMap: DataTableCustomComponentMap = useMemo(

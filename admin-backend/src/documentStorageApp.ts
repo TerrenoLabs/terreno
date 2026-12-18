@@ -97,6 +97,12 @@ export interface DocumentListResponse {
   files: DocumentFile[];
   folders: string[];
   prefix: string;
+  /**
+   * Present when sharing is on: files whose `fullPath` starts with it can be shared or put
+   * behind a link. Empty for users confined to their own folder; `users/<id>/` for admins, who
+   * browse the whole prefix but may only share their own files.
+   */
+  shareablePrefix?: string;
 }
 
 // Express 5 wildcard route params (e.g. `*filepath`) come through as string[]
@@ -222,6 +228,13 @@ export class DocumentStorageApp implements TerrenoPlugin {
       throw new APIError({status: 401, title: "Authentication required"});
     }
     return `${base}users/${userId}/`;
+  }
+
+  // The part of a listed `fullPath` that may be shared: an admin's own folder, or everything a
+  // non-admin can see (which is already only their own folder).
+  private shareablePrefixFor(req: express.Request): string {
+    const userId = userIdOf(req);
+    return isAdmin(req) && userId ? `users/${userId}/` : "";
   }
 
   private get allowedMimeTypes(): Set<string> {
@@ -430,6 +443,7 @@ export class DocumentStorageApp implements TerrenoPlugin {
           files: documentFiles,
           folders,
           prefix: queryPrefix,
+          ...(this.options.sharing ? {shareablePrefix: this.shareablePrefixFor(req)} : {}),
         };
 
         return res.json(response);

@@ -128,6 +128,8 @@ describe("DocumentStorageApp", () => {
       ]);
 
       const res = await adminAgent.get("/documents/").expect(200);
+      // Without sharing the list names no shareable prefix.
+      expect(res.body.shareablePrefix).toBeUndefined();
       expect(res.body.files).toHaveLength(2);
       expect(res.body.files[0].name).toBe("report.pdf");
       expect(res.body.files[0].fullPath).toBe("report.pdf");

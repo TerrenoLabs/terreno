@@ -85,46 +85,50 @@ const prepareImage = async ({
   if (!file.mimeType.startsWith("image/") || file.mimeType === "image/gif") {
     return file;
   }
+  // Every native handle is released in the outer finally, whichever step throws.
+  const shared: Array<{release: () => void} | undefined> = [];
   try {
     const {ImageManipulator, SaveFormat} = await import("expo-image-manipulator");
     const isWeb = Platform.OS === "web";
     const probeContext = ImageManipulator.manipulate(file.uri);
+    shared.push(probeContext);
     const probe = await probeContext.renderAsync();
+    shared.push(probe);
     const longestSide = Math.max(probe.width, probe.height);
     let image = probe;
-    let resizeContext: typeof probeContext | undefined;
     if (longestSide > maxDimension) {
-      resizeContext = ImageManipulator.manipulate(file.uri).resize(
+      const resizeContext = ImageManipulator.manipulate(file.uri).resize(
         probe.width >= probe.height ? {width: maxDimension} : {height: maxDimension}
       );
+      shared.push(resizeContext);
       image = await resizeContext.renderAsync();
+      shared.push(image);
     }
-    try {
-      const saved = await image.saveAsync({
-        base64: isWeb,
-        compress: JPEG_QUALITY,
-        format: SaveFormat.JPEG,
-      });
-      if (isWeb && !saved.base64) {
-        throw new Error("Re-encoded image has no base64 data");
-      }
-      return {
-        mimeType: "image/jpeg",
-        name: toJpegName(file.name),
-        ...(saved.base64 ? {size: base64ByteLength(saved.base64)} : {}),
-        uri: isWeb ? `data:image/jpeg;base64,${saved.base64}` : saved.uri,
-      };
-    } finally {
-      for (const shared of new Set([probe, image, probeContext, resizeContext])) {
-        shared?.release();
-      }
+    const saved = await image.saveAsync({
+      base64: isWeb,
+      compress: JPEG_QUALITY,
+      format: SaveFormat.JPEG,
+    });
+    if (isWeb && !saved.base64) {
+      throw new Error("Re-encoded image has no base64 data");
     }
+    return {
+      mimeType: "image/jpeg",
+      name: toJpegName(file.name),
+      ...(saved.base64 ? {size: base64ByteLength(saved.base64)} : {}),
+      uri: isWeb ? `data:image/jpeg;base64,${saved.base64}` : saved.uri,
+    };
   } catch (error) {
-    // Never log the uri or file name: either can identify a patient.
+    // Never log the error message, uri or file name: native errors embed the file path, and
+    // either can identify a patient.
     console.warn("Failed to prepare a picked image; keeping the original", {
-      error: error instanceof Error ? error.message : String(error),
+      errorName: error instanceof Error ? error.name : typeof error,
     });
     return file;
+  } finally {
+    for (const handle of new Set(shared)) {
+      handle?.release();
+    }
   }
 };
 

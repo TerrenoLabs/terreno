@@ -58,6 +58,10 @@ const failureMessage = (error: {data: {title: string}; status: number}): string 
   if (error.status === 400 && error.data.title === "File content does not match its type") {
     return MISMATCH_MESSAGE;
   }
+  // Other 400s (HEIC, unreadable image) carry a server-written reason the sender can act on.
+  if (error.status === 400 && error.data.title) {
+    return error.data.title;
+  }
   return "This file couldn't be sent. Please try again.";
 };
 

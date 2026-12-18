@@ -389,7 +389,7 @@ Needs `AuditApp`. Without `sharing`, none of these routes exist.
 
 | Route | Notes |
 | --- | --- |
-| `POST /document-links/share` | Body `{key, recipientEmail, expiresInHours?, maxDownloads?, note?, sendEmail?}`. `key` is relative to the caller's own folder `users/<id>/`; an admin may also send it as their Documents view shows it (`users/<adminId>/note.txt`). Files outside the caller's own folder, including an admin's files at the prefix root, answer 404. Hours 1 to 720 (default 168), downloads 1 to 100 or `null` for unlimited, note up to 1000 characters. Returns 201 `{link, url}`; `link.emailError` is set when the email failed |
+| `POST /document-links/share` | Body `{key, recipientEmail, expiresInHours?, maxDownloads?, note?, sendEmail?}`. `key` is relative to the caller's own folder `users/<id>/`; an admin may also send it as their Documents view shows it (`users/<adminId>/note.txt`). Files outside the caller's own folder, including an admin's files at the prefix root, answer 404. With `sharing` on, the list response (`GET basePath/`) carries `shareablePrefix` (`users/<adminId>/` for an admin, `""` otherwise), and `DocumentStorageBrowser` shows **Share** only on files under it. Hours 1 to 720 (default 168), downloads 1 to 100 or `null` for unlimited, note up to 1000 characters. Returns 201 `{link, url}`; `link.emailError` is set when the email failed |
 | `POST /document-links/request` | Body `{recipientEmail, expiresInHours?, maxFiles?, note?, sendEmail?}`. `maxFiles` 1 to 20 (default 10). Files land in `users/<id>/requests/<date>-<id>/` |
 | `GET /document-links` | The caller's links, newest first. Never holds a digest or storage key |
 | `GET /document-links/:id` | One link |

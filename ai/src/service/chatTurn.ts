@@ -23,13 +23,13 @@ import {stepCountIs, streamText} from "ai";
 import type express from "express";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
-import {isHarnessChat} from "../harness/chatHistory";
 import {AIRequest} from "../models/aiRequest";
 import {FileAttachment} from "../models/fileAttachment";
 import {GptHistory} from "../models/gptHistory";
 import {getProjectModel} from "../models/project";
 import {getObservabilityApp} from "../observability/observabilityAppRegistry";
 import type {PromptVersionRef, SpanRecord} from "../observability/types";
+import {isHarnessChat} from "../service/chatHistory";
 import type {
   AskOrigin,
   GptHistoryAskStatus,

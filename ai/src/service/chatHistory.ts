@@ -1,8 +1,8 @@
 import {APIError} from "@terreno/api";
 import type {ClientSession} from "mongoose";
+import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {GptHistory} from "../models/gptHistory";
 import type {HarnessConversationDocument, HarnessTaskDocument} from "../types/harness";
-import {registerHarnessConversation} from "./models/harnessConversation";
 
 interface ChatWrite {
   conversation: HarnessConversationDocument;
@@ -12,9 +12,11 @@ interface ChatWrite {
 
 // Only the harness can create the association. A history PATCH cannot change engines.
 export const isHarnessChat = async (id: string): Promise<boolean> =>
-  Boolean(await registerHarnessConversation().exists({_id: id, chatRequestId: {$exists: true}}));
+  Boolean(
+    await registerHarnessConversation().exists({_id: id, projectionName: gptHistoryProjection.name})
+  );
 
-export const beginChatReply = async ({
+const beginChatReply = async ({
   conversation,
   content,
   session,
@@ -40,7 +42,7 @@ export const beginChatReply = async ({
 };
 
 // Only publish the winning attempt. A stale worker cannot write outside the lease fence.
-export const finishChatReply = async ({conversation, session, task}: ChatWrite): Promise<void> => {
+const finishChatReply = async ({conversation, session, task}: ChatWrite): Promise<void> => {
   const result = task.outcome?.result as {text?: unknown} | undefined;
   const completed = task.status === "completed" && typeof result?.text === "string";
   await GptHistory.updateOne(
@@ -62,4 +64,13 @@ export const finishChatReply = async ({conversation, session, task}: ChatWrite):
     },
     {session}
   );
+};
+
+export const gptHistoryProjection: import("../types/harness").HarnessConversationProjection = {
+  begin: beginChatReply,
+  async create({conversation, session}) {
+    await GptHistory.create([{_id: conversation._id, userId: conversation.userId}], {session});
+  },
+  finish: finishChatReply,
+  name: "gpt.history",
 };

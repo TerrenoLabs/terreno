@@ -1,12 +1,13 @@
 import {randomUUID} from "node:crypto";
 import {setTimeout as pause} from "node:timers/promises";
+import {isAPIError, logger} from "@terreno/api";
 import type express from "express";
 import type mongoose from "mongoose";
-import {isHarnessChat} from "../harness/chatHistory";
 import {HarnessConversationBusyError} from "../harness/conversation";
 import {registerHarnessConversation} from "../harness/models/harnessConversation";
 import {registerHarnessEvent} from "../harness/models/harnessEvent";
 import {GptHistory} from "../models/gptHistory";
+import {gptHistoryProjection, isHarnessChat} from "../service/chatHistory";
 import type {GptRouteOptions} from "../types";
 
 interface Stream {
@@ -88,6 +89,7 @@ export const followChat = async ({
       }
     }
   } catch {
+    logger.error("Durable chat stream failed", {headersSent: res.headersSent});
     if (!res.headersSent) {
       res.status(503).json({title: "Chat stream unavailable"});
       return;
@@ -110,7 +112,11 @@ const firstChatId = async ({
   userId: mongoose.Types.ObjectId;
 }): Promise<string> => {
   const lookup = () =>
-    registerHarnessConversation().findOneOrNone({chatRequestId: requestId, userId});
+    registerHarnessConversation().findOneOrNone({
+      creationRequestId: requestId,
+      projectionName: gptHistoryProjection.name,
+      userId,
+    });
   const existing = await lookup();
   if (existing) {
     return String(existing._id);
@@ -118,7 +124,7 @@ const firstChatId = async ({
   try {
     const handle = await chat.harness.createConversation({
       agent: chat.agent,
-      chatRequestId: requestId,
+      projection: {name: gptHistoryProjection.name, requestId},
       userId,
     });
     return handle.id;
@@ -169,7 +175,7 @@ export const submitChat = async (
     }
     const conversation = await chat.harness.conversation(id);
     if (
-      !conversation.document.chatRequestId ||
+      conversation.document.projectionName !== gptHistoryProjection.name ||
       !conversation.document.userId?.equals(userId) ||
       conversation.document.agent.name !== chat.agent.name
     ) {
@@ -190,6 +196,11 @@ export const submitChat = async (
       res.status(409).json({title: "A reply is already in progress"});
       return;
     }
-    res.status(503).json({title: "Chat unavailable"});
+    const status =
+      isAPIError(error) && error.status >= 400 && error.status < 500 ? error.status : 503;
+    if (status === 503) {
+      logger.error("Durable chat submission failed", {status});
+    }
+    res.status(status).json({title: status === 404 ? "History not found" : "Chat unavailable"});
   }
 };

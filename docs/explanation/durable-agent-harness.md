@@ -27,7 +27,7 @@ phase runs twice?" A phase declares the answer with `replay` (`"safe"` or the de
 
 With [durable chat enabled](../reference/ai.md#durable-text-chat), the HTTP connection
 only follows the turn. A chat conversation and its GPT history share an id and an owner.
-A unique index on the owner and first request id lets two servers resolve concurrent
+A unique index on the owner, projection name and first request id lets two servers resolve concurrent
 first sends to the same chat. A crash between creating the history and submitting the
 turn can leave an empty history. Retrying with the same request id fills it.
 

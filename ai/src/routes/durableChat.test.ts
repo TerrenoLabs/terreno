@@ -1,4 +1,5 @@
-import {afterEach, beforeAll, describe, expect, it} from "bun:test";
+import {afterEach, beforeAll, describe, expect, it, spyOn} from "bun:test";
+import {APIError, logger} from "@terreno/api";
 import type {LanguageModel} from "ai";
 import {DateTime} from "luxon";
 import {defineAgent, Harness, InProcessRunner} from "../harness/harness";
@@ -6,6 +7,7 @@ import {registerHarnessOwner} from "../harness/models/harnessOwner";
 import {registerHarnessTask} from "../harness/models/harnessTask";
 import {GptHistory} from "../models/gptHistory";
 import {createLocalObservabilityPlugin} from "../observability/local/localPlugin";
+import {gptHistoryProjection} from "../service/chatHistory";
 import {
   buildApp,
   createScriptedModel,
@@ -29,6 +31,7 @@ const worker = async (
 ): Promise<Harness> => {
   const harness = await Harness.open({
     models: () => model as unknown as LanguageModel,
+    projections: [gptHistoryProjection],
     registry: [agent],
     runner: new InProcessRunner({
       heartbeatInterval: {seconds: 10},
@@ -128,6 +131,29 @@ describe("durable GPT text chat", () => {
         .status
     ).toBe(409);
     expect(model.doStream).not.toHaveBeenCalled();
+  }, 30000);
+
+  it("preserves a missing history status and logs only safe metadata on unexpected failure", async () => {
+    const model = createScriptedModel({steps: []});
+    const harness = await worker(model, "chat-errors");
+    const client = await authAsUser(buildApp({durableChat: {agent, harness}, model}), "notAdmin");
+    const create = spyOn(harness, "createConversation");
+    const log = spyOn(logger, "error");
+    try {
+      create.mockRejectedValueOnce(new APIError({status: 404, title: "private detail"}));
+      const missing = await client.post("/gpt/prompt").send({prompt: "hello"});
+      expect(missing.status).toBe(404);
+      expect(missing.text).not.toContain("private detail");
+      create.mockRejectedValueOnce(new Error("private detail"));
+      const failure = await client.post("/gpt/prompt").send({prompt: "hello"});
+      expect(failure.status).toBe(503);
+      expect(failure.text).not.toContain("private detail");
+      expect(log).toHaveBeenCalledWith("Durable chat submission failed", {status: 503});
+      expect(JSON.stringify(log.mock.calls)).not.toContain("private detail");
+    } finally {
+      log.mockRestore();
+      create.mockRestore();
+    }
   }, 30000);
 
   it("resumes after a committed delta and rejects competing prompts while the stream is open", async () => {

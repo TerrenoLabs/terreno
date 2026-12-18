@@ -24,8 +24,7 @@ import {
   HARNESS_WHEN_BUSY,
 } from "../types/harness";
 import type {AgentTurnInput} from "./agentLoop";
-import {beginChatReply} from "./chatHistory";
-import {createTaskRecords, type HarnessModels} from "./commit";
+import {createTaskRecords, type HarnessModels, projectionFor} from "./commit";
 import {startConversationCompaction} from "./compaction";
 import {copyDocsToFork, type HarnessDocRegistry} from "./documents";
 import {HARNESS_ERRORS, harnessError} from "./errors";
@@ -177,8 +176,13 @@ const startTurnRecords = async ({
       if (!claimed) {
         throw new LostClaimSignal();
       }
-      if (claimed.chatRequestId) {
-        await beginChatReply({content, conversation: claimed, session, task});
+      if (claimed.projectionName) {
+        await projectionFor(models, claimed.projectionName).begin({
+          content,
+          conversation: claimed,
+          session,
+          task,
+        });
       }
       await insertMessages({
         messages: [

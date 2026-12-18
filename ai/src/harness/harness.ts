@@ -1,13 +1,14 @@
 import type {RESTMethod, User} from "@terreno/api";
 import {DateTime, Duration, type DurationLike} from "luxon";
 import mongoose from "mongoose";
-import {GptHistory} from "../models/gptHistory";
+
 import {getObservabilityApp} from "../observability/observabilityAppRegistry";
 import type {ModelPrice} from "../observability/types";
 import type {
   HarnessAbortOptions,
   HarnessAgentDefinition,
   HarnessApprovalDocument,
+  HarnessConversationProjection,
   HarnessCreateTaskOptions,
   HarnessDecideApprovalOptions,
   HarnessDocDefinition,
@@ -37,7 +38,7 @@ import {
   listApprovableApprovals,
   userMayApprove,
 } from "./approvals";
-import {commitResolution, createTaskRecords, type HarnessModels} from "./commit";
+import {commitResolution, createTaskRecords, type HarnessModels, projectionFor} from "./commit";
 import {
   type ConversationContext,
   conversationAgentSnapshot,
@@ -109,6 +110,7 @@ export type {
   HarnessCommit,
   HarnessConversationAgent,
   HarnessConversationDocument,
+  HarnessConversationProjection,
   HarnessConversationStatus,
   HarnessCreateTaskOptions,
   HarnessDecideApprovalOptions,
@@ -259,6 +261,7 @@ export {
 export {HarnessSubagentError} from "./subagent";
 
 export interface HarnessOpenOptions {
+  projections?: readonly HarnessConversationProjection[];
   /** Handed to phases as `rt.env` and to tools as `api.env` (interface only in Phase 1). */
   env?: ExecutionEnv;
   /**
@@ -441,6 +444,17 @@ export class Harness {
     ]);
     // Transactions cannot create collections or indexes on every server version.
     await Promise.all(Object.values(models).map((model) => model.init()));
+    const projections = new Map<string, HarnessConversationProjection>();
+    for (const projection of options.projections ?? []) {
+      if (!projection.name.trim() || projections.has(projection.name)) {
+        throw harnessError({
+          detail: "Projection names must be nonempty and unique",
+          kind: "configInvalid",
+        });
+      }
+      projections.set(projection.name, projection);
+    }
+    models.projections = projections;
     return new Harness({
       agents,
       agentTasks,
@@ -742,12 +756,12 @@ export class Harness {
    */
   async createConversation({
     agent,
-    chatRequestId,
+    projection,
     extensions,
     userId,
   }: {
     agent: HarnessAgentDefinition;
-    chatRequestId?: string;
+    projection?: {name: string; requestId: string};
     extensions?: ReadonlyArray<HarnessExtensionDefinition | string>;
     userId?: mongoose.Types.ObjectId | string;
   }): Promise<HarnessConversationHandle> {
@@ -777,19 +791,20 @@ export class Harness {
       ownership: {kind: "root" as const},
       userId,
     };
-    if (chatRequestId !== undefined && (!userId || !chatRequestId.trim())) {
+    if (projection && (!userId || !projection.requestId.trim())) {
       throw harnessError({
-        detail: "A chat requires an owner and a request id",
+        detail: "A projected conversation requires an owner and request id",
         kind: "invalidRequest",
       });
     }
-    const document = chatRequestId
+    const document = projection
       ? await inTransaction(async (session) => {
+          const writer = projectionFor(this.models, projection.name);
           const [conversation] = await this.models.conversation.create(
-            [{...fields, chatRequestId}],
+            [{...fields, creationRequestId: projection.requestId, projectionName: projection.name}],
             {session}
           );
-          await GptHistory.create([{_id: conversation._id, userId}], {session});
+          await writer.create({conversation, session});
           return conversation;
         })
       : await this.models.conversation.create(fields);

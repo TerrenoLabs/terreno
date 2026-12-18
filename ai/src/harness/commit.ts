@@ -8,6 +8,7 @@ import type {
   HarnessChildTaskOptions,
   HarnessCommit,
   HarnessConversationModel,
+  HarnessConversationProjection,
   HarnessCreateTaskOptions,
   HarnessDocModel,
   HarnessDocVersionModel,
@@ -39,13 +40,25 @@ import {
 } from "../types/harness";
 import type {ObsSpanModel, ObsTraceModel} from "../types/observability";
 import {AGENT_TURN_TASK_NAME} from "./agentTaskNames";
-import {finishChatReply} from "./chatHistory";
+
 import {HarnessDefinitionError} from "./definitionError";
 import {HARNESS_ERRORS, harnessError} from "./errors";
 import {appendTaskTransitionEvents} from "./events";
 import {inTransaction} from "./transaction";
 
+export const projectionFor = (
+  models: HarnessModels,
+  name: string
+): HarnessConversationProjection => {
+  const projection = models.projections?.get(name);
+  if (!projection) {
+    throw harnessError({detail: "Unregistered conversation projection", kind: "configInvalid"});
+  }
+  return projection;
+};
+
 export interface HarnessModels {
+  projections?: ReadonlyMap<string, HarnessConversationProjection>;
   approval: HarnessApprovalModel;
   conversation: HarnessConversationModel;
   doc: HarnessDocModel;
@@ -655,10 +668,14 @@ const releaseTurnConversation = async ({
   const released = await models.conversation.findOneAndUpdate(
     {_id: conversationId, activeTurnTaskId: task._id, status: "busy"},
     {$set: {status: "idle"}, $unset: {activeTurnTaskId: 1}},
-    {projection: {chatRequestId: 1, userId: 1}, session}
+    {returnDocument: "before", session}
   );
-  if (released?.chatRequestId) {
-    await finishChatReply({conversation: released, session, task});
+  if (released?.projectionName) {
+    await projectionFor(models, released.projectionName).finish({
+      conversation: released,
+      session,
+      task,
+    });
   }
 };
 

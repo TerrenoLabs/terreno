@@ -140,7 +140,7 @@ The `task` view passed to `run`: `{id, name, version, input, state, phase, attem
 
 | Method | Description |
 | --- | --- |
-| `Harness.open({registry, runner?, models?, env?, priceMap?, streaming?, testHooks?})` | Checks requirements, rejects a duplicate `name@version` or agent name, ensures collections and indexes exist. `runner` defaults to `new InProcessRunner()`. See [open options](#open-options). |
+| `Harness.open({registry, runner?, models?, projections?, env?, priceMap?, streaming?, testHooks?})` | Checks requirements, rejects a duplicate `name@version` or agent name, ensures collections and indexes exist. `runner` defaults to `new InProcessRunner()`. See [open options](#open-options). |
 | `start()` | Throws, claiming nothing, when any non-terminal task uses a `name@version` missing from the registry (see [Versioning](#versioning)). Then starts the runner. Throws when already started. The runner recovers expired tasks once it owns execution. |
 | `stop()` | Stops claiming work, waits (without a time limit) for every phase in flight while still renewing the owner lease, then releases it. No-op when not started. |
 | `createTask(definition, input, {requestId?, userId?, trace?, prompts?})` | Inserts a `pending` task, its `ObsTrace`, and its root span in one transaction. Wakes the runner. The definition must be in the registry. See [Trace scope and prompt versions](#trace-scope-and-prompt-versions). |
@@ -1201,18 +1201,26 @@ conversation stable when the agent definition changes; tool code, `modelRetry`, 
 
 | Member | Description |
 | --- | --- |
-| `harness.createConversation({agent, chatRequestId?, extensions?, userId?})` | Creates an `idle` conversation. `agent` must be the registered definition. `extensions` (definitions or names) replaces the agent's extension list for this conversation; each must be registered. Returns a `HarnessConversationHandle`. |
+| `harness.createConversation({agent, extensions?, projection?, userId?})` | Creates an `idle` conversation. `agent` must be the registered definition. `extensions` (definitions or names) replaces the agent's extension list for this conversation; each must be registered. Returns a `HarnessConversationHandle`. |
 | `harness.conversation(id)` | Loads a handle. |
 | `handle.id`, `handle.document` | Id and the conversation as loaded. |
 | `handle.messages()` | Every `HarnessMessage`, in `seq` order. |
 | `handle.submit({content, requestId})` | Starts a turn now, or throws while one runs. See below. |
 | `handle.send({content, requestId, whenBusy})` | Starts a turn, or queues or steers the message while one runs. See [send](#send-queue-and-steer). |
 
-The [durable text chat](ai.md#durable-text-chat) routes supply `chatRequestId` only
-for the first send. It requires a user id and creates a GPT history with the same id
-as the conversation in one transaction. Install the partial unique index on
-`{chatRequestId: 1, userId: 1}` for string request ids before enabling the routes
-if you manage indexes manually. Ordinary conversations omit this field.
+Register named `HarnessConversationProjection` objects with `Harness.open({projections, ...})`
+on every worker. To project a conversation, pass `projection: {name, requestId}` and
+`userId` at creation. Each callback receives `{conversation, session}`. The harness calls
+`create` when it creates the conversation, `begin` with `task` and `content` when claiming
+a turn, and `finish` with `task` at terminal commit. Use the supplied Mongo session for
+all writes. Transaction retries can invoke a callback again. Keep external side effects
+out of these callbacks.
+
+The [durable text chat](ai.md#durable-text-chat) routes use `gptHistoryProjection` from
+`@terreno/ai`. Install the partial unique index on
+`{creationRequestId: 1, projectionName: 1, userId: 1}` for string creation request ids
+before enabling the routes if you manage indexes manually. Ordinary conversations
+omit both fields.
 
 `submit`, in one transaction:
 

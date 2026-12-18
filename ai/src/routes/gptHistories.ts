@@ -19,10 +19,9 @@ import {
 import type express from "express";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
-
-import {isHarnessChat} from "../harness/chatHistory";
 import {GptHistory} from "../models/gptHistory";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
+import {isHarnessChat} from "../service/chatHistory";
 import {resolveStoredAttachmentUrls, runBufferedChatTurn, staleAskError} from "../service/chatTurn";
 import type {
   GptHistoryDocument,

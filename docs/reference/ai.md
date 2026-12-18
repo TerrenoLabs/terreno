@@ -324,7 +324,7 @@ agent. The default remains the request-scoped engine. Connect to a MongoDB repli
 set and configure [harness prerequisites](ai-harness.md) before opening the harness.
 
 ```typescript
-import {AiApp, createLocalObservabilityPlugin} from "@terreno/ai";
+import {AiApp, createLocalObservabilityPlugin, gptHistoryProjection} from "@terreno/ai";
 import {defineAgent, Harness} from "@terreno/ai/harness";
 
 createLocalObservabilityPlugin();
@@ -333,13 +333,13 @@ const agent = defineAgent({
   model: {modelId: model.modelId, provider: model.provider},
   name: "support.chat",
 });
-const harness = await Harness.open({models: () => model, registry: [agent]});
+const harness = await Harness.open({models: () => model, projections: [gptHistoryProjection], registry: [agent]});
 new AiApp({durableChat: {agent, harness}}).register(app);
 await harness.start();
 ```
 
 Here `model` is a server-configured AI SDK language model and `app` is your Express
-application. Use the same agent registry on all workers. Stop the harness at shutdown.
+application. Register the same agent and history projection on all workers, including workers that serve no HTTP routes. Stop the harness at shutdown.
 
 1. Send `POST /gpt/prompt` with `{"prompt":"Hello"}` and a fresh opaque
    `x-request-id` of up to 256 characters. Keep the same id for retries, including

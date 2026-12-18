@@ -49,13 +49,13 @@ const harnessConversationSchema = new mongoose.Schema<
         type: [String],
       },
     },
-    chatRequestId: {immutable: true, type: String},
     compactionTaskId: {
       description:
         "Compaction task holding the conversation's single compaction slot; free once that task has ended",
       ref: "HarnessTask",
       type: mongoose.Schema.Types.ObjectId,
     },
+    creationRequestId: {immutable: true, type: String},
     ownerKey: {
       description:
         "Deterministic key of the rt.runAgent call (phase visit, attempt, call index) that created this subagent conversation",
@@ -86,6 +86,7 @@ const harnessConversationSchema = new mongoose.Schema<
         type: Number,
       },
     },
+    projectionName: {immutable: true, type: String},
     queued: {
       default: [],
       description:
@@ -136,9 +137,9 @@ harnessConversationSchema.plugin(findOneOrNone);
 harnessConversationSchema.plugin(findExactlyOne);
 // The first POST can lose its response before the client learns the history id.
 harnessConversationSchema.index(
-  {chatRequestId: 1, userId: 1},
+  {creationRequestId: 1, projectionName: 1, userId: 1},
   {
-    partialFilterExpression: {chatRequestId: {$type: "string"}},
+    partialFilterExpression: {creationRequestId: {$type: "string"}},
     unique: true,
   }
 );

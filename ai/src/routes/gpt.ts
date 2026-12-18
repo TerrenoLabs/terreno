@@ -11,13 +11,12 @@ import {ASK_SURFACES, askSurfaceSchema} from "@terreno/blocks";
 import type express from "express";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
-
-import {isHarnessChat} from "../harness/chatHistory";
 import {GptHistory} from "../models/gptHistory";
 import {FEEDBACK_COMMENT_MAX_LENGTH, recordTraceFeedback} from "../observability/feedback";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
 import {configureAiDatasets} from "../service/aiDatasets";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
+import {isHarnessChat} from "../service/chatHistory";
 import {type ChatTurnSink, DEMO_RESPONSE, resolveAiService, runChatTurn} from "../service/chatTurn";
 import type {GptRouteOptions} from "../types";
 import {followChat, submitChat} from "./durableChat";

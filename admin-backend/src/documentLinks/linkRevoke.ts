@@ -5,7 +5,7 @@ import {DocumentLink} from "./documentLinkModel";
 import type {DocumentLinkDocument} from "./documentLinkTypes";
 import {recordLinkEvent} from "./linkAudit";
 
-type RevokeReason = "fileDeleted" | "owner";
+export type RevokeReason = "fileDeleted" | "fileReplaced" | "owner";
 
 // One conditional update flips `revokedAt`, so only the request that wins writes the audit row.
 const revokeOne = async ({
@@ -52,11 +52,13 @@ export const revokeLink = ({
 export const revokeLinksForStorage = async ({
   folderPrefix,
   key,
+  reason = "fileDeleted",
   req,
   userId,
 }: {
   folderPrefix?: string;
   key?: string;
+  reason?: RevokeReason;
   req: express.Request;
   userId?: string;
 }): Promise<void> => {
@@ -66,6 +68,6 @@ export const revokeLinksForStorage = async ({
     : {revokedAt: null, storageKey: key};
   const links = await DocumentLink.find(filter);
   for (const link of links) {
-    await revokeOne({actorId: userId, link, reason: "fileDeleted", req});
+    await revokeOne({actorId: userId, link, reason, req});
   }
 };

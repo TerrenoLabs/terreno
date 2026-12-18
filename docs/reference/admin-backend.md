@@ -398,7 +398,9 @@ Deleting a file or folder through the browser revokes the links that point at it
 | `POST {basePath}/links/download` | Streams the file. Claims one use before the first byte |
 | `POST {basePath}/links/upload` | Multipart `file`. Claims one file slot. Only types with a byte check; never SVG or HTML |
 
-Link status is `active`, `expired`, `revoked`, `used` or `locked`. Audit rows use the actions `created`, `emailed`, `opened`, `codeSent`, `verified`, `downloaded`, `fileReceived`, `refused`, `locked` and `revoked`. In a HIPAA app keep them at least 2,190 days (`AuditApp({retentionDays})` unset or at least that).
+Link status is `active`, `expired`, `revoked`, `used` or `locked`. Audit rows use the actions `created`, `emailed`, `opened`, `codeSent`, `codeRejected`, `verified`, `downloaded`, `fileReceived`, `refused`, `locked` and `revoked`. In a HIPAA app keep them at least 2,190 days (`AuditApp({retentionDays})` unset or at least that).
+
+Deleting a shared file revokes its links with `after.reason` `fileDeleted`; an owner upload that replaces a shared key revokes them with `fileReplaced`. Recipient upload and download routes have their own per-IP budget (`sharing.accessRateLimit`, 30 per 15 minutes by default), separate from the access routes and independent of app-wide rate limiting.
 
 ## Best Practices
 

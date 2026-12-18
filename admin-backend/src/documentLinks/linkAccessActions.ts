@@ -1,8 +1,12 @@
 import {
   APIError,
   asyncHandler,
+  type CollectionActionConfig,
+  createOpenApiBuilder,
   createRouteRateLimitMiddleware,
   logger,
+  type ModelRouterOptions,
+  Permissions,
   type StorageAdapter,
   z,
 } from "@terreno/api";
@@ -24,6 +28,7 @@ import {
   sha256,
 } from "./linkSecrets";
 import {statusOf} from "./linkView";
+import {errorNameOf} from "./logSafe";
 
 export interface AccessRateLimit {
   /** Access calls allowed per IP in each window. Defaults to 30. */
@@ -105,204 +110,312 @@ const countWrongCode = async ({
   });
 };
 
-// Recipient routes carry the token, email and code in bodies and the session in a header, never
-// in a URL, so none of them reaches a request log.
-export const registerAccessRoutes = ({
-  router,
+// One conditional pipeline update claims a resend slot and stores the new code together, so
+// parallel starts cannot both take the last slot of the hour.
+const claimCodeSlot = async ({
+  code,
+  link,
   settings,
 }: {
-  router: express.Router;
+  code: string;
+  link: DocumentLinkDocument;
   settings: AccessSettings;
-}): void => {
-  const ipLimit = createIpLimiter(settings.rateLimit);
+}): Promise<{
+  code: string;
+  codeDigest: string;
+  codeExpiresAt: Date;
+  sentAt: Date;
+} | null> => {
+  const sentAt = DateTime.now().toJSDate();
+  const sentSince = DateTime.now().minus({hours: 1}).toJSDate();
+  const codeDigest = digestCode({code, secret: settings.codeSecret});
+  const codeExpiresAt = DateTime.now().plus({minutes: CODE_TTL_MINUTES}).toJSDate();
+  const recent = {
+    $filter: {
+      cond: {$gt: ["$$this", sentSince]},
+      input: {$ifNull: ["$codesSentAt", []]},
+    },
+  };
+  const claimed = await DocumentLink.findOneAndUpdate(
+    {
+      _id: link._id,
+      $expr: {$lt: [{$size: recent}, MAX_CODES_PER_HOUR]},
+      lockedAt: null,
+      revokedAt: null,
+    },
+    [
+      {
+        $set: {
+          codeDigest,
+          codeExpiresAt,
+          codesSentAt: {$concatArrays: [recent, [sentAt]]},
+        },
+      },
+    ],
+    {updatePipeline: true}
+  );
+  return claimed ? {code, codeDigest, codeExpiresAt, sentAt} : null;
+};
 
-  router.post(
-    "/access/status",
-    ipLimit,
-    asyncHandler(async (req: express.Request, res: express.Response) => {
-      const link = await findByToken(tokenBody.parse(req.body).token);
-      const linkStatus = statusOf(link);
-      if (linkStatus === "locked") {
-        return refuseLink({link, req, status: linkStatus});
-      }
+interface AccessCtx<TBody> {
+  body: TBody;
+  req: express.Request;
+}
+
+type AccessAction<TBody> = CollectionActionConfig<TBody, unknown, unknown>;
+
+const anonymous = {
+  allowAnonymous: true,
+  method: "POST" as const,
+  permissions: [Permissions.IsAny],
+};
+
+const statusAction = (): AccessAction<z.infer<typeof tokenBody>> => ({
+  ...anonymous,
+  body: tokenBody,
+  handler: async ({body, req}: AccessCtx<z.infer<typeof tokenBody>>) => {
+    const link = await findByToken(body.token);
+    const linkStatus = statusOf(link);
+    if (linkStatus === "locked") {
+      return refuseLink({link, req, status: linkStatus});
+    }
+    await recordLinkEvent({
+      linkId: String(link._id),
+      recipientEmail: link.recipientEmail,
+      req,
+      shareAction: "opened",
+    });
+    return {kind: link.kind, status: statusOf(link)};
+  },
+  summary: "Check what a recipient link is and whether it still works",
+});
+
+const startAction = (settings: AccessSettings): AccessAction<z.infer<typeof startBody>> => ({
+  ...anonymous,
+  body: startBody,
+  handler: async ({body, req}: AccessCtx<z.infer<typeof startBody>>) => {
+    const link = await findByToken(body.token);
+    // The answer is the same for every email, so it cannot reveal who the recipient is.
+    const status = statusOf(link);
+    if (status !== "active") {
+      return refuseLink({link, req, status});
+    }
+    const matches = normalizeEmail(body.email) === link.recipientEmail;
+    const claimed = matches ? await claimCodeSlot({code: newCode(), link, settings}) : null;
+    if (matches && !claimed) {
+      // Answered like a send so the cap does not show who the recipient is.
       await recordLinkEvent({
+        detail: {status: "codeLimit"},
         linkId: String(link._id),
         recipientEmail: link.recipientEmail,
         req,
-        shareAction: "opened",
+        shareAction: "refused",
       });
-      return res.json({data: {kind: link.kind, status: statusOf(link)}});
-    })
-  );
-
-  router.post(
-    "/access/start",
-    ipLimit,
-    asyncHandler(async (req: express.Request, res: express.Response) => {
-      const body = startBody.parse(req.body);
-      const link = await findByToken(body.token);
-      // The answer is the same for every email, so it cannot reveal who the recipient is.
-      const status = statusOf(link);
-      if (status !== "active") {
-        return refuseLink({link, req, status});
-      }
-      const matches = normalizeEmail(body.email) === link.recipientEmail;
-      const sentSince = DateTime.now().minus({hours: 1}).toJSDate();
-      const recentCodes = (link.codesSentAt ?? []).filter((at) => at > sentSince);
-      if (matches && recentCodes.length >= MAX_CODES_PER_HOUR) {
-        // Answered like a send so the cap does not show who the recipient is.
+    } else if (claimed) {
+      const {code, codeDigest, codeExpiresAt, sentAt} = claimed;
+      try {
+        await settings.sendMail(
+          buildCodeMail({
+            appName: settings.appName,
+            code,
+            expiresAt: codeExpiresAt,
+            senderName: link.senderName,
+            templates: settings.templates,
+            to: link.recipientEmail,
+          })
+        );
+      } catch (error) {
+        // The reply stays the same 202 as for any address, and the unused slot is given back.
+        logger.warn("Document link code email failed", {errorName: errorNameOf(error)});
+        // Scoped to this attempt's digest, so a newer code that landed meanwhile survives.
+        await DocumentLink.updateOne(
+          {_id: link._id, codeDigest},
+          {$set: {codeDigest: null, codeExpiresAt: null}}
+        );
+        await DocumentLink.updateOne({_id: link._id}, {$pull: {codesSentAt: sentAt}});
         await recordLinkEvent({
-          detail: {status: "codeLimit"},
-          linkId: String(link._id),
-          recipientEmail: link.recipientEmail,
-          req,
-          shareAction: "refused",
-        });
-      } else if (matches) {
-        const sentAt = DateTime.now().toJSDate();
-        link.codesSentAt = [...recentCodes, sentAt];
-        const code = newCode();
-        link.codeDigest = digestCode({code, secret: settings.codeSecret});
-        link.codeExpiresAt = DateTime.now().plus({minutes: CODE_TTL_MINUTES}).toJSDate();
-        await link.save();
-        try {
-          await settings.sendMail(
-            buildCodeMail({
-              appName: settings.appName,
-              code,
-              expiresAt: link.codeExpiresAt,
-              senderName: link.senderName,
-              templates: settings.templates,
-              to: link.recipientEmail,
-            })
-          );
-        } catch (error) {
-          // The reply stays the same 202 as for any address, and the unused slot is given back.
-          logger.warn("Document link code email failed", {
-            error: error instanceof Error ? error.message : "unknown",
-          });
-          await DocumentLink.updateOne(
-            {_id: link._id},
-            {$pull: {codesSentAt: sentAt}, $set: {codeDigest: null, codeExpiresAt: null}}
-          );
-          await recordLinkEvent({
-            failed: true,
-            linkId: String(link._id),
-            recipientEmail: link.recipientEmail,
-            req,
-            shareAction: "codeSent",
-          });
-          return res.status(202).json({data: {sent: true}});
-        }
-        await recordLinkEvent({
+          failed: true,
           linkId: String(link._id),
           recipientEmail: link.recipientEmail,
           req,
           shareAction: "codeSent",
         });
-      }
-      return res.status(202).json({data: {sent: true}});
-    })
-  );
-
-  router.post(
-    "/access/verify",
-    ipLimit,
-    asyncHandler(async (req: express.Request, res: express.Response) => {
-      const body = verifyBody.parse(req.body);
-      const link = await findByToken(body.token);
-      const status = statusOf(link);
-      if (status !== "active") {
-        return refuseLink({link, req, status});
-      }
-      const isCodeLive =
-        link.codeDigest != null &&
-        link.codeExpiresAt != null &&
-        DateTime.fromJSDate(link.codeExpiresAt) > DateTime.now();
-      const isMatch =
-        isCodeLive &&
-        normalizeEmail(body.email) === link.recipientEmail &&
-        digestsMatch(
-          link.codeDigest ?? "",
-          digestCode({code: body.code.trim(), secret: settings.codeSecret})
-        );
-      if (!isMatch) {
-        if (normalizeEmail(body.email) === link.recipientEmail) {
-          await countWrongCode({link, req});
-        }
-        throw invalidCode();
-      }
-      // A replaced file was never shared with this recipient, so no session is issued for it.
-      const head =
-        link.kind === "request" ? null : await settings.store.head({key: link.storageKey});
-      if (head && link.sharedVersion && head.updated !== link.sharedVersion) {
-        return refuseLink({link, req, status: "revoked"});
-      }
-      const session = newSecret();
-      const sessionExpiresAt = DateTime.now().plus({minutes: SESSION_TTL_MINUTES});
-      // One conditional write consumes the code, so a parallel verification or a lock that landed
-      // since the check above cannot also be issued a session.
-      const consumed = await DocumentLink.updateOne(
-        {
-          _id: link._id,
-          codeDigest: link.codeDigest,
-          lockedAt: null,
-          revokedAt: null,
-        },
-        {
-          $set: {
-            codeDigest: null,
-            codeExpiresAt: null,
-            failedCodeAttempts: 0,
-            sessionDigest: sha256(session),
-            sessionExpiresAt: sessionExpiresAt.toJSDate(),
-          },
-        }
-      );
-      if (consumed.modifiedCount !== 1) {
-        const current = (await DocumentLink.findById(link._id)) ?? link;
-        const currentStatus = statusOf(current);
-        if (currentStatus !== "active") {
-          return refuseLink({link: current, req, status: currentStatus});
-        }
-        throw invalidCode();
+        return {sent: true};
       }
       await recordLinkEvent({
         linkId: String(link._id),
         recipientEmail: link.recipientEmail,
         req,
-        shareAction: "verified",
+        shareAction: "codeSent",
       });
-      if (link.kind === "request") {
-        return res.json({
-          data: {
-            link: {
-              expiresAt: DateTime.fromJSDate(link.expiresAt).toUTC().toISO(),
-              filesLeft: Math.max(0, (link.maxFiles ?? 0) - link.filesReceived),
-              note: link.note ?? null,
-              senderName: link.senderName,
-            },
-            session,
-            sessionExpiresAt: sessionExpiresAt.toUTC().toISO(),
-          },
-        });
+    }
+    return {sent: true};
+  },
+  status: 202,
+  summary: "Email a one-time code to the recipient",
+});
+
+const verifyAction = (settings: AccessSettings): AccessAction<z.infer<typeof verifyBody>> => ({
+  ...anonymous,
+  body: verifyBody,
+  handler: async ({body, req}: AccessCtx<z.infer<typeof verifyBody>>) => {
+    const link = await findByToken(body.token);
+    const status = statusOf(link);
+    if (status !== "active") {
+      return refuseLink({link, req, status});
+    }
+    const isCodeLive =
+      link.codeDigest != null &&
+      link.codeExpiresAt != null &&
+      DateTime.fromJSDate(link.codeExpiresAt) > DateTime.now();
+    const isMatch =
+      isCodeLive &&
+      normalizeEmail(body.email) === link.recipientEmail &&
+      digestsMatch(
+        link.codeDigest ?? "",
+        digestCode({code: body.code.trim(), secret: settings.codeSecret})
+      );
+    if (!isMatch) {
+      if (normalizeEmail(body.email) === link.recipientEmail) {
+        await countWrongCode({link, req});
       }
-      return res.json({
-        data: {
-          link: {
-            contentType: head?.contentType ?? "application/octet-stream",
-            downloadsLeft:
-              link.maxDownloads == null ? null : link.maxDownloads - link.downloadCount,
-            expiresAt: DateTime.fromJSDate(link.expiresAt).toUTC().toISO(),
-            fileName: link.fileName,
-            note: link.note ?? null,
-            senderName: link.senderName,
-            size: head?.size ?? 0,
-          },
-          session,
-          sessionExpiresAt: sessionExpiresAt.toUTC().toISO(),
-        },
+      // Allowlisted fields only: never the submitted code or an address nobody verified.
+      await recordLinkEvent({
+        linkId: String(link._id),
+        recipientEmail: link.recipientEmail,
+        req,
+        shareAction: "codeRejected",
       });
-    })
-  );
+      throw invalidCode();
+    }
+    // A replaced file was never shared with this recipient, so no session is issued for it.
+    const head = link.kind === "request" ? null : await settings.store.head({key: link.storageKey});
+    if (head && link.sharedVersion && head.updated !== link.sharedVersion) {
+      return refuseLink({link, req, status: "revoked"});
+    }
+    const session = newSecret();
+    const sessionExpiresAt = DateTime.now().plus({minutes: SESSION_TTL_MINUTES});
+    // One conditional write consumes the code, so a parallel verification or a lock that landed
+    // since the check above cannot also be issued a session.
+    const consumed = await DocumentLink.updateOne(
+      {
+        _id: link._id,
+        codeDigest: link.codeDigest,
+        codeExpiresAt: {$gt: DateTime.now().toJSDate()},
+        expiresAt: {$gt: DateTime.now().toJSDate()},
+        lockedAt: null,
+        revokedAt: null,
+      },
+      {
+        $set: {
+          codeDigest: null,
+          codeExpiresAt: null,
+          failedCodeAttempts: 0,
+          sessionDigest: sha256(session),
+          sessionExpiresAt: sessionExpiresAt.toJSDate(),
+        },
+      }
+    );
+    if (consumed.modifiedCount !== 1) {
+      const current = (await DocumentLink.findById(link._id)) ?? link;
+      const currentStatus = statusOf(current);
+      if (currentStatus !== "active") {
+        return refuseLink({link: current, req, status: currentStatus});
+      }
+      throw invalidCode();
+    }
+    await recordLinkEvent({
+      linkId: String(link._id),
+      recipientEmail: link.recipientEmail,
+      req,
+      shareAction: "verified",
+    });
+    if (link.kind === "request") {
+      return {
+        link: {
+          expiresAt: DateTime.fromJSDate(link.expiresAt).toUTC().toISO(),
+          filesLeft: Math.max(0, (link.maxFiles ?? 0) - link.filesReceived),
+          note: link.note ?? null,
+          senderName: link.senderName,
+        },
+        session,
+        sessionExpiresAt: sessionExpiresAt.toUTC().toISO(),
+      };
+    }
+    return {
+      link: {
+        contentType: head?.contentType ?? "application/octet-stream",
+        downloadsLeft: link.maxDownloads == null ? null : link.maxDownloads - link.downloadCount,
+        expiresAt: DateTime.fromJSDate(link.expiresAt).toUTC().toISO(),
+        fileName: link.fileName,
+        note: link.note ?? null,
+        senderName: link.senderName,
+        size: head?.size ?? 0,
+      },
+      session,
+      sessionExpiresAt: sessionExpiresAt.toUTC().toISO(),
+    };
+  },
+  summary: "Exchange the emailed code for a short-lived session",
+});
+
+const ACCESS_BODY_SCHEMAS = {
+  start: {
+    email: {description: "The recipient's address", type: "string"},
+    token: {description: "The token from the link", type: "string"},
+  },
+  status: {token: {description: "The token from the link", type: "string"}},
+  verify: {
+    code: {description: "The six-digit code that was emailed", type: "string"},
+    email: {description: "The recipient's address", type: "string"},
+    token: {description: "The token from the link", type: "string"},
+  },
+} as const;
+
+// Plain routes (an action name cannot hold a slash) with OpenAPI entries, so the recipient JSON
+// contract reaches the spec and the generated client. The per-IP limiter runs ahead of all three.
+export const registerAccessRoutes = ({
+  options,
+  router,
+  settings,
+}: {
+  options?: Partial<ModelRouterOptions<DocumentLinkDocument>>;
+  router: express.Router;
+  settings: AccessSettings;
+}): void => {
+  const ipLimit = createIpLimiter(settings.rateLimit);
+  const actions = {
+    start: startAction(settings),
+    status: statusAction(),
+    verify: verifyAction(settings),
+  };
+  for (const name of ["status", "start", "verify"] as const) {
+    const action = actions[name] as unknown as AccessAction<unknown>;
+    const schema = ACCESS_BODY_SCHEMAS[name] as Record<string, {description: string; type: string}>;
+    const docs = options
+      ? [
+          createOpenApiBuilder(options as Partial<ModelRouterOptions<unknown>>)
+            .withTags(["document-links"])
+            .withSummary(action.summary ?? name)
+            .withOperationId(`documentLinkAccess${name[0].toUpperCase()}${name.slice(1)}`)
+            .withRequestBody(
+              Object.fromEntries(
+                Object.entries(schema).map(([key, value]) => [key, {...value, required: true}])
+              )
+            )
+            .withResponse(action.status ?? 200, {data: {type: "object"}})
+            .build(),
+        ]
+      : [];
+    router.post(
+      `/access/${name}`,
+      ipLimit,
+      ...docs,
+      asyncHandler(async (req: express.Request, res: express.Response) => {
+        const body = (action.body as z.ZodType).parse(req.body);
+        const result = await action.handler({body, req} as never);
+        return res.status(action.status ?? 200).json({data: result});
+      })
+    );
+  }
 };

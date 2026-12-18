@@ -9,6 +9,7 @@ import {recordLinkEvent, recordRequiredLinkEvent} from "./linkAudit";
 import {buildLinkMail, type LinkMail, type LinkTemplates} from "./linkEmails";
 import {newSecret, normalizeEmail, sha256} from "./linkSecrets";
 import {toLinkView} from "./linkView";
+import {errorNameOf} from "./logSafe";
 
 const DEFAULT_EXPIRY_HOURS = 168;
 
@@ -207,9 +208,8 @@ const sendLinkEmail = async ({
     );
   } catch (error) {
     failed = true;
-    logger.warn("Document link email failed", {
-      error: error instanceof Error ? error.message : "unknown",
-    });
+    // Provider errors can quote the recipient or the link, so only a fixed message is logged.
+    logger.warn("Document link email failed", {errorName: errorNameOf(error)});
   }
   await recordLinkEvent({
     failed,

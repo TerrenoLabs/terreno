@@ -158,22 +158,35 @@ export class GcsStorageAdapter implements StorageAdapter {
     prefix?: string;
   }): Promise<StorageListResult> {
     try {
-      const query: Record<string, unknown> = {autoPaginate: true};
+      // autoPaginate must be off: only then does the client return each page's apiResponse, the
+      // one place a delimiter listing reports its folder prefixes.
+      let query: Record<string, unknown> | null = {autoPaginate: false};
       if (prefix) {
         query.prefix = prefix;
       }
       if (delimiter) {
         query.delimiter = delimiter;
       }
-      const [files, , apiResponse] = await this.bucket().getFiles(query);
-      const prefixes = (apiResponse as {prefixes?: string[]} | null)?.prefixes ?? [];
-      return {
-        objects: files
+      const objects: StorageObject[] = [];
+      const prefixes = new Set<string>();
+      while (query) {
+        const [files, nextQuery, apiResponse] = (await this.bucket().getFiles(query)) as [
+          Array<{metadata?: Record<string, unknown>; name: string}>,
+          Record<string, unknown> | null | undefined,
+          {prefixes?: string[]} | null | undefined,
+        ];
+        for (const file of files) {
           // A folder marker is an empty object whose name ends in the delimiter.
-          .filter((file) => !(delimiter && file.name.endsWith(delimiter)))
-          .map((file) => toStorageObject(file.name, file.metadata ?? {})),
-        prefixes,
-      };
+          if (!(delimiter && file.name.endsWith(delimiter))) {
+            objects.push(toStorageObject(file.name, file.metadata ?? {}));
+          }
+        }
+        for (const folder of apiResponse?.prefixes ?? []) {
+          prefixes.add(folder);
+        }
+        query = nextQuery ?? null;
+      }
+      return {objects, prefixes: [...prefixes]};
     } catch (error) {
       throw isNotFound(error) ? new StorageNotFoundError(prefix ?? "") : error;
     }

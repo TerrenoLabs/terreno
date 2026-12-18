@@ -95,7 +95,8 @@ export const createDocumentLinkRouter = ({
         summary: "Share a file with one recipient",
       },
     },
-    endpoints: (linkRouter) => registerAccessRoutes({router: linkRouter, settings: access}),
+    endpoints: (linkRouter, routerOptions) =>
+      registerAccessRoutes({options: routerOptions, router: linkRouter, settings: access}),
     instanceActions: {
       activity: {
         handler: async ({doc}) => listLinkActivity(String(doc._id)),

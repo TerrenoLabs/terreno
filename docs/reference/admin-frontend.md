@@ -1155,7 +1155,9 @@ screen, and checks that exactly one note is filed.
 ## Document sharing modals
 
 `DocumentStorageBrowser` shows a **Share** icon on each file row and a **Request files**
-button in its header. Both open modals that are also exported on their own.
+button in its header when you pass `allowSharing` (default `false`; pass it only when the
+backend sets `sharing` on `DocumentStorageApp`, since those routes answer 404 otherwise).
+Both open modals that are also exported on their own.
 
 ```tsx
 import {RequestFilesModal, ShareDocumentModal} from "@terreno/admin-frontend";

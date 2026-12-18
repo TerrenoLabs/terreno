@@ -1,4 +1,4 @@
-import {afterEach, beforeEach, describe, expect, it} from "bun:test";
+import {afterEach, beforeEach, describe, expect, it, spyOn} from "bun:test";
 import {
   AuditApp,
   addAuthRoutes,
@@ -319,6 +319,54 @@ describe("document links: request links", () => {
         .post("/documents/links/upload")
         .set("Authorization", `DocumentLink ${session}`);
       expect(res.status).toBe(400);
+    });
+
+    it("never overwrites an object already at the name", async () => {
+      const {id, session} = await requestOk();
+      const link = await DocumentLink.findById(id);
+      await h.adapter.put({
+        body: Buffer.from("owner placed"),
+        contentType: "application/pdf",
+        key: `${link?.storageKey}form.pdf`,
+      });
+      const res = await uploadFile(h.app, session, "form.pdf", "x");
+      expect(res.status).toBe(201);
+      expect(res.body.data.name).toBe("form (2).pdf");
+      const kept = await h.adapter.head({key: `${link?.storageKey}form.pdf`});
+      expect(kept?.size).toBe(Buffer.from("owner placed").length);
+    });
+
+    it("keeps the name reserved and the stored key clean when the write fails", async () => {
+      const {id, session} = await requestOk();
+      const put = spyOn(h.adapter, "put").mockRejectedValueOnce(new Error("disk full"));
+      const failed = await uploadFile(h.app, session, "form.pdf", "x");
+      put.mockRestore();
+      expect(failed.status).toBe(500);
+      const after = await DocumentLink.findById(id);
+      expect(after?.filesReceived).toBe(0);
+      expect(after?.receivedNames).toContain("form.pdf");
+      const retry = await uploadFile(h.app, session, "form.pdf", "x");
+      expect(retry.body.data.name).toBe("form (2).pdf");
+    });
+
+    it("limits recipient uploads per IP with its own budget", async () => {
+      await setup({
+        sharing: {
+          accessRateLimit: {max: 3},
+          appBaseUrl: APP_BASE_URL,
+          codeSecret: "test-code-secret",
+          sendMail: async (mail: Mail): Promise<void> => {
+            h.mails.push(mail);
+          },
+        },
+      });
+      const {session} = await requestOk();
+      const statuses: number[] = [];
+      for (let i = 0; i < 5; i += 1) {
+        statuses.push((await uploadFile(h.app, session, `f${i}.pdf`, "x")).status);
+      }
+      expect(statuses.filter((status) => status === 201)).toHaveLength(3);
+      expect(statuses.filter((status) => status === 429).length).toBeGreaterThan(0);
     });
 
     it("answers 401 with no session", async () => {

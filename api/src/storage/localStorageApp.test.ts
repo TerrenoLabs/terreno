@@ -207,6 +207,26 @@ describe("LocalStorageApp", () => {
     expect((await strict.get({key: "k.txt"})).toString()).toBe("first");
   });
 
+  it("overwrite:false lets only one of two parallel signed PUTs write", async () => {
+    const strict = new LocalDiskStorageAdapter({
+      overwrite: false,
+      publicBaseUrl: BASE_URL,
+      rootDir,
+      signingSecret: "test-signing-secret",
+    });
+    const app = buildApp(undefined, strict);
+    const put = async (body: string): Promise<number> =>
+      (
+        await supertest(app)
+          .put(await signed("write", "race.txt", "text/plain", strict))
+          .set("Content-Type", "text/plain")
+          .send(Buffer.from(body))
+      ).status;
+    const statuses = await Promise.all([put("one"), put("two"), put("three")]);
+    expect(statuses.filter((status) => status === 200)).toHaveLength(1);
+    expect(statuses.filter((status) => status === 409)).toHaveLength(2);
+  });
+
   it("overwrite defaults to true for signed PUT", async () => {
     await adapter.put({body: Buffer.from("first"), key: "k.txt"});
     await supertest(buildApp())

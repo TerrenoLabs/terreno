@@ -79,6 +79,7 @@ const DocumentsScreen: React.FC = () => {
         <Box flex="grow">
           {selectedKey === "files" && (
             <DocumentStorageBrowser
+              allowSharing
               allowUpload={allowUpload}
               backButton={false}
               basePath="/documents"

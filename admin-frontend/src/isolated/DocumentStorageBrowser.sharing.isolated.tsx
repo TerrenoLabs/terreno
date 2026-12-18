@@ -62,14 +62,22 @@ describe("DocumentStorageBrowser sharing", () => {
     resetDocumentLinksMock();
   });
 
+  it("hides Share and Request files when the backend has not opted into sharing", () => {
+    const {queryAllByLabelText, queryByTestId} = renderWithTheme(
+      <DocumentStorageBrowser basePath="/documents" />
+    );
+    expect(queryAllByLabelText("Share")).toHaveLength(0);
+    expect(queryByTestId("document-request-files-button")).toBeNull();
+  });
+
   it("shows a Share action on every file row", () => {
-    const {getAllByLabelText} = renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);
+    const {getAllByLabelText} = renderWithTheme(<DocumentStorageBrowser allowSharing basePath="/documents" />);
     expect(getAllByLabelText("Share")).toHaveLength(2);
   });
 
   it("opens the share form from a file row", async () => {
     const {getAllByLabelText, getByTestId, queryByTestId} = renderWithTheme(
-      <DocumentStorageBrowser basePath="/documents" />
+      <DocumentStorageBrowser allowSharing basePath="/documents" />
     );
     expect(queryByTestId("share-modal")).toBeNull();
     await press(getAllByLabelText("Share")[0]);
@@ -78,7 +86,7 @@ describe("DocumentStorageBrowser sharing", () => {
 
   it("shows Request files in the header and opens its form", async () => {
     const {getByText, getByTestId, queryByTestId} = renderWithTheme(
-      <DocumentStorageBrowser basePath="/documents" />
+      <DocumentStorageBrowser allowSharing basePath="/documents" />
     );
     expect(queryByTestId("request-modal")).toBeNull();
     await press(getByText("Request files"));
@@ -87,7 +95,7 @@ describe("DocumentStorageBrowser sharing", () => {
 
   it("shows a fresh form for b.txt after sharing note.txt and closing", async () => {
     const {getAllByLabelText, getByTestId, getByText, queryByTestId} = renderWithTheme(
-      <DocumentStorageBrowser basePath="/documents" />
+      <DocumentStorageBrowser allowSharing basePath="/documents" />
     );
     await press(getAllByLabelText("Share")[0]);
     fireEvent.changeText(getByTestId("share-email-input"), "recipient@example.com");

@@ -239,6 +239,38 @@ describe("document links: revoke", () => {
     });
   });
 
+  describe("replacing a file", () => {
+    it("revokes every link to the key, one revoked row each with reason fileReplaced", async () => {
+      const {id, token} = await shareOk("note.txt");
+      await put("other.txt");
+      const other = await shareOk("other.txt");
+      await owner
+        .post("/documents")
+        .attach("file", Buffer.from("new bytes"), {contentType: "text/plain", filename: "note.txt"})
+        .expect(200);
+
+      const read = await owner.get(`/document-links/${id}`).expect(200);
+      expect(read.body.data.status).toBe("revoked");
+      const rows = await auditRows(id, "revoked");
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.after?.reason).toBe("fileReplaced");
+      const status = await supertest(h.app).post("/document-links/access/status").send({token});
+      expect(status.body.data.status).toBe("revoked");
+
+      const kept = await owner.get(`/document-links/${other.id}`).expect(200);
+      expect(kept.body.data.status).toBe("active");
+    });
+
+    it("leaves links alone when an upload creates a new key", async () => {
+      const {id} = await shareOk("note.txt");
+      await owner
+        .post("/documents")
+        .attach("file", Buffer.from("x"), {contentType: "text/plain", filename: "fresh.txt"})
+        .expect(200);
+      expect(await auditRows(id, "revoked")).toHaveLength(0);
+    });
+  });
+
   describe("deleting a folder", () => {
     const seed = async (): Promise<{inside: string; sibling: string}> => {
       await put("reports/a.txt");

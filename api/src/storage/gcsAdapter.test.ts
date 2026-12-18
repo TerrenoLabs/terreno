@@ -85,6 +85,21 @@ describe("GcsStorageAdapter", () => {
     await expect(adapter.list({prefix: "a/"})).rejects.toBeInstanceOf(StorageNotFoundError);
   });
 
+  it("list walks every page and keeps the folder prefixes the SDK reports per page", async () => {
+    const file = (name: string): {metadata: Record<string, unknown>; name: string} => ({
+      metadata: {size: "1", updated: "2026-12-17T12:00:00Z"},
+      name,
+    });
+    gcs.getFiles
+      .mockResolvedValueOnce([[file("r/a.txt")], {pageToken: "p2"}, {prefixes: ["r/one/"]}])
+      .mockResolvedValueOnce([[file("r/b.txt")], null, {prefixes: ["r/two/", "r/one/"]}]);
+    const adapter = new GcsStorageAdapter({bucketName: "b", storage: gcs.storage});
+    const listed = await adapter.list({delimiter: "/", prefix: "r/"});
+    expect(listed.objects.map((object) => object.key)).toEqual(["r/a.txt", "r/b.txt"]);
+    expect([...listed.prefixes].sort()).toEqual(["r/one/", "r/two/"]);
+    expect(gcs.getFiles.mock.calls[0][0]).toMatchObject({autoPaginate: false, delimiter: "/"});
+  });
+
   it("get rejects StorageNotFoundError when the file answers 404", async () => {
     const adapter = new GcsStorageAdapter({bucketName: "b", storage: gcs.storage});
     await expect(adapter.get({key: "missing.png"})).rejects.toBeInstanceOf(StorageNotFoundError);

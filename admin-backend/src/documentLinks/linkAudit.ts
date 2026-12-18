@@ -11,6 +11,7 @@ type ShareAction =
   | "created"
   | "opened"
   | "codeSent"
+  | "codeRejected"
   | "verified"
   | "downloaded"
   | "fileReceived"
@@ -32,6 +33,7 @@ interface LinkAuditArgs {
 }
 
 const VERB_BY_ACTION: Record<ShareAction, AuditEventVerb> = {
+  codeRejected: "updated",
   codeSent: "updated",
   created: "created",
   downloaded: "viewed",

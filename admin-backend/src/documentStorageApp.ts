@@ -321,14 +321,25 @@ export class DocumentStorageApp implements TerrenoPlugin {
         })
       );
       // The recipient's session is its own credential, so this route skips the sign-in guard.
+      // Its own per-IP budget, ahead of any multipart parsing, so it holds even when app-wide
+      // rate limiting is off.
+      const transferLimit = createRouteRateLimitMiddleware({
+        keyBy: "ip",
+        max: sharing.accessRateLimit?.max ?? 30,
+        name: `document-link-transfer:${basePath}`,
+        windowMs: sharing.accessRateLimit?.windowMs ?? 15 * 60_000,
+      }) as express.RequestHandler;
       app.post(
         `${basePath}/links/download`,
+        transferLimit,
         asyncHandler(async (req: express.Request, res: express.Response) => {
           await streamLinkedFile({req, res, store: this.store});
         })
       );
       app.post(
         `${basePath}/links/upload`,
+        transferLimit,
+        ...uploadRateLimit,
         asyncHandler(async (req: express.Request, res: express.Response) => {
           await receiveLinkedFile({
             assertUploadsEnabled: () =>
@@ -419,6 +430,11 @@ export class DocumentStorageApp implements TerrenoPlugin {
         const sanitizedFilename = file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");
         const key = this.keyFor(req, `${targetPrefix}${sanitizedFilename}`);
 
+        // A share must never serve bytes the recipient was not shared, so replacing a shared
+        // key revokes its links first.
+        if (sharing && (await this.store.head({key}))) {
+          await revokeLinksForStorage({key, reason: "fileReplaced", req, userId: userIdOf(req)});
+        }
         await this.store.put({body: file.buffer, contentType: file.mimetype, key});
 
         const documentFile: DocumentFile = {

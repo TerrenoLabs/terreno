@@ -43,7 +43,7 @@ The new routes are modelRouter actions on `/document-links`. In the frontend run
 
 ## 3. Add the recipient screens
 
-Recipients are not signed in. Mount the **Shared document** screen at `/share/[token]` and the upload screen at `/upload/[token]`, and let both through your sign-in redirect. The example app does this in `example-frontend/app/_layout.tsx`. `DocumentStorageBrowser` already shows **Share**, **Request files** and a **Links** view; it needs an `AdminProvider` like the rest of Documents.
+Recipients are not signed in. Mount the **Shared document** screen at `/share/[token]` and the upload screen at `/upload/[token]`, and let both through your sign-in redirect. The example app does this in `example-frontend/app/_layout.tsx`. `DocumentStorageBrowser` shows **Share** and **Request files** when you pass `allowSharing` (leave it off when the backend has no `sharing`), and the **Links** view is `DocumentLinksList`; it needs an `AdminProvider` like the rest of Documents.
 
 ## 4. Check it
 

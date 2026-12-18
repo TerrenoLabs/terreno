@@ -55,6 +55,7 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
   title = "Documents",
   allowDelete = true,
   allowUpload = true,
+  allowSharing = false,
   onFileSelect,
   onSettingsPress,
 }) => {
@@ -311,14 +312,16 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
               variant="muted"
             />
           )}
-          <IconButton
-            accessibilityLabel="Share"
-            iconName="share-nodes"
-            onClick={() => setShareTarget({key: filePath, name: fileName})}
-            testID={`documents-share-button-${fileName}`}
-            tooltipText="Share"
-            variant="muted"
-          />
+          {allowSharing && (
+            <IconButton
+              accessibilityLabel="Share"
+              iconName="share-nodes"
+              onClick={() => setShareTarget({key: filePath, name: fileName})}
+              testID={`documents-share-button-${fileName}`}
+              tooltipText="Share"
+              variant="muted"
+            />
+          )}
           {allowDelete && (
             <IconButton
               accessibilityLabel="Delete"
@@ -430,13 +433,15 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
             variant="muted"
           />
         )}
-        <Button
-          iconName="envelope"
-          onClick={() => setShowRequestModal(true)}
-          testID="document-request-files-button"
-          text="Request files"
-          variant="muted"
-        />
+        {allowSharing && (
+          <Button
+            iconName="envelope"
+            onClick={() => setShowRequestModal(true)}
+            testID="document-request-files-button"
+            text="Request files"
+            variant="muted"
+          />
+        )}
         <IconButton
           accessibilityLabel="Refresh"
           iconName="rotate"

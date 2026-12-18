@@ -436,6 +436,11 @@ export interface DocumentStorageBrowserProps {
   title?: string;
   allowDelete?: boolean;
   allowUpload?: boolean;
+  /**
+   * Show Share and Request files. Pass true only when the backend registers
+   * `DocumentStorageApp` with `sharing`; otherwise those routes answer 404. Defaults to false.
+   */
+  allowSharing?: boolean;
   onFileSelect?: (file: DocumentFile) => void;
   onSettingsPress?: () => void;
 }

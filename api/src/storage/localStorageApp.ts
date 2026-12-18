@@ -145,11 +145,19 @@ export class LocalStorageApp {
       }
       chunks.push(chunk as Buffer);
     }
-    await this.adapter.put({
-      body: Buffer.concat(chunks),
-      contentType: contentType || undefined,
-      key,
-    });
+    try {
+      await this.adapter.put({
+        body: Buffer.concat(chunks),
+        contentType: contentType || undefined,
+        key,
+      });
+    } catch (error) {
+      if ((error as {code?: string}).code === "EEXIST") {
+        res.status(409).json({title: "Object already exists"});
+        return;
+      }
+      throw error;
+    }
     res.status(200).json({data: {}});
   }
 }

@@ -1,4 +1,4 @@
-import {afterEach, beforeEach, describe, expect, it} from "bun:test";
+import {afterEach, beforeEach, describe, expect, it, spyOn} from "bun:test";
 import {
   AuditApp,
   addAuthRoutes,
@@ -6,6 +6,7 @@ import {
   apiUnauthorizedMiddleware,
   createAuditEventModel,
   flushAuditRecorderForTests,
+  logger,
   MemoryStorageAdapter,
   resetAuditRecorderForTests,
   setupAuth,
@@ -19,6 +20,7 @@ import mongoose from "mongoose";
 import supertest from "supertest";
 
 import {DocumentStorageApp} from "../documentStorageApp";
+import {DocumentLink} from "./documentLinkModel";
 
 type Mail = {to: string; subject: string; text: string; html?: string};
 
@@ -30,6 +32,9 @@ interface Harness {
   app: express.Application;
   mails: Mail[];
 }
+
+// Set per test to make the next mails fail with an error that quotes the recipient.
+let mailError: Error | null = null;
 
 const buildApp = (accessRateLimit?: {max?: number; windowMs?: number}): Harness => {
   const adapter = new MemoryStorageAdapter();
@@ -46,6 +51,9 @@ const buildApp = (accessRateLimit?: {max?: number; windowMs?: number}): Harness 
       appBaseUrl: APP_BASE_URL,
       codeSecret: "test-code-secret",
       sendMail: async (mail: Mail): Promise<void> => {
+        if (mailError) {
+          throw mailError;
+        }
         mails.push(mail);
       },
     },
@@ -122,6 +130,7 @@ describe("document links: verification hardening", () => {
   });
 
   afterEach(() => {
+    mailError = null;
     resetAuditRecorderForTests();
     if (mongoose.connection.models.TerrenoAuditEvent) {
       mongoose.connection.deleteModel("TerrenoAuditEvent");
@@ -266,6 +275,66 @@ describe("document links: verification hardening", () => {
       const refused = await auditRows("refused");
       expect(refused).toHaveLength(1);
       expect((refused[0].after?.detail as {status?: string} | undefined)?.status).toBe("codeLimit");
+    });
+  });
+
+  describe("concurrency and logging", () => {
+    it("lets parallel starts take no more than the hourly cap of codes", async () => {
+      await Promise.all(Array.from({length: 9}, () => start()));
+      expect(h.mails).toHaveLength(5);
+      const stored = await DocumentLink.findById(linkId);
+      expect(stored?.codesSentAt).toHaveLength(5);
+    });
+
+    it("keeps a newer code when an older send fails after it", async () => {
+      await start().expect(202);
+      const first = await DocumentLink.findById(linkId);
+      const firstDigest = first?.codeDigest;
+      // A newer start lands between the older claim and its failed send.
+      await DocumentLink.updateOne({_id: linkId}, {$set: {codeDigest: "newer-digest"}});
+      mailError = new Error("provider down");
+      await start().expect(202);
+      const after = await DocumentLink.findById(linkId);
+      expect(firstDigest).toBeTruthy();
+      expect(after?.codeDigest).not.toBe(firstDigest);
+    });
+
+    it("logs neither the recipient nor the provider message when a code mail fails", async () => {
+      mailError = new Error(`SMTP rejected ${RECIPIENT} for https://app/share/SECRETTOKEN`);
+      const warn = spyOn(logger, "warn");
+      await start().expect(202);
+      const logged = JSON.stringify(warn.mock.calls);
+      warn.mockRestore();
+      expect(logged).toContain("Document link code email failed");
+      expect(logged).not.toContain(RECIPIENT);
+      expect(logged).not.toContain("SECRETTOKEN");
+    });
+
+    it("logs neither the recipient nor the provider message when the share mail fails", async () => {
+      mailError = new Error(`SMTP rejected ${RECIPIENT} for https://app/share/SECRETTOKEN`);
+      const warn = spyOn(logger, "warn");
+      await owner
+        .post("/document-links/share")
+        .send({key: "note.txt", recipientEmail: RECIPIENT, sendEmail: true})
+        .expect(201);
+      const logged = JSON.stringify(warn.mock.calls);
+      warn.mockRestore();
+      expect(logged).toContain("Document link email failed");
+      expect(logged).not.toContain("SECRETTOKEN");
+    });
+  });
+
+  describe("rejected codes", () => {
+    it("writes a codeRejected row without the submitted code or address", async () => {
+      await start().expect(202);
+      const wrong = wrongCodeFor(lastCode(h.mails));
+      await verify(wrong, "stranger@example.com").expect(400);
+      await verify(wrong).expect(400);
+      const rows = await auditRows("codeRejected");
+      expect(rows).toHaveLength(2);
+      const logged = JSON.stringify(rows.map((row) => row.after));
+      expect(logged).not.toContain(wrong);
+      expect(logged).not.toContain("stranger@example.com");
     });
   });
 

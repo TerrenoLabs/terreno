@@ -1,6 +1,6 @@
 import {createHmac, timingSafeEqual} from "node:crypto";
 import {createReadStream} from "node:fs";
-import {mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile} from "node:fs/promises";
+import {link, mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile} from "node:fs/promises";
 import path from "node:path";
 import {PassThrough, type Readable} from "node:stream";
 import {DateTime} from "luxon";
@@ -286,7 +286,17 @@ export class LocalDiskStorageAdapter implements StorageAdapter {
     await mkdir(path.dirname(filePath), {recursive: true});
     const tempPath = `${filePath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
     await writeFile(tempPath, body);
-    await rename(tempPath, filePath);
+    if (this.overwrite) {
+      await rename(tempPath, filePath);
+    } else {
+      // A hard link fails with EEXIST when the key is taken, so of two parallel creates only one
+      // publishes; rename would silently replace the winner.
+      try {
+        await link(tempPath, filePath);
+      } finally {
+        await rm(tempPath, {force: true});
+      }
+    }
     const metaPath = this.metaPath(key);
     if (contentType === undefined && metadata === undefined) {
       await rm(metaPath, {force: true});

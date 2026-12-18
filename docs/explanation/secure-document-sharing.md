@@ -52,7 +52,9 @@ A mailbox can be read by people other than the recipient, and an email is stored
 
 ## The audit log is the accounting of disclosures
 
-Each link writes `created`, `emailed`, `opened`, `codeSent`, `verified`, `downloaded`, `fileReceived`, `refused`, `locked` and `revoked` rows to the audit log, with the recipient email and the link id but never a token, code or digest. Under HIPAA this log is the accounting of disclosures, which must be kept for six years.
+Each link writes `created`, `emailed`, `opened`, `codeSent`, `codeRejected`, `verified`, `downloaded`, `fileReceived`, `refused`, `locked` and `revoked` rows to the audit log, with the recipient email and the link id but never a token, code or digest. Under HIPAA this log is the accounting of disclosures, which must be kept for six years.
+
+A share never serves bytes the recipient was not shared: replacing the file under a shared key (an owner upload to the same path) revokes every active link to it, one `revoked` row each with reason `fileReplaced`, just as deleting it does with `fileDeleted`.
 
 **In a HIPAA app, leave `AuditApp({retentionDays})` unset (keep forever) or set it to at least 2,190 days (6 years).** A shorter value expires the rows that prove who received what. Sharing does not check this for you.
 

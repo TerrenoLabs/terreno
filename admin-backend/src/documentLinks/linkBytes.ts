@@ -9,6 +9,7 @@ import type {DocumentLinkDocument} from "./documentLinkTypes";
 import {recordRequiredLinkEvent, refuseLink} from "./linkAudit";
 import {sha256} from "./linkSecrets";
 import {statusOf} from "./linkView";
+import {errorNameOf} from "./logSafe";
 
 const SESSION_SCHEME = "DocumentLink ";
 
@@ -20,6 +21,9 @@ const sessionFromRequest = (req: express.Request): string | undefined => {
   const session = header.slice(SESSION_SCHEME.length).trim();
   return session.length > 0 ? session : undefined;
 };
+
+const sessionRequired = (): APIError =>
+  new APIError({disableExternalErrorTracking: true, status: 401, title: "Session required"});
 
 const findLinkBySession = async (session: string | undefined): Promise<DocumentLinkDocument> => {
   if (!session) {
@@ -52,12 +56,19 @@ const claimUse = async (link: DocumentLinkDocument, req: express.Request): Promi
       expiresAt: {$gt: DateTime.now().toJSDate()},
       lockedAt: null,
       revokedAt: null,
+      sessionDigest: link.sessionDigest,
+      sessionExpiresAt: {$gt: DateTime.now().toJSDate()},
     },
     {$inc: {downloadCount: 1}}
   );
   if (!claimed) {
     const current = (await DocumentLink.findById(link._id)) ?? link;
-    await refuseLink({link: current, req, status: statusOf(current)});
+    const currentStatus = statusOf(current);
+    // Still active means the session ended after the check, so the caller signs in again.
+    if (currentStatus === "active") {
+      throw sessionRequired();
+    }
+    await refuseLink({link: current, req, status: currentStatus});
   }
 };
 
@@ -121,9 +132,7 @@ export const streamLinkedFile = async ({
   try {
     await pipeline(store.createReadStream({key: link.storageKey}), res);
   } catch (error: unknown) {
-    logger.error("Document link stream failed", {
-      error: error instanceof Error ? error.message : String(error),
-    });
+    logger.error("Document link stream failed", {errorName: errorNameOf(error)});
     if (!res.headersSent) {
       throw new APIError({status: 500, title: "Failed to stream file"});
     }
@@ -133,9 +142,12 @@ export const streamLinkedFile = async ({
 // Names are reserved on the link document, so two uploads of one name cannot take the same key.
 // A name already taken gets " (2)" before the extension.
 const reserveName = async ({
+  isTaken,
   linkId,
   name,
 }: {
+  /** True when an object already sits at the name, such as one the owner placed by hand. */
+  isTaken: (candidate: string) => Promise<boolean>;
   linkId: DocumentLinkDocument["_id"];
   name: string;
 }): Promise<string> => {
@@ -148,7 +160,8 @@ const reserveName = async ({
       {_id: linkId, receivedNames: {$ne: candidate}},
       {$push: {receivedNames: candidate}}
     );
-    if (reserved.modifiedCount === 1) {
+    // A reservation whose key already holds an object stays reserved, so it is never reused.
+    if (reserved.modifiedCount === 1 && !(await isTaken(candidate))) {
       return candidate;
     }
     candidate = `${stem} (${attempt})${extension}`;
@@ -170,12 +183,19 @@ const claimSlot = async (link: DocumentLinkDocument, req: express.Request): Prom
       kind: "request",
       lockedAt: null,
       revokedAt: null,
+      sessionDigest: link.sessionDigest,
+      sessionExpiresAt: {$gt: DateTime.now().toJSDate()},
     },
     {$inc: {filesReceived: 1}}
   );
   if (!claimed) {
     const current = (await DocumentLink.findById(link._id)) ?? link;
-    await refuseLink({link: current, req, status: statusOf(current)});
+    const currentStatus = statusOf(current);
+    // Still active means the session ended after the check, so the caller signs in again.
+    if (currentStatus === "active") {
+      throw sessionRequired();
+    }
+    await refuseLink({link: current, req, status: currentStatus});
   }
 };
 
@@ -226,7 +246,12 @@ export const receiveLinkedFile = async ({
   let name: string | undefined;
   let key: string | undefined;
   try {
-    name = await reserveName({linkId: link._id, name: safeName(file.originalname)});
+    name = await reserveName({
+      isTaken: async (candidate) =>
+        (await store.head({key: `${link.storageKey}${candidate}`})) != null,
+      linkId: link._id,
+      name: safeName(file.originalname),
+    });
     key = `${link.storageKey}${name}`;
     await store.put({body: file.buffer, contentType: file.mimetype, key});
     await recordRequiredLinkEvent({
@@ -238,15 +263,13 @@ export const receiveLinkedFile = async ({
     });
     res.status(201).json({data: {name, size: file.buffer.length}});
   } catch (error: unknown) {
-    await DocumentLink.updateOne(
-      {_id: link._id},
-      {$inc: {filesReceived: -1}, ...(name ? {$pull: {receivedNames: name}} : {})}
-    );
-    // The name was reserved before the write, so this removes only this upload's own file.
+    // The name stays reserved, so no other upload can take the key before the cleanup below.
+    await DocumentLink.updateOne({_id: link._id}, {$inc: {filesReceived: -1}});
+    // Only this upload can have written the reserved key, so this removes only its own file.
     if (key) {
       await store.delete({key}).catch((deleteError: unknown) => {
         logger.warn("Could not remove an upload after a failure", {
-          error: deleteError instanceof Error ? deleteError.message : String(deleteError),
+          errorName: errorNameOf(deleteError),
         });
       });
     }

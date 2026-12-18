@@ -26,6 +26,7 @@ import {revokeLinksForStorage} from "./documentLinks/linkRevoke";
 import {errorNameOf, headOrFail} from "./documentLinks/logSafe";
 import {checkUploadBytes, hasByteCheck, MISMATCH_TITLE} from "./fileSniff";
 import {assertFileUploadsEnabled, type FileUploadsEnabled} from "./fileUploadsGate";
+import {heifRefusal, isHeifMimeType, refuseHeif, storableUploadBytes} from "./imageMetadata";
 
 export interface DocumentSharingOptions {
   /** Name shown in link emails. Defaults to "Terreno". */
@@ -42,6 +43,11 @@ export interface DocumentSharingOptions {
   accessRateLimit?: AccessRateLimit;
   /** Replaces the default plain-text emails. */
   templates?: LinkTemplates;
+  /**
+   * Largest file, in bytes, accepted through a request link. Defaults to `maxFileSize`.
+   * Oversized uploads answer 413. The recipient's verify response reports it as `maxFileSize`.
+   */
+  maxUploadFileSize?: number;
 }
 
 export interface DocumentStorageOptions {
@@ -55,6 +61,7 @@ export interface DocumentStorageOptions {
   folderPrefix?: string;
   basePath?: string;
   allowedMimeTypes?: string[];
+  /** Largest owner upload in bytes. Defaults to 25 MB. Oversized uploads answer 413. */
   maxFileSize?: number;
   signedUrlExpiration?: number;
   /**
@@ -122,7 +129,7 @@ const DEFAULT_ALLOWED_MIME_TYPES = new Set([
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 ]);
 
-const DEFAULT_MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+const DEFAULT_MAX_FILE_SIZE = 25 * 1024 * 1024; // 25MB
 
 const isAdmin = (req: express.Request): boolean => {
   const user = req.user as {admin?: boolean} | undefined;
@@ -230,46 +237,55 @@ export class DocumentStorageApp implements TerrenoPlugin {
 
     const allowedMimeTypes = this.allowedMimeTypes;
 
-    const upload = multer({
-      fileFilter: (_req, file, cb) => {
-        if (allowedMimeTypes.has(file.mimetype)) {
-          cb(null, true);
-        } else {
-          cb(
-            new APIError({
-              detail: `File type ${file.mimetype} is not allowed`,
-              disableExternalErrorTracking: true,
-              status: 400,
-              title: "File type not allowed",
-            })
-          );
-        }
-      },
-      limits: {fileSize: maxFileSize},
-      storage: multer.memoryStorage(),
-    });
+    const linkMaxFileSize = this.options.sharing?.maxUploadFileSize ?? maxFileSize;
+
+    // HEIC is refused even when allowed, because its metadata cannot be removed before storing.
+    const fileFilter: multer.Options["fileFilter"] = (_req, file, cb) => {
+      if (isHeifMimeType(file.mimetype)) {
+        cb(heifRefusal());
+        return;
+      }
+      if (allowedMimeTypes.has(file.mimetype)) {
+        cb(null, true);
+        return;
+      }
+      cb(
+        new APIError({
+          detail: `File type ${file.mimetype} is not allowed`,
+          disableExternalErrorTracking: true,
+          status: 400,
+          title: "File type not allowed",
+        })
+      );
+    };
 
     // Multer reports its own limit error, which this answers as 413.
-    const parseUpload = (req: express.Request, res: express.Response): Promise<void> =>
-      new Promise((resolve, reject) => {
-        upload.single("file")(req, res, (error: unknown) => {
-          if (error && (error as {code?: string}).code === "LIMIT_FILE_SIZE") {
-            reject(
-              new APIError({
-                disableExternalErrorTracking: true,
-                status: 413,
-                title: "File too large",
-              })
-            );
-            return;
-          }
-          if (error) {
-            reject(error);
-            return;
-          }
-          resolve();
+    type UploadParser = (req: express.Request, res: express.Response) => Promise<void>;
+    const uploadParser = (fileSize: number): UploadParser => {
+      const upload = multer({fileFilter, limits: {fileSize}, storage: multer.memoryStorage()});
+      return (req: express.Request, res: express.Response): Promise<void> =>
+        new Promise((resolve, reject) => {
+          upload.single("file")(req, res, (error: unknown) => {
+            if (error && (error as {code?: string}).code === "LIMIT_FILE_SIZE") {
+              reject(
+                new APIError({
+                  disableExternalErrorTracking: true,
+                  status: 413,
+                  title: "File too large",
+                })
+              );
+              return;
+            }
+            if (error) {
+              reject(error);
+              return;
+            }
+            resolve();
+          });
         });
-      });
+    };
+    const parseOwnerUpload = uploadParser(maxFileSize);
+    const parseLinkUpload = uploadParser(linkMaxFileSize);
 
     const isOpenToUsers = this.options.access === "authenticated";
     const accessGuard = [
@@ -298,6 +314,7 @@ export class DocumentStorageApp implements TerrenoPlugin {
         access: {
           appName: sharing.appName,
           codeSecret: sharing.codeSecret,
+          maxUploadFileSize: linkMaxFileSize,
           rateLimit: sharing.accessRateLimit,
           sendMail: sharing.sendMail,
           get store() {
@@ -362,7 +379,7 @@ export class DocumentStorageApp implements TerrenoPlugin {
           await receiveLinkedFile({
             assertUploadsEnabled: () =>
               assertFileUploadsEnabled(req, this.options.fileUploadsEnabled),
-            parseUpload,
+            parseUpload: parseLinkUpload,
             req,
             res,
             store: this.store,
@@ -424,14 +441,15 @@ export class DocumentStorageApp implements TerrenoPlugin {
       `${basePath}/`,
       ...accessGuard,
       ...uploadRateLimit,
-      upload.single("file") as unknown as express.RequestHandler,
       asyncHandler(async (req: express.Request, res: express.Response) => {
+        await parseOwnerUpload(req, res);
         await assertFileUploadsEnabled(req, this.options.fileUploadsEnabled);
         const file = (req as unknown as {file?: Express.Multer.File}).file;
         if (!file) {
           throw new APIError({status: 400, title: "No file provided"});
         }
 
+        refuseHeif({buffer: file.buffer, mimeType: file.mimetype});
         if (hasByteCheck(file.mimetype)) {
           const check = checkUploadBytes({buffer: file.buffer, mimeType: file.mimetype});
           if (!check.ok) {
@@ -443,6 +461,9 @@ export class DocumentStorageApp implements TerrenoPlugin {
             });
           }
         }
+
+        // Photos can carry GPS and device details, so only the cleaned bytes are stored.
+        file.buffer = storableUploadBytes({buffer: file.buffer, mimeType: file.mimetype});
 
         const targetPrefix = (req.body.prefix as string) ?? "";
         const sanitizedFilename = file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");

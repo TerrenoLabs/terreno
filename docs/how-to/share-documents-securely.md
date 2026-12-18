@@ -64,6 +64,8 @@ Without a mail provider, use the dev outbox in the example backend (`example-bac
 | Stricter or looser recipient limits | `sharing.accessRateLimit: {max, windowMs}` |
 | Your own email wording | `sharing.templates` (`shareLink`, `requestLink`, `code`) |
 | Trust the real client IP | `trustProxy: 1` on Cloud Run, so the per-IP budget is per person |
+| Larger or smaller owner uploads | `maxFileSize` in bytes (default 25 MB) |
+| A different limit for request-link uploads | `sharing.maxUploadFileSize` in bytes (default `maxFileSize`). The upload screen reads it from the verify reply |
 
 Full list: [Document links](../reference/admin-backend.md#document-links).
 
@@ -74,4 +76,7 @@ Template values such as `senderName` come from the sharer's account and reach yo
 - **503 on create or download:** the audit row could not be written. Register `AuditApp` and check Mongo.
 - **Link page says it is not found:** `appBaseUrl` does not match the web origin, or the token was cut by a mail client.
 - **Recipient never gets a code:** the address differs from the link's. The page answers the same either way.
+- **413 `File too large`:** the file is over `maxFileSize` (owner) or `sharing.maxUploadFileSize` (request link).
+- **400 `HEIC photos are not supported`:** the phone sent a HEIC photo. Convert it to JPEG on the device before uploading.
+- **400 `Image could not be read`:** the image is truncated or malformed, so its metadata could not be removed. Uploaded photos are always stored without GPS, EXIF and text metadata.
 - **429:** the per-IP budget. Raise `accessRateLimit` only if many recipients share an office address.

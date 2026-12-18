@@ -23,6 +23,7 @@ Every step is an audit row. Nothing about a link is stored in the clear: the tok
 - **Secrets in logs.** Token, email, code and session travel in request bodies and one header, never in a URL, so request logs do not hold them. Request keys hold no email.
 - **A file outliving its purpose.** Links expire (7 days by default, 30 at most), can be revoked, and are revoked when the file or its folder is deleted.
 - **Hostile uploads on request links.** Outside uploads accept only types that have a byte check, and never SVG or HTML. Content must match its declared type.
+- **Location leaking through photos.** A phone photo's EXIF can hold GPS coordinates and device details. Every stored JPEG, PNG and WebP has its metadata removed first (only a non-default orientation and the colour profile survive), and HEIC, which cannot be cleaned here, is refused so the phone converts it to JPEG.
 - **Silent disclosure.** Creating a link and each download write an audit row first and fail closed: if the row cannot be written, the action is refused with 503.
 
 ### What it does not protect against
@@ -44,7 +45,7 @@ Mail scanners and link previewers open URLs before a person does. The link page 
 
 ## Why bytes stream through the API
 
-The API streams the file instead of returning a signed storage URL. A signed URL is a bearer credential that works for anyone who holds it, for its whole lifetime, with no audit row and no way to enforce a single use or revoke it. Streaming lets the API re-check the link, claim the use, write the audit row and set `Cache-Control: no-store`, `nosniff` and `Content-Disposition: attachment` on every download. The price is a held connection per download and the 10 MB cap. Direct signed uploads for large files are a later expansion (X12).
+The API streams the file instead of returning a signed storage URL. A signed URL is a bearer credential that works for anyone who holds it, for its whole lifetime, with no audit row and no way to enforce a single use or revoke it. Streaming lets the API re-check the link, claim the use, write the audit row and set `Cache-Control: no-store`, `nosniff` and `Content-Disposition: attachment` on every download. The price is a held connection per transfer and an upload size cap (`maxFileSize`, 25 MB by default; `sharing.maxUploadFileSize` for request links). Direct signed uploads for large files are a later expansion (X12).
 
 ## PHI: no file name in email
 

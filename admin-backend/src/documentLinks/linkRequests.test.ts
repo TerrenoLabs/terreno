@@ -19,6 +19,7 @@ import mongoose from "mongoose";
 import supertest from "supertest";
 
 import {DocumentStorageApp, type DocumentStorageOptions} from "../documentStorageApp";
+import {png} from "../tests/imageFixtures";
 import {DocumentLink} from "./documentLinkModel";
 
 type Mail = {to: string; subject: string; text: string; html?: string};
@@ -548,8 +549,8 @@ describe("document links: request links", () => {
 
       it("accepts a real PNG declared image/png", async () => {
         const {session} = await requestOk();
-        const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
-        await uploadFile(h.app, session, "p.png", png, "image/png").expect(201);
+        // A whole chunk structure, because image uploads are walked to remove metadata.
+        await uploadFile(h.app, session, "p.png", png(), "image/png").expect(201);
       });
 
       it("accepts a docx-shaped ZIP declared docx", async () => {

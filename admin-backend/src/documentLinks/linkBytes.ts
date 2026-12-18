@@ -4,6 +4,7 @@ import type express from "express";
 import {DateTime} from "luxon";
 
 import {checkUploadBytes, hasByteCheck, MISMATCH_TITLE} from "../fileSniff";
+import {refuseHeif, storableUploadBytes} from "../imageMetadata";
 import {DocumentLink} from "./documentLinkModel";
 import type {DocumentLinkDocument} from "./documentLinkTypes";
 import {recordRequiredLinkEvent, refuseLink} from "./linkAudit";
@@ -243,6 +244,7 @@ const assertLinkUploadBytes = (file: Express.Multer.File): void => {
   const refused = (detail: string): APIError =>
     new APIError({detail, disableExternalErrorTracking: true, status: 400, title: MISMATCH_TITLE});
   const type = file.mimetype.split(";")[0].trim().toLowerCase();
+  refuseHeif({buffer: file.buffer, mimeType: type});
   if (type === "image/svg+xml" || type === "text/html" || !hasByteCheck(type)) {
     throw refused(`Files of type ${type} cannot be uploaded to a request link`);
   }
@@ -280,6 +282,9 @@ export const receiveLinkedFile = async ({
     throw new APIError({status: 400, title: "No file provided"});
   }
   assertLinkUploadBytes(file);
+  // Photos can carry GPS and device details, so only the cleaned bytes are stored. This runs
+  // before a slot is claimed, so an unreadable image does not use one up.
+  file.buffer = storableUploadBytes({buffer: file.buffer, mimeType: file.mimetype});
   await claimSlot(link, req);
   let name: string | undefined;
   let ownedKey: string | undefined;

@@ -166,6 +166,10 @@ Example-backend Cloud Run deploys set `GCS_BUCKET` to the example documents buck
 |----------|---------|----------|---------|--------|-------|
 | `DOCUMENT_LINK_SECRET` | example-backend `DocumentSharing` (code hashing) | ✅ to enable sharing | — (sharing off, one warning at boot) | Yes | server |
 | `APP_BASE_URL` | example-backend share-link URLs | ❌ | `http://localhost:8082` | No | server |
+| `DOCUMENT_MAX_FILE_SIZE_MB` | example-backend `DocumentStorageApp` (`maxFileSize`) | ❌ | 25 | No | server |
+| `DOCUMENT_LINK_MAX_UPLOAD_MB` | example-backend `DocumentStorageApp` (`sharing.maxUploadFileSize`) | ❌ | `DOCUMENT_MAX_FILE_SIZE_MB` | No | server |
+
+Both limits are megabytes (fractions allowed). A value that is not a positive number stops the server at startup with an error naming the variable.
 
 Provision `DOCUMENT_LINK_SECRET` (32+ random bytes) before turning the `document-sharing` feature flag on. Outside production a missing `document-sharing` flag means enabled; in production it means disabled (share answers 403). Outside production, sent mail is also kept in a ring of 50 readable by admins at `GET /comms/dev/outbox?to=<email>`; the route is not mounted in production.
 

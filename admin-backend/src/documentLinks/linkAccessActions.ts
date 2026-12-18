@@ -41,6 +41,8 @@ export interface AccessSettings {
   rateLimit?: AccessRateLimit;
   appName?: string;
   codeSecret: string;
+  /** Largest file in bytes a request link accepts, reported to the verified recipient. */
+  maxUploadFileSize?: number;
   sendMail: (mail: LinkMail) => Promise<void>;
   store: StorageAdapter;
   templates?: LinkTemplates;
@@ -379,6 +381,7 @@ const verifyAction = (settings: AccessSettings): AccessAction<z.infer<typeof ver
         link: {
           expiresAt: DateTime.fromJSDate(link.expiresAt).toUTC().toISO(),
           filesLeft: Math.max(0, (link.maxFiles ?? 0) - link.filesReceived),
+          maxFileSize: settings.maxUploadFileSize ?? null,
           note: link.note ?? null,
           senderName: link.senderName,
         },

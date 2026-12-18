@@ -341,10 +341,19 @@ See [RBAC user identity writes](api.md#rbac-user-identity-writes).
 | `folderPrefix` | `""` | Root inside the bucket. A non-empty value without a trailing `/` gets one, so `pr-5` and `pr-5/` both scope to `pr-5/` |
 | `access` | `"admin"` | `"authenticated"` also admits signed-in non-admins, confined to `{folderPrefix}users/<userId>/`. Admins always see the whole `folderPrefix` |
 | `uploadRateLimit` | off | `{max, windowMs, store?, keyBy?}` on `POST basePath/` only. Keys by IP by default. See [Rate limiting](../how-to/rate-limiting.md#limit-one-route) |
-| `allowedMimeTypes`, `maxFileSize` | images, PDF, text, Office; 10 MB | Upload filter |
+| `allowedMimeTypes`, `maxFileSize` | images, PDF, text, Office; 25 MB | Upload filter. A file over `maxFileSize` answers 413 `File too large` |
 | `fileUploadsEnabled` | `true` | `false` or `(req) => boolean` rejects uploads; list, download, delete stay on |
 
 Every upload also has its bytes checked against its declared type (`checkUploadBytes`): images and PDF by signature, text and CSV as UTF-8, JSON must parse, docx/xlsx must be a ZIP with an entry named `[Content_Types].xml` in the first 2 KB (a marker inside entry data does not count), doc/xls must be OLE. A mismatch answers 400 `File content does not match its type` and stores nothing. Owners may still list a type with no check in `allowedMimeTypes`; request links refuse those, plus SVG and HTML.
+
+Photos can hold GPS coordinates, device details, and captions, so every stored upload (owner and request link) has its image metadata removed first:
+
+- **JPEG:** drops EXIF and XMP (APP1), IPTC, MPF and every other APPn, and comments. Keeps JFIF, the ICC profile and Adobe's colour-transform segment. A non-default EXIF orientation is written back as a minimal EXIF holding only Orientation, so the photo stays upright. Bytes after the end-of-image marker (MPF previews, gain maps, motion-photo video) are dropped.
+- **PNG:** drops `eXIf`, `tEXt`, `iTXt`, `zTXt` and `tIME`, and anything after `IEND`.
+- **WebP:** drops `EXIF` and `XMP ` chunks, clears their VP8X flags, and rewrites the RIFF size.
+- **GIF:** stored as is. Cameras and phones never write GIF, so it has no camera EXIF; an editor can still add a comment or XMP extension, which is kept.
+
+An image whose structure cannot be walked answers 400 `Image could not be read` and stores nothing. HEIC and HEIF (declared `image/heic` / `image/heif`, or HEIC bytes under another type) answer 400 `HEIC photos are not supported. Upload a JPEG or PNG.`, even when listed in `allowedMimeTypes`: clients convert them to JPEG on the device. The reported `size` is the stored size.
 
 ```typescript
 new DocumentStorageApp({
@@ -372,6 +381,7 @@ Example-backend deploys set `GCS_BUCKET` to the example documents bucket. PR pre
 | `canShare` | everyone with Documents access | `(req) => boolean`; false answers 403 on create |
 | `accessRateLimit` | 30 per 15 min per IP | One bucket across `access/status`, `access/start`, `access/verify` |
 | `templates` | plain text | `{shareLink, requestLink, code}`; none receives a file name or note |
+| `maxUploadFileSize` | `maxFileSize` | Largest file in bytes accepted on `POST {basePath}/links/upload`, enforced on its own (it may be larger or smaller than `maxFileSize`). Over it answers 413 `File too large` |
 
 Needs `AuditApp`. Without `sharing`, none of these routes exist.
 
@@ -394,7 +404,7 @@ Deleting a file or folder through the browser revokes the links that point at it
 | --- | --- |
 | `POST /document-links/access/status` | `{token}` returns `{kind, status}` and records **Opened** |
 | `POST /document-links/access/start` | `{token, email}` always 202. Sends a code only for the link's address |
-| `POST /document-links/access/verify` | `{token, email, code}` returns link details and a 30-minute session. Five wrong codes lock the link |
+| `POST /document-links/access/verify` | `{token, email, code}` returns link details and a 30-minute session. A request link's details are `{senderName, note, expiresAt, filesLeft, maxFileSize}`, where `maxFileSize` is the upload limit in bytes. Five wrong codes lock the link |
 | `POST {basePath}/links/download` | Streams the file. Claims one use before the first byte |
 | `POST {basePath}/links/upload` | Multipart `file`. Claims one file slot. Only types with a byte check; never SVG or HTML |
 

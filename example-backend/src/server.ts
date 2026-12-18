@@ -96,6 +96,7 @@ import {
 } from "./utils/betterAuthConfig";
 import {connectToMongoDB} from "./utils/database";
 import {createDevOutbox} from "./utils/devOutbox";
+import {documentUploadLimitsFromEnv} from "./utils/documentUploadLimits";
 import {parseObservabilityPriceMap} from "./utils/observabilityConfig";
 import {storageAdapterFromEnv} from "./utils/storageAdapter";
 import {createExampleInboundWebhooks} from "./webhooksExample";
@@ -456,6 +457,10 @@ export const start = async (
 
     terraApp.register(inboundWebhooks);
 
+    // Read before anything mounts, so a bad limit stops the server at startup.
+    const {maxFileSize: documentMaxFileSize, maxUploadFileSize: documentLinkMaxUploadFileSize} =
+      documentUploadLimitsFromEnv(process.env);
+
     // Sharing needs a secret for the verification codes; without one the app boots without it.
     const documentLinkSecret = process.env.DOCUMENT_LINK_SECRET;
     if (!documentLinkSecret) {
@@ -468,6 +473,7 @@ export const start = async (
           canShare: (req: express.Request) =>
             canShareDocuments({isProduction: isProductionEnv, user: req.user}),
           codeSecret: documentLinkSecret,
+          maxUploadFileSize: documentLinkMaxUploadFileSize,
           sendMail: async (mail: {subject: string; text?: string; to: string | string[]}) => {
             devOutbox?.record(mail);
             const result = await getCommsService().sendMail(mail, {sensitive: true});
@@ -507,6 +513,7 @@ export const start = async (
           fileUploadsEnabled: fileUploadsEnabledForRequest,
           // PR previews share the bucket; a per-PR prefix keeps their files apart.
           folderPrefix: process.env.GCS_FOLDER_PREFIX,
+          maxFileSize: documentMaxFileSize,
           // One upload per IP per minute. Mongo store so the limit holds across instances.
           // Development and tests upload many files from one address, so the cap is lifted there.
           uploadRateLimit: {

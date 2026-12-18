@@ -11,7 +11,12 @@ import {start} from "../server";
 import {signInAs, uploadDocument} from "../tests/documentSharingHarness";
 
 const FLAG_KEY = "document-sharing";
-const ENV_KEYS = ["DOCUMENT_LINK_SECRET", "APP_BASE_URL"] as const;
+const ENV_KEYS = [
+  "DOCUMENT_LINK_SECRET",
+  "APP_BASE_URL",
+  "DOCUMENT_MAX_FILE_SIZE_MB",
+  "DOCUMENT_LINK_MAX_UPLOAD_MB",
+] as const;
 const savedEnv: Record<string, string | undefined> = {};
 
 const createFlag = async ({enabled}: {enabled: boolean}): Promise<void> => {
@@ -50,6 +55,26 @@ describe("example backend document sharing wiring", () => {
 
   afterEach(() => {
     Reflect.deleteProperty(process.env, "DOCUMENT_LINK_SECRET");
+    Reflect.deleteProperty(process.env, "DOCUMENT_MAX_FILE_SIZE_MB");
+    Reflect.deleteProperty(process.env, "DOCUMENT_LINK_MAX_UPLOAD_MB");
+  });
+
+  describe("upload size limits from the environment", () => {
+    it("refuses to start when a limit is not a positive number", async () => {
+      process.env.DOCUMENT_LINK_MAX_UPLOAD_MB = "-1";
+      await expect(start(true)).rejects.toThrow("DOCUMENT_LINK_MAX_UPLOAD_MB");
+    });
+
+    it("applies DOCUMENT_MAX_FILE_SIZE_MB to owner uploads", async () => {
+      process.env.DOCUMENT_MAX_FILE_SIZE_MB = "0.001";
+      const app: express.Application = await start(true);
+      const agent = await signInAs({app, email: "limit@example.com", isAdmin: false});
+      const res = await agent.post("/documents/").attach("file", Buffer.alloc(2000, 0x61), {
+        contentType: "text/plain",
+        filename: "big.txt",
+      });
+      expect(res.status).toBe(413);
+    });
   });
 
   describe("without DOCUMENT_LINK_SECRET", () => {

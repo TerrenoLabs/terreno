@@ -184,7 +184,7 @@ in-session search) instead of the design's timeline, that is X4.
   - Blast radius: GPTChat (ui) is untouched; `ai-chat.spec.ts` must still pass
   - Test skills: terreno-backend-tests
 
-- [ ] **T5** — Harness traces carry the conversation as session
+- [x] **T5** — Harness traces carry the conversation as session
   - Depends on: T3
   - Files: ai/src/harness/commit.ts, ai/src/harness/harness.test.ts
   - Criteria: every trace the durable harness writes for a conversation has `sessionId` = that `conversationId` (normalized).

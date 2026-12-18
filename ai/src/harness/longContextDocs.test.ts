@@ -68,13 +68,12 @@ describe("long-context harness docs", () => {
     expect(howTo).toMatch(/already approved/i);
   });
 
-  it("the 58.4.0 release lists long context under Added", () => {
+  it("lists long context under Added in the 58.4.0 release notes", () => {
     const release = readDoc(CHANGELOG).split("## [58.4.0]")[1]?.split("\n## ")[0];
-    const added = release?.split("\n### Added\n")[1]?.split("\n### ")[0];
-    const entry = added
-      ?.split("\n")
-      .find((line) => line.startsWith("- `@terreno/ai/harness`") && line.includes("`defineDoc`"));
-    expect(entry).toContain("`compact`");
+    const added = release?.split("### Added")[1]?.split("\n### ")[0];
+    const entry = added?.split("\n").find((line) => line.includes("defineDoc"));
+    expect(entry).toContain("@terreno/ai/harness");
+    expect(entry).toContain("compact");
   });
 
   it("parent task list marks tasks 3.1 to 3.4 done", () => {

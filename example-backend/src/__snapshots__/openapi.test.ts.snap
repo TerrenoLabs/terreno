@@ -6937,30 +6937,6 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
           },
           {
             "in": "query",
-            "name": "archived",
-            "schema": {
-              "oneOf": [
-                {
-                  "default": false,
-                  "description": "Archived flags are excluded from evaluation. Use this instead of deleting flags to prevent bloat as new features are added.",
-                  "type": "boolean",
-                },
-                {
-                  "properties": {
-                    "$in": {
-                      "items": {
-                        "type": "boolean",
-                      },
-                      "type": "array",
-                    },
-                  },
-                  "type": "object",
-                },
-              ],
-            },
-          },
-          {
-            "in": "query",
             "name": "defaultVariant",
             "schema": {
               "oneOf": [
@@ -7014,6 +6990,30 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                       "description": "When this document was created",
                       "format": "date-time",
                       "type": "string",
+                    },
+                  },
+                  "type": "object",
+                },
+              ],
+            },
+          },
+          {
+            "in": "query",
+            "name": "archived",
+            "schema": {
+              "oneOf": [
+                {
+                  "default": false,
+                  "description": "Archived flags are excluded from evaluation. Use this instead of deleting flags to prevent bloat as new features are added.",
+                  "type": "boolean",
+                },
+                {
+                  "properties": {
+                    "$in": {
+                      "items": {
+                        "type": "boolean",
+                      },
+                      "type": "array",
                     },
                   },
                   "type": "object",

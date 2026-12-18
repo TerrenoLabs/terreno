@@ -220,7 +220,7 @@ describe("AiTraceDetailView", () => {
   };
 
   describe("AiTraceDetailView", () => {
-    it("renders span kinds, indent, scores, and collapsed sensitive I/O", () => {
+    it("renders span kinds, indent, scores, and open sensitive I/O", () => {
       const {getByTestId, getByText, queryByText} = renderWithTheme(
         <AiTraceDetailView detail={detail} onBack={() => undefined} />
       );
@@ -234,7 +234,7 @@ describe("AiTraceDetailView", () => {
       expect(getByText("Human")).toBeTruthy();
       expect(getByTestId("ai-trace-span-input")).toBeTruthy();
       expect(queryByText("Input (sensitive)")).toBeNull();
-      expect(queryByText("patient SSN 123-45-6789")).toBeNull();
+      expect(getByText("patient SSN 123-45-6789")).toBeTruthy();
     });
 
     it("shows trace I/O once: hidden when the root span carries the same value", () => {

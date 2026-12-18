@@ -358,6 +358,7 @@ describe("MCP service token OpenAPI", () => {
           publicMcpUrl: PUBLIC_MCP_URL,
         });
       },
+      openApiAccess: "public",
       skipListen: true,
       userModel: UserModel as unknown as AuthUserModel,
     }).build();

@@ -1,12 +1,5 @@
 {
   "rulesync": {
-    "Stop": [
-      {
-        "type": "command",
-        "command": ".rulesync/hooks/quality-check.sh antigravity-cli",
-        "timeout": 300
-      }
-    ],
     "PostToolUse": [
       {
         "matcher": "write_file|replace",
@@ -15,6 +8,18 @@
             "type": "command",
             "command": "bun run analyze:fast",
             "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": ".rulesync/hooks/quality-check.sh antigravity-cli",
+            "timeout": 3600
           }
         ]
       }

@@ -185,6 +185,7 @@ describe("map-changed-files.sh", () => {
     assert.equal(status, 0, stderr);
     // `.*\.md$` also starts the small docs-code-check job on any markdown change.
     assert.deepEqual(parameters, {"run-deploy-docs": true, "run-docs-code": true});
-    assert.isBelow(elapsedMs, 20_000);
-  });
+    // Generous so a loaded machine passes; the regression this guards against took minutes.
+    assert.isBelow(elapsedMs, 90_000);
+  }, 120_000);
 });

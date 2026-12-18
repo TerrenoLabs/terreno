@@ -89,6 +89,8 @@ export interface AdminModelConfig {
   filters?: {
     allowEmpty?: boolean;
     choices?: {label: string; value: string}[];
+    /** Initial value for a `kind: "boolean"` filter when the changelist opens. */
+    defaultValue?: boolean;
     field: string;
     kind: string;
     label?: string;

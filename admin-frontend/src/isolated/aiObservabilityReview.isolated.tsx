@@ -19,6 +19,7 @@ import {
 } from "../widgets/aiObservability/review/AiReviewQueueView";
 import {ReviewScoreField} from "../widgets/aiObservability/review/ReviewScoreField";
 import type {ReviewDetail, ReviewListItem} from "../widgets/aiObservability/review/reviewTypes";
+import {resetSectionCollapseStoreForTests} from "../widgets/aiObservability/shell/sectionCollapseStore";
 import {
   createObservabilityServer,
   type FakeObservabilityRoute,
@@ -347,6 +348,7 @@ describe("AiReviewItemScreen", () => {
 
 describe("AiReviewItemView", () => {
   beforeEach(() => {
+    resetSectionCollapseStoreForTests();
     setExpoSearchParams(() => ({}));
     routerPush.mockClear();
   });
@@ -367,7 +369,7 @@ describe("AiReviewItemView", () => {
   };
 
   describe("AiReviewItemView", () => {
-    it("shows pending position, collapsed long fields, reviewer notes, and raw JSON", () => {
+    it("shows pending position, open long fields, reviewer notes, and raw JSON", () => {
       const {getByTestId, getByText, queryByText} = renderWithTheme(
         <AiReviewItemView
           comment=""
@@ -383,11 +385,13 @@ describe("AiReviewItemView", () => {
       expect(reviewItemTitle({isPending: true, position: 1, totalPending: 2})).toBe("Item 1 of 2");
       expect(reviewItemTitle({isPending: false, position: 1, totalPending: 0})).toBe("Review item");
       expect(getByText("45 words")).toBeTruthy();
-      expect(queryByText(longInput)).toBeNull();
+      // Sections start open; closing one hides it.
+      expect(getByText(longInput)).toBeTruthy();
       expect(getByTestId("ai-review-raw-json")).toBeTruthy();
-      expect(queryByText(/"input"/)).toBeNull();
-      fireEvent.press(getByTestId("ai-review-field-note.toggle"));
+      expect(getByText(/"input"/)).toBeTruthy();
       expect(getByText("Check identifiers.")).toBeTruthy();
+      fireEvent.press(getByTestId("ai-review-field-note.toggle"));
+      expect(queryByText("Check identifiers.")).toBeNull();
     });
 
     it("wires submit, skip, and assign actions", async () => {
@@ -489,8 +493,8 @@ describe("AiReviewItemView", () => {
       nextButtons[0]?.props.onClick();
     });
 
-    it("expands raw JSON accordion content", async () => {
-      const {getByTestId, getByText} = renderWithTheme(
+    it("shows raw JSON accordion content open by default", () => {
+      const {getByText} = renderWithTheme(
         <AiReviewItemView
           comment=""
           detail={detail}
@@ -502,10 +506,6 @@ describe("AiReviewItemView", () => {
           scores={{}}
         />
       );
-      await act(async () => {
-        fireEvent.press(getByTestId("ai-review-raw-json.toggle"));
-        await Promise.resolve();
-      });
       expect(getByText(/"input"/)).toBeTruthy();
     });
 

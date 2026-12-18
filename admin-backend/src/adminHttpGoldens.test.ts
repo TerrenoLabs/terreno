@@ -117,6 +117,7 @@ const todoModelConfig: AdminModelConfig = {
 };
 
 const userModelConfig: AdminModelConfig = {
+  bulkPatchAllowlist: ["email", "name", "admin", "isAdmin", "hash", "salt", "roles.0"],
   displayName: "Users",
   listFields: ["email", "name"],
   model: UserModel,
@@ -321,6 +322,12 @@ describe("admin HTTP goldens (membership + config)", () => {
     const [target] = await UserModel.find({email: "notAdmin@example.com"}).limit(1);
     if (!target) {
       throw new Error("Expected notAdmin@example.com fixture");
+    }
+    for (const key of ["admin", "isAdmin", "hash", "salt", "roles.0"]) {
+      await adminAgent
+        .post("/admin/users/bulk-patch")
+        .send({ids: [String(target._id)], patch: {[key]: true}})
+        .expect(400);
     }
     const userPatch = await adminAgent
       .post("/admin/users/bulk-patch")

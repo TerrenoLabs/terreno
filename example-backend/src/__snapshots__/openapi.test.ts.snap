@@ -26155,23 +26155,6 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                           "_id": {
                             "type": "string",
                           },
-                          "codeDigest": {
-                            "description": "Digest of the current one-time email code; the code itself is never stored",
-                            "type": "string",
-                          },
-                          "codeExpiresAt": {
-                            "description": "When the current one-time email code stops being accepted",
-                            "format": "date-time",
-                            "type": "string",
-                          },
-                          "codesSentAt": {
-                            "description": "Times codes were emailed, used to cap how many resends a link allows",
-                            "items": {
-                              "format": "date-time",
-                              "type": "string",
-                            },
-                            "type": "array",
-                          },
                           "created": {
                             "format": "date-time",
                             "type": "string",
@@ -26184,10 +26167,6 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "description": "When the link stops working",
                             "format": "date-time",
                             "type": "string",
-                          },
-                          "failedCodeAttempts": {
-                            "description": "Wrong codes entered since the last code was issued; reaching the limit locks the link",
-                            "type": "number",
                           },
                           "fileName": {
                             "description": "Display name of the shared file, or of the requested upload",
@@ -26205,11 +26184,6 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             ],
                             "type": "string",
                           },
-                          "lockedAt": {
-                            "description": "When too many wrong codes locked the link",
-                            "format": "date-time",
-                            "type": "string",
-                          },
                           "maxDownloads": {
                             "description": "Download limit for the link; null means unlimited",
                             "type": "number",
@@ -26222,18 +26196,6 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "description": "Optional message from the owner shown to the recipient",
                             "type": "string",
                           },
-                          "ownerId": {
-                            "description": "The user who created the link",
-                            "format": "objectid",
-                            "type": "string",
-                          },
-                          "receivedNames": {
-                            "description": "File names already taken in a request link folder, reserved atomically so uploads never overwrite each other",
-                            "items": {
-                              "type": "string",
-                            },
-                            "type": "array",
-                          },
                           "recipientEmail": {
                             "description": "Email address the one-time codes are sent to",
                             "type": "string",
@@ -26243,46 +26205,24 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                             "format": "date-time",
                             "type": "string",
                           },
-                          "senderName": {
-                            "description": "Name of the sender shown to the recipient",
-                            "type": "string",
-                          },
-                          "sessionDigest": {
-                            "description": "Digest of the recipient session token issued after a code is verified",
-                            "type": "string",
-                          },
-                          "sessionExpiresAt": {
-                            "description": "When the recipient session stops being accepted",
-                            "format": "date-time",
-                            "type": "string",
-                          },
-                          "sharedVersion": {
-                            "description": "Last-write time of the shared file when the link was made; a replaced file stops being served",
-                            "type": "string",
-                          },
-                          "storageKey": {
-                            "description": "Storage key of the shared file, or the folder uploads go to",
-                            "type": "string",
-                          },
-                          "tokenDigest": {
-                            "description": "Digest of the secret link token; the token itself is never stored",
-                            "type": "string",
-                          },
-                          "updated": {
-                            "format": "date-time",
+                          "status": {
+                            "description": "Whether the link can be used now",
+                            "enum": [
+                              "active",
+                              "expired",
+                              "locked",
+                              "revoked",
+                              "used",
+                            ],
                             "type": "string",
                           },
                         },
                         "required": [
                           "expiresAt",
                           "fileName",
-                          "ownerId",
                           "recipientEmail",
-                          "storageKey",
-                          "tokenDigest",
                           "_id",
                           "created",
-                          "updated",
                         ],
                         "type": "object",
                       },
@@ -26894,23 +26834,6 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                     "_id": {
                       "type": "string",
                     },
-                    "codeDigest": {
-                      "description": "Digest of the current one-time email code; the code itself is never stored",
-                      "type": "string",
-                    },
-                    "codeExpiresAt": {
-                      "description": "When the current one-time email code stops being accepted",
-                      "format": "date-time",
-                      "type": "string",
-                    },
-                    "codesSentAt": {
-                      "description": "Times codes were emailed, used to cap how many resends a link allows",
-                      "items": {
-                        "format": "date-time",
-                        "type": "string",
-                      },
-                      "type": "array",
-                    },
                     "created": {
                       "format": "date-time",
                       "type": "string",
@@ -26923,10 +26846,6 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                       "description": "When the link stops working",
                       "format": "date-time",
                       "type": "string",
-                    },
-                    "failedCodeAttempts": {
-                      "description": "Wrong codes entered since the last code was issued; reaching the limit locks the link",
-                      "type": "number",
                     },
                     "fileName": {
                       "description": "Display name of the shared file, or of the requested upload",
@@ -26944,11 +26863,6 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                       ],
                       "type": "string",
                     },
-                    "lockedAt": {
-                      "description": "When too many wrong codes locked the link",
-                      "format": "date-time",
-                      "type": "string",
-                    },
                     "maxDownloads": {
                       "description": "Download limit for the link; null means unlimited",
                       "type": "number",
@@ -26961,18 +26875,6 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                       "description": "Optional message from the owner shown to the recipient",
                       "type": "string",
                     },
-                    "ownerId": {
-                      "description": "The user who created the link",
-                      "format": "objectid",
-                      "type": "string",
-                    },
-                    "receivedNames": {
-                      "description": "File names already taken in a request link folder, reserved atomically so uploads never overwrite each other",
-                      "items": {
-                        "type": "string",
-                      },
-                      "type": "array",
-                    },
                     "recipientEmail": {
                       "description": "Email address the one-time codes are sent to",
                       "type": "string",
@@ -26982,46 +26884,24 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                       "format": "date-time",
                       "type": "string",
                     },
-                    "senderName": {
-                      "description": "Name of the sender shown to the recipient",
-                      "type": "string",
-                    },
-                    "sessionDigest": {
-                      "description": "Digest of the recipient session token issued after a code is verified",
-                      "type": "string",
-                    },
-                    "sessionExpiresAt": {
-                      "description": "When the recipient session stops being accepted",
-                      "format": "date-time",
-                      "type": "string",
-                    },
-                    "sharedVersion": {
-                      "description": "Last-write time of the shared file when the link was made; a replaced file stops being served",
-                      "type": "string",
-                    },
-                    "storageKey": {
-                      "description": "Storage key of the shared file, or the folder uploads go to",
-                      "type": "string",
-                    },
-                    "tokenDigest": {
-                      "description": "Digest of the secret link token; the token itself is never stored",
-                      "type": "string",
-                    },
-                    "updated": {
-                      "format": "date-time",
+                    "status": {
+                      "description": "Whether the link can be used now",
+                      "enum": [
+                        "active",
+                        "expired",
+                        "locked",
+                        "revoked",
+                        "used",
+                      ],
                       "type": "string",
                     },
                   },
                   "required": [
                     "expiresAt",
                     "fileName",
-                    "ownerId",
                     "recipientEmail",
-                    "storageKey",
-                    "tokenDigest",
                     "_id",
                     "created",
-                    "updated",
                   ],
                   "type": "object",
                 },

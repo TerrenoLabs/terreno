@@ -76,20 +76,6 @@ export const SharedDocumentScreen: React.FC<SharedDocumentScreenProps> = ({
   // The link and origin the screen currently shows; a response for another scope is dropped.
   const scopeRef = useRef("");
 
-  // Keep the token out of the Referer header on every request this page makes.
-  useEffect(() => {
-    if (Platform.OS !== "web" || typeof document === "undefined") {
-      return;
-    }
-    const meta = document.createElement("meta");
-    meta.name = "referrer";
-    meta.content = "no-referrer";
-    document.head.appendChild(meta);
-    return () => {
-      meta.remove();
-    };
-  }, []);
-
   // Ask the API what state the link is in before showing any form.
   useEffect(() => {
     // A new link or API origin starts clean, so the previous recipient's session and details

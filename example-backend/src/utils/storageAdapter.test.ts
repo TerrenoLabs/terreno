@@ -35,6 +35,31 @@ describe("storageAdapterFromEnv", () => {
     ).toBeUndefined();
   });
 
+  it("returns undefined for a non-local NODE_ENV such as staging", () => {
+    expect(storageAdapterFromEnv({NODE_ENV: "staging"})).toBeUndefined();
+  });
+
+  it("refuses the development secret when PUBLIC_API_URL is not a loopback address", () => {
+    expect(() => storageAdapterFromEnv({PUBLIC_API_URL: "https://api.example.com"})).toThrow(
+      "LOCAL_STORAGE_SIGNING_SECRET is required"
+    );
+  });
+
+  it.each([
+    "http://localhost:4000",
+    "http://127.0.0.1:4000",
+    "http://[::1]:4000",
+    "http://api.localhost:4000",
+  ])("allows the development secret on loopback %s", (url) => {
+    expect(storageAdapterFromEnv({PUBLIC_API_URL: url})).toBeInstanceOf(LocalDiskStorageAdapter);
+  });
+
+  it("does not treat a lookalike host as loopback", () => {
+    expect(() => storageAdapterFromEnv({PUBLIC_API_URL: "http://localhost.example.com"})).toThrow(
+      "LOCAL_STORAGE_SIGNING_SECRET is required"
+    );
+  });
+
   it("signs local URLs with LOCAL_STORAGE_SIGNING_SECRET, not the built-in development secret", async () => {
     const adapter = storageAdapterFromEnv({
       LOCAL_STORAGE_DIR: "/data/tmp/terreno-example-storage-unused",

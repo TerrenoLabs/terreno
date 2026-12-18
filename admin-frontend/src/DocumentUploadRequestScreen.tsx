@@ -1,7 +1,6 @@
 import {apiFetch, isApiError} from "@terreno/syncdb/api";
 import {Box, FilePickerButton, Heading, type SelectedFile, Spinner, Text} from "@terreno/ui";
 import React, {useCallback, useEffect, useRef, useState} from "react";
-import {Platform} from "react-native";
 
 import {
   LinkVerificationSteps,
@@ -68,20 +67,6 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
   // The link and origin the screen currently shows; a response for another scope is dropped.
   const scopeRef = useRef("");
   const [isSending, setIsSending] = useState(false);
-
-  // Keep the token out of the Referer header on every request this page makes.
-  useEffect(() => {
-    if (Platform.OS !== "web" || typeof document === "undefined") {
-      return;
-    }
-    const meta = document.createElement("meta");
-    meta.name = "referrer";
-    meta.content = "no-referrer";
-    document.head.appendChild(meta);
-    return () => {
-      meta.remove();
-    };
-  }, []);
 
   // Ask the API what state the link is in before showing any form.
   useEffect(() => {

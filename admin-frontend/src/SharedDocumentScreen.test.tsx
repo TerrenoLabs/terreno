@@ -366,30 +366,6 @@ describe("SharedDocumentScreen", () => {
     const utils = await renderScreen();
     expect(utils.queryByTestId("share-download-button")).toBeNull();
   });
-  it("removes its no-referrer meta tag when it unmounts", async () => {
-    installBackend();
-    const removed: string[] = [];
-    const realCreateElement = document.createElement.bind(document);
-    const createElement = (tag: string): HTMLElement => {
-      const element = realCreateElement(tag);
-      const realRemove = element.remove?.bind(element);
-      element.remove = (): void => {
-        removed.push(tag);
-        realRemove?.();
-      };
-      return element;
-    };
-    const original = document.createElement;
-    document.createElement = createElement as typeof document.createElement;
-    try {
-      const utils = await renderScreen();
-      utils.unmount();
-    } finally {
-      document.createElement = original;
-    }
-    expect(removed).toContain("meta");
-  });
-
   it("shows a retry message and no form when the status check answers 500", async () => {
     installBackend({status: {body: {title: "Server error"}, status: 500}});
     const utils = await renderScreen();

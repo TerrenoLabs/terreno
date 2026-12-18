@@ -1,8 +1,10 @@
 // Runs in its own process: it replaces the two optional AWS packages with `mock.module`, which
 // would leak into the shared storage suites.
 import {beforeAll, beforeEach, describe, expect, it, mock} from "bun:test";
+import {Readable} from "node:stream";
 
 import {S3StorageAdapter} from "../storage/s3Adapter";
+import {StorageExistsError, StorageNotFoundError} from "../storage/types";
 
 // These doubles replace the two optional AWS packages. They run after the install-hint case
 // above, which needs the real (absent) packages, and are registered in beforeAll.
@@ -13,6 +15,11 @@ describe("S3StorageAdapter default AWS client", () => {
     command: {input: Record<string, unknown>; name: string};
     options: unknown;
   }> = [];
+
+  type SentCommand = {input: Record<string, unknown>; name: string};
+  const defaultRespond = async (_command: SentCommand): Promise<unknown> => ({Contents: []});
+  // Each test may replace what the fake client answers; beforeEach restores the default.
+  let respond: (command: SentCommand) => Promise<unknown> = defaultRespond;
 
   const makeCommand = (name: string) =>
     class {
@@ -27,7 +34,7 @@ describe("S3StorageAdapter default AWS client", () => {
       }
       async send(command: {input: Record<string, unknown>; name: string}): Promise<unknown> {
         sent.push(command);
-        return {Contents: []};
+        return respond(command);
       }
     }
     mock.module("@aws-sdk/client-s3", () => ({
@@ -54,6 +61,7 @@ describe("S3StorageAdapter default AWS client", () => {
     clientConfigs.length = 0;
     sent.length = 0;
     presigned.length = 0;
+    respond = defaultRespond;
   });
 
   it("passes region, endpoint, forcePathStyle and credentials to the S3 client", () => {
@@ -121,5 +129,70 @@ describe("S3StorageAdapter default AWS client", () => {
     expect(presigned[1].command.name).toBe("GetObject");
     expect(presigned[1].command.input).toMatchObject({Bucket: "my-bucket", Key: "k"});
     expect(presigned[1].options).toEqual({expiresIn: 300});
+  });
+  it("streams a piped GetObject body through createReadStream", async () => {
+    respond = async () => ({Body: Readable.from([Buffer.from("piped")])});
+    const adapter = new S3StorageAdapter({bucket: "my-bucket", region: "us-east-1"});
+    const chunks: Buffer[] = [];
+    for await (const chunk of adapter.createReadStream({key: "a.txt"})) {
+      chunks.push(chunk as Buffer);
+    }
+    expect(Buffer.concat(chunks).toString()).toBe("piped");
+    expect(sent[0]).toMatchObject({input: {Bucket: "my-bucket", Key: "a.txt"}, name: "GetObject"});
+  });
+
+  it("fails the read stream when the piped body errors", async () => {
+    respond = async () => ({
+      Body: new Readable({
+        read(): void {
+          this.destroy(new Error("socket reset"));
+        },
+      }),
+    });
+    const adapter = new S3StorageAdapter({bucket: "my-bucket", region: "us-east-1"});
+    const stream = adapter.createReadStream({key: "a.txt"});
+    const error = await new Promise<unknown>((resolve) => {
+      stream.on("error", resolve);
+      stream.resume();
+    });
+    expect(String(error)).toContain("socket reset");
+  });
+
+  it("fails the read stream with StorageNotFoundError when GetObject answers NoSuchKey", async () => {
+    respond = async () => {
+      throw Object.assign(new Error("NoSuchKey"), {name: "NoSuchKey"});
+    };
+    const adapter = new S3StorageAdapter({bucket: "my-bucket", region: "us-east-1"});
+    const stream = adapter.createReadStream({key: "missing.txt"});
+    const error = await new Promise<unknown>((resolve) => {
+      stream.on("error", resolve);
+      stream.resume();
+    });
+    expect(error).toBeInstanceOf(StorageNotFoundError);
+  });
+
+  it("reads a GetObject body for get and reports head defaults", async () => {
+    respond = async (command) =>
+      command.name === "GetObject"
+        ? {Body: {transformToByteArray: async () => new Uint8Array(Buffer.from("bytes"))}}
+        : {};
+    const adapter = new S3StorageAdapter({bucket: "my-bucket", region: "us-east-1"});
+    expect((await adapter.get({key: "a.txt"})).toString()).toBe("bytes");
+    const head = await adapter.head({key: "a.txt"});
+    expect(head?.size).toBe(0);
+    expect(head?.key).toBe("a.txt");
+    expect(adapter.objectUrl({key: "a.txt"})).toBe("s3://my-bucket/a.txt");
+  });
+
+  it("sends IfNoneMatch on putCreateOnly and maps a 412 to StorageExistsError", async () => {
+    const adapter = new S3StorageAdapter({bucket: "my-bucket", region: "us-east-1"});
+    await adapter.putCreateOnly({body: Buffer.from("x"), key: "new.txt"});
+    expect(sent[0]).toMatchObject({input: {IfNoneMatch: "*", Key: "new.txt"}, name: "PutObject"});
+    respond = async () => {
+      throw Object.assign(new Error("PreconditionFailed"), {$metadata: {httpStatusCode: 412}});
+    };
+    await expect(
+      adapter.putCreateOnly({body: Buffer.from("x"), key: "new.txt"})
+    ).rejects.toBeInstanceOf(StorageExistsError);
   });
 });

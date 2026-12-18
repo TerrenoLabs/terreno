@@ -1,4 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, spyOn} from "bun:test";
+import {Readable} from "node:stream";
 import {
   AuditApp,
   addAuthRoutes,
@@ -610,6 +611,74 @@ describe("document links: share a file, verify a code, download", () => {
         .post("/document-links/access/verify")
         .send({code: lastCode(h.mails), email: "r@example.com", token})
         .expect(410);
+    });
+
+    it("percent-encodes apostrophes, parentheses and asterisks in the download file name", async () => {
+      await putFile(h.adapter, `users/${ownerId}/it's(1)*.txt`, "odd");
+      const created = await share("it's(1)*.txt", "r@example.com");
+      expect(created.status).toBe(201);
+      const {session} = await startAndVerify(h, tokenFromUrl(created.body.data.url));
+      const dl = await downloadBytes(h.app, session).expect(200);
+      expect(dl.headers["content-disposition"]).toBe(
+        "attachment; filename*=UTF-8''it%27s%281%29%2A.txt"
+      );
+    });
+
+    it("answers 404 File not found and returns the use when the shared file was deleted", async () => {
+      const {linkId, token} = await sharedToken();
+      const {session} = await startAndVerify(h, token);
+      await h.adapter.delete({key: `users/${ownerId}/note.txt`});
+      const res = await downloadBytes(h.app, session);
+      expectAPIError(res, {status: 404, title: "File not found"});
+      const read = await owner.get(`/document-links/${linkId}`).expect(200);
+      expect(read.body.data.downloadCount).toBe(0);
+    });
+
+    it("answers a provider failure on download with a generic 500 that keeps the path out of logs", async () => {
+      const {linkId, token} = await sharedToken();
+      const {session} = await startAndVerify(h, token);
+      const head = spyOn(h.adapter, "head").mockRejectedValue(
+        new Error("quota exceeded for users/u1/secret-diagnosis.pdf")
+      );
+      const error = spyOn(logger, "error");
+      const res = await downloadBytes(h.app, session);
+      head.mockRestore();
+      const logged = JSON.stringify(error.mock.calls);
+      error.mockRestore();
+      expectAPIError(res, {status: 500, title: "Failed to access file"});
+      expect(logged).not.toContain("secret-diagnosis");
+      const read = await owner.get(`/document-links/${linkId}`).expect(200);
+      expect(read.body.data.downloadCount).toBe(0);
+    });
+
+    it("sends no bytes and keeps the path out of logs when the read stream fails", async () => {
+      const {linkId, token} = await sharedToken();
+      const {session} = await startAndVerify(h, token);
+      const stream = spyOn(h.adapter, "createReadStream").mockImplementation(
+        () =>
+          new Readable({
+            read(): void {
+              this.destroy(new Error("read failed for users/u1/secret-diagnosis.pdf"));
+            },
+          })
+      );
+      const error = spyOn(logger, "error");
+      // `pipeline` destroys the response when the source fails, so the client sees the
+      // connection drop rather than the 500 body the handler tries to send afterwards.
+      const outcome = await downloadBytes(h.app, session).then(
+        (res) => `status ${res.status}`,
+        (failure: Error) => failure.message
+      );
+      stream.mockRestore();
+      const logged = JSON.stringify(error.mock.calls);
+      error.mockRestore();
+      expect(outcome).toBe("socket hang up");
+      expect(logged).toContain("Document link stream failed");
+      expect(logged).not.toContain("secret-diagnosis");
+      // Current behaviour: the use claimed before streaming is not returned when the stream
+      // fails, so this failed transfer spends the link's only download.
+      const read = await owner.get(`/document-links/${linkId}`).expect(200);
+      expect(read.body.data.downloadCount).toBe(1);
     });
 
     it("issues one session when two verifications of the same code race", async () => {

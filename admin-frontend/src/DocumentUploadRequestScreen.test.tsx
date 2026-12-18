@@ -300,4 +300,118 @@ describe("DocumentUploadRequestScreen", () => {
     expect(utils.getByTestId("upload-status-notfound")).toBeDefined();
     expect(utils.queryByTestId("share-email-input")).toBeNull();
   });
+  it("treats a share link token as not found on the upload page", async () => {
+    installBackend({status: {body: {data: {kind: "share", status: "active"}}, status: 200}});
+    const utils = await renderScreen();
+    expect(utils.getByTestId("upload-status-notfound")).toBeDefined();
+  });
+
+  it("shows the end message when the status check answers 200 with an ended request", async () => {
+    installBackend({status: {body: {data: {kind: "request", status: "expired"}}, status: 200}});
+    const utils = await renderScreen();
+    expect(utils.getByTestId("upload-status-expired")).toBeDefined();
+  });
+
+  it("shows a retry message and no form when the status check answers 500", async () => {
+    installBackend({status: {body: {title: "Server error"}, status: 500}});
+    const utils = await renderScreen();
+    expect(textOf(utils.getByTestId("upload-error-text"))).toBe(
+      "Could not check this link. Please try again."
+    );
+    expect(utils.queryByTestId("share-email-input")).toBeNull();
+  });
+
+  it("shows a retry message when the status check cannot reach the API", async () => {
+    globalThis.fetch = (async (): Promise<Response> => {
+      throw new TypeError("Network request failed");
+    }) as unknown as typeof globalThis.fetch;
+    const utils = await renderScreen();
+    expect(textOf(utils.getByTestId("upload-error-text"))).toBe(
+      "Could not check this link. Please try again."
+    );
+  });
+
+  it("marks a file as failed when the upload cannot reach the API", async () => {
+    installBackend();
+    const backendFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: unknown, init?: RequestInit): Promise<Response> => {
+      if (String(input).endsWith("/links/upload")) {
+        throw new TypeError("Network request failed");
+      }
+      return backendFetch(input as string, init);
+    }) as typeof globalThis.fetch;
+    const utils = await renderScreen();
+    await verifyAs(utils);
+    await pick(utils, [pdf()]);
+    expect(textOf(utils.getByTestId("upload-file-status-0"))).toBe(
+      "This file couldn't be sent. Please try again."
+    );
+    expect(textOf(utils.getByTestId("upload-files-left"))).toBe("You can send 2 more files");
+  });
+
+  it("ignores a status answer for a link the screen no longer shows", async () => {
+    installBackend();
+    const backendFetch = globalThis.fetch;
+    let releaseFirst: () => void = () => undefined;
+    const firstHeld = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let statusCalls = 0;
+    globalThis.fetch = (async (input: unknown, init?: RequestInit): Promise<Response> => {
+      if (String(input).endsWith("/document-links/access/status")) {
+        statusCalls += 1;
+        if (statusCalls === 1) {
+          await firstHeld;
+          return new Response(JSON.stringify({title: "Not found"}), {
+            headers: {"content-type": "application/json"},
+            status: 404,
+          });
+        }
+      }
+      return backendFetch(input as string, init);
+    }) as typeof globalThis.fetch;
+    const utils = renderWithTheme(<DocumentUploadRequestScreen apiBaseUrl={API} token={TOKEN} />);
+    utils.rerender(<DocumentUploadRequestScreen apiBaseUrl={API} token="tok-other" />);
+    await flush();
+    releaseFirst();
+    await flush();
+    expect(utils.queryByTestId("upload-status-notfound")).toBeNull();
+    expect(utils.getByTestId("share-email-input")).toBeDefined();
+  });
+
+  for (const outcome of ["success", "failure"] as const) {
+    it(`drops an upload ${outcome} that lands after the screen moved to another link`, async () => {
+      installBackend();
+      const backendFetch = globalThis.fetch;
+      let releaseUpload: () => void = () => undefined;
+      const uploadHeld = new Promise<void>((resolve) => {
+        releaseUpload = resolve;
+      });
+      globalThis.fetch = (async (input: unknown, init?: RequestInit): Promise<Response> => {
+        if (String(input).endsWith("/links/upload")) {
+          await uploadHeld;
+          if (outcome === "failure") {
+            return new Response(JSON.stringify({title: "Bad"}), {
+              headers: {"content-type": "application/json"},
+              status: 400,
+            });
+          }
+        }
+        return backendFetch(input as string, init);
+      }) as typeof globalThis.fetch;
+      const utils = await renderScreen();
+      await verifyAs(utils);
+      const picker = utils.UNSAFE_getByType(FilePickerButton);
+      await act(async () => {
+        picker.props.onFilesSelected([pdf("a.pdf"), pdf("b.pdf")]);
+      });
+      await flush();
+      utils.rerender(<DocumentUploadRequestScreen apiBaseUrl={API} token="tok-other" />);
+      await flush();
+      releaseUpload();
+      await flush();
+      expect(utils.queryByTestId("upload-file-row-0")).toBeNull();
+      expect(utils.getByTestId("share-email-input")).toBeDefined();
+    });
+  }
 });

@@ -308,6 +308,29 @@ describe("DocumentLinksList", () => {
     ]);
   });
 
+  it("returns to the first page with Previous and to the list with Back", async () => {
+    const links = Array.from({length: 51}, (_, i) =>
+      makeLink({
+        _id: `l${i + 1}`,
+        fileName: `file-${i + 1}.txt`,
+        recipientEmail: "r@example.com",
+        status: "active",
+      })
+    );
+    const fake = makeFake({links});
+    const {getByTestId, queryByTestId} = await renderList(fake);
+    await press(getByTestId("links-next-page"));
+    expect(getByTestId("links-row-l51")).toBeDefined();
+    await press(getByTestId("links-prev-page"));
+    expect(queryByTestId("links-row-l51")).toBeNull();
+    expect(getByTestId("links-row-l1")).toBeDefined();
+    await press(getByTestId("links-row-l1"));
+    expect(getByTestId("link-detail")).toBeDefined();
+    await press(getByTestId("link-detail-back"));
+    expect(queryByTestId("link-detail")).toBeNull();
+    expect(getByTestId("links-list")).toBeDefined();
+  });
+
   it("revokes only after the confirm, with one call, then shows Revoked and no button", async () => {
     const fake = makeFake({
       links: [

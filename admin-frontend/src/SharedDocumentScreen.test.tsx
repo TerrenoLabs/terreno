@@ -1,4 +1,4 @@
-import {afterEach, beforeEach, describe, expect, it} from "bun:test";
+import {afterEach, beforeEach, describe, expect, it, spyOn} from "bun:test";
 import {act, fireEvent} from "@testing-library/react-native";
 import {DateTime} from "luxon";
 import React from "react";
@@ -364,4 +364,162 @@ describe("SharedDocumentScreen", () => {
     const utils = await renderScreen();
     expect(utils.queryByTestId("share-download-button")).toBeNull();
   });
+  it("removes its no-referrer meta tag when it unmounts", async () => {
+    installBackend();
+    const removed: string[] = [];
+    const realCreateElement = document.createElement.bind(document);
+    const createElement = (tag: string): HTMLElement => {
+      const element = realCreateElement(tag);
+      const realRemove = element.remove?.bind(element);
+      element.remove = (): void => {
+        removed.push(tag);
+        realRemove?.();
+      };
+      return element;
+    };
+    const original = document.createElement;
+    document.createElement = createElement as typeof document.createElement;
+    try {
+      const utils = await renderScreen();
+      utils.unmount();
+    } finally {
+      document.createElement = original;
+    }
+    expect(removed).toContain("meta");
+  });
+
+  it("shows a retry message and no form when the status check answers 500", async () => {
+    installBackend({status: {body: {title: "Server error"}, status: 500}});
+    const utils = await renderScreen();
+    expect(textOf(utils.getByTestId("share-error-text"))).toBe(
+      "Could not check this link. Please try again."
+    );
+    expect(utils.queryByTestId("share-email-input")).toBeNull();
+  });
+
+  it("shows a retry message when the status check cannot reach the API", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+    globalThis.fetch = (async (): Promise<Response> => {
+      throw new TypeError("Network request failed");
+    }) as unknown as typeof globalThis.fetch;
+    const utils = await renderScreen();
+    warn.mockRestore();
+    expect(textOf(utils.getByTestId("share-error-text"))).toBe(
+      "Could not check this link. Please try again."
+    );
+  });
+
+  it("shows a retry message and keeps the download button when the download answers 500", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+    installBackend({download: {body: {title: "Server error"}, status: 500}});
+    const utils = await renderScreen();
+    await submitEmail(utils, "r@example.com");
+    await submitCode(utils, "123456");
+    fireEvent.press(utils.getByTestId("share-download-button"));
+    await flush();
+    warn.mockRestore();
+    expect(textOf(utils.getByTestId("share-error-text"))).toBe(
+      "The download failed. Please try again."
+    );
+    expect(utils.getByTestId("share-download-button")).toBeDefined();
+  });
+
+  for (const [size, label] of [
+    [512, "512 B"],
+    [3 * 1024 * 1024, "3.0 MB"],
+  ] as const) {
+    it(`shows a ${label} file size and leaves out a missing expiry and download count`, async () => {
+      installBackend({
+        verify: {
+          body: {data: {link: {fileName: "scan.pdf", size}, session: "sess-1"}},
+          status: 200,
+        },
+      });
+      const utils = await renderScreen();
+      await submitEmail(utils, "r@example.com");
+      await submitCode(utils, "123456");
+      expect(textOf(utils.getByTestId("share-file-name"))).toBe(`scan.pdf · ${label}`);
+      const rendered = JSON.stringify(utils.toJSON());
+      expect(rendered).not.toContain("Expires");
+      expect(rendered).not.toMatch(/downloads? left/);
+    });
+  }
+
+  it("names a file without a name or size File", async () => {
+    installBackend({verify: {body: {data: {link: {}, session: "sess-1"}}, status: 200}});
+    const utils = await renderScreen();
+    await submitEmail(utils, "r@example.com");
+    await submitCode(utils, "123456");
+    expect(textOf(utils.getByTestId("share-file-name"))).toBe("File");
+  });
+
+  it("ignores a status answer for a link the screen no longer shows", async () => {
+    installBackend();
+    const backendFetch = globalThis.fetch;
+    let releaseFirst: () => void = () => undefined;
+    const firstHeld = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let statusCalls = 0;
+    globalThis.fetch = (async (input: unknown, init?: RequestInit): Promise<Response> => {
+      if (String(input).endsWith("/document-links/access/status")) {
+        statusCalls += 1;
+        if (statusCalls === 1) {
+          await firstHeld;
+          return new Response(JSON.stringify({title: "Not found"}), {
+            headers: {"content-type": "application/json"},
+            status: 404,
+          });
+        }
+      }
+      return backendFetch(input as string, init);
+    }) as typeof globalThis.fetch;
+    const utils = renderWithTheme(<SharedDocumentScreen apiBaseUrl={API} token={TOKEN} />);
+    utils.rerender(<SharedDocumentScreen apiBaseUrl={API} token="tok-other" />);
+    await flush();
+    releaseFirst();
+    await flush();
+    expect(utils.queryByTestId("share-status-notfound")).toBeNull();
+    expect(utils.getByTestId("share-email-input")).toBeDefined();
+  });
+
+  for (const outcome of ["success", "failure"] as const) {
+    it(`drops a download ${outcome} that lands after the screen moved to another link`, async () => {
+      installBackend();
+      const backendFetch = globalThis.fetch;
+      let releaseDownload: () => void = () => undefined;
+      const downloadHeld = new Promise<void>((resolve) => {
+        releaseDownload = resolve;
+      });
+      let saved = 0;
+      URL.createObjectURL = (() => {
+        saved += 1;
+        return "blob:test";
+      }) as typeof URL.createObjectURL;
+      globalThis.fetch = (async (input: unknown, init?: RequestInit): Promise<Response> => {
+        if (String(input).endsWith("/links/download")) {
+          await downloadHeld;
+          if (outcome === "failure") {
+            return new Response(JSON.stringify({title: "Server error"}), {
+              headers: {"content-type": "application/json"},
+              status: 500,
+            });
+          }
+        }
+        return backendFetch(input as string, init);
+      }) as typeof globalThis.fetch;
+      const utils = await renderScreen();
+      await submitEmail(utils, "r@example.com");
+      await submitCode(utils, "123456");
+      fireEvent.press(utils.getByTestId("share-download-button"));
+      await flush();
+      utils.rerender(<SharedDocumentScreen apiBaseUrl={API} token="tok-other" />);
+      await flush();
+      releaseDownload();
+      await flush();
+      expect(saved).toBe(0);
+      expect(utils.queryByTestId("share-error-text")).toBeNull();
+      expect(utils.getByTestId("share-email-input")).toBeDefined();
+    });
+  }
 });

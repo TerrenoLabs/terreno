@@ -151,4 +151,40 @@ describe("GcsStorageAdapter", () => {
     expect(adapter.id).toBe("gcs");
     expect(received).toEqual([{projectId: "p1"}]);
   });
+  it("loads @google-cloud/storage when no client or loader is given", () => {
+    // Constructing the client is offline; no request is sent.
+    const adapter = new GcsStorageAdapter({bucketName: "bucket-name"});
+    expect(adapter.id).toBe("gcs");
+    expect(adapter.objectUrl({key: "a.txt"})).toBe(
+      "https://storage.googleapis.com/bucket-name/a.txt"
+    );
+  });
+
+  it("put sends custom metadata nested under metadata", async () => {
+    const adapter = new GcsStorageAdapter({bucketName: "b", storage: gcs.storage});
+    await adapter.put({body: Buffer.from("x"), key: "m.txt", metadata: {owner: "u1"}});
+    const options = gcs.fileMocks.save.mock.calls[0][1] as Record<string, unknown>;
+    expect(options.metadata).toEqual({metadata: {owner: "u1"}});
+    expect(options.contentType).toBeUndefined();
+  });
+
+  it("head reports the current time when the stored updated time is not a valid ISO date", async () => {
+    const now = DateTime.fromISO("2026-12-17T12:00:00Z");
+    freezeTime(now);
+    gcs.fileMocks.getMetadata.mockImplementationOnce(async () => [
+      {size: "3", updated: "not-a-date"},
+    ]);
+    const adapter = new GcsStorageAdapter({bucketName: "b", storage: gcs.storage});
+    const head = await adapter.head({key: "odd.txt"});
+    expect(head?.updated).toBe(now.toUTC().toISO() ?? "");
+    expect(head?.size).toBe(3);
+  });
+
+  it("head rethrows errors that are not a 404", async () => {
+    gcs.fileMocks.getMetadata.mockImplementationOnce(async () => {
+      throw Object.assign(new Error("forbidden"), {code: 403});
+    });
+    const adapter = new GcsStorageAdapter({bucketName: "b", storage: gcs.storage});
+    await expect(adapter.head({key: "secret.txt"})).rejects.toThrow("forbidden");
+  });
 });

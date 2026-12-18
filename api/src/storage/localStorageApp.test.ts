@@ -1,8 +1,11 @@
 import {afterEach, beforeEach, describe, expect, it} from "bun:test";
-import {mkdtemp, rm} from "node:fs/promises";
+import {createHmac} from "node:crypto";
+import {mkdtemp, rm, writeFile} from "node:fs/promises";
+import http from "node:http";
+import type {AddressInfo} from "node:net";
 import {tmpdir} from "node:os";
 import path from "node:path";
-import {Writable} from "node:stream";
+import {Readable, Writable} from "node:stream";
 import {freezeTime} from "@terreno/test";
 import type express from "express";
 import supertest from "supertest";
@@ -14,6 +17,7 @@ import {TerrenoApp} from "../terrenoApp";
 import {UserModel} from "../tests";
 import {LocalDiskStorageAdapter} from "./localDiskAdapter";
 import {LocalStorageApp} from "./localStorageApp";
+import {StorageNotFoundError} from "./types";
 
 const BASE_URL = "https://api.example.com";
 const NOW = "2030-01-01T00:00:00Z";
@@ -335,5 +339,155 @@ describe("LocalStorageApp", () => {
         expect(headers["content-disposition"]).toStartWith("attachment");
       });
     }
+  });
+  describe("edge cases", () => {
+    const EXPIRES = "1893456060";
+
+    // Signs a key the adapter itself would refuse to sign, to reach the handler's key checks.
+    const rawSigned = (action: "read" | "write", key: string, contentType = ""): string => {
+      const sig = createHmac("sha256", "test-signing-secret")
+        .update([action, key, EXPIRES, contentType].join("\n"))
+        .digest("hex");
+      return `/storage/local/${key}?action=${action}&expires=${EXPIRES}&sig=${sig}`;
+    };
+
+    class StreamOverrideAdapter extends LocalDiskStorageAdapter {
+      constructor(
+        root: string,
+        private readonly makeStream: () => Readable
+      ) {
+        super({publicBaseUrl: BASE_URL, rootDir: root, signingSecret: "test-signing-secret"});
+      }
+
+      createReadStream(): Readable {
+        return this.makeStream();
+      }
+    }
+
+    it("passes requests outside the storage path to the next handler", async () => {
+      const res = await supertest(buildApp()).get("/not-storage/k.txt");
+      expect(res.status).toBe(404);
+      expect(res.body.title).not.toBe("Invalid storage URL");
+    });
+
+    it("answers 400 when the key is not valid percent-encoding", async () => {
+      const res = await supertest(buildApp()).get(
+        `/storage/local/%E0%A4%A?action=read&expires=${EXPIRES}&sig=${"0".repeat(64)}`
+      );
+      expect(res.status).toBe(400);
+      expect(res.body.title).toBe("Invalid storage key");
+    });
+
+    it("answers 400 to a correctly signed read of a non-canonical key", async () => {
+      const res = await supertest(buildApp()).get(rawSigned("read", "a//b.txt"));
+      expect(res.status).toBe(400);
+      expect(res.body.title).toBe("Invalid storage key");
+    });
+
+    it("answers 400 to a correctly signed create-only write of a non-canonical key", async () => {
+      const strict = new LocalDiskStorageAdapter({
+        overwrite: false,
+        publicBaseUrl: BASE_URL,
+        rootDir,
+        signingSecret: "test-signing-secret",
+      });
+      const res = await supertest(buildApp(undefined, strict))
+        .put(rawSigned("write", "a//b.txt", "text/plain"))
+        .set("Content-Type", "text/plain")
+        .send(Buffer.from("x"));
+      expect(res.status).toBe(400);
+      expect(res.body.title).toBe("Invalid storage key");
+    });
+
+    it("answers 500 Storage error when the adapter cannot store the upload", async () => {
+      // A file where the metadata directory belongs makes the sidecar write fail.
+      await writeFile(path.join(rootDir, ".terreno-meta"), "not a directory");
+      const res = await supertest(buildApp())
+        .put(await signed("write", "a.txt", "text/plain"))
+        .set("Content-Type", "text/plain")
+        .send(Buffer.from("x"));
+      expect(res.status).toBe(500);
+      expect(res.body.title).toBe("Storage error");
+    });
+
+    it("answers 413 when a chunked body without Content-Length grows past maxFileSize", async () => {
+      const server = buildApp(10).listen(0);
+      try {
+        const {port} = server.address() as AddressInfo;
+        const status = await new Promise<number>((resolve, reject) => {
+          const req = http.request(
+            {
+              headers: {"Content-Type": "text/plain", "Transfer-Encoding": "chunked"},
+              host: "127.0.0.1",
+              method: "PUT",
+              path: rawSigned("write", "chunked.bin", "text/plain"),
+              port,
+            },
+            (res) => {
+              res.resume();
+              resolve(res.statusCode ?? 0);
+            }
+          );
+          req.on("error", reject);
+          req.write(Buffer.alloc(6, 1));
+          req.write(Buffer.alloc(6, 1));
+          req.end();
+        });
+        expect(status).toBe(413);
+        expect(await adapter.head({key: "chunked.bin"})).toBeNull();
+      } finally {
+        server.close();
+      }
+    });
+
+    it("answers 404 when the object disappears before it is streamed", async () => {
+      await adapter.put({body: Buffer.from("x"), key: "gone.txt"});
+      const racing = new StreamOverrideAdapter(rootDir, () => {
+        const stream = new Readable({read: (): void => undefined});
+        stream.destroy(new StorageNotFoundError("gone.txt"));
+        return stream;
+      });
+      const res = await supertest(buildApp(undefined, racing)).get(
+        await signed("read", "gone.txt", undefined, racing)
+      );
+      expect(res.status).toBe(404);
+    });
+
+    it("answers 500 when the stream fails before any byte is sent", async () => {
+      await adapter.put({body: Buffer.from("x"), key: "broken.txt"});
+      const failing = new StreamOverrideAdapter(rootDir, () => {
+        const stream = new Readable({read: (): void => undefined});
+        stream.destroy(new Error("disk error"));
+        return stream;
+      });
+      const res = await supertest(buildApp(undefined, failing)).get(
+        await signed("read", "broken.txt", undefined, failing)
+      );
+      expect(res.status).toBe(500);
+    });
+
+    it("drops the connection when the stream fails after bytes were sent", async () => {
+      await adapter.put({body: Buffer.from("abcdef"), key: "partial.txt"});
+      const partial = new StreamOverrideAdapter(rootDir, () => {
+        let sent = false;
+        return new Readable({
+          read(): void {
+            if (sent) {
+              this.destroy(new Error("disk error"));
+              return;
+            }
+            sent = true;
+            this.push(Buffer.from("abc"));
+          },
+        });
+      });
+      const outcome = await supertest(buildApp(undefined, partial))
+        .get(await signed("read", "partial.txt", undefined, partial))
+        .then(
+          () => "completed",
+          () => "aborted"
+        );
+      expect(outcome).toBe("aborted");
+    });
   });
 });

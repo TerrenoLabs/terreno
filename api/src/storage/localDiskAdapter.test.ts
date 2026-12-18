@@ -175,4 +175,98 @@ describe("LocalDiskStorageAdapter", () => {
       expect(url).not.toContain("sig=");
     });
   });
+  describe("verifySignedUrl", () => {
+    const parts = async (
+      adapter: LocalDiskStorageAdapter
+    ): Promise<{expires: string; sig: string}> => {
+      const url = new URL(
+        await adapter.getSignedUrl({action: "read", expiresInSeconds: 60, key: "a.txt"})
+      );
+      return {
+        expires: url.searchParams.get("expires") ?? "",
+        sig: url.searchParams.get("sig") ?? "",
+      };
+    };
+
+    it("accepts the signature it issued", async () => {
+      freezeTime("2030-01-01T00:00:00Z");
+      const adapter = build();
+      const {expires, sig} = await parts(adapter);
+      expect(adapter.verifySignedUrl({action: "read", expires, key: "a.txt", sig})).toBe(true);
+    });
+
+    it("refuses a signature that is not 64 hex characters", async () => {
+      freezeTime("2030-01-01T00:00:00Z");
+      const adapter = build();
+      const {expires} = await parts(adapter);
+      expect(adapter.verifySignedUrl({action: "read", expires, key: "a.txt", sig: "not-hex"})).toBe(
+        false
+      );
+    });
+
+    it("refuses an expires that is not a number", () => {
+      expect(
+        build().verifySignedUrl({
+          action: "read",
+          expires: "soon",
+          key: "a.txt",
+          sig: "0".repeat(64),
+        })
+      ).toBe(false);
+    });
+  });
+
+  it("list skips the metadata directory and reports stored content types", async () => {
+    const adapter = build();
+    await adapter.put({body: Buffer.from("x"), contentType: "text/plain", key: "top.txt"});
+    const listed = await adapter.list({});
+    expect(listed.objects.map((object) => object.key)).toEqual(["top.txt"]);
+    expect(listed.objects[0]?.contentType).toBe("text/plain");
+  });
+
+  it("createReadStream fails the stream for an invalid key", async () => {
+    const stream = build().createReadStream({key: "a//b.txt"});
+    const error = await new Promise<unknown>((resolve) => {
+      stream.on("error", resolve);
+      stream.resume();
+    });
+    expect(String(error)).toContain("Invalid storage key");
+  });
+
+  it("deleting a folder marker that does not exist is a no-op", async () => {
+    const adapter = build();
+    await adapter.delete({key: "missing/"});
+    expect((await adapter.list({})).objects).toEqual([]);
+  });
+
+  it("head answers null for a folder key and for a directory path", async () => {
+    const adapter = build();
+    await adapter.put({body: Buffer.alloc(0), key: "folder/"});
+    expect(await adapter.head({key: "folder/"})).toBeNull();
+    expect(await adapter.head({key: "folder"})).toBeNull();
+  });
+
+  it("get on a directory path rejects as not found", async () => {
+    const adapter = build();
+    await adapter.put({body: Buffer.alloc(0), key: "folder/"});
+    await expect(adapter.get({key: "folder"})).rejects.toThrow("Storage object not found");
+  });
+
+  it("putCreateOnly without a content type stores the bytes and no metadata", async () => {
+    const adapter = build();
+    await adapter.putCreateOnly({body: Buffer.from("raw"), key: "plain.bin"});
+    expect((await adapter.get({key: "plain.bin"})).toString()).toBe("raw");
+    expect((await adapter.head({key: "plain.bin"}))?.contentType).toBeUndefined();
+  });
+
+  it("pruneEmptyDirectories removes empty folders but keeps folders that still hold files", async () => {
+    const adapter = build();
+    await adapter.put({body: Buffer.alloc(0), key: "tree/empty/deeper/"});
+    await adapter.put({body: Buffer.from("x"), key: "tree/kept/file.txt"});
+    await adapter.pruneEmptyDirectories({prefix: "tree"});
+    expect(await readdir(path.join(rootDir, "tree"))).toEqual(["kept"]);
+    await adapter.delete({key: "tree/kept/file.txt"});
+    await adapter.pruneEmptyDirectories({prefix: "tree/"});
+    expect(await readdir(rootDir)).not.toContain("tree");
+  });
 });

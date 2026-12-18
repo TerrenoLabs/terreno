@@ -194,7 +194,7 @@ in-session search) instead of the design's timeline, that is X4.
   - Blast radius: harness intake e2e (`harness-intake.spec.ts`) unchanged
   - Test skills: terreno-backend-tests
 
-- [ ] **T6** — Admin Sessions list screen
+- [x] **T6** — Admin Sessions list screen
   - Depends on: T1
   - Files: ai/src/observability/adminScreens.ts, ai/src/observability/adminScreens.test.ts, admin-frontend/src/widgets/aiObservability/sessions/AiSessionsListScreen.tsx, admin-frontend/src/widgets/aiObservability/sessions/AiSessionsListView.tsx, admin-frontend/src/widgets/aiObservability/sessions/useAiObservabilitySessionsApi.ts, admin-frontend/src/widgets/aiObservability/sessions/useAiObservabilitySessionsApi.test.ts, admin-frontend/src/widgets/aiObservability/sessions/AiSessionsListScreen.test.tsx, admin-frontend/src/widgets/aiObservability/sessions/AiSessionsListView.test.tsx, admin-frontend/src/widgets/aiObservability/shell/AiObservabilityScreenWidgets.tsx, admin-frontend/src/widgets/aiObservability/shell/aiObservabilityNav.ts, admin-frontend/src/widgets/aiObservability/traces/AiTracesListView.tsx
   - Criteria: AI Observability shows a Sessions entry (aiTrace list access) with the design's table, a Traces/Sessions toggle on both lists, and filters (time range, user, session id). Rows open `ai-session-detail`.

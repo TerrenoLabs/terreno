@@ -1,3 +1,4 @@
+import {Box} from "@terreno/ui";
 import {router} from "expo-router";
 import React, {useCallback, useEffect, useMemo, useState} from "react";
 import type {AdminScreenWidgetProps} from "../../../types";
@@ -6,6 +7,7 @@ import {useAiObservabilityDatasetsApi} from "../datasets/useAiObservabilityDatas
 import {unwrapPromptList} from "../prompts/promptTypes";
 import {useAiObservabilityPromptsApi} from "../prompts/useAiObservabilityPromptsApi";
 import {AiObservabilityChrome} from "../shell/AiObservabilityChrome";
+import {AiObservabilityListToggle} from "../shell/AiObservabilityListToggle";
 import {unwrapObservabilityStatus} from "../shell/aiObservabilityNav";
 import {resolveAiRunBlockedMessage, resolveAiRunError} from "../shell/aiRunAccess";
 import {AiTracesHeaderActions, AiTracesListView} from "./AiTracesListView";
@@ -146,6 +148,12 @@ export const AiTracesScreenWidget: React.FC<AiTracesScreenWidgetProps> = (props)
     [prefix]
   );
 
+  const handleOpenSessions = useCallback((): void => {
+    router.push(`${prefix}/ai-sessions`);
+  }, [prefix]);
+
+  const handleNoop = useCallback((): void => undefined, []);
+
   const handleEnqueueReview = useCallback(async (): Promise<void> => {
     if (!evaluatorId || selectedIds.length === 0) {
       return;
@@ -228,6 +236,15 @@ export const AiTracesScreenWidget: React.FC<AiTracesScreenWidgetProps> = (props)
       description={TRACES_DESCRIPTION}
       screenName="ai-traces"
     >
+      <Box alignItems="start" marginBottom={3}>
+        <AiObservabilityListToggle
+          active="traces"
+          onOpenSessions={handleOpenSessions}
+          onOpenTraces={handleNoop}
+          sessionsTestID="ai-traces-toggle-sessions"
+          tracesTestID="ai-traces-toggle-traces"
+        />
+      </Box>
       <AiTracesListView
         addToDatasetError={addToDatasetError}
         datasetId={datasetId}

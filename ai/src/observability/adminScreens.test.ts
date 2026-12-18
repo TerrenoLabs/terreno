@@ -8,6 +8,7 @@ describe("observabilityAdminScreens", () => {
     expect(screens.map((screen) => screen.name)).toEqual([
       "ai-prompts",
       "ai-traces",
+      "ai-sessions",
       "ai-evaluators",
       "ai-datasets",
       "ai-experiments",
@@ -20,6 +21,7 @@ describe("observabilityAdminScreens", () => {
     expect(screens.map((screen) => screen.name)).toEqual([
       "ai-prompts",
       "ai-traces",
+      "ai-sessions",
       "ai-evaluators",
       "ai-datasets",
       "ai-experiments",
@@ -42,6 +44,12 @@ describe("observabilityAdminScreens", () => {
         displayName: "Traces",
         group: AI_OBSERVABILITY_GROUP,
         name: "ai-traces",
+      },
+      {
+        adminAccess: {action: "list", resource: "aiTrace"},
+        displayName: "Sessions",
+        group: AI_OBSERVABILITY_GROUP,
+        name: "ai-sessions",
       },
       {
         adminAccess: {action: "list", resource: "aiEvaluator"},
@@ -74,5 +82,13 @@ describe("observabilityAdminScreens", () => {
         name: "ai-review-batches",
       },
     ]);
+  });
+
+  it("reuses aiTrace list access for Sessions so the nav hides it without aiTrace:list", () => {
+    const sessions = observabilityAdminScreens({localOn: false}).find(
+      (screen) => screen.name === "ai-sessions"
+    );
+    expect(sessions?.adminAccess).toEqual({action: "list", resource: "aiTrace"});
+    expect(sessions?.group).toBe(AI_OBSERVABILITY_GROUP);
   });
 });

@@ -46,6 +46,7 @@ export const AI_OBSERVABILITY_SCREENS: Record<string, AiObservabilityScreenMeta>
   "ai-review-batch": {leaf: "Batch", section: "Review", title: "Review batch"},
   "ai-review-batches": {leaf: "Batches", section: "Review", title: "Review batches"},
   "ai-review-item": {leaf: "Item", section: "Review", title: "Review item"},
+  "ai-sessions": {leaf: "List", section: "Sessions", title: "Sessions"},
   "ai-trace-detail": {leaf: "Detail", section: "Traces", title: "Trace"},
   "ai-traces": {leaf: "List", section: "Traces", title: "Traces"},
 };
@@ -77,6 +78,9 @@ const sectionHref = (section: string, routeBase: string): string => {
   }
   if (section === "Traces") {
     return `${prefix}/ai-traces`;
+  }
+  if (section === "Sessions") {
+    return `${prefix}/ai-sessions`;
   }
   if (section === "Evaluators") {
     return `${prefix}/ai-evaluators`;

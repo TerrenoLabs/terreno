@@ -4,6 +4,7 @@ import {Platform} from "react-native";
 
 import {Box} from "./Box";
 import {Button} from "./Button";
+import type {IconButtonProps} from "./Common";
 import {DropdownMenuItem} from "./DropdownMenuItem";
 import {DropdownPanel} from "./DropdownPanel";
 import {IconButton} from "./IconButton";
@@ -19,6 +20,8 @@ export interface SelectedFile {
 const DEFAULT_DOCUMENT_TYPES = ["application/pdf", "text/plain", "text/csv", "application/json"];
 
 export interface FilePickerButtonProps {
+  /** Accessible label of the icon trigger. Defaults to "Attach file". */
+  accessibilityLabel?: string;
   disabled?: boolean;
   /**
    * Offer Take Photo. Defaults to false. Native asks for camera permission and opens the camera;
@@ -51,6 +54,10 @@ export interface FilePickerButtonProps {
   testID?: string;
   /** Shows a labelled button, such as "Choose files", instead of the paperclip icon. */
   text?: string;
+  /** Icon of the trigger. Defaults to `paperclip`. */
+  iconName?: IconButtonProps["iconName"];
+  /** Variant of the icon trigger, to match neighbouring icon buttons. Defaults to `primary`. */
+  iconVariant?: IconButtonProps["variant"];
 }
 
 const CAMERA_PERMISSION_MESSAGE = "Camera permission is needed to take a photo.";
@@ -182,9 +189,12 @@ const pickFilesOnWeb = ({
   });
 
 export const FilePickerButton = ({
+  accessibilityLabel = "Attach file",
   disabled = false,
   documentTypes = DEFAULT_DOCUMENT_TYPES,
   includeCamera = false,
+  iconName = "paperclip",
+  iconVariant,
   includeImages = true,
   maxImageDimension,
   multiple = false,
@@ -309,16 +319,17 @@ export const FilePickerButton = ({
   const renderTriggerButton = (onClick: () => void): React.ReactElement =>
     text === undefined ? (
       <IconButton
-        accessibilityLabel="Attach file"
+        accessibilityLabel={accessibilityLabel}
         disabled={disabled}
-        iconName="paperclip"
+        iconName={iconName}
         onClick={onClick}
         testID={triggerTestID}
+        variant={iconVariant}
       />
     ) : (
       <Button
         disabled={disabled}
-        iconName="paperclip"
+        iconName={iconName}
         onClick={onClick}
         testID={triggerTestID}
         text={text}

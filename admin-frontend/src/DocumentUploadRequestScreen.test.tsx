@@ -2,6 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, spyOn} from "bun:test";
 import {FilePickerButton, type SelectedFile} from "@terreno/ui";
 import {act, fireEvent} from "@testing-library/react-native";
 import React from "react";
+import {Platform} from "react-native";
 import type {ReactTestInstance} from "react-test-renderer";
 import {renderWithTheme} from "../../ui/src/test-utils";
 import {DocumentUploadRequestScreen} from "./DocumentUploadRequestScreen";
@@ -21,9 +22,10 @@ interface Reply {
 const API = "http://api.test";
 const TOKEN = "tok-upload123";
 
-const requestLink = (filesLeft: number) => ({
+const requestLink = (filesLeft: number, maxFileSize: number | null = null) => ({
   expiresAt: "2026-12-24T10:00:00.000Z",
   filesLeft,
+  maxFileSize,
   note: "Please send the signed form",
   senderName: "Pat",
 });
@@ -133,12 +135,17 @@ const textOf = (node: {props: {children?: unknown}}): string =>
   [node.props.children].flat(Infinity).join("");
 
 describe("DocumentUploadRequestScreen", () => {
+  const originalPlatformOS = Platform.OS;
+
   beforeEach(() => {
     realFetch = globalThis.fetch;
+    // The upload portal is a web page; the native form part has its own test below.
+    Object.defineProperty(Platform, "OS", {configurable: true, value: "web"});
   });
 
   afterEach(() => {
     globalThis.fetch = realFetch;
+    Object.defineProperty(Platform, "OS", {configurable: true, value: originalPlatformOS});
   });
 
   it("checks the token in the body and shows the verification steps, not the picker", async () => {
@@ -532,6 +539,116 @@ describe("DocumentUploadRequestScreen", () => {
           spy.mockRestore();
         }
       }
+    });
+  });
+  describe("photos and size limits", () => {
+    const MB = 1024 * 1024;
+
+    it("offers Take Photo, resizes photos and lists only document types the server takes", async () => {
+      installBackend();
+      const utils = await renderScreen();
+      await verifyAs(utils);
+      const picker = utils.UNSAFE_getByType(FilePickerButton);
+      expect(picker.props.includeCamera).toBe(true);
+      expect(picker.props.maxImageDimension).toBe(2560);
+      expect(picker.props.documentTypes).toContain("application/pdf");
+      expect(picker.props.documentTypes).toContain(
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      );
+      expect(
+        (picker.props.documentTypes as string[]).some((type) => type.startsWith("image/"))
+      ).toBe(false);
+    });
+
+    it("shows the size limit from the verify response", async () => {
+      installBackend({
+        verify: {body: {data: {link: requestLink(2, 25 * MB), session: "sess-up"}}, status: 200},
+      });
+      const utils = await renderScreen();
+      await verifyAs(utils);
+      expect(textOf(utils.getByTestId("upload-size-limit-text"))).toBe("Up to 25 MB per file");
+    });
+
+    it("shows no size limit when the link reports none", async () => {
+      installBackend();
+      const utils = await renderScreen();
+      await verifyAs(utils);
+      expect(utils.queryByTestId("upload-size-limit-text")).toBeNull();
+    });
+
+    it("marks an oversized file too large without sending it and sends the rest", async () => {
+      const backend = installBackend({
+        verify: {body: {data: {link: requestLink(3, 1 * MB), session: "sess-up"}}, status: 200},
+      });
+      const utils = await renderScreen();
+      await verifyAs(utils);
+      await pick(utils, [{...pdf("big.pdf"), size: 2 * MB}, pdf("small.pdf")]);
+      expect(textOf(utils.getByTestId("upload-file-status-0"))).toBe("This file is too large");
+      expect(textOf(utils.getByTestId("upload-file-status-1"))).toBe("Sent");
+      expect(backend.uploads()).toHaveLength(1);
+      expect(((backend.uploads()[0].body as FormData).get("file") as File).name).toBe("small.pdf");
+      expect(textOf(utils.getByTestId("upload-files-left"))).toBe("You can send 2 more files");
+    });
+
+    it("leaves a file with no reported size to the server", async () => {
+      const backend = installBackend({
+        verify: {body: {data: {link: requestLink(3, 1 * MB), session: "sess-up"}}, status: 200},
+      });
+      const utils = await renderScreen();
+      await verifyAs(utils);
+      const {size: _size, ...unsized} = pdf("unsized.pdf");
+      await pick(utils, [unsized]);
+      expect(backend.uploads()).toHaveLength(1);
+    });
+
+    it("keeps an oversized row's message when a later file ends the request", async () => {
+      installBackend({
+        uploads: [refusal("used", "Link used")],
+        verify: {body: {data: {link: requestLink(3, 1 * MB), session: "sess-up"}}, status: 200},
+      });
+      const utils = await renderScreen();
+      await verifyAs(utils);
+      await pick(utils, [pdf("a.pdf"), {...pdf("big.pdf"), size: 2 * MB}]);
+      expect(textOf(utils.getByTestId("upload-file-status-0"))).toBe("This file wasn't sent.");
+      expect(textOf(utils.getByTestId("upload-file-status-1"))).toBe("This file is too large");
+    });
+
+    it("shows the picker's error, such as a denied camera, and clears it on the next pick", async () => {
+      installBackend();
+      const utils = await renderScreen();
+      await verifyAs(utils);
+      const picker = utils.UNSAFE_getByType(FilePickerButton);
+      await act(async () => {
+        picker.props.onError("Camera permission is needed to take a photo.");
+      });
+      expect(textOf(utils.getByTestId("upload-error-text"))).toBe(
+        "Camera permission is needed to take a photo."
+      );
+      await pick(utils, [pdf()]);
+      expect(utils.queryByTestId("upload-error-text")).toBeNull();
+    });
+
+    it("sends a native photo as a uri form part with its declared type", async () => {
+      Object.defineProperty(Platform, "OS", {configurable: true, value: "ios"});
+      const backend = installBackend();
+      const utils = await renderScreen();
+      await verifyAs(utils);
+      const appended: unknown[][] = [];
+      const realAppend = FormData.prototype.append;
+      FormData.prototype.append = function (this: FormData, ...args: unknown[]): void {
+        appended.push(args);
+      } as typeof FormData.prototype.append;
+      try {
+        await pick(utils, [
+          {mimeType: "image/jpeg", name: "photo.jpg", uri: "file:///cache/photo.jpg"},
+        ]);
+      } finally {
+        FormData.prototype.append = realAppend;
+      }
+      expect(backend.uploads()).toHaveLength(1);
+      expect(appended).toEqual([
+        ["file", {name: "photo.jpg", type: "image/jpeg", uri: "file:///cache/photo.jpg"}],
+      ]);
     });
   });
 });

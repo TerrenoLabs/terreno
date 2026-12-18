@@ -1,6 +1,7 @@
 import type {Browser, Page} from "@playwright/test";
 import {expect, test} from "@playwright/test";
 import {latestCode, outboxFor} from "./helpers/devOutbox";
+import {pickWithFilePicker} from "./helpers/filePicker";
 import {loginAs} from "./helpers/login";
 
 // The owner is the subject each test creates; the recipient runs in a signed-out context.
@@ -16,13 +17,15 @@ const createShareLink = async ({
   await loginAs(page);
   await page.goto("/documents?section=files");
   await page.getByTestId("document-upload-button").waitFor({state: "visible"});
-  const chooserPromise = page.waitForEvent("filechooser");
-  await page.getByTestId("document-upload-button").click();
-  const chooser = await chooserPromise;
-  await chooser.setFiles({
-    buffer: Buffer.from("recipient bytes"),
-    mimeType: "text/plain",
-    name: fileName,
+  await pickWithFilePicker({
+    file: {
+      buffer: Buffer.from("recipient bytes"),
+      mimeType: "text/plain",
+      name: fileName,
+    },
+    page,
+    source: "document",
+    triggerTestID: "document-upload-button",
   });
   await page.getByText(fileName).first().waitFor({state: "visible"});
   await page.getByTestId(`documents-share-button-${fileName}`).click();

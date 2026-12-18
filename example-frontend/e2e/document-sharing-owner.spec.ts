@@ -1,5 +1,6 @@
 import {expect, test} from "@playwright/test";
 import {getAdminToken} from "./helpers/adminAuth";
+import {pickWithFilePicker} from "./helpers/filePicker";
 import {loginAs} from "./helpers/login";
 
 test.describe("Document sharing (owner)", () => {
@@ -12,13 +13,15 @@ test.describe("Document sharing (owner)", () => {
   test("user can share a file and copy the link", async ({page}) => {
     // .devdata/storage persists between runs, so each run uses its own file name.
     const fileName = `note-${Date.now()}.txt`;
-    const chooserPromise = page.waitForEvent("filechooser");
-    await page.getByTestId("document-upload-button").click();
-    const chooser = await chooserPromise;
-    await chooser.setFiles({
-      buffer: Buffer.from("hello from the owner"),
-      mimeType: "text/plain",
-      name: fileName,
+    await pickWithFilePicker({
+      file: {
+        buffer: Buffer.from("hello from the owner"),
+        mimeType: "text/plain",
+        name: fileName,
+      },
+      page,
+      source: "document",
+      triggerTestID: "document-upload-button",
     });
     await page.getByText(fileName).first().waitFor({state: "visible"});
 
@@ -41,13 +44,15 @@ test.describe("Document sharing (owner)", () => {
   test("user can revoke a link and see its activity", async ({page, request}) => {
     const recipient = "revoke-recipient@example.com";
     const revokeName = `revoke-note-${Date.now()}.txt`;
-    const chooserPromise = page.waitForEvent("filechooser");
-    await page.getByTestId("document-upload-button").click();
-    const chooser = await chooserPromise;
-    await chooser.setFiles({
-      buffer: Buffer.from("bytes for the revoke spec"),
-      mimeType: "text/plain",
-      name: revokeName,
+    await pickWithFilePicker({
+      file: {
+        buffer: Buffer.from("bytes for the revoke spec"),
+        mimeType: "text/plain",
+        name: revokeName,
+      },
+      page,
+      source: "document",
+      triggerTestID: "document-upload-button",
     });
     await page.getByText(revokeName).first().waitFor({state: "visible"});
 

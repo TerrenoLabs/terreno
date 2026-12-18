@@ -1159,6 +1159,18 @@ button in its header when you pass `allowSharing` (default `false`; pass it only
 backend sets `sharing` on `DocumentStorageApp`, since those routes answer 404 otherwise).
 Both open modals that are also exported on their own.
 
+With `allowUpload` (default `true`) the header upload button is a `FilePickerButton`
+(testID `document-upload-button`; menu items `document-upload-button-photo`, `-camera`,
+`-document`) on web, iOS, and Android. It offers **Take Photo**, re-encodes photos to JPEG
+at most 2560 px on the longest side, and lists only the non-image types the default
+`DocumentStorageApp` accepts. A 413 shows "File too large. Choose a smaller file."; other
+refusals show the server's title.
+
+`DocumentUploadRequestScreen` (the request-link upload page) uses the same picker. After
+verify it shows `Up to N MB per file` (`upload-size-limit-text`) from the reply's
+`link.maxFileSize`, and marks a picked file whose reported size is over it "This file is too
+large" without sending it. The server stays authoritative: a 413 shows the same message.
+
 ```tsx
 import {RequestFilesModal, ShareDocumentModal} from "@terreno/admin-frontend";
 

@@ -1,6 +1,7 @@
 // noExplicitAny: test mocks use loosely typed hook doubles and dynamic mock returns
 // biome-ignore-all lint/suspicious/noExplicitAny: test mock typing
 import {afterEach, beforeEach, describe, expect, it, mock} from "bun:test";
+import {FilePickerButton, type SelectedFile, Spinner} from "@terreno/ui";
 import {act, fireEvent} from "@testing-library/react-native";
 import React from "react";
 import {Platform} from "react-native";
@@ -26,6 +27,7 @@ const deleteFolderCalls: string[] = [];
 const createFolderCalls: unknown[] = [];
 const downloadCalls: string[] = [];
 let uploadImpl: (body: unknown) => Promise<unknown> = async () => ({});
+const uploadState = {isLoading: false};
 let deleteImpl: (p: string) => Promise<unknown> = async () => ({});
 let deleteFolderImpl: (p: string) => Promise<unknown> = async () => ({});
 let createFolderImpl: (body: unknown) => Promise<unknown> = async () => ({});
@@ -84,7 +86,7 @@ mock.module("./useDocumentStorageApi", () => ({
           return uploadImpl(body);
         },
       }),
-      {isLoading: false},
+      uploadState,
     ],
   }),
 }));
@@ -113,6 +115,7 @@ describe("DocumentStorageBrowser", () => {
     createFolderCalls.length = 0;
     downloadCalls.length = 0;
     uploadImpl = async () => ({});
+    uploadState.isLoading = false;
     deleteImpl = async () => ({});
     deleteFolderImpl = async () => ({});
     createFolderImpl = async () => ({});
@@ -287,56 +290,132 @@ describe("DocumentStorageBrowser", () => {
     expect(toJSON()).toBeDefined();
   });
 
-  it("uploads a file when the hidden input fires change", async () => {
-    Object.defineProperty(Platform, "OS", {configurable: true, value: "web"});
-    listState.data = {files: [], folders: []};
-    const {UNSAFE_getAllByType} = renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);
-    const hostInputs = UNSAFE_getAllByType("input" as unknown as React.ComponentType);
-    const fileInput = hostInputs.find(
-      (node: ReactTestInstance) => node.props?.type === "file"
-    ) as ReactTestInstance;
-    expect(fileInput).toBeDefined();
-    const fakeFile = new File(["x"], "x.txt", {type: "text/plain"});
+  const pickFiles = async (
+    utils: ReturnType<typeof renderWithTheme>,
+    files: SelectedFile[]
+  ): Promise<void> => {
+    const picker = utils.UNSAFE_getByType(FilePickerButton);
     await act(async () => {
-      fileInput.props.onChange({target: {files: [fakeFile], value: ""}});
+      await picker.props.onFilesSelected(files);
       await new Promise((r) => setTimeout(r, 30));
     });
-    expect(uploadCalls.length).toBe(1);
-    expect((uploadCalls[0] as Record<string, unknown>).prefix).toBeUndefined();
+  };
+
+  const textFile: SelectedFile = {
+    mimeType: "text/plain",
+    name: "x.txt",
+    size: 1,
+    uri: `data:text/plain;base64,${Buffer.from("x").toString("base64")}`,
+  };
+
+  it("offers Take Photo and resized photos on the upload picker", () => {
+    listState.data = {files: [], folders: []};
+    const utils = renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);
+    const picker = utils.UNSAFE_getByType(FilePickerButton);
+    expect(picker.props.testID).toBe("document-upload-button");
+    expect(picker.props.includeCamera).toBe(true);
+    expect(picker.props.maxImageDimension).toBe(2560);
+    expect(picker.props.documentTypes).toContain("application/pdf");
   });
 
-  it("ignores upload change when no file selected", async () => {
+  it("uploads a picked file on web as a Blob form part", async () => {
     Object.defineProperty(Platform, "OS", {configurable: true, value: "web"});
     listState.data = {files: [], folders: []};
-    const {UNSAFE_getAllByType} = renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);
-    const hostInputs = UNSAFE_getAllByType("input" as unknown as React.ComponentType);
-    const fileInput = hostInputs.find(
-      (node: ReactTestInstance) => node.props?.type === "file"
-    ) as ReactTestInstance;
-    await act(async () => {
-      fileInput.props.onChange({target: {files: []}});
-      await new Promise((r) => setTimeout(r, 10));
-    });
+    const utils = renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);
+    await pickFiles(utils, [textFile]);
+    expect(uploadCalls.length).toBe(1);
+    const call = uploadCalls[0] as {formData: FormData; prefix?: string};
+    expect(call.prefix).toBeUndefined();
+    const part = call.formData.get("file") as File;
+    expect(part.name).toBe("x.txt");
+    expect(await part.text()).toBe("x");
+  });
+
+  it("uploads a picked photo on native as a uri form part", async () => {
+    Object.defineProperty(Platform, "OS", {configurable: true, value: "ios"});
+    listState.data = {files: [], folders: []};
+    const appended: unknown[][] = [];
+    const realAppend = FormData.prototype.append;
+    FormData.prototype.append = function (this: FormData, ...args: unknown[]): void {
+      appended.push(args);
+    } as typeof FormData.prototype.append;
+    try {
+      const utils = renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);
+      await pickFiles(utils, [
+        {mimeType: "image/jpeg", name: "photo.jpg", uri: "file:///cache/photo.jpg"},
+      ]);
+    } finally {
+      FormData.prototype.append = realAppend;
+    }
+    expect(uploadCalls.length).toBe(1);
+    expect(appended).toEqual([
+      ["file", {name: "photo.jpg", type: "image/jpeg", uri: "file:///cache/photo.jpg"}],
+    ]);
+  });
+
+  it("disables the picker and shows a spinner while an upload is in flight", () => {
+    listState.data = {files: [], folders: []};
+    uploadState.isLoading = true;
+    const utils = renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);
+    expect(utils.UNSAFE_getByType(FilePickerButton).props.disabled).toBe(true);
+    expect(utils.UNSAFE_getAllByType(Spinner).length).toBeGreaterThan(0);
+  });
+
+  it("ignores an empty pick", async () => {
+    listState.data = {files: [], folders: []};
+    const utils = renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);
+    await pickFiles(utils, []);
     expect(uploadCalls.length).toBe(0);
   });
 
-  it("handles upload errors without throwing", async () => {
+  it("shows a generic message when an upload fails without a status", async () => {
     Object.defineProperty(Platform, "OS", {configurable: true, value: "web"});
     listState.data = {files: [], folders: []};
     uploadImpl = async () => {
       throw new Error("upload failed");
     };
-    const {UNSAFE_getAllByType} = renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);
-    const hostInputs = UNSAFE_getAllByType("input" as unknown as React.ComponentType);
-    const fileInput = hostInputs.find(
-      (node: ReactTestInstance) => node.props?.type === "file"
-    ) as ReactTestInstance;
-    const fakeFile = new File(["x"], "y.txt", {type: "text/plain"});
-    await act(async () => {
-      fileInput.props.onChange({target: {files: [fakeFile], value: ""}});
-      await new Promise((r) => setTimeout(r, 30));
-    });
+    const utils = renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);
+    await pickFiles(utils, [textFile]);
     expect(uploadCalls.length).toBe(1);
+    expect(utils.getByText("Upload failed. Please try again.")).toBeDefined();
+  });
+
+  it("maps a 413 to a File too large message", async () => {
+    Object.defineProperty(Platform, "OS", {configurable: true, value: "web"});
+    listState.data = {files: [], folders: []};
+    uploadImpl = async () => {
+      throw {data: {title: "File too large"}, status: 413};
+    };
+    const utils = renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);
+    await pickFiles(utils, [textFile]);
+    expect(utils.getByText("File too large. Choose a smaller file.")).toBeDefined();
+  });
+
+  it("shows the server's reason for a refused photo", async () => {
+    Object.defineProperty(Platform, "OS", {configurable: true, value: "web"});
+    listState.data = {files: [], folders: []};
+    uploadImpl = async () => {
+      throw {
+        data: {title: "HEIC photos are not supported. Upload a JPEG or PNG."},
+        status: 400,
+      };
+    };
+    const utils = renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);
+    await pickFiles(utils, [textFile]);
+    expect(
+      utils.getByText("Upload failed: HEIC photos are not supported. Upload a JPEG or PNG.")
+    ).toBeDefined();
+  });
+
+  it("shows the picker's camera permission message", async () => {
+    listState.data = {files: [], folders: []};
+    const utils = renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);
+    const picker = utils.UNSAFE_getByType(FilePickerButton);
+    await act(async () => {
+      picker.props.onError("Camera permission is needed to take a photo.");
+    });
+    expect(utils.getByTestId("document-upload-error")).toBeDefined();
+    expect(utils.getByText("Camera permission is needed to take a photo.")).toBeDefined();
   });
 
   it("renders folder rows with folder delete action available", () => {

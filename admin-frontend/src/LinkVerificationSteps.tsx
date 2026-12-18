@@ -8,6 +8,8 @@ export interface VerifiedLink {
   expiresAt?: string;
   fileName?: string;
   filesLeft?: number | null;
+  /** Request links: the largest file, in bytes, the server accepts per upload. */
+  maxFileSize?: number | null;
   note?: string | null;
   senderName?: string;
   size?: number;

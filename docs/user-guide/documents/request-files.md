@@ -2,11 +2,13 @@
 title: Ask someone to send you files
 area: documents
 audience: user
-platforms: [web]
+platforms: [web, ios, android]
 questions:
   - How do I let someone upload files to me?
   - How do I request documents from a family member?
   - How many files can someone send me?
+  - Can someone send me a photo from their phone?
+  - How big can a requested file be?
 screens: [example-frontend/app/(tabs)/documents.tsx]
 added: secure-document-sharing
 ---
@@ -30,6 +32,16 @@ not need an account.
    yourself. Add a **Note** if you want the sender to see a message after they enter the
    code.
 7. Tap **Create link**, then tap **Copy**.
+
+## What the sender sees
+
+After they enter the code, the sender taps **Choose file** and picks **Photo Library**,
+**Take Photo**, or **Document**. On a phone, **Take Photo** opens the camera. The page
+shows how large each file can be, such as **Up to 25 MB per file**. A file over that limit
+is marked **This file is too large** and is not sent. Photos are shrunk before they upload,
+and their location and camera details are removed before they reach your **Documents**.
+HEIC photos picked on a phone arrive as JPEG; a HEIC file the browser cannot convert is
+refused with "HEIC photos are not supported. Upload a JPEG or PNG."
 
 ## Intended use
 

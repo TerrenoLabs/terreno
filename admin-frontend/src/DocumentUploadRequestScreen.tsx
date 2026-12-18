@@ -8,6 +8,13 @@ import {
   refusalOf,
   type VerifiedAccess,
 } from "./LinkVerificationSteps";
+import {
+  appendSelectedFile,
+  DOCUMENT_UPLOAD_TYPES,
+  isOverSizeLimit,
+  UPLOAD_MAX_IMAGE_DIMENSION,
+  uploadSizeLimitText,
+} from "./selectedFileUpload";
 
 interface DocumentUploadRequestScreenProps {
   apiBaseUrl: string;
@@ -37,6 +44,8 @@ const END_STATUSES = Object.keys(END_MESSAGES) as EndStatus[];
 const isEndStatus = (value: unknown): value is EndStatus =>
   END_STATUSES.includes(value as EndStatus);
 
+const TOO_LARGE_MESSAGE = "This file is too large";
+
 const MISMATCH_MESSAGE = "This file couldn't be sent: its content doesn't match its type";
 
 const filesLeftText = (count: number): string =>
@@ -44,7 +53,7 @@ const filesLeftText = (count: number): string =>
 
 const failureMessage = (error: {data: {title: string}; status: number}): string => {
   if (error.status === 413) {
-    return "This file is too large";
+    return TOO_LARGE_MESSAGE;
   }
   if (error.status === 400 && error.data.title === "File content does not match its type") {
     return MISMATCH_MESSAGE;
@@ -62,6 +71,7 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
   const [endStatus, setEndStatus] = useState<EndStatus | null>(null);
   const [access, setAccess] = useState<VerifiedAccess | null>(null);
   const [filesLeft, setFilesLeft] = useState<number | null>(null);
+  const [maxFileSize, setMaxFileSize] = useState<number | null>(null);
   const [rows, setRows] = useState<UploadRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   // The link and origin the screen currently shows; a response for another scope is dropped.
@@ -79,6 +89,7 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
     setIsChecking(true);
     let isCurrent = true;
     setFilesLeft(null);
+    setMaxFileSize(null);
     setRows([]);
     setIsSending(false);
     const check = async (): Promise<void> => {
@@ -129,6 +140,8 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
   const handleVerified = useCallback((verified: VerifiedAccess): void => {
     setAccess(verified);
     setFilesLeft(typeof verified.link.filesLeft === "number" ? verified.link.filesLeft : null);
+    const limit = verified.link.maxFileSize;
+    setMaxFileSize(typeof limit === "number" && limit > 0 ? limit : null);
   }, []);
 
   const updateRow = useCallback((index: number, patch: Partial<UploadRow>): void => {
@@ -142,9 +155,8 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
       }
       const scope = scopeRef.current;
       try {
-        const blob = await (await fetch(file.uri)).blob();
         const form = new FormData();
-        form.append("file", blob, file.name);
+        await appendSelectedFile({file, form});
         await apiFetch({
           body: form,
           headers: {Authorization: `DocumentLink ${access.session}`},
@@ -189,15 +201,26 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
     async (files: SelectedFile[]): Promise<void> => {
       const start = rows.length;
       const scopeAtStart = scopeRef.current;
+      // The server stays authoritative; a size the picker reports only saves a doomed upload.
+      const isTooLarge = files.map((file) => isOverSizeLimit({file, maxFileSize}));
+      setError(null);
       setRows((current) => [
         ...current,
-        ...files.map((file): UploadRow => ({name: file.name, status: "sending"})),
+        ...files.map(
+          (file, offset): UploadRow =>
+            isTooLarge[offset]
+              ? {message: TOO_LARGE_MESSAGE, name: file.name, status: "failed"}
+              : {name: file.name, status: "sending"}
+        ),
       ]);
       // One at a time, so the server's remaining-file count is never raced.
       setIsSending(true);
       try {
         const scope = scopeRef.current;
         for (const [offset, file] of files.entries()) {
+          if (isTooLarge[offset]) {
+            continue;
+          }
           const isTerminal = await sendFile({file, index: start + offset});
           if (scope !== scopeRef.current) {
             break;
@@ -205,6 +228,9 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
           if (isTerminal) {
             // A terminal refusal ends the batch; the rest are marked unsent, not left spinning.
             for (let rest = offset + 1; rest < files.length; rest++) {
+              if (isTooLarge[rest]) {
+                continue;
+              }
               updateRow(start + rest, {message: "This file wasn't sent.", status: "failed"});
             }
             break;
@@ -216,8 +242,10 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
         }
       }
     },
-    [rows.length, sendFile, updateRow]
+    [maxFileSize, rows.length, sendFile, updateRow]
   );
+
+  const handlePickError = useCallback((message: string): void => setError(message), []);
 
   const renderBody = (): React.ReactNode => {
     if (isChecking) {
@@ -238,11 +266,20 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
           {filesLeft === null ? null : (
             <Text testID="upload-files-left">{filesLeftText(filesLeft)}</Text>
           )}
+          {maxFileSize === null || finishedStatus ? null : (
+            <Text color="secondaryDark" size="sm" testID="upload-size-limit-text">
+              {uploadSizeLimitText(maxFileSize)}
+            </Text>
+          )}
           {finishedStatus ? (
             <Text testID={`upload-status-${finishedStatus}`}>{END_MESSAGES[finishedStatus]}</Text>
           ) : isSending ? null : (
             <FilePickerButton
+              documentTypes={DOCUMENT_UPLOAD_TYPES}
+              includeCamera
+              maxImageDimension={UPLOAD_MAX_IMAGE_DIMENSION}
               multiple
+              onError={handlePickError}
               onFilesSelected={handleFilesSelected}
               testID="upload-pick-button"
               text="Choose file"

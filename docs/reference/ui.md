@@ -1261,6 +1261,7 @@ File ref helpers:
 | `includeCamera` | boolean | Offer **Take Photo** (test ID `{testID}-camera`). Defaults to `false`. Native asks for camera permission, then opens the camera. Web opens an `image/*` file input with `capture="environment"`: phones open the rear camera, desktop browsers show a normal file dialog. |
 | `includeImages` | boolean | Offer Photo Library. Defaults to `true`. |
 | `maxImageDimension` | number | Re-encode every picked image except GIFs as JPEG (quality 0.8) with `expo-image-manipulator`, scaled down so the longest side is at most this many pixels. Never upscales. Re-encoding also turns HEIC into JPEG and drops EXIF metadata, including GPS location. The result is `image/jpeg` with a `.jpg` name; on web its `uri` stays a `data:` URL and `size` is the new size (native omits `size`). If re-encoding fails, the original file is kept and a warning without the file name or URI is logged. |
+| `iconName`, `iconVariant`, `accessibilityLabel` | icon name, `IconButton` variant, string | Change the icon trigger to match neighbouring icon buttons. Defaults: `paperclip`, `primary`, "Attach file". |
 | `onError` | `(message: string) => void` | Called when a pick cannot start. Today only a denied camera permission: "Camera permission is needed to take a photo." |
 | `text` | string | Shows an outline button with this label instead of the paperclip icon |
 

@@ -202,11 +202,12 @@ export const SharedDocumentScreen: React.FC<SharedDocumentScreenProps> = ({
         : null;
       return (
         <Box gap={3}>
-          <Text bold testID="share-file-name">
+          {/* Owner-supplied strings stay plain text: a URL in them must not become a link. */}
+          <Text bold skipLinking testID="share-file-name">
             {`${link.fileName ?? "File"}${link.size === undefined ? "" : ` · ${formatSize(link.size)}`}`}
           </Text>
-          {link.senderName ? <Text>{`From ${link.senderName}`}</Text> : null}
-          {link.note ? <Text>{`Note: "${link.note}"`}</Text> : null}
+          {link.senderName ? <Text skipLinking>{`From ${link.senderName}`}</Text> : null}
+          {link.note ? <Text skipLinking>{`Note: "${link.note}"`}</Text> : null}
           <Text>
             {[
               expires ? `Expires ${expires}` : null,

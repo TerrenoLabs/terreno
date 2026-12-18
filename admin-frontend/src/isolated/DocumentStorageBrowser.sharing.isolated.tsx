@@ -113,4 +113,30 @@ describe("DocumentStorageBrowser sharing", () => {
     await press(getByTestId("share-create-button"));
     expect((documentLinksMock.shareCalls[1] as {key: string}).key).toBe("other.txt");
   });
+
+  it("keeps a created share link nowhere in the tree after Done", async () => {
+    const createdUrl = "http://localhost:8082/share/tok-once";
+    documentLinksMock.shareImpl = async () => ({url: createdUrl});
+    const utils = renderWithTheme(<DocumentStorageBrowser allowSharing basePath="/documents" />);
+    await press(utils.getAllByLabelText("Share")[0]);
+    fireEvent.changeText(utils.getByTestId("share-email-input"), "recipient@example.com");
+    await press(utils.getByTestId("share-create-button"));
+    expect(utils.UNSAFE_queryAllByProps({url: createdUrl}).length).toBeGreaterThan(0);
+    await press(utils.getByText("Done"));
+    expect(utils.UNSAFE_queryAllByProps({url: createdUrl})).toHaveLength(0);
+    expect(JSON.stringify(utils.toJSON())).not.toContain("tok-once");
+  });
+
+  it("keeps a created request link nowhere in the tree after Done", async () => {
+    const createdUrl = "http://localhost:8082/upload/req-once";
+    documentLinksMock.requestImpl = async () => ({url: createdUrl});
+    const utils = renderWithTheme(<DocumentStorageBrowser allowSharing basePath="/documents" />);
+    await press(utils.getByText("Request files"));
+    fireEvent.changeText(utils.getByTestId("request-email-input"), "family@example.com");
+    await press(utils.getByTestId("request-create-button"));
+    expect(utils.UNSAFE_queryAllByProps({url: createdUrl}).length).toBeGreaterThan(0);
+    await press(utils.getByText("Done"));
+    expect(utils.UNSAFE_queryAllByProps({url: createdUrl})).toHaveLength(0);
+    expect(JSON.stringify(utils.toJSON())).not.toContain("req-once");
+  });
 });

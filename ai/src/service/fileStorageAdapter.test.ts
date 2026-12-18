@@ -153,4 +153,74 @@ describe("FileStorageService with a storage adapter", () => {
       await expect(service.delete("uploads/none/missing.txt")).resolves.toBeUndefined();
     });
   });
+
+  describe("key safety", () => {
+    for (const filename of [
+      "../../etc/passwd",
+      "..\\..\\win.ini",
+      "..",
+      "a/../../b.txt",
+      "a\nb.txt",
+    ]) {
+      it(`keeps the filename ${JSON.stringify(filename)} in one segment under the caller's folder`, async () => {
+        const service = new FileStorageService({adapter});
+        const userId = new mongoose.Types.ObjectId();
+
+        const {gcsKey} = await service.storeObject({
+          buffer: Buffer.from("x"),
+          filename,
+          mimeType: "text/plain",
+          userId,
+        });
+
+        expect(gcsKey).toMatch(new RegExp(`^uploads/${userId}/\\d+-[A-Za-z0-9._-]+$`));
+        expect(gcsKey.split("/")).not.toContain("..");
+        expect((await adapter.list({})).objects.map((object) => object.key)).toEqual([gcsKey]);
+      });
+    }
+
+    it("refuses a keyPrefix that escapes the bucket root", async () => {
+      const service = new FileStorageService({adapter});
+      await expect(
+        service.storeObject({
+          buffer: Buffer.from("x"),
+          filename: "a.txt",
+          keyPrefix: "../outside",
+          mimeType: "text/plain",
+          userId: new mongoose.Types.ObjectId(),
+        })
+      ).rejects.toThrow("Invalid storage key");
+      expect((await adapter.list({})).objects).toEqual([]);
+    });
+
+    it("refuses unsafe keys on download, getSignedUrl and delete", async () => {
+      const service = new FileStorageService({adapter});
+      for (const key of ["uploads/a/../b/file.txt", "/etc/passwd", "uploads//file.txt"]) {
+        await expect(service.download(key)).rejects.toThrow("Invalid storage key");
+        await expect(service.getSignedUrl(key)).rejects.toThrow("Invalid storage key");
+        await expect(service.delete(key)).rejects.toThrow("Invalid storage key");
+      }
+    });
+
+    it("does not mark another user's attachment deleted through a traversal key", async () => {
+      const service = new FileStorageService({adapter});
+      const owner = new mongoose.Types.ObjectId();
+      const result = await service.upload({
+        buffer: Buffer.from("x"),
+        filename: "a.png",
+        mimeType: "image/png",
+        userId: owner,
+      });
+      const other = new mongoose.Types.ObjectId();
+      const [, , name] = result.gcsKey.split("/");
+
+      await expect(service.delete(`uploads/${other}/../${owner}/${name}`)).rejects.toThrow(
+        "Invalid storage key"
+      );
+
+      expect(await adapter.head({key: result.gcsKey})).not.toBeNull();
+      const attachment = await FileAttachment.findOne({gcsKey: result.gcsKey});
+      expect(attachment?.deleted).toBe(false);
+    });
+  });
 });

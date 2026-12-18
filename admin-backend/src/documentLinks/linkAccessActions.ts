@@ -83,6 +83,12 @@ const MAX_CODES_PER_HOUR = 5;
 const IP_LIMIT = 30;
 const IP_WINDOW_MINUTES = 15;
 
+/** Recipient replies carry sessions and link state, so no browser or proxy may keep them. */
+export const noStore: express.RequestHandler = (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+};
+
 // One budget per IP across status, start and verify, so the three routes share a bucket.
 const createIpLimiter = (rateLimit: AccessRateLimit | undefined): express.RequestHandler =>
   createRouteRateLimitMiddleware({
@@ -96,14 +102,15 @@ const invalidCode = (): APIError =>
   new APIError({disableExternalErrorTracking: true, status: 400, title: "Invalid code"});
 
 // One pipeline update counts the wrong code and, when it reaches the cap, sets the lock in the
-// same write, so no correct code can slip in between the fifth failure and the lock.
+// same write, so no correct code can slip in between the fifth failure and the lock. Answers
+// whether this guess was one of the allowed ones, so racing guesses past the cap are refused.
 const countWrongCode = async ({
   link,
   req,
 }: {
   link: DocumentLinkDocument;
   req: express.Request;
-}): Promise<void> => {
+}): Promise<{isWithinCap: boolean}> => {
   const nextCount = {$add: [{$ifNull: ["$failedCodeAttempts", 0]}, 1]};
   const before = await DocumentLink.findOneAndUpdate(
     {_id: link._id},
@@ -128,9 +135,10 @@ const countWrongCode = async ({
     ],
     {returnDocument: "before", updatePipeline: true}
   );
-  const reachedCap = before && !before.lockedAt && before.failedCodeAttempts + 1 >= MAX_WRONG_CODES;
+  const isWithinCap = !before?.lockedAt && (before?.failedCodeAttempts ?? 0) < MAX_WRONG_CODES;
+  const reachedCap = before && isWithinCap && before.failedCodeAttempts + 1 >= MAX_WRONG_CODES;
   if (!reachedCap) {
-    return;
+    return {isWithinCap};
   }
   await recordLinkEvent({
     linkId: String(link._id),
@@ -138,6 +146,7 @@ const countWrongCode = async ({
     req,
     shareAction: "locked",
   });
+  return {isWithinCap};
 };
 
 // One conditional pipeline update claims a resend slot and stores the new code together, so
@@ -307,7 +316,11 @@ const verifyAction = (settings: AccessSettings): AccessAction<z.infer<typeof ver
       );
     if (!isMatch) {
       if (normalizeEmail(body.email) === link.recipientEmail) {
-        await countWrongCode({link, req});
+        const {isWithinCap} = await countWrongCode({link, req});
+        // A guess that raced past the cap is answered as the lock it hit, not as a wrong code.
+        if (!isWithinCap) {
+          return refuseLink({link, req, status: "locked"});
+        }
       }
       // Allowlisted fields only: never the submitted code or an address nobody verified.
       await recordLinkEvent({
@@ -440,6 +453,7 @@ export const registerAccessRoutes = ({
       : [];
     router.post(
       `/access/${name}`,
+      noStore,
       ipLimit,
       ...docs,
       asyncHandler(async (req: express.Request, res: express.Response) => {

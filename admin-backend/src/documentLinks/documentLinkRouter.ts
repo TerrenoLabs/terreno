@@ -16,6 +16,7 @@ import {
   createShareLink,
   requestBodySchema,
   type ShareSettings,
+  senderNameFor,
   shareBodySchema,
 } from "./linkCreateActions";
 import {revokeLink} from "./linkRevoke";
@@ -83,7 +84,7 @@ export const createDocumentLinkRouter = ({
             getStore: () => access.store,
             ownerFolder: ownerFolderFor(req),
             req,
-            senderName: userDoc?.name ?? "",
+            senderName: senderNameFor(userDoc?.name),
             settings: share,
             userId,
           });
@@ -104,7 +105,7 @@ export const createDocumentLinkRouter = ({
             ownerFolder: ownerFolderFor(req),
             ownerFolderAlias: ownerFolderAliasFor?.(req),
             req,
-            senderName: userDoc?.name ?? "",
+            senderName: senderNameFor(userDoc?.name),
             settings: share,
             userId,
           });

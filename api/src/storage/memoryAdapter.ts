@@ -34,6 +34,7 @@ export class MemoryStorageAdapter implements StorageAdapter {
   }
 
   createReadStream({key}: {key: string}): Readable {
+    assertValidStorageKey(key);
     const entry = this.entries.get(key);
     if (!entry) {
       return new Readable({
@@ -46,10 +47,12 @@ export class MemoryStorageAdapter implements StorageAdapter {
   }
 
   async delete({key}: {key: string}): Promise<void> {
+    assertValidStorageKey(key);
     this.entries.delete(key);
   }
 
   async get({key}: {key: string}): Promise<Buffer> {
+    assertValidStorageKey(key);
     const entry = this.entries.get(key);
     if (!entry) {
       throw new StorageNotFoundError(key);
@@ -72,6 +75,7 @@ export class MemoryStorageAdapter implements StorageAdapter {
   }
 
   async head({key}: {key: string}): Promise<StorageObject | null> {
+    assertValidStorageKey(key);
     const entry = this.entries.get(key);
     return entry ? this.toObject(key, entry) : null;
   }

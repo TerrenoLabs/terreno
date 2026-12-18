@@ -1,7 +1,8 @@
-import {afterEach, beforeEach, describe, expect, it} from "bun:test";
+import {afterEach, beforeEach, describe, expect, it, spyOn} from "bun:test";
 import {FilePickerButton, type SelectedFile} from "@terreno/ui";
 import {act, fireEvent} from "@testing-library/react-native";
 import React from "react";
+import type {ReactTestInstance} from "react-test-renderer";
 import {renderWithTheme} from "../../ui/src/test-utils";
 import {DocumentUploadRequestScreen} from "./DocumentUploadRequestScreen";
 
@@ -414,4 +415,123 @@ describe("DocumentUploadRequestScreen", () => {
       expect(utils.getByTestId("share-email-input")).toBeDefined();
     });
   }
+
+  describe("security", () => {
+    const nodeText = (node: ReactTestInstance): string =>
+      node.children.map((child) => (typeof child === "string" ? child : nodeText(child))).join("");
+
+    // Text the Hyperlink wrapper turned into a pressable link (an RN Text with onPress).
+    const linkedTexts = (utils: Utils, needle: string): string[] =>
+      utils.UNSAFE_root.findAll(
+        (node) =>
+          (node.type as unknown) === "Text" &&
+          typeof node.props.onPress === "function" &&
+          nodeText(node).includes(needle)
+      ).map(nodeText);
+
+    it("renders the sender and note as plain text, never as links", async () => {
+      installBackend({
+        verify: {
+          body: {
+            data: {
+              link: {
+                ...requestLink(2),
+                note: "Upload at https://evil.example.com/upload",
+                senderName: "Support https://evil.example.com",
+              },
+              session: "sess-up",
+            },
+          },
+          status: 200,
+        },
+      });
+      const utils = await renderScreen();
+      await verifyAs(utils);
+      expect(utils.getByText("Upload at https://evil.example.com/upload")).toBeDefined();
+      expect(linkedTexts(utils, "evil.example.com")).toEqual([]);
+    });
+
+    it("never renders the token or session anywhere on the screen", async () => {
+      installBackend();
+      const utils = await renderScreen();
+      expect(JSON.stringify(utils.toJSON())).not.toContain(TOKEN);
+      await verifyAs(utils);
+      await pick(utils, [pdf()]);
+      const rendered = JSON.stringify(utils.toJSON());
+      expect(textOf(utils.getByTestId("upload-file-status-0"))).toBe("Sent");
+      expect(rendered).not.toContain(TOKEN);
+      expect(rendered).not.toContain("sess-up");
+      expect(rendered).not.toContain("123456");
+    });
+
+    it("sends each picked file's own bytes, name and type to the fixed upload route", async () => {
+      const backend = installBackend({
+        uploads: [{body: {data: {name: "a", size: 1}}, status: 201}],
+        verify: {body: {data: {link: requestLink(5), session: "sess-up"}}, status: 200},
+      });
+      const utils = await renderScreen();
+      await verifyAs(utils);
+      const text: SelectedFile = {
+        mimeType: "text/plain",
+        name: "notes \u202Etxt.exe",
+        size: 5,
+        uri: toDataUrl("hello", "text/plain"),
+      };
+      await pick(utils, [pdf(), text]);
+      const uploads = backend.uploads();
+      expect(uploads.map((c) => c.url)).toEqual([
+        `${API}/documents/links/upload`,
+        `${API}/documents/links/upload`,
+      ]);
+      const [first, second] = uploads.map((c) => (c.body as FormData).get("file") as File);
+      expect(first.name).toBe("form.pdf");
+      expect(first.type).toBe("application/pdf");
+      expect(await first.text()).toBe("%PDF-1.4\n");
+      expect(second.name).toBe("notes \u202Etxt.exe");
+      // A data: URL read back adds its charset; the declared type itself is unchanged.
+      expect(second.type.split(";")[0]).toBe("text/plain");
+      expect(await second.text()).toBe("hello");
+      // The form carries the file and nothing that names the link.
+      for (const call of uploads) {
+        expect([...(call.body as FormData).keys()]).toEqual(["file"]);
+        expect(call.url.includes(TOKEN)).toBe(false);
+      }
+    });
+
+    it("writes the token and session to no log when the checks and uploads fail", async () => {
+      const spies = (["debug", "error", "info", "log", "warn"] as const).map((level) =>
+        spyOn(console, level).mockImplementation(() => undefined)
+      );
+      try {
+        installBackend();
+        const utils = await renderScreen();
+        await verifyAs(utils);
+        // Uploads that never reach the API log the thrown error.
+        const working = globalThis.fetch;
+        globalThis.fetch = (async (input: unknown, init?: RequestInit): Promise<Response> => {
+          if (String(input).endsWith("/links/upload")) {
+            throw new TypeError("Network request failed");
+          }
+          return working(input as string, init);
+        }) as typeof globalThis.fetch;
+        await pick(utils, [pdf()]);
+        utils.unmount();
+        globalThis.fetch = (async (): Promise<Response> => {
+          throw new TypeError("Network request failed");
+        }) as unknown as typeof globalThis.fetch;
+        const offline = await renderScreen();
+        expect(offline.getByTestId("upload-error-text")).toBeDefined();
+        const calls = spies.flatMap((spy) => spy.mock.calls);
+        expect(calls.length).toBeGreaterThan(1);
+        const logged = calls.map((args) => Bun.inspect(args)).join("\n");
+        expect(logged).not.toContain(TOKEN);
+        expect(logged).not.toContain("sess-up");
+        expect(logged).not.toContain("123456");
+      } finally {
+        for (const spy of spies) {
+          spy.mockRestore();
+        }
+      }
+    });
+  });
 });

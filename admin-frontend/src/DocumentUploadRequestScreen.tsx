@@ -247,8 +247,9 @@ export const DocumentUploadRequestScreen: React.FC<DocumentUploadRequestScreenPr
       const finishedStatus = endStatus ?? (filesLeft === 0 ? "used" : null);
       return (
         <Box gap={3}>
-          {link.senderName ? <Text>{`From ${link.senderName}`}</Text> : null}
-          {link.note ? <Text>{link.note}</Text> : null}
+          {/* Owner-supplied strings stay plain text: a URL in them must not become a link. */}
+          {link.senderName ? <Text skipLinking>{`From ${link.senderName}`}</Text> : null}
+          {link.note ? <Text skipLinking>{link.note}</Text> : null}
           {filesLeft === null ? null : (
             <Text testID="upload-files-left">{filesLeftText(filesLeft)}</Text>
           )}

@@ -19,8 +19,8 @@ import type express from "express";
 import {DateTime} from "luxon";
 import multer from "multer";
 import {createDocumentLinkRouter} from "./documentLinks/documentLinkRouter";
-import type {AccessRateLimit} from "./documentLinks/linkAccessActions";
-import {receiveLinkedFile, streamLinkedFile} from "./documentLinks/linkBytes";
+import {type AccessRateLimit, noStore} from "./documentLinks/linkAccessActions";
+import {contentDisposition, receiveLinkedFile, streamLinkedFile} from "./documentLinks/linkBytes";
 import type {LinkMail, LinkTemplates} from "./documentLinks/linkEmails";
 import {revokeLinksForStorage} from "./documentLinks/linkRevoke";
 import {errorNameOf, headOrFail} from "./documentLinks/logSafe";
@@ -347,6 +347,7 @@ export class DocumentStorageApp implements TerrenoPlugin {
       }) as express.RequestHandler;
       app.post(
         `${basePath}/links/download`,
+        noStore,
         transferLimit,
         asyncHandler(async (req: express.Request, res: express.Response) => {
           await streamLinkedFile({req, res, store: this.store});
@@ -354,6 +355,7 @@ export class DocumentStorageApp implements TerrenoPlugin {
       );
       app.post(
         `${basePath}/links/upload`,
+        noStore,
         transferLimit,
         ...uploadRateLimit,
         asyncHandler(async (req: express.Request, res: express.Response) => {
@@ -513,7 +515,8 @@ export class DocumentStorageApp implements TerrenoPlugin {
         const filename = filePath.split("/").filter(Boolean).pop() ?? "download";
 
         res.setHeader("Content-Type", contentType);
-        res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+        res.setHeader("Content-Disposition", contentDisposition(filename));
+        res.setHeader("X-Content-Type-Options", "nosniff");
         if (metadata.size) {
           res.setHeader("Content-Length", String(metadata.size));
         }

@@ -102,7 +102,7 @@ A browser `PUT` to a signed URL on another origin needs CORS on the bucket (GCS 
 
 ## Key rules
 
-Keys are `/`-separated paths. `assertValidStorageKey` rejects a key that is empty, longer than 1024 characters, starts with `/`, contains a backslash or NUL, or has a `..` segment. Build keys from ids you generate (for example `documents/<id>/<version>`), never from raw user file names.
+Keys are `/`-separated paths. `assertValidStorageKey` rejects a key that is empty, longer than 1024 characters, starts with `/`, contains a backslash or a control character (U+0000–U+001F, U+007F), or has an empty, `.` or `..` segment. One trailing `/` is allowed and marks a folder. Every adapter applies the same rules, so one key never names two objects. The local disk adapter also refuses any path that passes through a symlink, so a link inside the root cannot read, write or delete outside it. Build keys from ids you generate (for example `documents/<id>/<version>`), never from raw user file names.
 
 ## Writing your own adapter
 

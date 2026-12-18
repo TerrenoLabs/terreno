@@ -234,4 +234,24 @@ describe("ShareDocumentModal", () => {
     );
     expect(queryByTestId("share-modal")).toBeNull();
   });
+
+  it("shows the form, not the earlier link, when the same file is shared again", async () => {
+    const createdUrl = "http://localhost:8082/share/tok-once";
+    documentLinksMock.shareImpl = async () => ({url: createdUrl});
+    const props = {
+      basePath: "/documents",
+      fileKey: "a.txt",
+      fileName: "a.txt",
+      onDismiss: () => undefined,
+    };
+    const utils = renderWithTheme(<ShareDocumentModal {...props} visible />);
+    fireEvent.changeText(utils.getByTestId("share-email-input"), "recipient@example.com");
+    await settle(() => fireEvent.press(utils.getByTestId("share-create-button")));
+    expect(utils.UNSAFE_queryAllByProps({url: createdUrl}).length).toBeGreaterThan(0);
+    utils.rerender(<ShareDocumentModal {...props} visible={false} />);
+    utils.rerender(<ShareDocumentModal {...props} visible />);
+    expect(utils.queryByTestId("share-link-text")).toBeNull();
+    expect(utils.getByTestId("share-create-button")).toBeDefined();
+    expect(utils.UNSAFE_queryAllByProps({url: createdUrl})).toHaveLength(0);
+  });
 });

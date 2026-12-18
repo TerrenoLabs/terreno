@@ -1,6 +1,17 @@
 import {createHash, createHmac, timingSafeEqual} from "node:crypto";
 import {createReadStream} from "node:fs";
-import {link, mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile} from "node:fs/promises";
+import {
+  link,
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  rmdir,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import {PassThrough, type Readable} from "node:stream";
 import {DateTime} from "luxon";
@@ -9,6 +20,7 @@ import {APIError} from "../errors";
 import {assertValidStorageKey} from "./keys";
 import {
   type StorageAdapter,
+  StorageExistsError,
   type StorageListResult,
   StorageNotFoundError,
   type StorageObject,
@@ -97,6 +109,31 @@ export class LocalDiskStorageAdapter implements StorageAdapter {
     return resolved;
   }
 
+  /**
+   * Refuses a path when any existing component below rootDir is a symbolic link, so a link
+   * planted inside the root can never lead a read, write, list or delete outside it. A component
+   * that does not exist yet ends the walk: nothing below it can be a link.
+   */
+  private async assertNoSymlinks(filePath: string): Promise<void> {
+    const relative = path.relative(this.rootDir, filePath);
+    let current = this.rootDir;
+    for (const segment of relative.split(path.sep).filter(Boolean)) {
+      current = path.join(current, segment);
+      let isLink: boolean;
+      try {
+        isLink = (await lstat(current)).isSymbolicLink();
+      } catch (error) {
+        if (isNotFound(error)) {
+          return;
+        }
+        throw error;
+      }
+      if (isLink) {
+        throw new APIError({status: 400, title: "Invalid storage key"});
+      }
+    }
+  }
+
   private metaPath(key: string): string {
     // One flat file per key, named by the key's digest: a key such as "a" and a key such as
     // "a.json/x" can never need the same path as both a file and a directory.
@@ -106,6 +143,7 @@ export class LocalDiskStorageAdapter implements StorageAdapter {
 
   private async readMeta(key: string): Promise<SidecarMeta> {
     try {
+      await this.assertNoSymlinks(this.metaPath(key));
       return JSON.parse(await readFile(this.metaPath(key), "utf8")) as SidecarMeta;
     } catch {
       return {};
@@ -149,7 +187,7 @@ export class LocalDiskStorageAdapter implements StorageAdapter {
       return;
     }
     for (const entry of entries) {
-      if (prefix === "" && entry.name === META_DIR) {
+      if ((prefix === "" && entry.name === META_DIR) || entry.isSymbolicLink()) {
         continue;
       }
       if (entry.isDirectory()) {
@@ -177,16 +215,23 @@ export class LocalDiskStorageAdapter implements StorageAdapter {
       out.destroy(error as Error);
       return out;
     }
-    const source = createReadStream(filePath);
-    source.on("error", (error) => {
-      out.destroy(isNotFound(error) ? new StorageNotFoundError(key) : error);
-    });
-    source.pipe(out);
+    this.assertNoSymlinks(filePath)
+      .then(() => {
+        const source = createReadStream(filePath);
+        source.on("error", (error) => {
+          out.destroy(isNotFound(error) ? new StorageNotFoundError(key) : error);
+        });
+        source.pipe(out);
+      })
+      .catch((error: Error) => {
+        out.destroy(error);
+      });
     return out;
   }
 
   async delete({key}: {key: string}): Promise<void> {
     const filePath = this.filePath(key);
+    await this.assertNoSymlinks(filePath);
     if (key.endsWith("/")) {
       // Only an empty marker directory is removed; a missing or non-empty one is left alone.
       await rmdir(filePath).catch((error: unknown) => {
@@ -197,13 +242,16 @@ export class LocalDiskStorageAdapter implements StorageAdapter {
       });
       return;
     }
+    const metaPath = this.metaPath(key);
+    await this.assertNoSymlinks(metaPath);
     await rm(filePath, {force: true});
-    await rm(this.metaPath(key), {force: true});
+    await rm(metaPath, {force: true});
   }
 
   /** Removes the empty directories under a folder prefix, deepest first, and the folder itself. */
   async pruneEmptyDirectories({prefix}: {prefix: string}): Promise<void> {
     const root = this.filePath(prefix.endsWith("/") ? prefix : `${prefix}/`);
+    await this.assertNoSymlinks(root);
     const prune = async (dir: string): Promise<void> => {
       const entries = await readdir(dir, {withFileTypes: true}).catch(() => []);
       for (const entry of entries) {
@@ -218,6 +266,7 @@ export class LocalDiskStorageAdapter implements StorageAdapter {
 
   async get({key}: {key: string}): Promise<Buffer> {
     const filePath = this.filePath(key);
+    await this.assertNoSymlinks(filePath);
     try {
       return await readFile(filePath);
     } catch (error) {
@@ -251,6 +300,7 @@ export class LocalDiskStorageAdapter implements StorageAdapter {
     if (key.endsWith("/")) {
       return null;
     }
+    await this.assertNoSymlinks(filePath);
     try {
       const info = await stat(filePath);
       if (!info.isFile()) {
@@ -335,14 +385,17 @@ export class LocalDiskStorageAdapter implements StorageAdapter {
     replace: boolean
   ): Promise<void> {
     const filePath = this.filePath(key);
+    await this.assertNoSymlinks(filePath);
     if (key.endsWith("/")) {
       await mkdir(filePath, {recursive: true});
       return;
     }
+    // The sidecar lives beside the bytes under rootDir, so it gets the same symlink check.
+    const metaPath = this.metaPath(key);
+    await this.assertNoSymlinks(metaPath);
     await mkdir(path.dirname(filePath), {recursive: true});
     const tempPath = `${filePath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
     await writeFile(tempPath, body);
-    const metaPath = this.metaPath(key);
     const hasMeta = contentType !== undefined || metadata !== undefined;
     const sidecar = JSON.stringify({contentType, metadata} satisfies SidecarMeta);
     if (replace) {
@@ -353,6 +406,11 @@ export class LocalDiskStorageAdapter implements StorageAdapter {
     // publishes; rename would silently replace the winner.
     try {
       await link(tempPath, filePath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+        throw new StorageExistsError(key);
+      }
+      throw error;
     } finally {
       await rm(tempPath, {force: true});
     }

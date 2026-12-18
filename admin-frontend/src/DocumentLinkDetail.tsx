@@ -109,7 +109,8 @@ export const DocumentLinkDetail: React.FC<DocumentLinkDetailProps> = ({
         </Heading>
         <StatusBadge status={link.status} />
       </Box>
-      <Text>{link.recipientEmail}</Text>
+      {/* Recipient, IP and raw action strings stay plain text: none becomes a mailto or web link. */}
+      <Text skipLinking>{link.recipientEmail}</Text>
       <Text color="secondaryLight">{`Expires ${formatLinkTime(link.expiresAt)}`}</Text>
       {canRevoke && !isConfirming ? (
         <Box alignSelf="start">
@@ -157,9 +158,15 @@ export const DocumentLinkDetail: React.FC<DocumentLinkDetailProps> = ({
           key={`${row.created}-${index}`}
           testID={`link-activity-row-${index}`}
         >
-          <Text bold>{ACTION_LABELS[row.shareAction] ?? row.shareAction}</Text>
+          <Text bold skipLinking>
+            {ACTION_LABELS[row.shareAction] ?? row.shareAction}
+          </Text>
           <Text color="secondaryLight">{formatLinkTime(row.created)}</Text>
-          {row.ip ? <Text color="secondaryLight">{row.ip}</Text> : null}
+          {row.ip ? (
+            <Text color="secondaryLight" skipLinking>
+              {row.ip}
+            </Text>
+          ) : null}
         </Box>
       ))}
     </Box>

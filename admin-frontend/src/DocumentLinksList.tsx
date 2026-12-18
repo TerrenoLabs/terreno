@@ -78,7 +78,9 @@ export const DocumentLinksList: React.FC<DocumentLinksListProps> = ({basePath}) 
           >
             <Box alignItems="center" direction="row" gap={3} paddingY={2}>
               <Box flex="grow">
-                <Text bold>{link.kind === "request" ? "Request" : (link.fileName ?? "File")}</Text>
+                <Text bold skipLinking>
+                  {link.kind === "request" ? "Request" : (link.fileName ?? "File")}
+                </Text>
                 <Text color="secondaryLight" skipLinking>
                   {link.recipientEmail}
                 </Text>

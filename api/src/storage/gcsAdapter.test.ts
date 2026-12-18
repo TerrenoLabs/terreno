@@ -26,8 +26,28 @@ describe("GcsStorageAdapter", () => {
     expect(new GcsStorageAdapter({bucketName: "b", storage: gcs.storage}).id).toBe("gcs");
   });
 
+  // The shared mock ignores preconditions. Real GCS refuses `ifGenerationMatch: 0` with a 412 once
+  // the object exists, and decides it atomically, so the check runs before the first await.
+  const honorCreateOnlyPreconditions = (): void => {
+    const store = gcs.fileMocks.save.getMockImplementation();
+    if (!store) {
+      throw new Error("The GCS mock has no save implementation");
+    }
+    const taken = new Set<string>();
+    gcs.fileMocks.save.mockImplementation(async function (this, data, options) {
+      const preconditions = (options as {preconditionOpts?: {ifGenerationMatch?: number}})
+        ?.preconditionOpts;
+      if (preconditions?.ifGenerationMatch === 0 && taken.has(this.name)) {
+        throw Object.assign(new Error("conditionNotMet"), {code: 412});
+      }
+      taken.add(this.name);
+      return store.call(this, data, options);
+    });
+  };
+
   for (const contractCase of storageAdapterContractCases()) {
     it(`conformance: ${contractCase.name}`, async () => {
+      honorCreateOnlyPreconditions();
       await contractCase.run(new GcsStorageAdapter({bucketName: "b", storage: gcs.storage}));
     });
   }
@@ -133,6 +153,47 @@ describe("GcsStorageAdapter", () => {
       throw new Error("Cannot find module '@google-cloud/storage'");
     };
     expect(() => new GcsStorageAdapter({bucketName: "b", loadModule})).toThrow(INSTALL_HINT);
+  });
+
+  it("keeps storageOptions credentials out of the install hint error", () => {
+    const loadModule = (): never => {
+      throw new Error("Cannot find module '@google-cloud/storage'");
+    };
+    let error: unknown;
+    try {
+      new GcsStorageAdapter({
+        bucketName: "private-bucket-name",
+        loadModule,
+        storageOptions: {
+          credentials: {client_email: "sa@example.test", private_key: "FAKE-PRIVATE-KEY"},
+        },
+      });
+    } catch (caught) {
+      error = caught;
+    }
+    const text = `${(error as Error).message} ${JSON.stringify(error)}`;
+    for (const secret of ["FAKE-PRIVATE-KEY", "sa@example.test", "private-bucket-name"]) {
+      expect(text).not.toContain(secret);
+    }
+  });
+
+  it("refuses an unsafe key before any SDK call", async () => {
+    const adapter = new GcsStorageAdapter({bucketName: "b", storage: gcs.storage});
+    const key = "a/../b";
+    await expect(adapter.get({key})).rejects.toThrow("Invalid storage key");
+    await expect(adapter.head({key})).rejects.toThrow("Invalid storage key");
+    await expect(adapter.delete({key})).rejects.toThrow("Invalid storage key");
+    await expect(adapter.put({body: Buffer.from("x"), key})).rejects.toThrow("Invalid storage key");
+    await expect(adapter.putCreateOnly({body: Buffer.from("x"), key})).rejects.toThrow(
+      "Invalid storage key"
+    );
+    await expect(
+      adapter.getSignedUrl({action: "write", contentType: "text/html", expiresInSeconds: 60, key})
+    ).rejects.toThrow("Invalid storage key");
+    expect(() => adapter.createReadStream({key})).toThrow("Invalid storage key");
+    expect(gcs.file).not.toHaveBeenCalled();
+    expect(gcs.fileMocks.save).not.toHaveBeenCalled();
+    expect(gcs.fileMocks.getSignedUrl).not.toHaveBeenCalled();
   });
 
   it("builds a client from the loaded module with storageOptions", () => {

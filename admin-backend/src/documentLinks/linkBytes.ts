@@ -79,7 +79,7 @@ const undoClaim = async (link: DocumentLinkDocument): Promise<void> => {
   await DocumentLink.updateOne({_id: link._id}, {$inc: {downloadCount: -1}});
 };
 
-const contentDisposition = (fileName: string): string => {
+export const contentDisposition = (fileName: string): string => {
   const encoded = encodeURIComponent(fileName).replace(
     /['()*]/g,
     (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`

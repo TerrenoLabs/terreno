@@ -1,6 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it} from "bun:test";
-import {createHmac} from "node:crypto";
-import {mkdir, mkdtemp, readdir, rm, writeFile} from "node:fs/promises";
+import {createHash, createHmac} from "node:crypto";
+import {mkdir, mkdtemp, readdir, rm, symlink, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import path from "node:path";
 
@@ -8,6 +8,7 @@ import {freezeTime} from "@terreno/test";
 
 import {storageAdapterContractCases} from "./adapterContract";
 import {LocalDiskStorageAdapter} from "./localDiskAdapter";
+import {StorageExistsError} from "./types";
 
 const SECRET = "test-signing-secret";
 const BASE_URL = "https://api.example.com";
@@ -120,6 +121,196 @@ describe("LocalDiskStorageAdapter", () => {
     for (const key of ["a/./b.txt", "a//b.txt", "./x.txt", "a/b/./", ".terreno-meta/x", "a/../x"]) {
       await expect(build().put({body: Buffer.from("x"), key})).rejects.toThrow();
     }
+  });
+
+  describe("containment", () => {
+    let baseDir: string;
+    let outsideDir: string;
+    let sandboxRoot: string;
+
+    const collect = async (stream: NodeJS.ReadableStream): Promise<string> => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream) {
+        chunks.push(Buffer.from(chunk as Buffer));
+      }
+      return Buffer.concat(chunks).toString();
+    };
+
+    const sandboxed = (): LocalDiskStorageAdapter =>
+      new LocalDiskStorageAdapter({
+        publicBaseUrl: BASE_URL,
+        rootDir: sandboxRoot,
+        signingSecret: SECRET,
+      });
+
+    beforeEach(async () => {
+      baseDir = await mkdtemp(path.join(tmpdir(), "terreno-local-containment-"));
+      sandboxRoot = path.join(baseDir, "data");
+      outsideDir = path.join(baseDir, "outside");
+      await mkdir(sandboxRoot);
+      await mkdir(path.join(outsideDir, "empty", "deeper"), {recursive: true});
+      await writeFile(path.join(outsideDir, "secret.txt"), "OUTSIDE-SECRET");
+      await symlink(outsideDir, path.join(sandboxRoot, "link"));
+      await symlink(path.join(outsideDir, "secret.txt"), path.join(sandboxRoot, "file-link"));
+    });
+
+    afterEach(async () => {
+      await rm(baseDir, {force: true, recursive: true});
+    });
+
+    it("refuses get, head and createReadStream through a directory symlink", async () => {
+      const adapter = sandboxed();
+      await expect(adapter.get({key: "link/secret.txt"})).rejects.toThrow("Invalid storage key");
+      await expect(adapter.head({key: "link/secret.txt"})).rejects.toThrow("Invalid storage key");
+      await expect(collect(adapter.createReadStream({key: "link/secret.txt"}))).rejects.toThrow(
+        "Invalid storage key"
+      );
+    });
+
+    it("refuses get, head and createReadStream of a file symlink", async () => {
+      const adapter = sandboxed();
+      await expect(adapter.get({key: "file-link"})).rejects.toThrow("Invalid storage key");
+      await expect(adapter.head({key: "file-link"})).rejects.toThrow("Invalid storage key");
+      await expect(collect(adapter.createReadStream({key: "file-link"}))).rejects.toThrow(
+        "Invalid storage key"
+      );
+    });
+
+    it("refuses put, putCreateOnly and folder markers through a symlink and writes nothing outside", async () => {
+      const adapter = sandboxed();
+      await expect(adapter.put({body: Buffer.from("w"), key: "link/new.txt"})).rejects.toThrow(
+        "Invalid storage key"
+      );
+      await expect(
+        adapter.putCreateOnly({body: Buffer.from("w"), key: "link/created.txt"})
+      ).rejects.toThrow("Invalid storage key");
+      await expect(adapter.put({body: Buffer.alloc(0), key: "link/folder/"})).rejects.toThrow(
+        "Invalid storage key"
+      );
+      await expect(adapter.put({body: Buffer.from("w"), key: "file-link"})).rejects.toThrow(
+        "Invalid storage key"
+      );
+      expect((await readdir(outsideDir)).sort()).toEqual(["empty", "secret.txt"]);
+      expect(await Bun.file(path.join(outsideDir, "secret.txt")).text()).toBe("OUTSIDE-SECRET");
+    });
+
+    it("refuses delete through a symlink and keeps the outside file", async () => {
+      const adapter = sandboxed();
+      await expect(adapter.delete({key: "link/secret.txt"})).rejects.toThrow("Invalid storage key");
+      await expect(adapter.delete({key: "link/empty/"})).rejects.toThrow("Invalid storage key");
+      await expect(adapter.delete({key: "file-link"})).rejects.toThrow("Invalid storage key");
+      expect(await Bun.file(path.join(outsideDir, "secret.txt")).text()).toBe("OUTSIDE-SECRET");
+      expect(await readdir(path.join(outsideDir, "empty"))).toEqual(["deeper"]);
+    });
+
+    it("pruneEmptyDirectories does not follow a symlink out of rootDir", async () => {
+      const adapter = sandboxed();
+      await expect(adapter.pruneEmptyDirectories({prefix: "link/empty"})).rejects.toThrow(
+        "Invalid storage key"
+      );
+      expect(await readdir(path.join(outsideDir, "empty"))).toEqual(["deeper"]);
+    });
+
+    it("list skips symlinks and never reports outside files", async () => {
+      const adapter = sandboxed();
+      await adapter.put({body: Buffer.from("in"), key: "inside.txt"});
+      const all = await adapter.list({});
+      expect(all.objects.map((object) => object.key)).toEqual(["inside.txt"]);
+      const scoped = await adapter.list({delimiter: "/", prefix: "link/"});
+      expect(scoped).toEqual({objects: [], prefixes: []});
+    });
+
+    it("never reaches a sibling directory that shares the root's name as a prefix", async () => {
+      const sibling = path.join(baseDir, "data2");
+      await mkdir(sibling);
+      await writeFile(path.join(sibling, "secret.txt"), "SIBLING-SECRET");
+      const adapter = new LocalDiskStorageAdapter({
+        publicBaseUrl: BASE_URL,
+        rootDir: `${sandboxRoot}/`,
+        signingSecret: SECRET,
+      });
+      for (const key of ["../data2/secret.txt", "a/../../data2/secret.txt"]) {
+        await expect(adapter.get({key})).rejects.toThrow("Invalid storage key");
+        await expect(adapter.delete({key})).rejects.toThrow("Invalid storage key");
+      }
+      expect((await adapter.list({prefix: "../data2"})).objects).toEqual([]);
+      expect(await Bun.file(path.join(sibling, "secret.txt")).text()).toBe("SIBLING-SECRET");
+    });
+
+    it("refuses to write or delete metadata through a symlinked metadata directory", async () => {
+      await symlink(outsideDir, path.join(sandboxRoot, ".terreno-meta"));
+      const adapter = sandboxed();
+      await expect(
+        adapter.put({body: Buffer.from("x"), contentType: "text/plain", key: "a.txt"})
+      ).rejects.toThrow("Invalid storage key");
+      await expect(
+        adapter.putCreateOnly({body: Buffer.from("x"), contentType: "text/plain", key: "b.txt"})
+      ).rejects.toThrow("Invalid storage key");
+      await expect(adapter.delete({key: "a.txt"})).rejects.toThrow("Invalid storage key");
+      expect((await readdir(outsideDir)).sort()).toEqual(["empty", "secret.txt"]);
+    });
+
+    it("refuses a create-only write whose metadata file is a symlink out of rootDir", async () => {
+      const digest = createHash("sha256").update("planted.txt").digest("hex");
+      await mkdir(path.join(sandboxRoot, ".terreno-meta"));
+      await symlink(
+        path.join(outsideDir, "secret.txt"),
+        path.join(sandboxRoot, ".terreno-meta", `${digest}.json`)
+      );
+      const adapter = sandboxed();
+      await expect(
+        adapter.putCreateOnly({
+          body: Buffer.from("x"),
+          contentType: "text/plain",
+          key: "planted.txt",
+        })
+      ).rejects.toThrow("Invalid storage key");
+      await expect(
+        adapter.put({body: Buffer.from("x"), contentType: "text/plain", key: "planted.txt"})
+      ).rejects.toThrow("Invalid storage key");
+      expect(await Bun.file(path.join(outsideDir, "secret.txt")).text()).toBe("OUTSIDE-SECRET");
+      expect(await adapter.head({key: "planted.txt"})).toBeNull();
+    });
+
+    it("surfaces filesystem errors other than not found while checking for symlinks", async () => {
+      // A 300-byte segment is a valid key but too long for one file name.
+      const adapter = sandboxed();
+      await adapter.put({body: Buffer.from("x"), key: "a/b.txt"});
+      const error = await adapter
+        .get({key: `a/${"x".repeat(300)}`})
+        .catch((caught: unknown) => caught);
+      expect((error as NodeJS.ErrnoException).code).toBe("ENAMETOOLONG");
+    });
+
+    it("works when rootDir itself is reached through a symlink", async () => {
+      const aliasRoot = path.join(baseDir, "alias");
+      await symlink(sandboxRoot, aliasRoot);
+      const adapter = new LocalDiskStorageAdapter({
+        publicBaseUrl: BASE_URL,
+        rootDir: aliasRoot,
+        signingSecret: SECRET,
+      });
+      await adapter.put({body: Buffer.from("hi"), contentType: "text/plain", key: "a/b.txt"});
+      expect((await adapter.get({key: "a/b.txt"})).toString()).toBe("hi");
+      expect(await Bun.file(path.join(sandboxRoot, "a", "b.txt")).text()).toBe("hi");
+    });
+
+    it("a losing create-only write rejects StorageExistsError and keeps the winner's bytes", async () => {
+      const adapter = sandboxed();
+      await adapter.putCreateOnly({
+        body: Buffer.from("first"),
+        contentType: "text/plain",
+        key: "k",
+      });
+      const error = await adapter
+        .putCreateOnly({body: Buffer.from("second"), contentType: "text/html", key: "k"})
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(StorageExistsError);
+      expect((error as StorageExistsError).code).toBe("EEXIST");
+      expect((await adapter.get({key: "k"})).toString()).toBe("first");
+      expect((await adapter.head({key: "k"}))?.contentType).toBe("text/plain");
+      expect((await readdir(sandboxRoot)).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+    });
   });
 
   describe("signed urls", () => {

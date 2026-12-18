@@ -1,5 +1,7 @@
 import type express from "express";
 
+import {isAPIError} from "../errors";
+
 import type {LocalDiskStorageAdapter} from "./localDiskAdapter";
 import {StorageNotFoundError} from "./types";
 
@@ -164,6 +166,11 @@ export class LocalStorageApp {
     } catch (error) {
       if ((error as {code?: string}).code === "EEXIST") {
         res.status(409).json({title: "Object already exists"});
+        return;
+      }
+      // The adapter refuses a key it cannot store safely, such as one through a symlink.
+      if (isAPIError(error) && error.status === 400) {
+        res.status(400).json({title: "Invalid storage key"});
         return;
       }
       throw error;

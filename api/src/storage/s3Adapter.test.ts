@@ -228,4 +228,56 @@ describe("S3StorageAdapter", () => {
   it("throws the install hint when no client is given and the SDK cannot be resolved", () => {
     expect(() => new S3StorageAdapter({bucket: "b"})).toThrow(INSTALL_HINT);
   });
+
+  it("keeps credentials, bucket and endpoint out of the install hint error", () => {
+    let error: unknown;
+    try {
+      new S3StorageAdapter({
+        bucket: "private-bucket-name",
+        credentials: {
+          accessKeyId: "AKIAFAKEACCESSKEY",
+          secretAccessKey: "fake-secret-access-key",
+          sessionToken: "fake-session-token",
+        },
+        endpoint: "https://minio.internal.example.test",
+      });
+    } catch (caught) {
+      error = caught;
+    }
+    const text = `${(error as Error).message} ${JSON.stringify(error)}`;
+    for (const secret of [
+      "AKIAFAKEACCESSKEY",
+      "fake-secret-access-key",
+      "fake-session-token",
+      "private-bucket-name",
+      "minio.internal",
+    ]) {
+      expect(text).not.toContain(secret);
+    }
+  });
+
+  it("refuses an unsafe key before any SDK call", async () => {
+    const adapter = build();
+    const key = "a/../b";
+    await expect(adapter.get({key})).rejects.toThrow("Invalid storage key");
+    await expect(adapter.head({key})).rejects.toThrow("Invalid storage key");
+    await expect(adapter.delete({key})).rejects.toThrow("Invalid storage key");
+    await expect(adapter.put({body: Buffer.from("x"), key})).rejects.toThrow("Invalid storage key");
+    await expect(adapter.putCreateOnly({body: Buffer.from("x"), key})).rejects.toThrow(
+      "Invalid storage key"
+    );
+    await expect(
+      adapter.getSignedUrl({action: "write", contentType: "text/html", expiresInSeconds: 60, key})
+    ).rejects.toThrow("Invalid storage key");
+    expect(() => adapter.createReadStream({key})).toThrow("Invalid storage key");
+    for (const operation of [
+      double.getObject,
+      double.headObject,
+      double.deleteObject,
+      double.putObject,
+      double.presign,
+    ]) {
+      expect(operation).not.toHaveBeenCalled();
+    }
+  });
 });

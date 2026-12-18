@@ -382,4 +382,34 @@ describe("DocumentStorageBrowser", () => {
     const {toJSON} = renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);
     expect(toJSON()).toBeDefined();
   });
+
+  it("renders an uploaded file name as plain text, never as a link", () => {
+    // Request-link uploads keep the outside sender's file name, so a URL in it must stay text.
+    const name = "https://evil.example.com.pdf";
+    listState.data = {
+      files: [
+        {
+          contentType: "application/pdf",
+          fullPath: `requests/2026-12-18-abc123/${name}`,
+          name,
+          size: 10,
+          updated: "2026-12-18T00:00:00Z",
+        },
+      ],
+      folders: [],
+    };
+    const {getByText, UNSAFE_root} = renderWithTheme(
+      <DocumentStorageBrowser basePath="/documents" />
+    );
+    expect(getByText(name)).toBeDefined();
+    const textOf = (node: ReactTestInstance): string =>
+      node.children.map((child) => (typeof child === "string" ? child : textOf(child))).join("");
+    const linked = UNSAFE_root.findAll(
+      (node) =>
+        (node.type as unknown) === "Text" &&
+        typeof node.props.onPress === "function" &&
+        textOf(node).includes("evil.example.com")
+    ).map(textOf);
+    expect(linked).toEqual([]);
+  });
 });

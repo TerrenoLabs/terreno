@@ -129,12 +129,15 @@ export const LinkVerificationSteps: React.FC<LinkVerificationStepsProps> = ({
           onLocked(recheck.refusal);
           return;
         }
+        // A rejected code is never left in the field.
+        setCode("");
         setError("That code didn't work");
         return;
       }
       onVerified(data as VerifiedAccess);
     } catch (err) {
       console.warn("Failed to verify code:", err);
+      setCode("");
       setError("Could not verify the code. Please try again.");
     } finally {
       setIsBusy(false);

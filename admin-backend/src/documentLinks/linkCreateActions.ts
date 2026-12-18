@@ -44,6 +44,19 @@ export const requestBodySchema = z
 
 const DEFAULT_MAX_FILES = 10;
 
+/**
+ * The sender's name goes into mail subjects and templates, so control characters (CR and LF
+ * above all, which could start a new mail header) become single spaces.
+ */
+export const senderNameFor = (name: unknown): string =>
+  typeof name === "string"
+    ? name
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it strips
+        .replace(/[\u0000-\u001f\u007f]+/g, " ")
+        .replace(/ {2,}/g, " ")
+        .trim()
+    : "";
+
 export interface ShareResult {
   link: DocumentLinkView & {emailError?: string};
   url: string;
@@ -65,6 +78,10 @@ interface CreateShareArgs {
   userId: string;
 }
 
+// C0 controls and DEL, which storage adapters refuse in a key.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it rejects
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
+
 const fileNotFound = (): APIError =>
   new APIError({disableExternalErrorTracking: true, status: 404, title: "File not found"});
 
@@ -79,7 +96,15 @@ const resolveOwnKey = ({
   ownerFolder: string;
   ownerFolderAlias?: string;
 }): string => {
-  if (key.startsWith("/") || key.split("/").includes("..") || key.endsWith("/")) {
+  // Storage adapters refuse these keys outright, which would surface as a 500 instead of a 404.
+  const segments = key.split("/");
+  const isUnsafe =
+    key.startsWith("/") ||
+    key.endsWith("/") ||
+    key.includes("\\") ||
+    CONTROL_CHARACTERS.test(key) ||
+    segments.some((segment) => segment === "" || segment === "." || segment === "..");
+  if (isUnsafe) {
     throw fileNotFound();
   }
   const relative =

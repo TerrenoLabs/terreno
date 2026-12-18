@@ -368,7 +368,8 @@ describe("DocumentStorageApp", () => {
 
       const res = await adminAgent.get("/documents/download/readme.txt").expect(200);
       expect(res.headers["content-type"]).toInclude("text/plain");
-      expect(res.headers["content-disposition"]).toInclude("readme.txt");
+      expect(res.headers["content-disposition"]).toBe("attachment; filename*=UTF-8''readme.txt");
+      expect(res.headers["x-content-type-options"]).toBe("nosniff");
       expect(res.headers["content-length"]).toBe("10");
       expect(res.text).toBe("DOWNLOADED");
     });

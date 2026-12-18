@@ -268,7 +268,8 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
       if (file && hasFileSelect) {
         return <Link onClick={() => latestRef.current.onFileSelect?.(file)} text={name} />;
       }
-      return <Text>{name}</Text>;
+      // Request-link uploads keep an outside sender's file name, so it never becomes a link.
+      return <Text skipLinking>{name}</Text>;
     },
     [handleFolderClick, hasFileSelect]
   );

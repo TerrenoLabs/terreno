@@ -1,6 +1,7 @@
 import {describe, expect, it} from "bun:test";
 import {act, fireEvent} from "@testing-library/react-native";
 import React from "react";
+import type {ReactTestInstance} from "react-test-renderer";
 import {renderWithTheme} from "../../ui/src/test-utils";
 import {AdminWidgetContext} from "./adminContext";
 import {DocumentLinkDetail, formatLinkTime} from "./DocumentLinkDetail";
@@ -169,5 +170,44 @@ describe("DocumentLinkDetail", () => {
 
   it("formatLinkTime returns a value that is not an ISO time unchanged", () => {
     expect(formatLinkTime("not a time")).toBe("not a time");
+  });
+
+  describe("security", () => {
+    const nodeText = (node: ReactTestInstance): string =>
+      node.children.map((child) => (typeof child === "string" ? child : nodeText(child))).join("");
+
+    // Text the Hyperlink wrapper turned into a pressable link (an RN Text with onPress).
+    const linkedTexts = (root: ReactTestInstance, needle: string): string[] =>
+      root
+        .findAll(
+          (node) =>
+            (node.type as unknown) === "Text" &&
+            typeof node.props.onPress === "function" &&
+            nodeText(node).includes(needle)
+        )
+        .map(nodeText);
+
+    it("renders the recipient email, IP and a raw action as plain text and leaves out user agents", async () => {
+      const rpc: Rpc = async () => ({
+        data: [
+          {
+            created: "2026-12-17T10:05:00.000Z",
+            ip: "https://evil.example.com/ip",
+            shareAction: "https://evil.example.com/action",
+            userAgent: "Mozilla/5.0 https://evil.example.com/ua",
+          },
+        ],
+      });
+      const utils = await renderDetail({
+        row: {...link, fileName: "https://evil.example.com.pdf", recipientEmail: "x@example.com"},
+        rpc,
+      });
+      expect(utils.getByText("x@example.com")).toBeDefined();
+      expect(utils.getByText("https://evil.example.com/ip")).toBeDefined();
+      expect(utils.getByText("https://evil.example.com/action")).toBeDefined();
+      expect(utils.getByText("https://evil.example.com.pdf")).toBeDefined();
+      expect(utils.queryByText(/Mozilla/)).toBeNull();
+      expect(linkedTexts(utils.UNSAFE_root, "example.com")).toEqual([]);
+    });
   });
 });

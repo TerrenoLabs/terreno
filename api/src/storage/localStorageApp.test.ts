@@ -1,6 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it} from "bun:test";
 import {createHmac} from "node:crypto";
-import {mkdtemp, rm, writeFile} from "node:fs/promises";
+import {mkdtemp, readdir, rm, symlink, writeFile} from "node:fs/promises";
 import http from "node:http";
 import type {AddressInfo} from "node:net";
 import {tmpdir} from "node:os";
@@ -125,6 +125,61 @@ describe("LocalStorageApp", () => {
       const url = await signed("read", "k.txt");
       freezeTime("2030-01-01T00:01:01Z");
       await supertest(buildApp()).get(url).expect(403);
+    });
+
+    it("is valid through its expires second and 403 one second later", async () => {
+      await adapter.put({body: Buffer.from("x"), key: "k.txt"});
+      const url = await signed("read", "k.txt");
+      freezeTime("2030-01-01T00:01:00Z");
+      await supertest(buildApp()).get(url).expect(200);
+      freezeTime("2030-01-01T00:01:01Z");
+      await supertest(buildApp()).get(url).expect(403);
+    });
+
+    it("a url missing its expires is 403", async () => {
+      await adapter.put({body: Buffer.from("x"), key: "k.txt"});
+      const url = (await signed("read", "k.txt")).replace(/expires=\d+&?/, "");
+      await supertest(buildApp()).get(url).expect(403);
+    });
+
+    it("a url missing its action is 403", async () => {
+      await adapter.put({body: Buffer.from("x"), key: "k.txt"});
+      const url = (await signed("read", "k.txt")).replace(/action=read&?/, "");
+      await supertest(buildApp()).get(url).expect(403);
+    });
+
+    it("a url with a repeated sig parameter is 403", async () => {
+      await adapter.put({body: Buffer.from("x"), key: "k.txt"});
+      const url = await signed("read", "k.txt");
+      const sig = new URL(url, BASE_URL).searchParams.get("sig");
+      await supertest(buildApp()).get(`${url}&sig=${sig}`).expect(403);
+    });
+
+    it("an uppercase copy of a valid sig is 403", async () => {
+      await adapter.put({body: Buffer.from("x"), key: "k.txt"});
+      const url = await signed("read", "k.txt");
+      const sig = new URL(url, BASE_URL).searchParams.get("sig") as string;
+      await supertest(buildApp()).get(url.replace(sig, sig.toUpperCase())).expect(403);
+    });
+
+    for (const expiresInSeconds of [Number.POSITIVE_INFINITY, Number.NaN]) {
+      it(`a url signed with expiresInSeconds ${expiresInSeconds} is 403`, async () => {
+        await adapter.put({body: Buffer.from("x"), key: "k.txt"});
+        const url = toPath(
+          await adapter.getSignedUrl({action: "read", expiresInSeconds, key: "k.txt"})
+        );
+        await supertest(buildApp()).get(url).expect(403);
+      });
+    }
+
+    it("a write url signed for one key cannot upload to another", async () => {
+      const url = (await signed("write", "a.txt", "text/plain")).replace("/a.txt", "/b.txt");
+      await supertest(buildApp())
+        .put(url)
+        .set("Content-Type", "text/plain")
+        .send(Buffer.from("x"))
+        .expect(403);
+      expect(await adapter.head({key: "b.txt"})).toBeNull();
     });
 
     it("a url missing its sig is 403", async () => {
@@ -340,6 +395,29 @@ describe("LocalStorageApp", () => {
       });
     }
   });
+  it("read responses carry no-store and a sandbox CSP whatever the type", async () => {
+    await adapter.put({
+      body: Buffer.from("<script>1</script>"),
+      contentType: "text/html",
+      key: "h",
+    });
+    const res = await supertest(buildApp())
+      .get(await signed("read", "h"))
+      .expect(200);
+    expect(res.headers["cache-control"]).toBe("private, no-store");
+    expect(res.headers["content-security-policy"]).toBe("sandbox");
+    expect(res.headers["content-disposition"]).toBe("attachment");
+  });
+
+  it("an image type with parameters is still matched for inline display", async () => {
+    await adapter.put({body: Buffer.from("x"), contentType: "Image/PNG; charset=x", key: "p"});
+    const res = await supertest(buildApp())
+      .get(await signed("read", "p"))
+      .expect(200);
+    expect(res.headers["content-disposition"]).toBe("inline");
+    expect(res.headers["x-content-type-options"]).toBe("nosniff");
+  });
+
   describe("edge cases", () => {
     const EXPIRES = "1893456060";
 
@@ -397,6 +475,104 @@ describe("LocalStorageApp", () => {
         .send(Buffer.from("x"));
       expect(res.status).toBe(400);
       expect(res.body.title).toBe("Invalid storage key");
+    });
+
+    // Signs `key` but sends `encodedPath`, so the handler decodes the path exactly once.
+    const signedPath = (
+      action: "read" | "write",
+      key: string,
+      encodedPath: string,
+      contentType = ""
+    ): string => {
+      const sig = createHmac("sha256", "test-signing-secret")
+        .update([action, key, EXPIRES, contentType].join("\n"))
+        .digest("hex");
+      return `/storage/local/${encodedPath}?action=${action}&expires=${EXPIRES}&sig=${sig}`;
+    };
+
+    describe("with a correct signature", () => {
+      let outsideDir: string;
+
+      beforeEach(async () => {
+        outsideDir = await mkdtemp(path.join(tmpdir(), "terreno-local-app-outside-"));
+        await writeFile(path.join(outsideDir, "secret.txt"), "OUTSIDE-SECRET");
+        await symlink(outsideDir, path.join(rootDir, "link"));
+        await symlink(path.join(outsideDir, "secret.txt"), path.join(rootDir, "file-link"));
+      });
+
+      afterEach(async () => {
+        await rm(outsideDir, {force: true, recursive: true});
+      });
+
+      it("refuses a read whose path decodes to a parent traversal", async () => {
+        const relative = path.relative(rootDir, path.join(outsideDir, "secret.txt"));
+        const encoded = relative.split("/").map(encodeURIComponent).join("%2F");
+        const res = await supertest(buildApp()).get(signedPath("read", relative, encoded));
+        expect(res.status).toBe(400);
+        expect(res.text).not.toContain("OUTSIDE-SECRET");
+      });
+
+      it("refuses a read through a directory symlink that leaves rootDir", async () => {
+        const res = await supertest(buildApp()).get(
+          signedPath("read", "link/secret.txt", "link/secret.txt")
+        );
+        expect(res.status).toBe(400);
+        expect(res.text).not.toContain("OUTSIDE-SECRET");
+      });
+
+      it("refuses a read of a file symlink that points outside rootDir", async () => {
+        const res = await supertest(buildApp()).get(signedPath("read", "file-link", "file-link"));
+        expect(res.status).toBe(400);
+        expect(res.text).not.toContain("OUTSIDE-SECRET");
+      });
+
+      it("refuses a write through a directory symlink and writes nothing outside", async () => {
+        const res = await supertest(buildApp())
+          .put(signedPath("write", "link/planted.txt", "link/planted.txt", "text/plain"))
+          .set("Content-Type", "text/plain")
+          .send(Buffer.from("planted"));
+        expect(res.status).toBe(400);
+        expect(res.body.title).toBe("Invalid storage key");
+        expect(await readdir(outsideDir)).toEqual(["secret.txt"]);
+      });
+
+      it("refuses a write over a file symlink and leaves its target unchanged", async () => {
+        const res = await supertest(buildApp())
+          .put(signedPath("write", "file-link", "file-link", "text/plain"))
+          .set("Content-Type", "text/plain")
+          .send(Buffer.from("overwritten"));
+        expect(res.status).toBe(400);
+        expect(await Bun.file(path.join(outsideDir, "secret.txt")).text()).toBe("OUTSIDE-SECRET");
+      });
+    });
+
+    it("refuses a correctly signed write of a traversal key with overwrite on", async () => {
+      const res = await supertest(buildApp())
+        .put(signedPath("write", "../escape.txt", "..%2Fescape.txt", "text/plain"))
+        .set("Content-Type", "text/plain")
+        .send(Buffer.from("x"));
+      expect(res.status).toBe(400);
+      expect(await Bun.file(path.join(rootDir, "..", "escape.txt")).exists()).toBe(false);
+    });
+
+    it("decodes the path once: a double-encoded traversal names a literal file", async () => {
+      await adapter.put({
+        body: Buffer.from("literal"),
+        contentType: "text/plain",
+        key: "%2e%2e%2fx.txt",
+      });
+      const res = await supertest(buildApp()).get(
+        signedPath("read", "%2e%2e%2fx.txt", "%252e%252e%252fx.txt")
+      );
+      expect(res.status).toBe(200);
+      expect(res.text).toBe("literal");
+    });
+
+    it("a signature for one key does not open a key that differs only by encoding", async () => {
+      await adapter.put({body: Buffer.from("x"), key: "a b.txt"});
+      await adapter.put({body: Buffer.from("y"), key: "a%20b.txt"});
+      const res = await supertest(buildApp()).get(signedPath("read", "a b.txt", "a%2520b.txt"));
+      expect(res.status).toBe(403);
     });
 
     it("answers 500 Storage error when the adapter cannot store the upload", async () => {

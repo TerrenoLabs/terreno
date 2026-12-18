@@ -2,7 +2,7 @@ import {DateTime} from "luxon";
 import {APIError} from "../errors";
 
 import {assertValidStorageKey} from "./keys";
-import {type StorageAdapter, StorageNotFoundError} from "./types";
+import {type StorageAdapter, StorageExistsError, StorageNotFoundError} from "./types";
 
 export interface StorageAdapterContractCase {
   name: string;
@@ -30,6 +30,43 @@ const rejection = async (promise: Promise<unknown>): Promise<unknown> => {
     return error;
   }
   return undefined;
+};
+
+/** Keys every adapter must refuse before touching its backend. */
+const UNSAFE_KEYS = [
+  "",
+  "../x",
+  "a/../b",
+  "a/..",
+  "/etc/passwd",
+  "a\\..\\b",
+  "C:\\x",
+  "a\u0000b",
+  "a//b",
+  "a/./b",
+  "./a",
+  "a\nb",
+  "a\u001fb",
+  "x".repeat(1025),
+];
+
+const invalidKeyMessage = (): string => {
+  let message = "";
+  try {
+    assertValidStorageKey("../x");
+  } catch (error) {
+    message = (error as Error).message;
+  }
+  return message;
+};
+
+/** A stream may fail synchronously or by emitting an error; both count as a refusal. */
+const streamRejection = async (open: () => NodeJS.ReadableStream): Promise<unknown> => {
+  try {
+    return await rejection(collect(open()));
+  } catch (error) {
+    return error;
+  }
 };
 
 /**
@@ -165,6 +202,100 @@ export const storageAdapterContractCases = (): StorageAdapterContractCase[] => [
       check(
         (error as Error).message === (expected as Error).message,
         "unsafe key error matches assertValidStorageKey"
+      );
+    },
+  },
+  {
+    name: "every key-taking method refuses each unsafe key with the assertValidStorageKey error",
+    run: async (adapter) => {
+      const expected = invalidKeyMessage();
+      for (const key of UNSAFE_KEYS) {
+        const label = JSON.stringify(key.slice(0, 20));
+        const attempts: Array<[string, () => Promise<unknown>]> = [
+          ["put", () => rejection(adapter.put({body: Buffer.from("x"), key}))],
+          ["get", () => rejection(adapter.get({key}))],
+          ["head", () => rejection(adapter.head({key}))],
+          ["delete", () => rejection(adapter.delete({key}))],
+          [
+            "getSignedUrl read",
+            () => rejection(adapter.getSignedUrl({action: "read", expiresInSeconds: 60, key})),
+          ],
+          [
+            "getSignedUrl write",
+            () => rejection(adapter.getSignedUrl({action: "write", expiresInSeconds: 60, key})),
+          ],
+          ["createReadStream", () => streamRejection(() => adapter.createReadStream({key}))],
+        ];
+        const putCreateOnly = adapter.putCreateOnly?.bind(adapter);
+        if (putCreateOnly) {
+          attempts.push([
+            "putCreateOnly",
+            () => rejection(putCreateOnly({body: Buffer.from("x"), key})),
+          ]);
+        }
+        for (const [method, attempt] of attempts) {
+          const error = await attempt();
+          check(error instanceof Error, `${method} refuses ${label}`);
+          check(
+            (error as Error).message === expected,
+            `${method} refuses ${label} with the assertValidStorageKey error`
+          );
+        }
+      }
+      check((await adapter.list({})).objects.length === 0, "no unsafe key stored anything");
+    },
+  },
+  {
+    name: "list with a traversal prefix finds nothing",
+    run: async (adapter) => {
+      await adapter.put({body: Buffer.from("x"), key: "a/b.txt"});
+      for (const prefix of ["../", "../a/", "/a/", "a/../"]) {
+        const result = await adapter.list({delimiter: "/", prefix});
+        check(result.objects.length === 0, `list ${prefix} has no objects`);
+        check(result.prefixes.length === 0, `list ${prefix} has no prefixes`);
+      }
+    },
+  },
+  {
+    name: "encoded and lookalike keys are stored literally, never decoded",
+    run: async (adapter) => {
+      const keys = ["%2e%2e%2fx.txt", "a/%2e%2e/x.txt", "\uff0e\uff0e/x.txt", "\u2025/x.txt"];
+      for (const [index, key] of keys.entries()) {
+        await adapter.put({body: Buffer.from(`body-${index}`), key});
+      }
+      for (const [index, key] of keys.entries()) {
+        check((await adapter.get({key})).toString() === `body-${index}`, `get ${key} round-trips`);
+        check((await adapter.head({key}))?.key === key, `head ${key} keeps the literal key`);
+      }
+      const listed = (await adapter.list({})).objects.map((object) => object.key).sort();
+      check(listed.join("|") === [...keys].sort().join("|"), "list holds exactly the literal keys");
+    },
+  },
+  {
+    name: "parallel create-only writes to one key have exactly one winner",
+    run: async (adapter) => {
+      const putCreateOnly = adapter.putCreateOnly?.bind(adapter);
+      if (!putCreateOnly) {
+        return;
+      }
+      const bodies = ["one", "two", "three", "four"];
+      const results = await Promise.allSettled(
+        bodies.map((body) => putCreateOnly({body: Buffer.from(body), key: "race.txt"}))
+      );
+      const winners = results.flatMap((result, index) =>
+        result.status === "fulfilled" ? [bodies[index]] : []
+      );
+      check(winners.length === 1, "exactly one create-only write wins");
+      const losers = results.filter((result) => result.status === "rejected");
+      check(
+        losers.every(
+          (result) => (result as PromiseRejectedResult).reason instanceof StorageExistsError
+        ),
+        "every losing create-only write rejects StorageExistsError"
+      );
+      check(
+        (await adapter.get({key: "race.txt"})).toString() === winners[0],
+        "the stored bytes are the winner's"
       );
     },
   },

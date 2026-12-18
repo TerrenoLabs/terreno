@@ -1,6 +1,7 @@
 import {describe, expect, it} from "bun:test";
 import {act, fireEvent} from "@testing-library/react-native";
 import React from "react";
+import type {ReactTestInstance} from "react-test-renderer";
 import {renderWithTheme} from "../../ui/src/test-utils";
 import {AdminWidgetContext} from "./adminContext";
 import {DocumentLinksList} from "./DocumentLinksList";
@@ -369,5 +370,58 @@ describe("DocumentLinksList", () => {
     await press(getByTestId("links-row-l1"));
     expect(getByTestId("link-detail")).toBeDefined();
     expect(queryByTestId("link-revoke-button")).toBeNull();
+  });
+
+  describe("security", () => {
+    const nodeText = (node: ReactTestInstance): string =>
+      node.children.map((child) => (typeof child === "string" ? child : nodeText(child))).join("");
+
+    // Text the Hyperlink wrapper turned into a pressable link (an RN Text with onPress).
+    const linkedTexts = (root: ReactTestInstance, needle: string): string[] =>
+      root
+        .findAll(
+          (node) =>
+            (node.type as unknown) === "Text" &&
+            typeof node.props.onPress === "function" &&
+            nodeText(node).includes(needle)
+        )
+        .map(nodeText);
+
+    it("renders file names and recipient emails as plain text, never as links", async () => {
+      const fake = makeFake({
+        links: [
+          makeLink({
+            _id: "evil1",
+            fileName: "https://evil.example.com.pdf",
+            recipientEmail: "x@example.com",
+            status: "active",
+          }),
+        ],
+      });
+      const utils = await renderList(fake);
+      expect(utils.getByText("https://evil.example.com.pdf")).toBeDefined();
+      expect(utils.getByText("x@example.com")).toBeDefined();
+      expect(linkedTexts(utils.UNSAFE_root, "example.com")).toEqual([]);
+    });
+
+    it("shows no share URL or token even when a row carries one", async () => {
+      const fake = makeFake({
+        links: [
+          makeLink({
+            _id: "leaky1",
+            fileName: "note.txt",
+            recipientEmail: "r@example.com",
+            status: "active",
+            token: "tok-leaked",
+            url: "http://localhost:8082/share/tok-leaked",
+          }),
+        ],
+      });
+      const utils = await renderList(fake);
+      expect(JSON.stringify(utils.toJSON())).not.toContain("tok-leaked");
+      await press(utils.getByTestId("links-row-leaky1"));
+      expect(utils.getByTestId("link-detail")).toBeDefined();
+      expect(JSON.stringify(utils.toJSON())).not.toContain("tok-leaked");
+    });
   });
 });

@@ -205,7 +205,7 @@ in-session search) instead of the design's timeline, that is X4.
   - Blast radius: `adminScreens.test.ts` screen list; admin home sidebar order
   - Test skills: terreno-frontend-tests
 
-- [ ] **T7** — Admin session timeline and the sessions e2e spec
+- [x] **T7** — Admin session timeline and the sessions e2e spec
   - Depends on: T2, T4, T6
   - Files: admin-frontend/src/widgets/aiObservability/sessions/AiSessionDetailScreen.tsx, admin-frontend/src/widgets/aiObservability/sessions/AiSessionDetailView.tsx, admin-frontend/src/widgets/aiObservability/sessions/sessionTimeline.ts, admin-frontend/src/widgets/aiObservability/sessions/sessionTimeline.test.ts, admin-frontend/src/widgets/aiObservability/sessions/AiSessionDetailScreen.test.tsx, admin-frontend/src/widgets/aiObservability/sessions/AiSessionDetailView.test.tsx, admin-frontend/src/widgets/aiObservability/shell/AiObservabilityScreenWidgets.tsx, admin-frontend/src/widgets/aiObservability/shell/aiObservabilityNav.ts, example-frontend/e2e/admin-ai-sessions.spec.ts, example-frontend/e2e/helpers/aiObservabilityFixtures.ts, scripts/ci/e2eAffected/shards.ts, scripts/ci/circleci-concurrency.test.ts, .circleci/continue-config.yml
   - Criteria: `ai-session-detail` shows header totals and a vertical timeline of traces. Each entry expands to I/O fetched from `GET /traces/:id` (sensitive collapsed, as on trace detail) and links to `ai-trace-detail`. Idle gaps over 5 minutes are marked.

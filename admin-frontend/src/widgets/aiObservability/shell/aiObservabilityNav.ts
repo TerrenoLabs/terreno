@@ -46,6 +46,7 @@ export const AI_OBSERVABILITY_SCREENS: Record<string, AiObservabilityScreenMeta>
   "ai-review-batch": {leaf: "Batch", section: "Review", title: "Review batch"},
   "ai-review-batches": {leaf: "Batches", section: "Review", title: "Review batches"},
   "ai-review-item": {leaf: "Item", section: "Review", title: "Review item"},
+  "ai-session-detail": {leaf: "Detail", section: "Sessions", title: "Session"},
   "ai-sessions": {leaf: "List", section: "Sessions", title: "Sessions"},
   "ai-trace-detail": {leaf: "Detail", section: "Traces", title: "Trace"},
   "ai-traces": {leaf: "List", section: "Traces", title: "Traces"},
@@ -95,9 +96,12 @@ const sectionHref = (section: string, routeBase: string): string => {
 };
 
 export const buildAiObservabilityBreadcrumbs = ({
+  leafLabel,
   routeBase,
   screenName,
 }: {
+  /** Replaces the screen's static last crumb, e.g. with a record id. */
+  leafLabel?: string;
   routeBase: string;
   screenName: string;
 }): AdminBreadcrumbSegment[] => {
@@ -118,6 +122,6 @@ export const buildAiObservabilityBreadcrumbs = ({
     {href: adminHref, label: "Admin"},
     {label: AI_OBSERVABILITY_GROUP},
     sectionCrumb,
-    {label: meta.leaf},
+    {label: leafLabel ?? meta.leaf},
   ];
 };

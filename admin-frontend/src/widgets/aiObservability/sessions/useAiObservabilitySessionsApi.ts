@@ -1,6 +1,7 @@
 import {withQueryString} from "../../../adminRpc";
 import type {AdminRpcQueryState} from "../../../useAdminRpc";
-import {useObservabilityQuery} from "../shell/observabilityRequest";
+import {type ObservabilityQueryOptions, useObservabilityQuery} from "../shell/observabilityRequest";
+import type {SessionDetailPayload} from "./sessionTimeline";
 import {SESSION_PAGE_SIZE, type SessionListFilters, type SessionListResponse} from "./sessionTypes";
 
 const SESSIONS_TAGS = ["aiObservabilitySessions"] as const;
@@ -34,6 +35,10 @@ const listParams = (args: SessionListQueryArgs): Record<string, unknown> => {
 };
 
 export interface AiObservabilitySessionsApi {
+  useDetailQuery: (
+    id: string,
+    options?: ObservabilityQueryOptions
+  ) => AdminRpcQueryState<SessionDetailPayload | {data: SessionDetailPayload}>;
   useListQuery: (
     args: SessionListQueryArgs
   ) => AdminRpcQueryState<SessionListResponse | SessionListResponse["data"]>;
@@ -42,6 +47,12 @@ export interface AiObservabilitySessionsApi {
 /** Sessions list hook for `/ai/observability/sessions` over the host-bound admin client. */
 export const useAiObservabilitySessionsApi = (): AiObservabilitySessionsApi => {
   return {
+    useDetailQuery: (id, options) =>
+      useObservabilityQuery({
+        providesTags: SESSIONS_TAGS,
+        skip: options?.skip,
+        url: `${SESSIONS_URL}/${encodeURIComponent(id)}`,
+      }),
     useListQuery: (args) =>
       useObservabilityQuery({
         providesTags: SESSIONS_TAGS,

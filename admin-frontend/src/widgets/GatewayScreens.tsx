@@ -29,6 +29,9 @@ interface Policy {
   }[];
 }
 
+const labelIncludesTool = ({label, tools}: Policy["catalog"][number]): boolean =>
+  tools.length === 1 && (label === tools[0] || label.endsWith(` · ${tools[0]}`));
+
 interface ToolCheckboxProps {
   checked: boolean | "mixed";
   disabled: boolean;
@@ -188,9 +191,7 @@ const ConnectionTools: React.FC<ConnectionToolsProps> = ({
               >
                 <Box flex="grow" gap={1}>
                   <Text bold>{tool.tools[0]}</Text>
-                  {tool.label !== tool.tools[0] && tool.label !== `Write · ${tool.tools[0]}` && (
-                    <Text>{tool.label}</Text>
-                  )}
+                  {!labelIncludesTool(tool) && <Text>{tool.label}</Text>}
                   {tool.description && <Text color="secondaryDark">{tool.description}</Text>}
                 </Box>
                 <Text bold>{tool.access === "write" ? "Write" : "Read only"}</Text>
@@ -417,11 +418,7 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
                             <Box gap={1} key={grant.scope}>
                               <Text>
                                 {grant.label}
-                                {grant.tools.length === 1 &&
-                                (grant.label === grant.tools[0] ||
-                                  grant.label === `Write · ${grant.tools[0]}`)
-                                  ? ""
-                                  : ` · ${grant.tools.join(", ")}`}
+                                {labelIncludesTool(grant) ? "" : ` · ${grant.tools.join(", ")}`}
                               </Text>
                               {!policy.enabledScopes.includes(grant.scope) && (
                                 <Text>Paused in Connections</Text>

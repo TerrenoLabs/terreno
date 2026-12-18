@@ -36,7 +36,7 @@ const makePolicy = (): Record<string, unknown> => ({
           {
             access: "write",
             endpoint: "https://host/a",
-            label: "Write · Edit",
+            label: "Write · Tasks · edit",
             scope: "todos.write",
             tools: ["edit"],
           },
@@ -185,6 +185,7 @@ describe("Gateway admin screens", () => {
   it("passes all enabled scopes for one app and allows clearing a machine", async () => {
     bulk = true;
     const app = await render(GatewayApps);
+    expect(app.getByText("Write · Tasks · edit")).toBeTruthy();
     fireEvent.press(app.getByTestId("gateway-apps-all-app-1"));
     await flush();
     fireEvent.press(app.getByTestId("gateway-save-button"));

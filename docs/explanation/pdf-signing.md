@@ -30,6 +30,14 @@ invitation plus code for an httpOnly session cookie, `review` returns only the c
 and a digest, and `sign` records marks for exactly those spots. Secrets (invitation, code,
 session) are stored as SHA-256 hashes; codes expire after 10 minutes and lock after 5 misses.
 
+Decisions (`decisions.ts`, `deadlines.ts`): `review`, `sign`, `decline`, `voidEnvelope` and `expire`
+are single conditional updates, so racing signers, declines, voids and deadlines give one valid
+ordering. `sign` needs the review digest, disclosure acceptance and intent (422 without), the exact
+set of the participant's own spots, and valid marks (PNG at most 5 MB, typed names, real
+`yyyy-MM-dd` dates, text up to 120 characters). A retry with the same `requestId` and marks returns
+the first result; any other reuse is 409. The writer who records the last signature moves the
+envelope to `finalizing` and queues one `finalize` job. Sent envelopes expire after 30 days.
+
 When the last participant signs, the plugin seals the envelope digest through the `signer` port
 and stores the result. `retrieve` with `kind: "receipt"` returns the receipt with
 `Cache-Control: no-store`.

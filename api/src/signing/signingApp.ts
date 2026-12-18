@@ -15,12 +15,12 @@ import {Permissions} from "../permissions";
 import type {TerrenoPlugin} from "../terrenoPlugin";
 import type {
   SigningEnvelopeDocument,
-  SigningMark,
   SigningParticipant,
   SigningSpot,
 } from "../types/models/signingTypes";
 import {z} from "../zodOpenApi";
 import {SIGNING_PORT_NAMES, type SigningAppOptions, type SigningPorts} from "./contracts";
+import {bindDecisionJobs, DEFAULT_DEADLINE_DAYS, envelopeDigest, review, sign} from "./decisions";
 import {SigningEnvelope} from "./signingEnvelope";
 
 const SESSION_COOKIE = "signing_session";
@@ -103,10 +103,15 @@ const signBody = z
     fields: z.array(
       z.object({
         id: z.string().min(1),
-        mark: z.object({kind: z.string(), text: z.string().optional()}),
+        mark: z.object({
+          kind: z.string(),
+          png: z.string().optional(),
+          text: z.string().optional(),
+        }),
       })
     ),
     intent: z.literal(true),
+    previewDigest: z.string().min(1),
     requestId: z.string().min(1),
   })
   .strict();
@@ -204,16 +209,6 @@ const requireDraft = (doc: SigningEnvelopeDocument, revision: number): void => {
   }
 };
 
-const envelopeDigest = (doc: SigningEnvelopeDocument): string =>
-  sha256(
-    JSON.stringify({
-      envelopeId: doc.id,
-      pages: doc.pages,
-      participants: doc.participants.map((p) => ({email: p.email, id: p.id})),
-      spots: doc.spots,
-    })
-  );
-
 const findByInvitation = async (invitation: string): Promise<SigningEnvelopeDocument> => {
   const hash = sha256(invitation);
   const doc = await SigningEnvelope.findOneOrNone({
@@ -264,6 +259,7 @@ export class SigningApp implements TerrenoPlugin {
 
   constructor(options: SigningAppOptions) {
     this.ports = assertPorts(options.ports);
+    bindDecisionJobs(this.ports.jobs);
     this.fileUploadsEnabled = options.fileUploadsEnabled ?? true;
   }
 
@@ -275,9 +271,7 @@ export class SigningApp implements TerrenoPlugin {
 
   /** Seals an envelope once every participant has signed. */
   private async finalize(doc: SigningEnvelopeDocument): Promise<void> {
-    doc.status = "finalizing";
     doc.digest = envelopeDigest(doc);
-    await doc.save();
     const signature = await this.ports.signer.sign(doc.digest);
     doc.signature = signature;
     doc.status = "completed";
@@ -315,11 +309,7 @@ export class SigningApp implements TerrenoPlugin {
         handler: async ({req, res}) => {
           noStore(res);
           const {doc, participant} = await sessionFor(req);
-          return {
-            assignments: doc.spots.filter((spot) => spot.participantId === participant.id),
-            digest: envelopeDigest(doc),
-            pages: doc.pages,
-          };
+          return review({envelopeId: doc.id, participantId: participant.id});
         },
         method: "POST",
       },
@@ -330,40 +320,13 @@ export class SigningApp implements TerrenoPlugin {
           noStore(res);
           const input = body as z.infer<typeof signBody>;
           const {doc, participant} = await sessionFor(req);
-          if (participant.signedAt) {
-            if (participant.requestId === input.requestId) {
-              return {status: doc.status};
-            }
-            throw new APIError({status: 409, title: "Already signed"});
+          await sign({...input, envelopeId: doc.id, participantId: participant.id});
+          const latest = await SigningEnvelope.findExactlyOne({_id: doc._id});
+          if (latest.status === "finalizing") {
+            await this.finalize(latest);
+            return {status: "completed"};
           }
-          if (doc.status !== "sent") {
-            throw new APIError({status: 409, title: "Envelope is not open for signing"});
-          }
-          if (!hashesMatch(input.digest, envelopeDigest(doc))) {
-            throw new APIError({code: "stale-digest", status: 409, title: "Document changed"});
-          }
-          const assigned = doc.spots
-            .filter((spot) => spot.participantId === participant.id)
-            .map((spot) => spot.id)
-            .sort();
-          const submitted = input.fields.map((field) => field.id).sort();
-          if (JSON.stringify(assigned) !== JSON.stringify(submitted)) {
-            throw new APIError({status: 400, title: "Fields do not match the assigned spots"});
-          }
-          participant.signedAt = DateTime.now().toJSDate();
-          participant.requestId = input.requestId;
-          const marks: SigningMark[] = input.fields.map((field) => ({
-            id: field.id,
-            mark: field.mark,
-          }));
-          doc.marks.push(...marks);
-          doc.markModified("participants");
-          doc.markModified("marks");
-          await doc.save();
-          if (doc.participants.every((p) => p.signedAt)) {
-            await this.finalize(doc);
-          }
-          return {status: doc.status};
+          return {status: latest.status};
         },
         method: "POST",
       },
@@ -544,7 +507,12 @@ export class SigningApp implements TerrenoPlugin {
             {_id: doc._id, revision: doc.revision, status: "draft"},
             {
               $inc: {revision: 1},
-              $set: {frozenKey: frozenKey(doc.id), participants, status: "sent"},
+              $set: {
+                expiresAt: DateTime.utc().plus({days: DEFAULT_DEADLINE_DAYS}).toJSDate(),
+                frozenKey: frozenKey(doc.id),
+                participants,
+                status: "sent",
+              },
             },
             {new: true}
           );

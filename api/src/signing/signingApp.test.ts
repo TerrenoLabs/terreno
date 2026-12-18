@@ -103,6 +103,7 @@ describe("SigningApp tracer", () => {
         digest: reviewBody.digest,
         fields: [{id: "s1", mark: {kind: "typed", text: "Sam Signer"}}],
         intent: true,
+        previewDigest: reviewBody.previewDigest,
         requestId: "req-1",
       })
       .expect(200);

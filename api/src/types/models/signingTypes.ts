@@ -1,7 +1,14 @@
 import type mongoose from "mongoose";
 import type {FindExactlyOnePlugin, FindOneOrNonePlugin} from "../../plugins";
 
-export type SigningEnvelopeStatus = "draft" | "sent" | "finalizing" | "completed";
+export type SigningEnvelopeStatus =
+  | "draft"
+  | "sent"
+  | "finalizing"
+  | "completed"
+  | "declined"
+  | "voided"
+  | "expired";
 
 export interface SigningParticipant {
   id: string;
@@ -15,6 +22,7 @@ export interface SigningParticipant {
   sessionHashes: string[];
   signedAt?: Date;
   requestId?: string;
+  requestHash?: string;
 }
 
 export interface SigningSpot {
@@ -31,7 +39,7 @@ export interface SigningSpot {
 
 export interface SigningMark {
   id: string;
-  mark: {kind: string; text?: string};
+  mark: {kind: string; png?: string; text?: string};
 }
 
 // biome-ignore lint/complexity/noBannedTypes: No methods.
@@ -56,6 +64,9 @@ export interface SigningEnvelopeDocument extends mongoose.Document {
   spots: SigningSpot[];
   marks: SigningMark[];
   digest?: string;
+  expiresAt?: Date;
+  declinedBy?: string;
+  declineRequestId?: string;
   frozenKey?: string;
   sourceDigest?: string;
   signature?: {keyId: string; signature: string};

@@ -111,7 +111,7 @@ Write failing cases first. Each row below is one task's test brief and acceptanc
   Files: access/, mail/
   Seam: guest session. Interface: challenge, verify, resend. Cases: random 256-bit invitation in URL fragment scrubbed immediately, store only digest in authorization records, inert GET, explicit POST sends six-digit code with keyed digest, five attempts and ten-minute TTL. Limit by IP and recipient. Rotate on resend, revoke old sessions, use scoped 15-minute HttpOnly Secure SameSite cookie and CSRF checks on web. T4 also provides a native exchange using a device-generated PKCE challenge at code request and verifier at redemption, issuing a 15-minute scoped bearer. For interrupted signing, POST recover accepts the original consumed invitation as a lookup only. Return a uniform response and rate-limit by IP and recipient. Send a fresh link only to the frozen pending mailbox before deadline, revoke previous credentials on successful redemption and require a new code. If the original link is lost, the owner can resend. Test wrong verifier, replay and revocation. Transactionally enqueue KMS-encrypted invite or code payload with a stable delivery ID per generation. Retry identical payload and provider idempotency key after a crash. Duplicate emails can carry the same valid secret. Suppress superseded or expired jobs, erase ciphertext on acknowledgement or expiry. Sensitive mail audit rows and logs contain no persisted secrets. Blast radius: forwarded URL alone fails, provider failure is visible and retryable. Test skills: model-router-actions.
 
-- [ ] **T5** — Commit a participant decision
+- [x] **T5** — Commit a participant decision
 
   Depends on: T3
   Files: decisions.ts, deadlines.ts

@@ -334,6 +334,7 @@ export {adminBodyFieldsToStrip, scrubAdminFields, stripAdminBodyFields} from "./
 export * from "./secretProviders";
 export * from "./seedRunner";
 export * from "./signing/contracts";
+export {prepare as prepareSigningPdf} from "./signing/renderer/prepare";
 export * from "./signing/signingApp";
 export * from "./sync/adminBroadcastScope";
 export * from "./sync/adminWindowMutation";

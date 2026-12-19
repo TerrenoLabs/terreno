@@ -129,7 +129,7 @@ Write failing cases first. Each row below is one task's test brief and acceptanc
   Files: evidence/, verifier/, docs/how-to/verify-signing.md
   Seam: deterministic evidence fixture and offline verifier. Interface: sealDecision, sealManifest, verify(bundle, trustedKeys). Cases: require exact equality of required participants and spots with accepted decisions and placements including all date, text and initials values. Independently composite approved marks onto the review pixels and compare decoded lossless final pages at canonical resolution. Reject even validly sealed fixtures with missing signers, duplicate spots or shifted marks. Recompute frozen digest and page hashes, verify each signer seal against them and reject swapped assignments or disclosures. Pass after key rotation and app shutdown. Fail with named reason for missing, swapped or modified artifacts, reordered events, forged certificate or untrusted key. Blast radius: recipient projection never contains raw audit data. Test skills: Bun fixture tests.
 
-- [ ] **T8** — Run the complete API
+- [x] **T8** — Run the complete API
 
   Depends on: T4,T6,T7
   Files: runtime/, example-backend/src signing registration and OpenAPI snapshots, example-frontend/store/apiSdk.ts, E1, docs/reference/api.md

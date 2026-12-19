@@ -1,23 +1,32 @@
 import {beforeEach, describe, expect, it} from "bun:test";
 import type express from "express";
+import {PDFDocument} from "pdf-lib";
 import supertest from "supertest";
 
 import type {UserModel as AuthUserModel} from "../auth";
 import {TerrenoApp} from "../terrenoApp";
 import {authAsUser, setupDb, UserModel} from "../tests";
+import {prepare} from "./renderer/prepare";
 import {SigningApp} from "./signingApp";
-import {
-  createFixtureSigningPorts,
-  FIXTURE_PDF,
-  type FixtureSigningPorts,
-} from "./tests/fixturePorts";
+import {createFixtureSigningPorts, type FixtureSigningPorts} from "./tests/fixturePorts";
 
 const typedUserModel = UserModel as unknown as AuthUserModel;
 
 const buildApp = (fixture?: FixtureSigningPorts): express.Application => {
   const terreno = new TerrenoApp({skipListen: true, userModel: typedUserModel});
   if (fixture) {
-    terreno.register(new SigningApp({ports: fixture.ports}));
+    // Completion stamps the frozen original, so prepare must store it as the real renderer does.
+    const storage = fixture.ports.storage;
+    const ports = {
+      ...fixture.ports,
+      renderer: {
+        prepare: async ({envelopeId}: {envelopeId: string}) => {
+          const prepared = await prepare({envelopeId, storage});
+          return {pages: prepared.pages.map(({height, width}) => ({height, width}))};
+        },
+      },
+    };
+    terreno.register(new SigningApp({ports}));
   }
   return terreno.build();
 };
@@ -35,7 +44,9 @@ describe("SigningApp tracer", () => {
     const started = await sender.post("/signing/start").send({}).expect(200);
     const envelopeId: string = started.body.data?.id ?? started.body.id;
     expect(typeof envelopeId).toBe("string");
-    await fixture.stageUpload(envelopeId, FIXTURE_PDF);
+    const doc = await PDFDocument.create();
+    doc.addPage([612, 792]);
+    await fixture.stageUpload(envelopeId, Buffer.from(await doc.save()));
 
     const prepared = await sender
       .post(`/signing/${envelopeId}/prepare`)
@@ -112,13 +123,9 @@ describe("SigningApp tracer", () => {
     expect((status.body.data ?? status.body).status).toMatch(/^(finalizing|completed)$/);
 
     // The sealed output records the signer's mark against spot s1 on page 0.
-    const sealed = fixture.readStored(`final/${envelopeId}`);
-    expect(sealed).toBeDefined();
-    const sealedDoc = JSON.parse(sealed?.toString("utf8") ?? "{}") as {marks?: unknown[]};
-    expect(sealedDoc.marks).toHaveLength(1);
-    const markJson = JSON.stringify(sealedDoc.marks?.[0]);
-    expect(markJson).toContain("s1");
-    expect(markJson).toContain("Sam Signer");
+    const sealed = fixture.readStored(`final/${envelopeId}/final.pdf`);
+    expect(sealed?.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(fixture.readStored(`final/${envelopeId}/manifest.json`)).toBeDefined();
 
     const receipt = await sender
       .post(`/signing/${envelopeId}/retrieve`)

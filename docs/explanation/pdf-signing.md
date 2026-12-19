@@ -120,3 +120,29 @@ mails a six-digit code (valid ten minutes, five attempts).
 - **Logs:** a failed delivery logs the delivery id, kind, attempt count and error class only,
   never the provider's message, which can echo the payload. Request logging redacts the
   `invitation`, `code` and `token` body fields.
+
+## Completion, retrieval and retention
+
+- **Completion:** the last signature flips the envelope to `finalizing`; the request then runs the
+  `finalize` job (stamps `final/<id>/final.pdf`, seals `manifest.json`, marks `completed`) and
+  queues one `retrieve` mail per participant in a single write. Every step is safe to repeat.
+- **Retrieval link:** valid 24 hours, usable once. It is a normal invitation: `challenge` mails a
+  fresh code, `verify` starts a session, and the link stops matching. The guest then calls
+  `POST /signing/:id/retrieve {kind: "final"}` and gets the PDF as a private `attachment` with
+  `Cache-Control: no-store`. Storage keys and object URLs are never returned and there is no redirect.
+- **Resend:** after completion `POST /signing/:id/resend {participantId}` mails a new retrieval
+  link to the address frozen at send (no address field is accepted; extra keys are a 400), revokes
+  the older link and sessions, and is limited to five per participant (and per IP), then 429.
+- **Owner export:** `retrieve {kind: "evidence"}` returns the final PDF, original, manifest and
+  receipt as one JSON download.
+- **Upload:** `PUT /signing/:id/upload` (raw `application/pdf`, owner only, 25 MB) fills the
+  staging key `start` returned; a raw body cannot go through a JSON action.
+- **Retention:** `new SigningApp({retention: {periodDays, isHeld}})` plus
+  `disposeExpired({now})` (call it from a timer). Past the period, objects are deleted through the
+  storage port's `delete(key)`, marks, mail and participant contact data are erased, `disposedAt` is
+  kept, and retrieval and resend answer 404. `isHeld(envelopeId)` returning true defers disposal.
+  Retention requires a storage port with `delete`.
+- **Drain:** `new SigningApp({drain: () => boolean})`. While it returns true `start` and `send`
+  answer 503; guest signing, status and retrieval of envelopes already sent keep working. The
+  example backend exposes non-production controls at `POST /signing/test/drain {enabled}` and
+  `POST /signing/test/worker/restart` (redelivers queued mail, as a restarted worker would).

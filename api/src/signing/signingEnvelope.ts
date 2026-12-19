@@ -4,9 +4,11 @@ import type {SigningEnvelopeDocument, SigningEnvelopeModel} from "../types/model
 
 const signingEnvelopeSchema = new mongoose.Schema<SigningEnvelopeDocument, SigningEnvelopeModel>(
   {
+    completedAt: {description: "When the final copy was sealed", type: Date},
     declinedBy: {description: "Participant who declined", type: String},
     declineRequestId: {description: "Request id of the decline", type: String},
     digest: {description: "Digest of the frozen document and assignments", type: String},
+    disposedAt: {description: "When retention deleted the stored objects", type: Date},
     expiresAt: {description: "Deadline after which signing is refused", type: Date},
     frozenKey: {description: "Storage key of the private copy frozen at send", type: String},
     marks: {default: [], description: "Recorded signer marks", type: mongoose.Schema.Types.Mixed},

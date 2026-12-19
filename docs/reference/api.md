@@ -2981,6 +2981,18 @@ for (let i = 0; i < 3; i++) {
 }
 ``````
 
+## Signing (`SigningApp`)
+
+Opt-in plugin: `new SigningApp({ports, retention?, allowedOrigins?, fileUploadsEnabled?})`. Ports
+(`jobs`, `kms`, `mail`, `renderer`, `signer`, `storage`) are required; `storage.delete` is needed
+only with `retention`. Actions live under `/signing` (`start`, `challenge`, `verify`, `recover`,
+`review`, `sign`, `:id/{prepare,saveDraft,send,resend,void,retrieve,status,draft}`) plus
+`PUT /signing/:id/upload`. `retrieve` takes `kind` of `receipt`, `final` or `evidence`; guests
+may only fetch `final`. `deliverPending(envelopeId?)` retries queued mail and
+`disposeExpired({now})` applies retention. The example backend registers it when
+`SIGNING_ENABLED=true` (with `SIGNING_KMS_SECRET` in production) and serves a test-only mailbox at
+`GET /signing/test/mailbox` outside production. Design: `docs/explanation/pdf-signing.md`.
+
 ## Migrations
 
 `runMigrations({migrations, dryRun, connection, mongoose})` applies pending versioned `up` functions in array order. Dry-run calls `up({dryRun: true})` and does **not** write history. Wet runs insert `{id, checksum, appliedAt}` into Mongo collection `terreno_migrations`. Already-applied ids are skipped; a checksum change after apply throws `Migration checksum mismatch` (409). Apply is serialized with a lock document `_id: "_lock"` in the same collection: wait, heartbeat, steal after **10 minutes**.

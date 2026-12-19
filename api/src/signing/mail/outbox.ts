@@ -11,6 +11,7 @@ import type {
   SigningEnvelopeDocument,
   SigningOutboxEntry,
   SigningOutboxKind,
+  SigningParticipant,
 } from "../../types/models/signingTypes";
 import type {SigningKmsPort, SigningMailPort} from "../contracts";
 import {SigningEnvelope} from "../signingEnvelope";
@@ -108,6 +109,25 @@ const isOpen = (doc: SigningEnvelopeDocument): boolean =>
   doc.status === "sent" && (!doc.expiresAt || DateTime.fromJSDate(doc.expiresAt) > DateTime.now());
 
 /**
+ * Whether an entry may still be delivered. A completed copy is fetched through retrieval mail
+ * (and the codes that unlock it), which outlive the signer's own decision; nothing is sent
+ * once retention disposed of the envelope.
+ */
+const canDeliver = (
+  doc: SigningEnvelopeDocument,
+  entry: SigningOutboxEntry,
+  participant: SigningParticipant | undefined
+): boolean => {
+  if (!participant) {
+    return false;
+  }
+  if (doc.status === "completed") {
+    return !doc.disposedAt && (entry.kind === "retrieve" || entry.kind === "code");
+  }
+  return !participant.signedAt && isOpen(doc);
+};
+
+/**
  * Sends every pending message once. Suppresses (and erases) messages whose envelope closed,
  * whose recipient signed, whose link or code was replaced, or that outlived their expiry.
  * Returns how many deliveries failed; those stay pending with the same delivery id.
@@ -127,7 +147,7 @@ export const flushOutbox = async (input: {
     for (const entry of doc.outbox.filter((e) => e.status === "pending")) {
       const participant = doc.participants.find((p) => p.id === entry.participantId);
       const isExpired = entry.expires && DateTime.fromJSDate(entry.expires) < DateTime.now();
-      if (!participant || participant.signedAt || !isOpen(doc) || isExpired) {
+      if (!participant || !canDeliver(doc, entry, participant) || isExpired) {
         await settle(doc, entry, "expired");
         continue;
       }
@@ -143,7 +163,11 @@ export const flushOutbox = async (input: {
         }
         if (payload.invitation) {
           const hash = sha256Hex(payload.invitation);
-          if (hash !== participant.invitationHash && hash !== participant.recoveryHash) {
+          if (
+            hash !== participant.invitationHash &&
+            hash !== participant.recoveryHash &&
+            hash !== participant.retrievalHash
+          ) {
             await settle(doc, entry, "superseded");
             continue;
           }

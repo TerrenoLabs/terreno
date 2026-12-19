@@ -85,6 +85,8 @@ export interface InvitationMatch {
   participant: SigningParticipant;
   /** True when the link is a pending replacement issued by a recovery request. */
   isRecovery: boolean;
+  /** True when the link is the one-time retrieval link to a completed copy. */
+  isRetrieval: boolean;
   /** True when the link already passed a code check, so it can only look the recipient up. */
   isRedeemed: boolean;
   /** Digest of the presented link. */
@@ -94,27 +96,35 @@ export interface InvitationMatch {
 /** Finds the open envelope and recipient an invitation (or pending recovery link) belongs to. */
 export const findInvitation = async (invitation: string): Promise<InvitationMatch | undefined> => {
   const hash = sha256(invitation);
+  const now = DateTime.now().toJSDate();
   const doc = await SigningEnvelope.findOneOrNone({
-    // A closed signing window accepts no link, so nothing is mailed or verified after it.
     $or: [
-      {expiresAt: {$exists: false}},
-      {expiresAt: null},
-      {expiresAt: {$gt: DateTime.now().toJSDate()}},
+      {
+        // A closed signing window accepts no link, so nothing is mailed or verified after it.
+        $or: [{expiresAt: {$exists: false}}, {expiresAt: null}, {expiresAt: {$gt: now}}],
+        participants: {$elemMatch: {$or: [{invitationHash: hash}, {recoveryHash: hash}]}},
+        status: "sent",
+      },
+      {
+        disposedAt: {$exists: false},
+        participants: {$elemMatch: {retrievalExpires: {$gt: now}, retrievalHash: hash}},
+        status: "completed",
+      },
     ],
-    participants: {$elemMatch: {$or: [{invitationHash: hash}, {recoveryHash: hash}]}},
-    status: "sent",
   });
   const participant = doc?.participants.find(
-    (p) => p.invitationHash === hash || p.recoveryHash === hash
+    (p) => p.invitationHash === hash || p.recoveryHash === hash || p.retrievalHash === hash
   );
   if (!doc || !participant) {
     return undefined;
   }
-  const isRecovery = participant.invitationHash !== hash;
+  const isRetrieval = participant.retrievalHash === hash;
+  const isRecovery = !isRetrieval && participant.invitationHash !== hash;
   return {
     doc,
     isRecovery,
-    isRedeemed: !isRecovery && Boolean(participant.invitationRedeemedAt),
+    isRedeemed: !isRecovery && !isRetrieval && Boolean(participant.invitationRedeemedAt),
+    isRetrieval,
     linkHash: hash,
     participant,
   };

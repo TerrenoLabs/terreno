@@ -17,7 +17,7 @@ export interface SigningSession {
   expires: Date;
 }
 
-export type SigningOutboxKind = "code" | "invite" | "recover";
+export type SigningOutboxKind = "code" | "invite" | "recover" | "retrieve";
 
 /** One queued mail. The payload is sealed by the KMS port and erased once it is settled. */
 export interface SigningOutboxEntry {
@@ -49,6 +49,9 @@ export interface SigningParticipant {
   codeChallenge?: string;
   codeExpires?: Date;
   codeAttempts?: number;
+  /** One-time link to the completed copy; replaced by a resend and cleared once redeemed. */
+  retrievalHash?: string;
+  retrievalExpires?: Date;
   sessions: SigningSession[];
   signedAt?: Date;
   requestId?: string;
@@ -100,6 +103,10 @@ export interface SigningEnvelopeDocument extends mongoose.Document {
   declinedBy?: string;
   declineRequestId?: string;
   frozenKey?: string;
+  /** When the final copy was sealed; starts the retention period. */
+  completedAt?: Date;
+  /** Set when retention disposed of the stored objects; the record keeps no content. */
+  disposedAt?: Date;
   sourceDigest?: string;
   signature?: {keyId: string; signature: string};
   created: Date;

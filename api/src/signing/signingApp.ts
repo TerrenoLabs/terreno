@@ -6,11 +6,11 @@
  * (`SigningPorts`); registration throws when a port is missing so a host cannot run unsealed.
  */
 import {randomInt} from "node:crypto";
-import type {Application, Request, Response} from "express";
+import express, {type Application, type Request, type Response} from "express";
 import {DateTime} from "luxon";
 import mongoose from "mongoose";
 import type {CollectionActionConfig, InstanceActionConfig} from "../actions";
-import {modelRouter} from "../api";
+import {asyncHandler, modelRouter, type OpenApiMiddleware} from "../api";
 import {APIError} from "../errors";
 import {logger} from "../logger";
 import {Permissions} from "../permissions";
@@ -38,7 +38,13 @@ import {
   SESSION_TTL_MINUTES,
   sha256,
 } from "./access/guestAccess";
-import {SIGNING_PORT_NAMES, type SigningAppOptions, type SigningPorts} from "./contracts";
+import {finalize} from "./completion/finalize";
+import {
+  SIGNING_PORT_NAMES,
+  type SigningAppOptions,
+  type SigningPorts,
+  type SigningRetentionOptions,
+} from "./contracts";
 import {bindDecisionJobs, DEFAULT_DEADLINE_DAYS, envelopeDigest, review, sign} from "./decisions";
 import {enqueueMail, eraseOutbox, flushOutbox} from "./mail/outbox";
 import {SigningEnvelope} from "./signingEnvelope";
@@ -147,9 +153,40 @@ const signBody = z
     requestId: z.string().min(1),
   })
   .strict();
-const retrieveBody = z.object({kind: z.literal("receipt")}).strict();
+const retrieveBody = z.object({kind: z.enum(["receipt", "final", "evidence"])}).strict();
+
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
+/** A retrieval link lives one day and works once; a resend replaces it. */
+const RETRIEVAL_LINK_HOURS = 24;
+const MAX_RESENDS_PER_PARTICIPANT = 5;
+const TERMINAL_STATUSES: SigningEnvelopeDocument["status"][] = [
+  "completed",
+  "declined",
+  "voided",
+  "expired",
+];
+
+const finalKey = (envelopeId: string): string => `final/${envelopeId}/final.pdf`;
+
+/** Every object key the plugin may have written for an envelope. */
+const objectKeys = (doc: SigningEnvelopeDocument): string[] => [
+  stagingKey(doc.id),
+  frozenKey(doc.id),
+  `review/${doc.id}/original.pdf`,
+  ...doc.pages.map((_page, index) => `review/${doc.id}/page-${index}.png`),
+  finalKey(doc.id),
+  `final/${doc.id}/manifest.json`,
+  `final/${doc.id}`,
+];
 
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+const requireNotDisposed = (doc: SigningEnvelopeDocument): void => {
+  if (doc.disposedAt) {
+    throw new APIError({status: 404, title: "Envelope not found"});
+  }
+};
 
 const requireOwner = (doc: SigningEnvelopeDocument, userId: string | undefined): void => {
   if (!userId || doc.ownerId !== userId) {
@@ -246,9 +283,19 @@ export class SigningApp implements TerrenoPlugin {
   private readonly allowedOrigins: string[];
   private readonly fileUploadsEnabled: boolean | (() => boolean);
   private readonly limiter = new AttemptLimiter();
+  private readonly retention?: SigningRetentionOptions;
+  private readonly drain?: () => boolean;
 
   constructor(options: SigningAppOptions) {
     this.ports = assertPorts(options.ports);
+    this.retention = options.retention;
+    this.drain = options.drain;
+    if (this.retention && !this.ports.storage.delete) {
+      throw new APIError({
+        status: 500,
+        title: "SigningApp retention needs a storage adapter that can delete objects",
+      });
+    }
     bindDecisionJobs(this.ports.jobs);
     this.allowedOrigins = options.allowedOrigins ?? [];
     this.fileUploadsEnabled = options.fileUploadsEnabled ?? true;
@@ -273,6 +320,15 @@ export class SigningApp implements TerrenoPlugin {
     }
   }
 
+  private assertNotDraining(): void {
+    if (this.drain?.()) {
+      throw new APIError({
+        status: 503,
+        title: "Signing is draining and not accepting new envelopes",
+      });
+    }
+  }
+
   private isUploadEnabled(): boolean {
     return typeof this.fileUploadsEnabled === "function"
       ? this.fileUploadsEnabled()
@@ -283,19 +339,124 @@ export class SigningApp implements TerrenoPlugin {
     return resolveSession(req, this.allowedOrigins);
   }
 
-  /** Seals an envelope once every participant has signed. */
-  private async finalize(doc: SigningEnvelopeDocument): Promise<void> {
-    doc.digest = envelopeDigest(doc);
-    const signature = await this.ports.signer.sign(doc.digest);
-    doc.signature = signature;
-    doc.status = "completed";
-    doc.markModified("signature");
-    await doc.save();
-    await this.ports.storage.put(`final/${doc.id}`, Buffer.from(JSON.stringify(plain(doc))));
-    await this.ports.jobs.enqueue({envelopeId: doc.id, kind: "completed"});
+  /**
+   * Seals an envelope once every participant has signed: stamps and stores the final copy,
+   * then mails each participant a one-time retrieval link. Safe to call again after a crash.
+   */
+  private async complete(doc: SigningEnvelopeDocument): Promise<void> {
+    if (!doc.signature) {
+      doc.digest ??= envelopeDigest(doc);
+      doc.signature = await this.ports.signer.sign(doc.digest);
+      doc.markModified("signature");
+      await saveEnvelope(doc);
+    }
+    await finalize(doc.id, this.ports);
+    await this.queueRetrieval(doc.id);
   }
 
-  register(app: Application): void {
+  private receiptFor(doc: SigningEnvelopeDocument): Record<string, unknown> {
+    return {
+      digest: doc.digest,
+      envelopeId: doc.id,
+      participants: doc.participants.map((p) => ({
+        email: p.email,
+        name: p.name,
+        signedAt: p.signedAt ? DateTime.fromJSDate(p.signedAt).toISO() : null,
+      })),
+      signature: doc.signature,
+    };
+  }
+
+  /** Queues one retrieval link per participant that has none yet, in a single write. */
+  private async queueRetrieval(envelopeId: string): Promise<void> {
+    const doc = await SigningEnvelope.findExactlyOne({_id: envelopeId});
+    if (doc.status !== "completed") {
+      return;
+    }
+    const pending = doc.participants.filter(
+      (p) => !doc.outbox.some((e) => e.kind === "retrieve" && e.participantId === p.id)
+    );
+    if (pending.length > 0 || !doc.completedAt) {
+      doc.completedAt ??= DateTime.now().toJSDate();
+      for (const participant of pending) {
+        await this.issueRetrieval(doc, participant);
+      }
+      doc.markModified("participants");
+      await saveEnvelope(doc);
+    }
+    await this.deliverQuietly(doc.id);
+  }
+
+  /** Replaces the participant's retrieval link and queues it; the caller saves the document. */
+  private async issueRetrieval(
+    doc: SigningEnvelopeDocument,
+    participant: SigningParticipant
+  ): Promise<void> {
+    const invitation = newSecret();
+    participant.retrievalHash = sha256(invitation);
+    participant.retrievalExpires = DateTime.now().plus({hours: RETRIEVAL_LINK_HOURS}).toJSDate();
+    participant.codeHash = undefined;
+    participant.codeLinkHash = undefined;
+    participant.codeChallenge = undefined;
+    participant.sessions = [];
+    await enqueueMail({
+      doc,
+      kind: "retrieve",
+      kms: this.ports.kms,
+      participantId: participant.id,
+      payload: {invitation},
+      supersedes: ["retrieve", "code"],
+    });
+  }
+
+  /**
+   * Deletes the objects of every envelope past the retention period and keeps a record with no
+   * content. Envelopes under legal hold stay. Hosts call it from a timer or job.
+   */
+  async disposeExpired(input: {now?: DateTime} = {}): Promise<{disposed: number; held: number}> {
+    const retention = this.retention;
+    const remove = this.ports.storage.delete;
+    if (!retention || !remove) {
+      return {disposed: 0, held: 0};
+    }
+    const now = input.now ?? DateTime.now();
+    const docs = await SigningEnvelope.find({
+      disposedAt: {$exists: false},
+      status: {$in: TERMINAL_STATUSES},
+    });
+    let disposed = 0;
+    let held = 0;
+    for (const doc of docs) {
+      const start = DateTime.fromJSDate(doc.completedAt ?? doc.updated);
+      if (start.plus({days: retention.periodDays}) > now) {
+        continue;
+      }
+      if (await retention.isHeld?.(doc.id)) {
+        held += 1;
+        continue;
+      }
+      for (const key of objectKeys(doc)) {
+        await remove.call(this.ports.storage, key);
+      }
+      doc.disposedAt = now.toJSDate();
+      doc.marks = [];
+      doc.outbox = [];
+      doc.participants = doc.participants.map((p) => ({
+        email: "",
+        id: p.id,
+        name: "",
+        sessions: [],
+      }));
+      doc.markModified("marks");
+      doc.markModified("outbox");
+      doc.markModified("participants");
+      await saveEnvelope(doc);
+      disposed += 1;
+    }
+    return {disposed, held};
+  }
+
+  register(app: Application, openApi?: unknown): void {
     const guest = {allowAnonymous: true, permissions: [Permissions.IsAny]};
     const sender = {permissions: [Permissions.IsAuthenticated]};
 
@@ -397,7 +558,7 @@ export class SigningApp implements TerrenoPlugin {
           await sign({...input, envelopeId: doc.id, participantId: participant.id});
           const latest = await SigningEnvelope.findExactlyOne({_id: doc._id});
           if (latest.status === "finalizing") {
-            await this.finalize(latest);
+            await this.complete(latest);
             return {status: "completed"};
           }
           return {status: latest.status};
@@ -407,6 +568,7 @@ export class SigningApp implements TerrenoPlugin {
       start: {
         ...sender,
         handler: async ({user}) => {
+          this.assertNotDraining();
           if (!this.isUploadEnabled()) {
             throw new APIError({status: 403, title: "File uploads are disabled"});
           }
@@ -422,7 +584,7 @@ export class SigningApp implements TerrenoPlugin {
           noStore(res);
           const input = body as z.infer<typeof verifyBody>;
           this.limiter.throttleIp(req);
-          const {doc, isRecovery, linkHash, participant} = await requireInvitation(
+          const {doc, isRecovery, isRetrieval, linkHash, participant} = await requireInvitation(
             input.invitation
           );
           const isExpired =
@@ -474,8 +636,13 @@ export class SigningApp implements TerrenoPlugin {
             participant.sessions = [];
           }
           // The link is one-time: from here it only identifies the recipient to recover.
-          participant.invitationRedeemedAt = DateTime.now().toJSDate();
-          participant.recoveryHash = undefined;
+          if (isRetrieval) {
+            participant.retrievalHash = undefined;
+            participant.retrievalExpires = undefined;
+          } else {
+            participant.invitationRedeemedAt = DateTime.now().toJSDate();
+            participant.recoveryHash = undefined;
+          }
           participant.codeHash = undefined;
           participant.codeLinkHash = undefined;
           participant.codeChallenge = undefined;
@@ -570,12 +737,23 @@ export class SigningApp implements TerrenoPlugin {
       resend: {
         ...sender,
         body: resendBody,
-        handler: async ({body, doc, user}) => {
+        handler: async ({body, doc, req, user}) => {
           requireOwner(doc, user?.id);
+          requireNotDisposed(doc);
           const {participantId} = body as z.infer<typeof resendBody>;
           const participant = doc.participants.find((p) => p.id === participantId);
           if (!participant) {
             throw new APIError({status: 404, title: "Participant not found"});
+          }
+          if (doc.status === "completed") {
+            // A completed copy goes only to the address frozen at send, behind a fresh link.
+            this.limiter.throttleIp(req);
+            this.limiter.consume(`resend:${doc.id}:${participant.id}`, MAX_RESENDS_PER_PARTICIPANT);
+            await this.issueRetrieval(doc, participant);
+            doc.markModified("participants");
+            await saveEnvelope(doc);
+            await this.deliverQuietly(doc.id);
+            return {status: doc.status};
           }
           if (doc.status !== "sent" || participant.signedAt) {
             throw new APIError({status: 409, title: "Participant cannot be re-invited"});
@@ -605,31 +783,65 @@ export class SigningApp implements TerrenoPlugin {
         method: "POST",
       },
       retrieve: {
-        ...sender,
+        allowAnonymous: true,
         body: retrieveBody,
-        handler: async ({doc, res, user}) => {
-          requireOwner(doc, user?.id);
+        handler: async ({body, doc, req, res, user}) => {
+          requireNotDisposed(doc);
+          const {kind} = body as z.infer<typeof retrieveBody>;
+          if (user) {
+            requireOwner(doc, user.id);
+          } else {
+            // A guest holds a session scoped to one envelope and may only fetch its final copy.
+            const session = await this.sessionFor(req);
+            if (session.doc.id !== doc.id || kind !== "final") {
+              throw new APIError({status: 404, title: "Envelope not found"});
+            }
+          }
           if (doc.status !== "completed") {
             throw new APIError({status: 409, title: "Envelope is not complete"});
           }
           noStore(res);
-          const receipt = {
-            digest: doc.digest,
-            envelopeId: doc.id,
-            participants: doc.participants.map((p) => ({
-              email: p.email,
-              name: p.name,
-              signedAt: p.signedAt ? DateTime.fromJSDate(p.signedAt).toISO() : null,
-            })),
-            signature: doc.signature,
-          };
+          res.setHeader("X-Content-Type-Options", "nosniff");
+          if (kind === "final" || kind === "evidence") {
+            const finalPdf = await this.ports.storage.get(finalKey(doc.id));
+            if (!finalPdf) {
+              throw new APIError({status: 404, title: "Final copy not found"});
+            }
+            if (kind === "final") {
+              res
+                .status(200)
+                .type("application/pdf")
+                .setHeader("Content-Disposition", 'attachment; filename="signed.pdf"');
+              res.send(finalPdf);
+              return;
+            }
+            const manifest = await this.ports.storage.get(`final/${doc.id}/manifest.json`);
+            const original = await this.ports.storage.get(`review/${doc.id}/original.pdf`);
+            res
+              .status(200)
+              .type("application/json")
+              .setHeader("Content-Disposition", 'attachment; filename="evidence.json"');
+            res.send(
+              Buffer.from(
+                JSON.stringify({
+                  envelopeId: doc.id,
+                  final: finalPdf.toString("base64"),
+                  manifest: manifest ? JSON.parse(manifest.toString("utf8")) : null,
+                  original: original?.toString("base64") ?? null,
+                  receipt: this.receiptFor(doc),
+                })
+              )
+            );
+            return;
+          }
           // Served as a download so no intermediary caches or renders it inline.
           res
             .status(200)
             .type("application/octet-stream")
-            .send(Buffer.from(JSON.stringify(receipt)));
+            .send(Buffer.from(JSON.stringify(this.receiptFor(doc))));
         },
         method: "POST",
+        permissions: [Permissions.IsAny],
       },
       saveDraft: {
         ...sender,
@@ -662,6 +874,7 @@ export class SigningApp implements TerrenoPlugin {
         ...sender,
         body: revisionBody,
         handler: async ({body, doc, user}) => {
+          this.assertNotDraining();
           requireOwner(doc, user?.id);
           requireDraft(doc, (body as z.infer<typeof revisionBody>).revision);
           assertSendable(doc);
@@ -742,9 +955,46 @@ export class SigningApp implements TerrenoPlugin {
       },
     };
 
+    // Binary transfer to the scoped upload target `start` returned: a raw PDF body cannot go
+    // through a JSON action. The sender owns the draft; the bytes land at the staging key only.
+    app.put(
+      "/signing/:id/upload",
+      express.raw({limit: MAX_UPLOAD_BYTES, type: "application/pdf"}),
+      asyncHandler(async (req: Request, res: Response) => {
+        noStore(res);
+        if (!req.user) {
+          throw new APIError({status: 401, title: "Sign in to upload"});
+        }
+        if (!this.isUploadEnabled()) {
+          throw new APIError({status: 403, title: "File uploads are disabled"});
+        }
+        const id = String(req.params.id);
+        const doc = mongoose.isValidObjectId(id)
+          ? await SigningEnvelope.findOneOrNone({_id: id})
+          : null;
+        if (!doc) {
+          throw new APIError({status: 404, title: "Envelope not found"});
+        }
+        requireOwner(doc, req.user.id);
+        const bytes: unknown = req.body;
+        if (!Buffer.isBuffer(bytes) || bytes.subarray(0, 5).toString() !== "%PDF-") {
+          throw new APIError({status: 422, title: "Upload must be a PDF"});
+        }
+        if (doc.status !== "draft") {
+          throw new APIError({status: 409, title: "Envelope is no longer a draft"});
+        }
+        if (await this.ports.storage.get(stagingKey(doc.id))) {
+          throw new APIError({status: 409, title: "An upload is already staged"});
+        }
+        await this.ports.storage.put(stagingKey(doc.id), bytes);
+        res.status(200).json({data: {staged: true}});
+      })
+    );
+
     app.use(
       "/signing",
       modelRouter(SigningEnvelope, {
+        ...(openApi ? {openApi: openApi as OpenApiMiddleware} : {}),
         collectionActions,
         instanceActions: instanceActions as Record<
           string,

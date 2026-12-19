@@ -9,6 +9,8 @@ export interface SigningPageSize {
 }
 
 export interface SigningStoragePort {
+  /** Removes an object; retention disposal needs it. Absent keys are not an error. */
+  delete?: (key: string) => Promise<void>;
   get: (key: string) => Promise<Buffer | undefined>;
   put: (key: string, bytes: Buffer) => Promise<void>;
 }
@@ -58,10 +60,23 @@ export interface SigningPorts {
 
 export const SIGNING_PORT_NAMES = ["jobs", "kms", "mail", "renderer", "signer", "storage"] as const;
 
+export interface SigningRetentionOptions {
+  /** Legal hold: true keeps the envelope past the period. */
+  isHeld?: (envelopeId: string) => Promise<boolean>;
+  periodDays: number;
+}
+
 export interface SigningAppOptions {
   /** Browser origins other than the API's own that may send cookie-authenticated requests. */
   allowedOrigins?: string[];
+  /**
+   * Drain mode (host supplied). While it returns true `start` and `send` answer 503 so no new
+   * envelope enters flight; guest signing, status and retrieval of existing envelopes keep working.
+   */
+  drain?: () => boolean;
   /** When false (or a function that returns false), `start` is refused with 403. Defaults to true. */
   fileUploadsEnabled?: boolean | (() => boolean);
   ports?: Partial<SigningPorts>;
+  /** Retention of terminal envelopes. Without it nothing is ever disposed of. */
+  retention?: SigningRetentionOptions;
 }

@@ -20,6 +20,7 @@
     "expo-crypto": "catalog:",
     "expo-dev-client": "catalog:",
     "expo-device": "catalog:",
+    "expo-file-system": "catalog:",
     "expo-font": "catalog:",
     "expo-linking": "catalog:",
     "expo-local-authentication": "catalog:",
@@ -52,6 +53,7 @@
   "devDependencies": {
     "@biomejs/biome": "catalog:",
     "@playwright/test": "catalog:",
+    "@terreno/api": "workspace:*",
     "@terreno/test": "workspace:*",
     "@types/luxon": "catalog:",
     "@types/react": "catalog:",
@@ -78,6 +80,7 @@
     "lint:fix": "biome check --write .",
     "lint:unsafefix": "biome check --write --unsafe .",
     "sdk": "bun run api-sdk",
+    "signing:device-harness": "bun scripts/signingDeviceHarness.ts",
     "smoke": "bun e2e/smoke.spec.ts",
     "smoke:deployed": "playwright test --config playwright.smoke.config.ts",
     "start": "EXPO_UNSTABLE_MCP_SERVER=1 bun expo start --port 8082",

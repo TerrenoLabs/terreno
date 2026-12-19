@@ -90,6 +90,12 @@ export const E2E_SHARDS: ShardDefinition[] = [
   },
   {
     blocksPullRequest: true,
+    name: "signing",
+    routes: [`${APP}/(tabs)/documents.tsx`, `${APP}/sign/index.tsx`],
+    specs: ["signing-api", "signing-prepare", "signing-guest", "signing-complete"],
+  },
+  {
+    blocksPullRequest: true,
     name: "app-ai",
     routes: [
       `${APP}/(tabs)/ai.tsx`,

@@ -1,6 +1,13 @@
 import FontAwesome from "@expo/vector-icons/FontAwesome";
 import {useFonts} from "expo-font";
-import {Stack, ThemeProvider, useGlobalSearchParams, useRouter, useSegments} from "expo-router";
+import {
+  Slot,
+  Stack,
+  ThemeProvider,
+  useGlobalSearchParams,
+  useRouter,
+  useSegments,
+} from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import React, {
   type FC,
@@ -265,7 +272,9 @@ const RootLayoutNav = (): React.ReactElement => {
       segments[0] === "signup" ||
       segments[0] === "forgotPassword" ||
       segments[0] === "resetPassword" ||
-      segments[0] === "verifyEmail";
+      segments[0] === "verifyEmail" ||
+      // Guest signing is public: the recipient has no app account.
+      segments[0] === "sign";
 
     // Remember the consent request across sign-in: signing in remounts the Stack onto "(tabs)",
     // and the effect can run signed in while still on "oauth" before that remount lands, so the
@@ -293,6 +302,19 @@ const RootLayoutNav = (): React.ReactElement => {
     // A signed-in user on /login stays: TerrenoLoginScreen finds the session, records the
     // sign-in method for this device (a social sign-in returns here), and navigates on itself.
   }, [userId, segments, router, isAuthLoading, oauthConsentRequest]);
+
+  // Guest signing stands alone: no login redirect, consent gate, announcements or sync client,
+  // and no access to the signed-in app's data, even when the browser also holds an app session.
+  if (segments[0] === "sign") {
+    return (
+      <>
+        <ThemedStatusBar />
+        <Box flex="grow" testID="sign-guest-shell">
+          <Slot />
+        </Box>
+      </>
+    );
+  }
 
   // Hold the navigator until the session (and, for signed-in users, the profile that
   // decides the ConsentNavigator wrapper below) has settled. The wrapper choice changes

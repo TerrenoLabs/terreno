@@ -13,6 +13,7 @@
     "@google-cloud/storage": "^7.15.0",
     "@google-cloud/tasks": "^7.1.0",
     "@happy-dom/global-registrator": "^17.4.4",
+    "@hyzyla/pdfium": "^3.0.1",
     "@modelcontextprotocol/client": "^2.0.0",
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.0.0",

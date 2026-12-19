@@ -1,0 +1,332 @@
+appId: com.terreno.todo
+---
+# E5: guest signing inside the installed iOS or Android app. The harness prepares the envelopes
+# (spots from example-frontend/scripts/signingDeviceSeed.ts) and prints this command:
+#   maestro --device <serial> test .maestro/flows/signing/device.yaml \
+#     -e INVITATION_URL=... -e EMAIL=... -e DECLINE_URL=... -e DECLINE_EMAIL=... \
+#     -e LINK_BASE=... -e MAILBOX_URL=... -e WRONG_CODE=...
+# Nothing secret is committed: links come from -e, codes and fresh links from the test mailbox,
+# read with a retry because the mail worker delivers them asynchronously.
+# Not listed in config.yaml, so web flow discovery never runs it.
+
+# Cold launch: the app is not running when the invitation link opens it.
+- launchApp:
+    clearState: true
+- stopApp
+- openLink: ${INVITATION_URL}
+- extendedWaitUntil:
+    visible:
+      id: "sign-request-code-button"
+    timeout: 30000
+- tapOn:
+    id: "sign-request-code-button"
+- extendedWaitUntil:
+    visible:
+      id: "sign-code-input"
+    timeout: 15000
+# A wrong code is refused and never opens the review.
+- tapOn:
+    id: "sign-code-input"
+- inputText: ${WRONG_CODE}
+- tapOn:
+    id: "sign-verify-button"
+- extendedWaitUntil:
+    visible:
+      id: "sign-code-error"
+    timeout: 15000
+- assertNotVisible:
+    id: "review-root"
+- tapOn:
+    id: "sign-code-input"
+- eraseText: 10
+- retry:
+    maxRetries: 5
+    commands:
+      - runScript:
+          file: scripts/mailbox.js
+          env:
+            EMAIL: ${EMAIL}
+            LINK_BASE: ${LINK_BASE}
+            MAILBOX_URL: ${MAILBOX_URL}
+            MODE: code
+            PREVIOUS_CODE: ${output.code}
+            PREVIOUS_LINK: ""
+      - assertTrue: ${output.ready == "true"}
+- tapOn:
+    id: "sign-code-input"
+- runFlow:
+    env:
+      CODE: ${output.code}
+    commands:
+      - inputText: ${CODE}
+- tapOn:
+    id: "sign-verify-button"
+- extendedWaitUntil:
+    visible:
+      id: "review-root"
+    timeout: 30000
+- assertNotVisible:
+    id: "signing-placement"
+
+# The session lives in memory only and the invitation was scrubbed on entry: after a kill, a
+# plain launch shows neither the review nor the code screens.
+- stopApp
+- launchApp
+- assertNotVisible:
+    id: "review-root"
+- assertNotVisible:
+    id: "sign-request-root"
+- assertNotVisible:
+    id: "sign-code-root"
+
+# Warm launch: the spent one-time link opens the running app on the expired screen, with no
+# editor. The guest asks for a fresh link and verifies again.
+- openLink: ${INVITATION_URL}
+- extendedWaitUntil:
+    visible:
+      id: "sign-request-code-button"
+    timeout: 30000
+- tapOn:
+    id: "sign-request-code-button"
+- extendedWaitUntil:
+    visible:
+      id: "sign-expired-root"
+    timeout: 30000
+- assertNotVisible:
+    id: "review-root"
+- tapOn:
+    id: "sign-recover-button"
+- extendedWaitUntil:
+    visible:
+      id: "sign-recover-sent"
+    timeout: 15000
+- retry:
+    maxRetries: 5
+    commands:
+      - runScript:
+          file: scripts/mailbox.js
+          env:
+            EMAIL: ${EMAIL}
+            LINK_BASE: ${LINK_BASE}
+            MAILBOX_URL: ${MAILBOX_URL}
+            MODE: link
+            PREVIOUS_CODE: ""
+            PREVIOUS_LINK: ${INVITATION_URL}
+      - assertTrue: ${output.ready == "true"}
+- openLink: ${output.link}
+- extendedWaitUntil:
+    visible:
+      id: "sign-request-code-button"
+    timeout: 30000
+- tapOn:
+    id: "sign-request-code-button"
+- extendedWaitUntil:
+    visible:
+      id: "sign-code-input"
+    timeout: 15000
+- retry:
+    maxRetries: 5
+    commands:
+      - runScript:
+          file: scripts/mailbox.js
+          env:
+            EMAIL: ${EMAIL}
+            LINK_BASE: ${LINK_BASE}
+            MAILBOX_URL: ${MAILBOX_URL}
+            MODE: code
+            PREVIOUS_CODE: ${output.code}
+            PREVIOUS_LINK: ""
+      - assertTrue: ${output.ready == "true"}
+- tapOn:
+    id: "sign-code-input"
+- runFlow:
+    env:
+      CODE: ${output.code}
+    commands:
+      - inputText: ${CODE}
+- tapOn:
+    id: "sign-verify-button"
+- extendedWaitUntil:
+    visible:
+      id: "review-root"
+    timeout: 30000
+- assertNotVisible:
+    id: "signing-placement"
+
+# Zoom the pages with the review controls (Maestro cannot pinch), then return to 100%.
+- assertVisible:
+    id: "review-zoom-value"
+    text: "100%"
+- tapOn:
+    id: "review-zoom-in"
+- assertNotVisible:
+    id: "review-zoom-value"
+    text: "100%"
+- tapOn:
+    id: "review-zoom-out"
+- assertVisible:
+    id: "review-zoom-value"
+    text: "100%"
+
+- scrollUntilVisible:
+    element:
+      text: "Your signature"
+    centerElement: true
+    visibilityPercentage: 100
+- assertVisible: "Your signature"
+# Signature: draw it with a finger on the pad.
+- tapOn:
+    text: "Draw"
+    childOf:
+      id: "review-spot-sig"
+- swipe:
+    from:
+      id: "review-spot-sig-capture"
+      index: 1
+    direction: RIGHT
+- extendedWaitUntil:
+    visible: "Clear Your signature"
+    timeout: 15000
+- assertVisible: "Clear Your signature"
+
+- scrollUntilVisible:
+    element:
+      text: "Your initials"
+    centerElement: true
+    visibilityPercentage: 100
+- assertVisible: "Your initials"
+# Initials are typed (the capture field's default mode); date and text use the keyboard.
+- tapOn:
+    id: "review-spot-ini-capture"
+    index: 1
+- inputText: "AL"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      text: "Date signed"
+    centerElement: true
+    visibilityPercentage: 100
+- assertVisible: "Date signed"
+- tapOn:
+    id: "review-spot-dat-input"
+- inputText: "2026-12-19"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      text: "Company name"
+    centerElement: true
+    visibilityPercentage: 100
+- assertVisible: "Company name"
+- tapOn:
+    id: "review-spot-txt-input"
+- inputText: "Analytical Engines Ltd"
+- hideKeyboard
+
+# Accept the disclosure and sign.
+- scrollUntilVisible:
+    element:
+      id: "review-disclosure-checkbox"
+# The checked state is read from the accessibility tree, which Maestro exposes on Android.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible:
+          id: "review-disclosure-checkbox"
+          checked: false
+- tapOn:
+    id: "review-disclosure-checkbox"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible:
+          id: "review-disclosure-checkbox"
+          checked: true
+- scrollUntilVisible:
+    element:
+      id: "review-finish-button"
+- tapOn:
+    id: "review-finish-button"
+- extendedWaitUntil:
+    visible:
+      id: "sign-done-root"
+    timeout: 30000
+
+# Reopen the final copy: it opens in the OS share sheet; dismissing it returns to the app with
+# the screen intact. iOS closes the sheet with its Close control, Android uses back.
+- tapOn:
+    id: "sign-download-button"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: "Close"
+          timeout: 30000
+      - tapOn: "Close"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: ".*:id/contentPanel"
+          timeout: 30000
+      - back
+- extendedWaitUntil:
+    visible:
+      id: "sign-done-root"
+    timeout: 15000
+
+# Decline a second invitation, opened while the app is running.
+- openLink: ${DECLINE_URL}
+- extendedWaitUntil:
+    visible:
+      id: "sign-request-code-button"
+    timeout: 30000
+- tapOn:
+    id: "sign-request-code-button"
+- extendedWaitUntil:
+    visible:
+      id: "sign-code-input"
+    timeout: 15000
+- retry:
+    maxRetries: 5
+    commands:
+      - runScript:
+          file: scripts/mailbox.js
+          env:
+            EMAIL: ${DECLINE_EMAIL}
+            LINK_BASE: ${LINK_BASE}
+            MAILBOX_URL: ${MAILBOX_URL}
+            MODE: code
+            PREVIOUS_CODE: ${output.code}
+            PREVIOUS_LINK: ""
+      - assertTrue: ${output.ready == "true"}
+- tapOn:
+    id: "sign-code-input"
+- runFlow:
+    env:
+      CODE: ${output.code}
+    commands:
+      - inputText: ${CODE}
+- tapOn:
+    id: "sign-verify-button"
+- extendedWaitUntil:
+    visible:
+      id: "review-root"
+    timeout: 30000
+- assertNotVisible:
+    id: "signing-placement"
+- scrollUntilVisible:
+    element:
+      id: "review-decline-button"
+- tapOn:
+    id: "review-decline-button"
+- tapOn:
+    id: "review-decline-confirm-button"
+- extendedWaitUntil:
+    visible:
+      id: "sign-declined-root"
+    timeout: 30000

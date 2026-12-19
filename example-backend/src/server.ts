@@ -82,6 +82,7 @@ import {Configuration} from "./models/configuration";
 import {organizationSettingsSchema} from "./models/organizationSettings";
 import {User} from "./models/user";
 import {seedDefaultDataOnBoot} from "./scripts/seed-test-data";
+import {createExampleSigning, isSigningEnabled} from "./signing/exampleSigningApp";
 import "./types/models/organizationSettingsTypes";
 import {resolveTwilioSmsEnvConfig} from "./twilioSmsEnv";
 import {resolveTwilioVerifyEnvConfig} from "./twilioVerifyEnv";
@@ -478,7 +479,18 @@ export const start = async (
           uploadRateLimit: {max: 1, store: "mongo", windowMs: 60_000},
         })
       )
-      .register(new AuditApp())
+      .register(new AuditApp());
+
+    // Opt-in: signing is registered only when SIGNING_ENABLED=true.
+    if (isSigningEnabled()) {
+      const signing = createExampleSigning();
+      for (const plugin of signing.plugins) {
+        terraApp.register(plugin);
+      }
+      terraApp.register(signing.app);
+    }
+
+    terraApp
       // Platform account recovery at /users/:id/security/* (operators and superadmins).
       // Needs AuditApp: every recovery action writes a security AuditEvent.
       .register(new AccountSecurityApp({accessControl: access}))

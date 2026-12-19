@@ -27,5 +27,7 @@ pages for features that shipped without one, run the `backfill-user-guide` skill
 | ai | [skills.md](ai/skills.md) | user | Teach the AI assistant a skill |
 | ai | [generate-images.md](ai/generate-images.md) | user | Generate images in the AI chat |
 | documents | [files.md](documents/files.md) | user | Store and organize files |
+| documents | [sign-a-pdf.md](documents/sign-a-pdf.md) | user | Sign or decline a PDF you were sent |
+| documents | [send-for-signature.md](documents/send-for-signature.md) | user | Send a PDF for signature and track it |
 | todos | [manage-todos.md](todos/manage-todos.md) | user | Add, complete, rename, and delete todos |
 | todos | [summarize-todos.md](todos/summarize-todos.md) | user | Summarize your todos and rate the summary |

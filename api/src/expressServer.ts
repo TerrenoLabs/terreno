@@ -19,11 +19,13 @@ const REDACTED = "<REDACTED>";
 const MAX_REDACTION_DEPTH = 32;
 
 // Matched anywhere in a key after lowercasing and removing separators, e.g. currentPassword,
-// refresh_token, client_secret, code_verifier, x-api-key.
+// refresh_token, client_secret, code_verifier, x-api-key. `invitation` is the signing guest's
+// bearer link secret.
 const SENSITIVE_KEY_FRAGMENTS = [
   "apikey",
   "authorization",
   "credential",
+  "invitation",
   "passcode",
   "passphrase",
   "passwd",
@@ -217,7 +219,11 @@ export const logRequests = (
   }
 
   let body = "";
-  if (req.body && Object.keys(req.body).length > 0) {
+  // Signing fields can contain document contents under arbitrary keys, including plain text.
+  // Express strips the mount path from req.url before calling mounted middleware.
+  const [path] = (req.originalUrl ?? req.url ?? "").split("?", 1);
+  const isSigningRequest = /(?:^|\/)signing(?:\/|$)/i.test(path);
+  if (!isSigningRequest && req.body && Object.keys(req.body).length > 0) {
     body = ` Body: ${JSON.stringify(redactSensitiveRequestBody(req.body))}`;
   }
 

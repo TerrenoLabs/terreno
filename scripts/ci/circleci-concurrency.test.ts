@@ -54,6 +54,7 @@ const E2E_SHARDS: Record<string, string[]> = {
     "two-factor",
     "error-tracking",
   ],
+  signing: ["signing-api", "signing-prepare", "signing-guest", "signing-complete"],
   syncdb: [
     "syncdb-load-delta",
     "syncdb-offline",
@@ -139,6 +140,7 @@ describe("CircleCI concurrency", () => {
           " {16}- auth",
           " {16}- app-todos",
           " {16}- app-shell",
+          " {16}- signing",
           " {16}- app-ai",
           " {16}- admin-core",
           " {16}- admin-table",

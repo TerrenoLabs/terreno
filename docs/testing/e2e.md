@@ -46,7 +46,15 @@ An IP's `## E2E tests` rows name one of these layers.
 
 Terreno's Maestro flows run against the web build today: each starts with a `url:` header. A
 flow on a simulator, emulator, or device starts with an `appId:` header instead and runs with
-`maestro --device <serial> test <flow.yaml>`. The repo has no device flows yet.
+`maestro --device <serial> test <flow.yaml>`. The one device flow is `.maestro/flows/signing/device.yaml` (guest signing, E5). It is not in
+`.maestro/flows/config.yaml`, so web discovery never runs it. Start the example backend with `SIGNING_ENABLED=true SIGNING_TEST_ROUTES=true` (non-production; the second
+mounts the test mailbox), then run `bun run --cwd example-frontend signing:device-harness`. It prepares the
+signing and decline envelopes through the signing API (one spot of each field type, from
+`scripts/signingDeviceSeed.ts`), reads the invitations from the test mailbox and prints the full
+`maestro ... -e INVITATION_URL=... ` command with every value the flow reads. Set `DEVICE_API_URL` when the device reaches the backend at
+another address (an emulator uses `adb reverse tcp:4000 tcp:4000`), `LINK_HOST` to the host in
+`app.json`, and `MAESTRO_DEVICE` to the serial. The flow reads mailed codes from the test mailbox at run time and commits no secret. See
+[signing-links](../how-to/signing-links.md) for the link association the device needs.
 
 ## Smoke conventions
 

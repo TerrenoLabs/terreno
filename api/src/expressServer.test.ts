@@ -197,6 +197,44 @@ describe("expressServer", () => {
       expect(req.body.password).toBe("secret123");
     });
 
+    it("omits entire signing bodies across mounts while logging ordinary bodies", async () => {
+      const logged: string[] = [];
+      const originalDebug = logger.debug;
+      logger.debug = ((message: string) => {
+        logged.push(message);
+      }) as typeof logger.debug;
+      try {
+        const app = express();
+        app.use(express.json());
+        app.use("/api/signing", logRequests);
+        app.use("/api/signing", (_req, res) => {
+          res.sendStatus(204);
+        });
+        app.use(logRequests, (_req, res) => {
+          res.sendStatus(204);
+        });
+        const body = {
+          code: "private-code",
+          fields: [{value: "private-name"}, {strokes: "private-drawing"}],
+          recipients: [{email: "private-recipient@example.com"}],
+          upload: "private-pdf",
+        };
+        for (const path of ["/signing/submit", "/api/signing/submit"]) {
+          await supertest(app).post(path).send(body).expect(204);
+        }
+        await supertest(app)
+          .post("/orders?next=/signing/submit")
+          .send({name: "visible", token: "private-token"})
+          .expect(204);
+        const combined = logged.join("\n");
+        expect(combined.match(/POST <- /g)).toHaveLength(3);
+        expect(combined).toContain("visible");
+        expect(combined).not.toContain("private-");
+      } finally {
+        logger.debug = originalDebug;
+      }
+    });
+
     it("redacts token and newPassword in logged request bodies", () => {
       const logged: string[] = [];
       const originalDebug = logger.debug;

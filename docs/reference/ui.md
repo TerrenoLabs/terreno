@@ -2702,6 +2702,30 @@ appears only for a feature the server has on. When the methods request fails, Tr
 `refetch()`; when the methods loaded but the cards' data failed, Try again calls `load` again. Leave `sessions` out on apps that don't want to
 show it.
 
+## Signing review
+
+`Review` (`ui/src/signing/Review.tsx`) is the guest signing screen. Pass the signer's own `assignments` only, `pages` (displayed size and the `imageUrl` of the frozen page), `onFinish`, and optionally `onDecline`, `isSubmitting`, `errorText`, `disclosureText`, `onReloadPages` and `requirePageImages`.
+
+- Each page is drawn in its own shape (`review-page-frame-{n}`) with its image (`review-page-image-{n}`) under the signer's spots. Spots are placed as a share of the page, so they hold their place at every zoom.
+- A page whose image fails to display shows `review-page-error-{n}` with `review-page-retry-{n}`, which calls `onReloadPages`. `onFinish` does not run while any page is failed (`review-pages-error`). With `requirePageImages`, a page with no `imageUrl` counts as failed; the guest screen sets it.
+
+- Signature and initials spots use `SignatureCaptureField` (typed or drawn); date and text spots use a text field. Marks are `typed`, `drawn` (bare base64 PNG) or `value`.
+- `review-preview-mark-{id}` shows exactly what will be stamped at the spot. `review-spot-{id}-clear-button` returns a spot to unsigned.
+- `onFinish({acceptedDisclosure, fields, intent})` runs only when every spot has a mark and the disclosure is accepted; otherwise `review-unsigned-error` or `review-disclosure-error` shows. It is ignored while `isSubmitting`.
+- Decline is two steps: `review-decline-button`, then `review-decline-confirm-button`.
+- `Review` owns its page zoom: `review-zoom-out` and `review-zoom-in` step by 25% between 50% and 200%, `review-zoom-value` shows the level, and zoomed pages scroll sideways. Marks are kept when the zoom changes.
+
+## Signing placement
+
+`Placement` (`ui/src/signing/Placement.tsx`) is the page canvas for preparing a PDF for signature. It is controlled: pass `pages` (displayed size and an optional `imageUrl`), `participants`, `spots`, `zoom`, `onChange` and `onZoomChange`.
+
+- Spots are normalized top-left rectangles (`x`, `y`, `w`, `h`, 0 to 1) on the displayed page, matching the signing API.
+- Each spot is focusable and labelled with its assignee and field type. Arrow keys nudge a focused spot by 0.01, clamped to the page.
+- Numeric inputs (`placement-spot-{id}-{x|y|w|h}-input`) are the keyboard-free alternative. A value that leaves the page or overlaps another field shows `placement-spot-{id}-error` and is not applied.
+- Zoom runs 50% to 200% in 25% steps. `locked` makes the canvas read-only.
+
+The example app mounts it in Documents → Signing (web only; `example-frontend/components/SigningSection.tsx`).
+
 ## Testing
 
 Wrap a component in `TerrenoProvider` when you render it in a test, because most components read the theme. Select elements by `testID`.

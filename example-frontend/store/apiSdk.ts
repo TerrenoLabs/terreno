@@ -2300,11 +2300,6 @@ export type GetAdminFeatureFlagsArgs = {
     | {
         $in?: boolean[];
       };
-  archived?:
-    | boolean
-    | {
-        $in?: boolean[];
-      };
   defaultVariant?:
     | string
     | {
@@ -2317,6 +2312,11 @@ export type GetAdminFeatureFlagsArgs = {
         $gte?: string;
         $lt?: string;
         $lte?: string;
+      };
+  archived?:
+    | boolean
+    | {
+        $in?: boolean[];
       };
   page?: number;
   sort?: string;
@@ -2499,6 +2499,9 @@ export type GetAdminGptSkillsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminGptSkillsRes = {
@@ -2532,22 +2535,27 @@ export type GetAdminGptSkillsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminGptSkillsRequest = (arg: GetAdminGptSkillsArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     description: arg.description,
     enabled: arg.enabled,
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     scope: arg.scope,
     sort: arg.sort,
+    totalMode: arg.totalMode,
     updated: arg.updated,
   },
   url: `/admin/gpt/skills/`,
@@ -4319,6 +4327,14 @@ export type GetAiObservabilityTracesArgs = {
   thumbs?: "up" | "down";
   signal?: "accepted" | "dismissed" | "copied" | "edited" | "regenerated";
   hasComment?: boolean;
+  costMin?: number;
+  costMax?: number;
+  latencyMsMin?: number;
+  latencyMsMax?: number;
+  inputTokensMin?: number;
+  inputTokensMax?: number;
+  outputTokensMin?: number;
+  outputTokensMax?: number;
   sort?:
     | "cost"
     | "-cost"
@@ -4349,7 +4365,15 @@ export const getAiObservabilityTracesRequest = (
 ): ApiRequestArgs => ({
   method: "GET",
   params: {
+    costMax: arg.costMax,
+    costMin: arg.costMin,
     hasComment: arg.hasComment,
+    inputTokensMax: arg.inputTokensMax,
+    inputTokensMin: arg.inputTokensMin,
+    latencyMsMax: arg.latencyMsMax,
+    latencyMsMin: arg.latencyMsMin,
+    outputTokensMax: arg.outputTokensMax,
+    outputTokensMin: arg.outputTokensMin,
     prompt: arg.prompt,
     promptVersion: arg.promptVersion,
     scope: arg.scope,
@@ -5548,6 +5572,9 @@ export type GetGptSkillsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetGptSkillsRes = {
@@ -5581,20 +5608,25 @@ export type GetGptSkillsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getGptSkillsRequest = (arg: GetGptSkillsArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     enabled: arg.enabled,
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
+    pagination: arg.pagination,
     scope: arg.scope,
     sort: arg.sort,
+    totalMode: arg.totalMode,
   },
   url: `/gpt/skills/`,
 });
@@ -5871,10 +5903,15 @@ export type GetHarnessConversationsRes = {
       outputSchema?: string;
       tools?: string[];
     };
+    compactionTaskId?: string;
     ownerKey?: string;
     ownership?: {
       id?: string;
       kind?: "root" | "task";
+    };
+    parent?: {
+      conversationId?: string;
+      seq?: number;
     };
     queued?: {
       content?: unknown;
@@ -5952,10 +5989,15 @@ export type GetHarnessConversationsByIdRes = {
     outputSchema?: string;
     tools?: string[];
   };
+  compactionTaskId?: string;
   ownerKey?: string;
   ownership?: {
     id?: string;
     kind?: "root" | "task";
+  };
+  parent?: {
+    conversationId?: string;
+    seq?: number;
   };
   queued?: {
     content?: unknown;
@@ -6050,6 +6092,7 @@ export type GetHarnessTasksRes = {
     };
     phase: string;
     requestId?: string;
+    requestIdAliases?: string[];
     retry?: {
       backoffMs?: number;
       maxAttempts?: number;
@@ -6147,6 +6190,7 @@ export type GetHarnessTasksByIdRes = {
   };
   phase: string;
   requestId?: string;
+  requestIdAliases?: string[];
   retry?: {
     backoffMs?: number;
     maxAttempts?: number;
@@ -11195,6 +11239,417 @@ export const useLazySettingsGcsQuery = (
     ...options,
     providesTags: ["settings"],
     toRequest: (): ApiRequestArgs => settingsGcsRequest(),
+  });
+
+export type SigningenvelopesChallengeArgs = {
+  codeChallenge?: string;
+  invitation: string;
+};
+
+export type SigningenvelopesChallengeRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const signingenvelopesChallengeRequest = (
+  arg: SigningenvelopesChallengeArgs
+): ApiRequestArgs => ({
+  body: arg,
+  method: "POST",
+  url: `/signing/challenge`,
+});
+
+/** challenge collection action */
+export const useSigningenvelopesChallengeMutation = (
+  options: UseApiMutationOptions<SigningenvelopesChallengeArgs, SigningenvelopesChallengeRes> = {}
+): UseApiMutationResult<SigningenvelopesChallengeArgs, SigningenvelopesChallengeRes> =>
+  useApiMutation<SigningenvelopesChallengeArgs, SigningenvelopesChallengeRes>(
+    signingenvelopesChallengeRequest,
+    {invalidatesTags: ["signingenvelopes"], ...options}
+  );
+
+export type SigningenvelopesDraftArgs = string;
+
+export type SigningenvelopesDraftRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const signingenvelopesDraftRequest = (arg: SigningenvelopesDraftArgs): ApiRequestArgs => ({
+  method: "GET",
+  url: `/signing/${encodeURIComponent(String(arg))}/draft`,
+});
+
+/** draft instance action */
+export const useSigningenvelopesDraftQuery = (
+  arg: SigningenvelopesDraftArgs,
+  options: ApiSdkQueryOptions<SigningenvelopesDraftRes> = {}
+): UseApiQueryResult<SigningenvelopesDraftRes> =>
+  useApiQuery<SigningenvelopesDraftRes>(signingenvelopesDraftRequest(arg), {
+    ...options,
+    providesTags: ["signingenvelopes"],
+  });
+
+export const useLazySigningenvelopesDraftQuery = (
+  options: ApiSdkLazyOptions<SigningenvelopesDraftRes> = {}
+): UseLazyApiQueryResult<SigningenvelopesDraftRes, SigningenvelopesDraftArgs> =>
+  useLazyApiQuery<SigningenvelopesDraftRes, SigningenvelopesDraftArgs>({
+    ...options,
+    providesTags: ["signingenvelopes"],
+    toRequest: signingenvelopesDraftRequest,
+  });
+
+export type SigningenvelopesPrepareArgs = {
+  id: string;
+  body: {
+    revision: number;
+  };
+};
+
+export type SigningenvelopesPrepareRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const signingenvelopesPrepareRequest = (
+  arg: SigningenvelopesPrepareArgs
+): ApiRequestArgs => ({
+  body: arg.body,
+  method: "POST",
+  url: `/signing/${encodeURIComponent(String(arg.id))}/prepare`,
+});
+
+/** prepare instance action */
+export const useSigningenvelopesPrepareMutation = (
+  options: UseApiMutationOptions<SigningenvelopesPrepareArgs, SigningenvelopesPrepareRes> = {}
+): UseApiMutationResult<SigningenvelopesPrepareArgs, SigningenvelopesPrepareRes> =>
+  useApiMutation<SigningenvelopesPrepareArgs, SigningenvelopesPrepareRes>(
+    signingenvelopesPrepareRequest,
+    {invalidatesTags: ["signingenvelopes"], ...options}
+  );
+
+export type SigningenvelopesRecoverArgs = {
+  invitation: string;
+};
+
+export type SigningenvelopesRecoverRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const signingenvelopesRecoverRequest = (
+  arg: SigningenvelopesRecoverArgs
+): ApiRequestArgs => ({
+  body: arg,
+  method: "POST",
+  url: `/signing/recover`,
+});
+
+/** recover collection action */
+export const useSigningenvelopesRecoverMutation = (
+  options: UseApiMutationOptions<SigningenvelopesRecoverArgs, SigningenvelopesRecoverRes> = {}
+): UseApiMutationResult<SigningenvelopesRecoverArgs, SigningenvelopesRecoverRes> =>
+  useApiMutation<SigningenvelopesRecoverArgs, SigningenvelopesRecoverRes>(
+    signingenvelopesRecoverRequest,
+    {invalidatesTags: ["signingenvelopes"], ...options}
+  );
+
+export type SigningenvelopesResendArgs = {
+  id: string;
+  body: {
+    participantId: string;
+  };
+};
+
+export type SigningenvelopesResendRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const signingenvelopesResendRequest = (arg: SigningenvelopesResendArgs): ApiRequestArgs => ({
+  body: arg.body,
+  method: "POST",
+  url: `/signing/${encodeURIComponent(String(arg.id))}/resend`,
+});
+
+/** resend instance action */
+export const useSigningenvelopesResendMutation = (
+  options: UseApiMutationOptions<SigningenvelopesResendArgs, SigningenvelopesResendRes> = {}
+): UseApiMutationResult<SigningenvelopesResendArgs, SigningenvelopesResendRes> =>
+  useApiMutation<SigningenvelopesResendArgs, SigningenvelopesResendRes>(
+    signingenvelopesResendRequest,
+    {invalidatesTags: ["signingenvelopes"], ...options}
+  );
+
+export type SigningenvelopesRetrieveArgs = {
+  id: string;
+  body: {
+    kind: "receipt" | "final" | "evidence";
+  };
+};
+
+export type SigningenvelopesRetrieveRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const signingenvelopesRetrieveRequest = (
+  arg: SigningenvelopesRetrieveArgs
+): ApiRequestArgs => ({
+  body: arg.body,
+  method: "POST",
+  url: `/signing/${encodeURIComponent(String(arg.id))}/retrieve`,
+});
+
+/** retrieve instance action */
+export const useSigningenvelopesRetrieveMutation = (
+  options: UseApiMutationOptions<SigningenvelopesRetrieveArgs, SigningenvelopesRetrieveRes> = {}
+): UseApiMutationResult<SigningenvelopesRetrieveArgs, SigningenvelopesRetrieveRes> =>
+  useApiMutation<SigningenvelopesRetrieveArgs, SigningenvelopesRetrieveRes>(
+    signingenvelopesRetrieveRequest,
+    {invalidatesTags: ["signingenvelopes"], ...options}
+  );
+
+export type SigningenvelopesReviewArgs = void;
+
+export type SigningenvelopesReviewRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const signingenvelopesReviewRequest = (): ApiRequestArgs => ({
+  method: "POST",
+  url: `/signing/review`,
+});
+
+/** review collection action */
+export const useSigningenvelopesReviewMutation = (
+  options: UseApiMutationOptions<SigningenvelopesReviewArgs, SigningenvelopesReviewRes> = {}
+): UseApiMutationResult<SigningenvelopesReviewArgs, SigningenvelopesReviewRes> =>
+  useApiMutation<SigningenvelopesReviewArgs, SigningenvelopesReviewRes>(
+    (): ApiRequestArgs => signingenvelopesReviewRequest(),
+    {invalidatesTags: ["signingenvelopes"], ...options}
+  );
+
+export type SigningenvelopesSaveDraftArgs = {
+  id: string;
+  body: {
+    participants: {
+      email: string;
+      id: string;
+      name: string;
+    }[];
+    revision: number;
+    spots: {
+      h: number;
+      id: string;
+      label?: string;
+      page: number;
+      participantId: string;
+      type: string;
+      w: number;
+      x: number;
+      y: number;
+    }[];
+  };
+};
+
+export type SigningenvelopesSaveDraftRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const signingenvelopesSaveDraftRequest = (
+  arg: SigningenvelopesSaveDraftArgs
+): ApiRequestArgs => ({
+  body: arg.body,
+  method: "POST",
+  url: `/signing/${encodeURIComponent(String(arg.id))}/saveDraft`,
+});
+
+/** saveDraft instance action */
+export const useSigningenvelopesSaveDraftMutation = (
+  options: UseApiMutationOptions<SigningenvelopesSaveDraftArgs, SigningenvelopesSaveDraftRes> = {}
+): UseApiMutationResult<SigningenvelopesSaveDraftArgs, SigningenvelopesSaveDraftRes> =>
+  useApiMutation<SigningenvelopesSaveDraftArgs, SigningenvelopesSaveDraftRes>(
+    signingenvelopesSaveDraftRequest,
+    {invalidatesTags: ["signingenvelopes"], ...options}
+  );
+
+export type SigningenvelopesSendArgs = {
+  id: string;
+  body: {
+    revision: number;
+  };
+};
+
+export type SigningenvelopesSendRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const signingenvelopesSendRequest = (arg: SigningenvelopesSendArgs): ApiRequestArgs => ({
+  body: arg.body,
+  method: "POST",
+  url: `/signing/${encodeURIComponent(String(arg.id))}/send`,
+});
+
+/** send instance action */
+export const useSigningenvelopesSendMutation = (
+  options: UseApiMutationOptions<SigningenvelopesSendArgs, SigningenvelopesSendRes> = {}
+): UseApiMutationResult<SigningenvelopesSendArgs, SigningenvelopesSendRes> =>
+  useApiMutation<SigningenvelopesSendArgs, SigningenvelopesSendRes>(signingenvelopesSendRequest, {
+    invalidatesTags: ["signingenvelopes"],
+    ...options,
+  });
+
+export type SigningenvelopesSignArgs = {
+  acceptedDisclosure: true;
+  digest: string;
+  fields: {
+    id: string;
+    mark: {
+      kind: string;
+      png?: string;
+      text?: string;
+    };
+  }[];
+  intent: true;
+  previewDigest: string;
+  requestId: string;
+};
+
+export type SigningenvelopesSignRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const signingenvelopesSignRequest = (arg: SigningenvelopesSignArgs): ApiRequestArgs => ({
+  body: arg,
+  method: "POST",
+  url: `/signing/sign`,
+});
+
+/** sign collection action */
+export const useSigningenvelopesSignMutation = (
+  options: UseApiMutationOptions<SigningenvelopesSignArgs, SigningenvelopesSignRes> = {}
+): UseApiMutationResult<SigningenvelopesSignArgs, SigningenvelopesSignRes> =>
+  useApiMutation<SigningenvelopesSignArgs, SigningenvelopesSignRes>(signingenvelopesSignRequest, {
+    invalidatesTags: ["signingenvelopes"],
+    ...options,
+  });
+
+export type SigningenvelopesStartArgs = void;
+
+export type SigningenvelopesStartRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const signingenvelopesStartRequest = (): ApiRequestArgs => ({
+  method: "POST",
+  url: `/signing/start`,
+});
+
+/** start collection action */
+export const useSigningenvelopesStartMutation = (
+  options: UseApiMutationOptions<SigningenvelopesStartArgs, SigningenvelopesStartRes> = {}
+): UseApiMutationResult<SigningenvelopesStartArgs, SigningenvelopesStartRes> =>
+  useApiMutation<SigningenvelopesStartArgs, SigningenvelopesStartRes>(
+    (): ApiRequestArgs => signingenvelopesStartRequest(),
+    {invalidatesTags: ["signingenvelopes"], ...options}
+  );
+
+export type SigningenvelopesStatusArgs = string;
+
+export type SigningenvelopesStatusRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const signingenvelopesStatusRequest = (arg: SigningenvelopesStatusArgs): ApiRequestArgs => ({
+  method: "GET",
+  url: `/signing/${encodeURIComponent(String(arg))}/status`,
+});
+
+/** status instance action */
+export const useSigningenvelopesStatusQuery = (
+  arg: SigningenvelopesStatusArgs,
+  options: ApiSdkQueryOptions<SigningenvelopesStatusRes> = {}
+): UseApiQueryResult<SigningenvelopesStatusRes> =>
+  useApiQuery<SigningenvelopesStatusRes>(signingenvelopesStatusRequest(arg), {
+    ...options,
+    providesTags: ["signingenvelopes"],
+  });
+
+export const useLazySigningenvelopesStatusQuery = (
+  options: ApiSdkLazyOptions<SigningenvelopesStatusRes> = {}
+): UseLazyApiQueryResult<SigningenvelopesStatusRes, SigningenvelopesStatusArgs> =>
+  useLazyApiQuery<SigningenvelopesStatusRes, SigningenvelopesStatusArgs>({
+    ...options,
+    providesTags: ["signingenvelopes"],
+    toRequest: signingenvelopesStatusRequest,
+  });
+
+export type SigningenvelopesVerifyArgs = {
+  code: string;
+  codeVerifier?: string;
+  invitation: string;
+};
+
+export type SigningenvelopesVerifyRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const signingenvelopesVerifyRequest = (arg: SigningenvelopesVerifyArgs): ApiRequestArgs => ({
+  body: arg,
+  method: "POST",
+  url: `/signing/verify`,
+});
+
+/** verify collection action */
+export const useSigningenvelopesVerifyMutation = (
+  options: UseApiMutationOptions<SigningenvelopesVerifyArgs, SigningenvelopesVerifyRes> = {}
+): UseApiMutationResult<SigningenvelopesVerifyArgs, SigningenvelopesVerifyRes> =>
+  useApiMutation<SigningenvelopesVerifyArgs, SigningenvelopesVerifyRes>(
+    signingenvelopesVerifyRequest,
+    {invalidatesTags: ["signingenvelopes"], ...options}
+  );
+
+export type SigningenvelopesVoidArgs = string;
+
+export type SigningenvelopesVoidRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const signingenvelopesVoidRequest = (arg: SigningenvelopesVoidArgs): ApiRequestArgs => ({
+  method: "POST",
+  url: `/signing/${encodeURIComponent(String(arg))}/void`,
+});
+
+/** void instance action */
+export const useSigningenvelopesVoidMutation = (
+  options: UseApiMutationOptions<SigningenvelopesVoidArgs, SigningenvelopesVoidRes> = {}
+): UseApiMutationResult<SigningenvelopesVoidArgs, SigningenvelopesVoidRes> =>
+  useApiMutation<SigningenvelopesVoidArgs, SigningenvelopesVoidRes>(signingenvelopesVoidRequest, {
+    invalidatesTags: ["signingenvelopes"],
+    ...options,
   });
 
 export type TodosBulkArgs = {

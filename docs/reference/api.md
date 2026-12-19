@@ -861,6 +861,9 @@ actor's own record and writes by legacy `admin: true` users are not checked. Cha
 user's identity fields also needs `user:updateIdentity`; see
 [RBAC user identity writes](#rbac-user-identity-writes).
 
+Request logs omit the entire request body on signing routes, including under an API mount.
+This keeps PDF data, typed field values, drawn signatures and recipient details out of debug logs.
+
 Request logs redact credential values at any depth in request bodies and in URL query strings:
 any key whose name contains `password`, `passwd`, `passphrase`, `passcode`, `token`, `secret`,
 `verifier`, `signature`, `apikey`, `authorization`, `credential`, or `privatekey` (case and `_`/`-`
@@ -2980,6 +2983,22 @@ for (let i = 0; i < 3; i++) {
   }
 }
 ``````
+
+## Signing (`SigningApp`)
+
+Opt-in plugin: `new SigningApp({ports, retention?, allowedOrigins?, fileUploadsEnabled?, maxAttemptsPerIp?})`. `maxAttemptsPerIp` (default 30) is how many guest challenge, verify, recover and resend calls one IP may make in ten minutes before 429. Ports
+(`jobs`, `kms`, `mail`, `renderer`, `signer`, `storage`) are required; `storage.delete` is needed
+only with `retention`. Actions live under `/signing` (`start`, `challenge`, `verify`, `recover`,
+`review`, `sign`, `decline`, `:id/{prepare,saveDraft,send,resend,void,retrieve,status,draft}`) plus
+`PUT /signing/:id/upload`. `retrieve` takes `kind` of `receipt`, `final` or `evidence`, or `{page: n}` for the frozen review image of a zero-based page (PNG, `Cache-Control: no-store`, `nosniff`). A page is served to the owner and to a verified guest session (cookie or native bearer) for that same envelope while it is open; a missing session, another envelope's session, a tab whose identity headers no longer match, and a page outside the document all get 404. Guests
+may fetch `final` and their own `receipt` (their sealed decision and the completion digests), never `evidence`. The owner's `evidence` export is JSON: `{envelopeId, frozenCanonical, decisions, events, certificate, manifest, receipt, original, review, final, reviewPages, finalPages, marks}` with the binary members base64 (`marks` is keyed by spot id). `accessEvents` (optional) lists audit events chained after completion, such as downloads; the manifest does not seal them. The manifest seals the digest of every artifact, the decision digests and the event chain head. Decisions are sealed when each recipient signs; completion and export answer 409 `acceptance-altered` when a stored decision, mark, frozen value or audit event no longer matches. `review` also returns `disclosure: {text, version}`, `intent`, `originalSha256` and `expiresAt`, all bound by `digest`. `SigningApp` takes `disclosure: {version, text, intent}` (defaults to `DEFAULT_SIGNING_DISCLOSURE`). `verifySigningExport(export, trustedKeys)` (also `verifyExport` from `@terreno/api/signingVerifier`, which loads no server code) checks the export offline against pinned PEM public keys and returns `{ok: true}` or `{ok: false, reason}`. The renderer port's `prepare` may return `sha256` per page (the hash of the review image it stored); exports then include page images. `status` (owner) returns `{status, retrying, participants: [{id, name, signed, deliveryFailed}]}`: `name` is the recipient name the owner entered, `deliveryFailed` marks an unsigned participant whose queued mail failed at least once and is still pending, and `retrying` marks a sealed envelope that has been `finalizing` for over 60 seconds. `decline` (guest, body `{requestId}`) closes a sent envelope for everyone. A guest call that sends `x-signing-envelope` and `x-signing-participant` must match the session's claims, or it is 401 and the tab re-verifies. A live guest session on a voided, declined or expired envelope gets 409 with `code: "closed"`. A cookie-authenticated guest request from another origin than the API is 403 unless that exact origin is in `allowedOrigins`. `deliverPending(envelopeId?)` retries queued mail,
+`expireOverdue({now})` closes sent envelopes past their deadline and
+`disposeExpired({now})` applies retention. The example backend registers it when
+`SIGNING_ENABLED=true`, outside production only: its adapters keep files under `SIGNING_DATA_DIR`
+and derive the sealing key from `SIGNING_KMS_SECRET`, so it refuses to start with
+`NODE_ENV=production`. `SIGNING_ALLOWED_ORIGINS` (comma-separated exact origins) overrides the
+example web origins. `SIGNING_TEST_ROUTES=true` mounts the test-only routes under `/signing/test/`
+(mailbox, worker pass, mail hold, drain). Design: `docs/explanation/pdf-signing.md`.
 
 ## Migrations
 

@@ -78,6 +78,12 @@ export const PROVISIONAL_OUTSIDER_USER = suiteUser(
   "E2E Provisional Outsider"
 );
 
+/**
+ * Never starts a signature request, so the Signing section's empty state stays true for it
+ * whatever the other signing specs leave behind for ADMIN_USER.
+ */
+export const SIGNING_EMPTY_USER = suiteUser("signing-empty", "E2E Signing Empty User");
+
 /** Every user auth.setup.ts must create (ADMIN_USER is additionally promoted). */
 export const ALL_E2E_USERS: E2EUser[] = [
   TEST_USER,
@@ -100,4 +106,5 @@ export const ALL_E2E_USERS: E2EUser[] = [
   PROVISIONAL_MEMBER_USER,
   PROVISIONAL_STAFF_USER,
   PROVISIONAL_OUTSIDER_USER,
+  SIGNING_EMPTY_USER,
 ];

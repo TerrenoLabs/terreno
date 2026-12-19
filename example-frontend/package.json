@@ -53,6 +53,7 @@
   "devDependencies": {
     "@biomejs/biome": "catalog:",
     "@playwright/test": "catalog:",
+    "@terreno/api": "workspace:*",
     "@terreno/test": "workspace:*",
     "@types/luxon": "catalog:",
     "@types/react": "catalog:",

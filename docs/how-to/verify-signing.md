@@ -1,23 +1,30 @@
 # Verify a signed agreement offline
 
-Every completed signing envelope exports an evidence bundle. `verify(bundle, trustedKeys)` in
-`api/src/signing/verifier/verify.ts` checks it using only the bundle and the public keys you pinned.
-It needs no database, storage or running app, and it keeps working after key rotation as long as
-every key that ever sealed evidence stays pinned.
+Every completed signing envelope exports an evidence file. The owner downloads it with
+`POST /signing/:id/retrieve {kind: "evidence"}` (in the example app: Documents → Signing → Export
+evidence). `verifyExport(export, trustedKeys)` checks it using only that file and the public keys
+you pinned. It needs no database, storage or running app, and it keeps working after key rotation
+as long as every key that ever sealed evidence stays pinned.
 
 ## Run it
 
 ```ts
-import {verify} from "./signing/verifier/verify";
+import {readFile} from "node:fs/promises";
+import {verifyExport} from "@terreno/api/signingVerifier";
 
-// trustedKeys: keyId -> PEM public key (ed25519)
-const result = await verify(bundle, trustedKeys);
+const exported = JSON.parse(await readFile("evidence.json", "utf8"));
+// trustedKeys: keyId -> PEM public key (ed25519). Pin these yourself; never read them from the
+// export or from the server that produced it.
+const result = await verifyExport(exported, trustedKeys);
 if (!result.ok) {
   console.error(result.reason);
 }
 ```
 
-`verify` never throws. It returns `{ok: true}` or `{ok: false, reason}`.
+`verifyExport` never throws. It returns `{ok: true}` or `{ok: false, reason}`. The
+`@terreno/api/signingVerifier` entry loads no server code. `verifySigningExport` from
+`@terreno/api` is the same function for code that already runs in the backend, and
+`verify(bundle, trustedKeys)` takes an already decoded bundle.
 
 ## What it checks, in order
 
@@ -50,8 +57,17 @@ Digests are lowercase hex SHA-256 over canonical JSON (sorted keys, no whitespac
 without `digest`, `keyId` and `signature`. A seal is the signer port's base64 ed25519 signature over
 the UTF-8 bytes of the digest.
 
+## What the app seals
+
+- A typed, date or text value is sealed as entered. A drawn mark is sealed as
+  `sha256:<hex digest of the image the signer drew>`.
+- A field's appearance is the image of its rectangle on the rendered final PDF. The final page
+  images are the frozen review pixels with those appearances laid over them.
+- The events are one `decision-accepted` per recipient in signing order, then `completed`.
+
 ## Recipient receipts
 
+A verified recipient gets theirs with `POST /signing/:id/retrieve {kind: "receipt"}`.
 `projectRecipientReceipt(bundle, participantId)` returns the recipient's own sealed decision and the
 completion digests. It never includes audit events, IP addresses, user agents or other participants'
 decisions.

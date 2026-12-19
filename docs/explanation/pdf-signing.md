@@ -60,17 +60,24 @@ create-only, and only after every page rendered.
 
 `finalize(envelopeId, {jobs, signer, storage})` in `api/src/signing/completion/finalize.ts` is the
 durable `finalize` job. It stamps each approved mark onto the frozen page (spots are normalized to
-the displayed page; the PDF y axis is inverted and page rotation and crop box are honoured), writes
-`final/<envelopeId>/final.pdf` and a sealed `manifest.json` create-only, then moves the envelope
-from `finalizing` to `completed` and queues exactly one `completed` job. A retry reuses objects an
-earlier attempt wrote, so a crash after the upload never rewrites the published bytes, and a
-duplicate job on a completed envelope does nothing. Missing marks or a signer failure leave the
-envelope `finalizing`.
+the displayed page; the PDF y axis is inverted and page rotation and crop box are honoured) and
+writes `final/<envelopeId>/final.pdf`. It then renders that PDF and takes each field's appearance
+from its rectangle, seals one decision per recipient (`decisions.json`), stores the rest of the
+evidence (`evidence.json`: the canonical frozen record, the appearance images, the final page
+images, the event chain and the certificate) and seals `manifest.json` over every artifact digest.
+All objects are create-only. Only then does it move the envelope from `finalizing` to `completed`
+and queue exactly one `completed` job. A retry reuses objects an earlier attempt wrote, so a crash
+after an upload never rewrites published bytes or seals a second set of decisions, and a duplicate
+job on a completed envelope does nothing. Missing marks, a changed review page or a signer failure
+leave the envelope `finalizing`.
 
-## Not yet built
+The frozen record is the canonical JSON of the envelope id, page sizes, page image hashes,
+recipients and spots (`frozenRecord` in `decisions.ts`). Its SHA-256 is the digest every recipient
+reviews and signs against, each decision seals and the manifest binds. Page hashes come from the
+renderer port: `prepare` returns `sha256` per page for the image it stored. A renderer that returns
+no hashes still completes, but its export carries no page images to compare.
 
-Evidence export, production adapters and the sender and
-guest screens are later tasks in `docs/plans/2026-12-18-arbitrary-signing.md`.
+## Recipient authentication
 
 ## Recipient authentication
 
@@ -90,15 +97,22 @@ mails a six-digit code (valid ten minutes, five attempts).
 - **Web:** `verify` sets the `signing_session` cookie (HttpOnly, SameSite=Strict, `Secure`, path
   `/signing`, 15 minutes). `Secure` is dropped only when `NODE_ENV` is `development` or `test`,
   which run over plain HTTP; staging, preview and unset environments get it. A cookie request with a foreign `Origin` gets 403 unless
-  the host lists it in `allowedOrigins`.
+  the host lists that exact origin in `allowedOrigins`. A web app served from another origin than
+  the API (the example: web on `localhost:8082`, API on `localhost:4000`) must be listed, or every
+  guest call after `verify` is refused.
+- **Closed envelopes:** a live session on an envelope that was voided, declined or expired gets
+  409 (`code: "closed"`) from `review`, `sign` and `retrieve`, so the recipient is told the request
+  ended instead of being asked to verify again. A repeated `decline` with the same request id
+  still returns the original outcome. A caller with no session gets 401 as always.
 - **Native:** `challenge` takes a device-generated `codeChallenge` (S256, base64url); `verify` then
   needs the matching `codeVerifier` and returns a 15-minute `bearer` instead of a cookie. A wrong
   verifier counts as a failed attempt.
 - **Code digest:** the six-digit code is stored as an HMAC over the envelope id, participant id
   and code, under a key held by the `kms` port (`mac`). There is no per-code salt; the key never
   sits beside the digest, so a copied document cannot be searched offline.
-- **Throttling:** challenge, recover and verify are limited per IP; challenge per recipient and
-  recover per link, each in its own bucket, with 429. Recover throttles before it looks the link
+- **Throttling:** challenge, recover and verify are limited per IP (30 in ten minutes by default;
+  `maxAttemptsPerIp` on `SigningApp` changes it for hosts whose recipients share an address);
+  challenge per recipient and recover per link, each in its own bucket, with 429. Recover throttles before it looks the link
   up, so a known and an unknown link get the same status. Limits are in memory per process.
 - **Resend:** the owner's `POST /signing/:id/resend` rotates the link and revokes the old link,
   any pending code or recovery link and every session. The new link is unredeemed. The mailbox is the one frozen at send time.
@@ -133,10 +147,16 @@ mails a six-digit code (valid ten minutes, five attempts).
 - **Resend:** after completion `POST /signing/:id/resend {participantId}` mails a new retrieval
   link to the address frozen at send (no address field is accepted; extra keys are a 400), revokes
   the older link and sessions, and is limited to five per participant (and per IP), then 429.
-- **Owner export:** `retrieve {kind: "evidence"}` returns the final PDF, original, manifest,
-  receipt and one sealed decision per recipient as one JSON download. `finalize` seals the
-  decisions (`final/<id>/decisions.json`) in signing order, each naming the digest before it,
-  and the manifest's `decisionDigests` lists them.
+- **Owner export:** `retrieve {kind: "evidence"}` returns one JSON download with everything the
+  manifest seals: `frozenCanonical`, `decisions`, `events`, `certificate`, `manifest`, and base64
+  `original`, `review`, `final`, `reviewPages`, `finalPages` and `marks` (one appearance image per
+  spot), plus `envelopeId` and the plain `receipt`. `verifySigningExport(export, trustedKeys)`
+  checks it offline; see [verify-signing](../how-to/verify-signing.md).
+- **Recipient receipt:** a verified recipient may `retrieve {kind: "receipt"}` for their own
+  sealed decision and the completion digests. It carries nothing about other recipients, and a
+  guest asking for `evidence` gets 404.
+- **Deadlines:** `expireOverdue({now})` closes sent envelopes past their deadline (call it from a
+  timer, next to `deliverPending`).
 - **Upload:** `PUT /signing/:id/upload` (raw `application/pdf`, owner only, 25 MB) fills the
   staging key `start` returned; a raw body cannot go through a JSON action.
 - **Retention:** `new SigningApp({retention: {periodDays, isHeld}})` plus
@@ -148,3 +168,19 @@ mails a six-digit code (valid ten minutes, five attempts).
   answer 503; guest signing, status and retrieval of envelopes already sent keep working. The
   example backend exposes non-production controls at `POST /signing/test/drain {enabled}` and
   `POST /signing/test/worker/restart` (redelivers queued mail, as a restarted worker would).
+
+## Example backend
+
+`example-backend/src/signing/` wires development adapters: create-only files under
+`SIGNING_DATA_DIR` (default `.devdata/signing`), a sealing key derived from `SIGNING_KMS_SECRET`
+(or supplied as `SIGNING_PRIVATE_KEY_PEM`), an in-memory test mailbox, and a worker that delivers
+queued mail and expires overdue envelopes at startup and every 30 seconds. Documents, queued mail
+(stored on the envelope in MongoDB) and evidence survive a restart, and the key is the same after
+it, so old exports keep verifying. Allowed browser origins are the exact entries of
+`SIGNING_ALLOWED_ORIGINS`, or the example's web origins when it is unset; wildcard entries are
+dropped.
+
+These adapters are for development and tests. With `NODE_ENV=production`, `SIGNING_ENABLED=true`
+makes the backend refuse to start. The control routes under `/signing/test/` (mailbox, worker
+pass, mail hold, drain) are mounted only with `SIGNING_TEST_ROUTES=true` outside production. The same switch raises the
+per-IP guest allowance, because a test run sends every recipient's requests from one address.

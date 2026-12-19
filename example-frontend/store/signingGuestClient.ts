@@ -11,7 +11,7 @@ export interface GuestIdentity {
   participantId: string;
 }
 
-export interface GuestSpot {
+interface GuestSpot {
   id: string;
   type: string;
   label?: string;

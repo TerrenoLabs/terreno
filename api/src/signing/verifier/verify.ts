@@ -4,7 +4,7 @@ import {DateTime} from "luxon";
 import {PNG} from "pngjs";
 import {z} from "zod";
 
-import type {EvidenceBundle} from "../evidence/bundle";
+import type {EvidenceBundle, SigningEvidenceExport} from "../evidence/bundle";
 import {canonicalJson, sha256Hex} from "../evidence/canonical";
 import type {Seal, SealedDecision} from "../evidence/seal";
 
@@ -320,4 +320,40 @@ export const verify = async (
     }
     return {ok: false, reason: "malformed-bundle"};
   }
+};
+
+const decode = (value: string): Buffer => Buffer.from(value, "base64");
+
+/** Decodes the owner's evidence export (JSON with base64 binaries) into a bundle. */
+const bundleFromExport = (exported: SigningEvidenceExport): EvidenceBundle => ({
+  certificate: exported.certificate,
+  decisions: exported.decisions,
+  events: exported.events,
+  final: decode(exported.final),
+  finalPages: exported.finalPages.map(decode),
+  frozenCanonical: exported.frozenCanonical,
+  manifest: exported.manifest,
+  marks: Object.fromEntries(
+    Object.entries(exported.marks).map(([spotId, png]) => [spotId, decode(png)])
+  ),
+  original: decode(exported.original),
+  review: decode(exported.review),
+  reviewPages: exported.reviewPages.map(decode),
+});
+
+/**
+ * Verifies the file an owner downloaded with `retrieve {kind: "evidence"}`. Like `verify`, it
+ * needs only the export and the pinned keys, and reports any malformed input as a failure.
+ */
+export const verifyExport = async (
+  exported: SigningEvidenceExport,
+  trustedKeys: TrustedKeys
+): Promise<VerifyResult> => {
+  let bundle: EvidenceBundle;
+  try {
+    bundle = bundleFromExport(exported);
+  } catch {
+    return {ok: false, reason: "malformed-bundle"};
+  }
+  return verify(bundle, trustedKeys);
 };

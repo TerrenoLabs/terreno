@@ -5,6 +5,8 @@
 
 export interface SigningPageSize {
   height: number;
+  /** SHA-256 (hex) of the review image the renderer stored at `review/<id>/page-<n>.png`. */
+  sha256?: string;
   width: number;
 }
 
@@ -76,6 +78,12 @@ export interface SigningAppOptions {
   drain?: () => boolean;
   /** When false (or a function that returns false), `start` is refused with 403. Defaults to true. */
   fileUploadsEnabled?: boolean | (() => boolean);
+  /**
+   * Guest attempts (challenge, verify, recover, resend) one IP address may make in ten minutes
+   * before 429. Defaults to 30. Raise it when many recipients share an address, such as one
+   * office; the per-recipient, per-link and per-code limits are separate and stay as they are.
+   */
+  maxAttemptsPerIp?: number;
   ports?: Partial<SigningPorts>;
   /** Retention of terminal envelopes. Without it nothing is ever disposed of. */
   retention?: SigningRetentionOptions;

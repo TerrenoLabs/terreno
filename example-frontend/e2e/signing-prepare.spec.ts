@@ -6,7 +6,7 @@
  * Arranges state through the API (owner token, foreign owner) and acts through the UI.
  */
 import {expect, type Page, test} from "@playwright/test";
-import {ADMIN_USER, TEST_USER} from "./fixtures/testUsers";
+import {ADMIN_USER, SIGNING_EMPTY_USER, TEST_USER} from "./fixtures/testUsers";
 import {signUpOrSignInBetterAuth} from "./helpers/betterAuthSession";
 import {loginAs} from "./helpers/login";
 
@@ -41,14 +41,17 @@ const addRecipients = async (page: Page): Promise<void> => {
   }
 };
 
+// Each test signs in and then opens Documents: two full loads of the web bundle, three with the
+// reload case. Against a dev bundle that alone can use the default 30s CI budget.
+test.describe.configure({timeout: 120_000});
+
 test.describe("Signing: prepare an agreement", () => {
   test.beforeEach(async ({page}) => {
     await loginAs(page, ADMIN_USER);
     await openSigning(page);
   });
 
-  test("user sees the empty state and uploads a PDF", async ({page}) => {
-    await expect(page.getByTestId("signing-empty").first()).toBeVisible();
+  test("user uploads a PDF and sees its first page", async ({page}) => {
     await upload(page);
     await page.getByTestId("signing-placement").first().waitFor({state: "visible"});
     await expect(page.getByTestId("placement-page-0")).toBeVisible();
@@ -105,7 +108,10 @@ test.describe("Signing: prepare an agreement", () => {
       await upload(page);
       await page.getByTestId("signing-placement").first().waitFor({state: "visible"});
       await addRecipients(page);
+      // Every recipient needs a signature field before the request can be reviewed.
       await page.getByTestId("signing-add-signature-button").click();
+      await page.getByTestId("signing-add-signature-button").click();
+      await page.getByTestId("signing-spot-assignee-select").nth(1).selectOption({label: "Bo"});
       await page.getByTestId("signing-review-button").click();
       await expect(page.getByTestId("signing-review-recipients")).toContainText("ada@example.com");
       await page.getByTestId("signing-send-button").click();
@@ -114,6 +120,19 @@ test.describe("Signing: prepare an agreement", () => {
       await expect(page.getByTestId("signing-send-button")).toHaveCount(0);
     });
   }
+});
+
+test.describe("Signing: first visit", () => {
+  // A user with no requests of their own: other signing specs fill ADMIN_USER's list.
+  test.beforeEach(async ({page}) => {
+    await loginAs(page, SIGNING_EMPTY_USER);
+    await openSigning(page);
+  });
+
+  test("user with no signature requests sees the empty state", async ({page}) => {
+    await expect(page.getByTestId("signing-empty").first()).toBeVisible();
+    await expect(page.getByTestId("signing-upload-input")).toBeAttached();
+  });
 });
 
 test.describe("Signing: access control", () => {

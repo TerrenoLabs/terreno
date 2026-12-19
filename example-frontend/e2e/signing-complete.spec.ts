@@ -12,6 +12,9 @@
 import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {type APIRequestContext, type Download, expect, type Page, test} from "@playwright/test";
+import type {SigningEvidenceExport} from "@terreno/api";
+import {verifyExport} from "@terreno/api/signingVerifier";
+import {SIGNING_TRUSTED_KEYS} from "./fixtures/signingKeys";
 import {ADMIN_USER} from "./fixtures/testUsers";
 import {signUpOrSignInBetterAuth} from "./helpers/betterAuthSession";
 import {loginAs} from "./helpers/login";
@@ -141,19 +144,6 @@ const guestSigns = async (
   expect(signed.status()).toBe(200);
 };
 
-interface ExportedEvidence {
-  decisions: {digest: string; keyId: string; participantId: string; signature: string}[];
-  envelopeId: string;
-  final: string;
-  manifest: {
-    artifacts: Record<string, string>;
-    decisionDigests: string[];
-    digest: string;
-    keyId: string;
-    signature: string;
-  };
-}
-
 const downloadedBytes = async (download: Download): Promise<Buffer> => {
   const path = await download.path();
   expect(path).toBeTruthy();
@@ -178,6 +168,8 @@ test.describe("sender loop (E4)", () => {
     page,
     playwright,
   }) => {
+    // Logs in and loads the tracker twice against the dev bundler: more than the default budget.
+    test.setTimeout(120_000);
     const request = await playwright.request.newContext();
     const ada = {email: uniqueEmail("ada"), id: "p1", name: "Ada Park"};
     const bo = {email: uniqueEmail("bo"), id: "p2", name: "Bo Chen"};
@@ -225,7 +217,13 @@ test.describe("sender loop (E4)", () => {
     await page.getByTestId("signing-export-button").click();
     const evidence = JSON.parse(
       (await downloadedBytes(await exported)).toString("utf8")
-    ) as ExportedEvidence;
+    ) as SigningEvidenceExport;
+    // The downloaded file verifies offline against the pinned key, and stops verifying once the
+    // final copy in it is replaced.
+    expect(await verifyExport(evidence, SIGNING_TRUSTED_KEYS)).toEqual({ok: true});
+    expect(
+      (await verifyExport({...evidence, final: evidence.original}, SIGNING_TRUSTED_KEYS)).ok
+    ).toBe(false);
     // The export belongs to this envelope, carries a sealed manifest and one sealed decision per
     // recipient, and its final PDF is the copy the sender downloaded.
     expect(evidence.envelopeId).toBe(id);
@@ -248,12 +246,8 @@ test.describe("sender loop (E4)", () => {
 
     // Every party gets identical final bytes.
     const bytes = async (client: APIRequestContext, headers?: Record<string, string>) => {
-      const res = await post(
-        client,
-        client === request ? `/signing/${id}/retrieve` : "/signing/retrieve",
-        {kind: "final"},
-        headers
-      );
+      // Owner and recipients use the same route; a recipient's session scopes it to this envelope.
+      const res = await post(client, `/signing/${id}/retrieve`, {kind: "final"}, headers);
       expect(res.status()).toBe(200);
       return (await res.body()).toString("base64");
     };
@@ -262,7 +256,9 @@ test.describe("sender loop (E4)", () => {
     expect(senderCopy).toBe(downloadedFinal.toString("base64"));
     // Completed recipients keep access only through fresh verification.
     const adaReturning = await playwright.request.newContext();
-    expect((await post(adaReturning, "/signing/retrieve", {kind: "final"})).status()).toBe(401);
+    expect((await post(adaReturning, `/signing/${id}/retrieve`, {kind: "final"})).status()).toBe(
+      401
+    );
     await verifyGuest(adaReturning, request, ada.email);
     expect(await bytes(adaReturning)).toBe(senderCopy);
     // Bo signed first, before the final copy existed, and gets the same bytes.
@@ -301,8 +297,9 @@ test.describe("sender loop (E4)", () => {
     await expect(page.getByTestId("signing-resend-p2-button")).toHaveCount(0);
     await expect(page.getByTestId("signing-void-button")).toHaveCount(0);
 
+    // Bo proved who he is, so he is told the request ended (409) rather than asked to verify again.
     const review = await post(boGuest, "/signing/review", {});
-    expect([404, 409]).toContain(review.status());
+    expect(review.status()).toBe(409);
     const sign = await post(boGuest, "/signing/sign", {
       acceptedDisclosure: true,
       digest: "x",
@@ -311,7 +308,7 @@ test.describe("sender loop (E4)", () => {
       previewDigest: "x",
       requestId: `e4-void-${id}`,
     });
-    expect([404, 409, 422]).toContain(sign.status());
+    expect(sign.status()).toBe(409);
   });
 
   test("sender re-uploads a voided request as a fresh draft with no prior decisions", async ({

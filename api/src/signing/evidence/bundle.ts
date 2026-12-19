@@ -17,3 +17,33 @@ export interface EvidenceBundle {
   review: Buffer;
   reviewPages: Buffer[];
 }
+
+/** What finalize stores next to the manifest; binary members are base64. */
+export interface StoredEvidence {
+  certificate: string;
+  completedAt: string;
+  events: Record<string, unknown>[];
+  finalPages: string[];
+  frozenCanonical: string;
+  marks: Record<string, string>;
+}
+
+/**
+ * The owner's evidence export as it travels over HTTP: the bundle with every binary member
+ * base64-encoded, plus the envelope id and the plain receipt.
+ */
+export interface SigningEvidenceExport {
+  certificate: string;
+  decisions: SealedDecision[];
+  envelopeId: string;
+  events: Record<string, unknown>[];
+  final: string;
+  finalPages: string[];
+  frozenCanonical: string;
+  manifest: SealedManifest;
+  marks: Record<string, string>;
+  original: string;
+  receipt?: Record<string, unknown>;
+  review: string;
+  reviewPages: string[];
+}

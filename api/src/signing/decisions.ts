@@ -7,12 +7,13 @@ import {DateTime} from "luxon";
 import {APIError} from "../errors";
 import type {SigningEnvelopeDocument, SigningMark, SigningSpot} from "../types/models/signingTypes";
 import type {SigningJobsPort} from "./contracts";
+import {canonicalJson, sha256Hex} from "./evidence/canonical";
 import {SigningEnvelope} from "./signingEnvelope";
 
-export const MAX_PNG_BYTES = 5 * 1024 * 1024;
-export const MAX_PNG_DIMENSION = 4000;
-export const MAX_TYPED_LENGTH = 80;
-export const MAX_TEXT_LENGTH = 120;
+const MAX_PNG_BYTES = 5 * 1024 * 1024;
+const MAX_PNG_DIMENSION = 4000;
+const MAX_TYPED_LENGTH = 80;
+const MAX_TEXT_LENGTH = 120;
 export const DEFAULT_DEADLINE_DAYS = 30;
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -26,15 +27,32 @@ export const bindDecisionJobs = (jobs: SigningJobsPort): void => {
 
 const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
 
+/**
+ * Canonical JSON of the record frozen at send: the pages (with the hash of each review image when
+ * the renderer supplied one), the recipients and their spots. Evidence exports carry these exact
+ * bytes so a verifier can recompute the digest every signer bound.
+ */
+export const frozenRecord = (doc: SigningEnvelopeDocument): string =>
+  canonicalJson({
+    envelopeId: doc.id,
+    pageHashes: doc.pages.every((page) => page.sha256) ? doc.pages.map((page) => page.sha256) : [],
+    pages: doc.pages.map(({height, width}) => ({height, width})),
+    participants: doc.participants.map((p) => ({email: p.email, id: p.id, name: p.name})),
+    spots: doc.spots.map(({h, id, label, page, participantId, type, w, x, y}) => ({
+      h,
+      id,
+      label,
+      page,
+      participantId,
+      type,
+      w,
+      x,
+      y,
+    })),
+  });
+
 export const envelopeDigest = (doc: SigningEnvelopeDocument): string =>
-  sha256(
-    JSON.stringify({
-      envelopeId: doc.id,
-      pages: doc.pages,
-      participants: doc.participants.map((p) => ({email: p.email, id: p.id})),
-      spots: doc.spots,
-    })
-  );
+  sha256Hex(frozenRecord(doc));
 
 const hashesMatch = (a: string, b: string): boolean => {
   const left = Buffer.from(a);
@@ -141,8 +159,8 @@ const hasControlChars = (text: string): boolean => {
 
 // Pinned page and font used to judge typed text against the spot rectangle: Helvetica metrics
 // approximated per glyph class on a US Letter page, sized to the spot height.
-export const PINNED_PAGE_WIDTH_PT = 612;
-export const PINNED_PAGE_HEIGHT_PT = 792;
+const PINNED_PAGE_WIDTH_PT = 612;
+const PINNED_PAGE_HEIGHT_PT = 792;
 const NARROW_GLYPHS = new Set("iljtfI.,:;'!|() ");
 const WIDE_GLYPHS = new Set("mwMW@%");
 
@@ -206,7 +224,7 @@ const decisionResult = (
   return {
     participantId,
     signedAt: participant?.signedAt
-      ? (DateTime.fromJSDate(new Date(participant.signedAt)).toUTC().toISO() ?? null)
+      ? (DateTime.fromJSDate(participant.signedAt).toUTC().toISO() ?? null)
       : null,
   };
 };

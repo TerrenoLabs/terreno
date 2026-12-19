@@ -1,4 +1,5 @@
 import {defineConfig, devices, type Project} from "@playwright/test";
+import {backendBaseEnv} from "./e2e/helpers/backendEnv";
 import {MOCK_OIDC_ISSUER} from "./e2e/helpers/mockOidcProvider";
 
 const chromium = {...devices["Desktop Chrome"]};
@@ -188,18 +189,7 @@ export default defineConfig({
       // reuseExistingServer: true lets playwright use it instead of starting a second instance.
       command: "bun run --cwd ../example-backend src/index.ts",
       env: {
-        AUTH_PROVIDER: "better-auth",
-        BETTER_AUTH_SECRET:
-          process.env.BETTER_AUTH_SECRET ?? "terreno-example-e2e-better-auth-secret-32",
-        BETTER_AUTH_URL: "http://localhost:4000",
-        // harness-intake asserts the deterministic demo summarizer, never a real provider.
-        CLINIC_DEMO_MODEL: "true",
-        MONGO_URI: process.env.MONGO_URI ?? "mongodb://127.0.0.1/terreno-e2e",
-        PORT: "4000",
-        REFRESH_TOKEN_SECRET: process.env.REFRESH_TOKEN_SECRET ?? "e2e-refresh-secret-dev",
-        SESSION_SECRET: process.env.SESSION_SECRET ?? "e2e-session-secret-dev",
-        TOKEN_ISSUER: process.env.TOKEN_ISSUER ?? "terreno-e2e",
-        TOKEN_SECRET: process.env.TOKEN_SECRET ?? "e2e-token-secret-dev",
+        ...backendBaseEnv(),
         ...(accountLinkingMode ? {AUTH_ACCOUNT_LINKING: accountLinkingMode} : {}),
         // The API's own URL is 127.0.0.1 in the cross-site run, so the OAuth callback (and the
         // state cookie it reads) stays on the site the app starts the sign-in on.

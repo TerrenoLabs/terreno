@@ -1,3 +1,4 @@
+import {APIError} from "../../errors";
 import type {EvidenceBundle} from "./bundle";
 import type {SealedDecision} from "./seal";
 
@@ -16,12 +17,12 @@ export interface RecipientReceipt {
  * events, network details and other participants' decisions never leave the owner's export.
  */
 export const projectRecipientReceipt = (
-  bundle: EvidenceBundle,
+  bundle: Pick<EvidenceBundle, "decisions" | "manifest">,
   participantId: string
 ): RecipientReceipt => {
   const decision = bundle.decisions.find((candidate) => candidate.participantId === participantId);
   if (!decision) {
-    throw new Error(`No decision for participant ${participantId}`);
+    throw new APIError({status: 404, title: "No decision for this participant"});
   }
   return {
     certificateSha256: bundle.manifest.artifacts.certificate,

@@ -334,8 +334,15 @@ export {adminBodyFieldsToStrip, scrubAdminFields, stripAdminBodyFields} from "./
 export * from "./secretProviders";
 export * from "./seedRunner";
 export * from "./signing/contracts";
+export type {SigningEvidenceExport} from "./signing/evidence/bundle";
 export {prepare as prepareSigningPdf} from "./signing/renderer/prepare";
 export * from "./signing/signingApp";
+export {
+  type TrustedKeys as SigningTrustedKeys,
+  type VerifyFailureReason as SigningVerifyFailureReason,
+  type VerifyResult as SigningVerifyResult,
+  verifyExport as verifySigningExport,
+} from "./signing/verifier/verify";
 export * from "./sync/adminBroadcastScope";
 export * from "./sync/adminWindowMutation";
 export * from "./sync/executors";

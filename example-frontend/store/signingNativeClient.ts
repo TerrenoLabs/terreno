@@ -8,7 +8,7 @@
 import type {GuestIdentity, GuestMark, GuestReview} from "@/store/signingGuestClient";
 import {GuestApiError} from "@/store/signingGuestClient";
 
-export interface PkcePair {
+interface PkcePair {
   challenge: string;
   verifier: string;
 }
@@ -18,7 +18,7 @@ export interface NativeGuestClientOptions {
   fetchImpl?: typeof fetch;
 }
 
-export interface NativeSignInput {
+interface NativeSignInput {
   acceptedDisclosure: true;
   digest: string;
   fields: {id: string; mark: GuestMark}[];

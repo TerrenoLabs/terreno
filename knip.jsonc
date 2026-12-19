@@ -24,6 +24,9 @@
     // Generated syncdb API SDK covers every non-synced route; screens adopt hooks over time.
     "**/apiSdk.ts": ["exports", "types"],
     "api/src/migrations/fixtures/**": ["files", "exports", "types"],
+    // Signing test fixtures (in-memory ports, the T7 evidence fixture) are imported by the
+    // signing test suites only and keep a wider surface than any one suite uses.
+    "api/src/signing/tests/**": ["files", "exports", "types"],
     // Consumer type fixtures are compiled by api/src/types/register.test.ts, imported by nothing.
     "api/typeFixtures/**": ["files", "exports", "types"],
     // In-memory flag server shared by the syncdb flags hook tests.

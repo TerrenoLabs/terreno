@@ -24,12 +24,18 @@ const SIGNING_ROUTES: [string, string][] = [
 
 describe("example backend signing registration", () => {
   const previous = process.env.SIGNING_ENABLED;
+  const previousTestRoutes = process.env.SIGNING_TEST_ROUTES;
 
   afterEach(() => {
     if (previous === undefined) {
       delete process.env.SIGNING_ENABLED;
     } else {
       process.env.SIGNING_ENABLED = previous;
+    }
+    if (previousTestRoutes === undefined) {
+      delete process.env.SIGNING_TEST_ROUTES;
+    } else {
+      process.env.SIGNING_TEST_ROUTES = previousTestRoutes;
     }
   });
 
@@ -52,6 +58,7 @@ describe("example backend signing registration", () => {
 
   it("mounts the e2e control endpoints (mailbox, drain, worker restart) outside production", async () => {
     process.env.SIGNING_ENABLED = "true";
+    process.env.SIGNING_TEST_ROUTES = "true";
     const app = await start(true);
     await supertest(app).get("/signing/test/mailbox").expect(200);
     await supertest(app).post("/signing/test/worker/restart").send({}).expect(200);

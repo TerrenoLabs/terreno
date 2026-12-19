@@ -135,7 +135,7 @@ const Shell: React.FC<{children: React.ReactNode; testID: string; title: string}
 
 const SignGuestScreen: React.FC = () => {
   // Lazy state keeps the secret across re-renders after the fragment has been scrubbed.
-  const [webInvitation] = useState<string>(takeInvitationFromFragment);
+  const [webInvitation, setWebInvitation] = useState<string>(takeInvitationFromFragment);
   // On a phone the link arrives through the OS (universal link or app scheme), possibly after
   // first render. The latest valid invitation wins, so opening a recovery link replaces an old one.
   const linkUrl = Linking.useLinkingURL();
@@ -155,6 +155,17 @@ const SignGuestScreen: React.FC = () => {
   const requestId = useRef<string>(newRequestId());
   const inFlight = useRef(false);
 
+  // Puts the flow back at its first step for a link that arrived after this screen was shown.
+  const restartFlow = useCallback((): void => {
+    setCode("");
+    setCodeError(undefined);
+    setErrorText(undefined);
+    setIdentity(undefined);
+    setReviewData(undefined);
+    setIsRecoverySent(false);
+    setStage("request");
+  }, []);
+
   // A newly opened invitation link restarts the flow with a clean session on this device.
   useEffect(() => {
     if (Platform.OS === "web" || !linkUrl) {
@@ -165,13 +176,26 @@ const SignGuestScreen: React.FC = () => {
       return;
     }
     setNativeInvitation(found);
-    setCode("");
-    setCodeError(undefined);
-    setIdentity(undefined);
-    setReviewData(undefined);
-    setIsRecoverySent(false);
-    setStage("request");
-  }, [linkUrl]);
+    restartFlow();
+  }, [linkUrl, restartFlow]);
+
+  // In a browser, opening another invitation in this tab only changes the fragment, which does
+  // not reload the page. Take the new link (scrubbing it) and restart, as a fresh load would.
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof window === "undefined") {
+      return;
+    }
+    const handleHashChange = (): void => {
+      const found = takeInvitationFromFragment();
+      if (!isInvitationShape(found)) {
+        return;
+      }
+      setWebInvitation(found);
+      restartFlow();
+    };
+    window.addEventListener("hashchange", handleHashChange);
+    return (): void => window.removeEventListener("hashchange", handleHashChange);
+  }, [restartFlow]);
 
   const handleRequestCode = useCallback(async (): Promise<void> => {
     setIsBusy(true);

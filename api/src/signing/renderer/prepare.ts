@@ -6,19 +6,19 @@ import {PNG} from "pngjs";
 
 import type {SigningStoragePort} from "../contracts";
 
-export interface PrepareLimits {
+interface PrepareLimits {
   maxBytes: number;
   maxPages: number;
   maxPixels: number;
 }
 
-export const DEFAULT_PREPARE_LIMITS: PrepareLimits = {
+const DEFAULT_PREPARE_LIMITS: PrepareLimits = {
   maxBytes: 20 * 1024 * 1024,
   maxPages: 100,
   maxPixels: 20_000_000,
 };
 
-export type SigningRenderErrorCode =
+type SigningRenderErrorCode =
   | "active"
   | "corrupt"
   | "encrypted"
@@ -29,7 +29,7 @@ export type SigningRenderErrorCode =
   | "too-many-pages"
   | "too-many-pixels";
 
-export class SigningRenderError extends Error {
+class SigningRenderError extends Error {
   public code: SigningRenderErrorCode;
 
   constructor(code: SigningRenderErrorCode, message: string, options?: {cause?: unknown}) {
@@ -39,7 +39,7 @@ export class SigningRenderError extends Error {
   }
 }
 
-export interface PreparedPage {
+interface PreparedPage {
   height: number;
   index: number;
   png: Buffer;

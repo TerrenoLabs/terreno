@@ -1,5 +1,6 @@
 import {DateTime} from "luxon";
 import {degrees, PDFDocument, type PDFFont, type PDFPage, rgb, StandardFonts} from "pdf-lib";
+import {PNG} from "pngjs";
 
 import {APIError} from "../../errors";
 import type {
@@ -7,8 +8,10 @@ import type {
   SigningMark,
   SigningSpot,
 } from "../../types/models/signingTypes";
-import type {SigningPorts} from "../contracts";
-import {sha256Hex} from "../evidence/canonical";
+import type {SigningPorts, SigningStoragePort} from "../contracts";
+import {frozenRecord} from "../decisions";
+import type {StoredEvidence} from "../evidence/bundle";
+import {canonicalJson, sha256Hex} from "../evidence/canonical";
 import {
   type SealedDecision,
   type SealedField,
@@ -16,6 +19,7 @@ import {
   sealDecision,
   sealManifest,
 } from "../evidence/seal";
+import {type RasterPage, rasterizePdf} from "../renderer/rasterize";
 import {SigningEnvelope} from "../signingEnvelope";
 
 type FinalizePorts = Pick<SigningPorts, "jobs" | "signer" | "storage">;
@@ -142,17 +146,147 @@ const stampPdf = async (original: Buffer, doc: SigningEnvelopeDocument): Promise
   return Buffer.from(await pdf.save());
 };
 
-const markBytes = (mark: SigningMark["mark"]): Buffer =>
-  decodePngMark(mark) ?? Buffer.from(mark.text?.trim() ?? "", "utf8");
+const reviewPageKey = (envelopeId: string, index: number): string =>
+  `review/${envelopeId}/page-${index}.png`;
+
+/**
+ * The bytes the sender sent (frozen at send) and the copy the review pages were rendered from.
+ * They are the same upload; envelopes frozen without a separate sent copy use the review copy.
+ */
+export const loadSourceCopies = async (
+  storage: SigningStoragePort,
+  envelopeId: string
+): Promise<{original: Buffer; review: Buffer} | undefined> => {
+  const review = await storage.get(`review/${envelopeId}/original.pdf`);
+  if (!review) {
+    return undefined;
+  }
+  return {original: (await storage.get(`frozen/${envelopeId}`)) ?? review, review};
+};
+
+interface PixelRect {
+  height: number;
+  left: number;
+  top: number;
+  width: number;
+}
+
+// The rectangle a spot covers on a page image. A verifier places each appearance at this origin.
+const spotPixels = (spot: SigningSpot, page: {height: number; width: number}): PixelRect => ({
+  height: Math.max(1, Math.round(spot.h * page.height)),
+  left: Math.round(spot.x * page.width),
+  top: Math.round(spot.y * page.height),
+  width: Math.max(1, Math.round(spot.w * page.width)),
+});
+
+/**
+ * The exact appearance of one approved field: the pixels of its rectangle on the rendered final
+ * page. Pixels are opaque; any part of the rectangle beyond the page edge stays transparent.
+ */
+const cropAppearance = (page: RasterPage, rect: PixelRect): Buffer => {
+  const png = new PNG({height: rect.height, width: rect.width});
+  png.data.fill(0);
+  for (let row = 0; row < rect.height; row += 1) {
+    for (let col = 0; col < rect.width; col += 1) {
+      const x = rect.left + col;
+      const y = rect.top + row;
+      if (x < 0 || y < 0 || x >= page.width || y >= page.height) {
+        continue;
+      }
+      const from = (y * page.width + x) * 4;
+      const to = (row * rect.width + col) * 4;
+      page.data.copy(png.data, to, from, from + 3);
+      png.data[to + 3] = 255;
+    }
+  }
+  return PNG.sync.write(png);
+};
+
+// Lays the opaque pixels of an appearance over a page image at the spot's origin.
+const overlayAppearance = (page: PNG, rect: PixelRect, appearance: Buffer): void => {
+  const mark = PNG.sync.read(appearance);
+  for (let row = 0; row < mark.height; row += 1) {
+    for (let col = 0; col < mark.width; col += 1) {
+      const x = rect.left + col;
+      const y = rect.top + row;
+      const from = (row * mark.width + col) * 4;
+      if (x < 0 || y < 0 || x >= page.width || y >= page.height || mark.data[from + 3] !== 255) {
+        continue;
+      }
+      const to = (y * page.width + x) * 4;
+      mark.data.copy(page.data, to, from, from + 3);
+      page.data[to + 3] = 255;
+    }
+  }
+};
+
+interface Appearances {
+  /** Final page images: review pixels plus every approved appearance. Empty without page hashes. */
+  finalPages: Buffer[];
+  /** Appearance image per spot id. */
+  marks: Record<string, Buffer>;
+}
+
+/**
+ * Renders the final PDF and takes each field's appearance from it. When the frozen record carries
+ * page hashes, also builds the final page images on the frozen review pixels, after checking that
+ * the stored review images are the ones that were hashed at prepare.
+ */
+const captureAppearances = async ({
+  doc,
+  finalPdf,
+  storage,
+}: {
+  doc: SigningEnvelopeDocument;
+  finalPdf: Buffer;
+  storage: SigningStoragePort;
+}): Promise<Appearances> => {
+  const rendered = await rasterizePdf(finalPdf);
+  const marks: Record<string, Buffer> = {};
+  for (const spot of doc.spots) {
+    const page = rendered[spot.page];
+    if (!page) {
+      throw new APIError({status: 409, title: `Spot ${spot.id} is on a missing page`});
+    }
+    marks[spot.id] = cropAppearance(page, spotPixels(spot, page));
+  }
+  const finalPages: Buffer[] = [];
+  const hasPageHashes = doc.pages.length > 0 && doc.pages.every((page) => page.sha256);
+  if (!hasPageHashes) {
+    return {finalPages, marks};
+  }
+  for (const [index, frozen] of doc.pages.entries()) {
+    const reviewPng = await storage.get(reviewPageKey(doc.id, index));
+    if (!reviewPng || sha256Hex(reviewPng) !== frozen.sha256) {
+      throw new APIError({status: 409, title: `Frozen review page ${index + 1} is missing`});
+    }
+    const page = PNG.sync.read(reviewPng);
+    const final = rendered[index];
+    if (!final || final.width !== page.width || final.height !== page.height) {
+      throw new APIError({status: 409, title: `Final page ${index + 1} changed size`});
+    }
+    for (const spot of doc.spots.filter((candidate) => candidate.page === index)) {
+      overlayAppearance(page, spotPixels(spot, page), marks[spot.id]);
+    }
+    finalPages.push(PNG.sync.write(page));
+  }
+  return {finalPages, marks};
+};
 
 /**
  * Seals one decision per participant from what each signer approved, in signing order. Each
- * decision names the digest before it, so removing or reordering one breaks the chain.
+ * decision names the digest before it, so removing or reordering one breaks the chain. A typed
+ * value is sealed as entered; a drawn mark is sealed as the digest of the image the signer drew.
  */
-const sealDecisions = async (
-  doc: SigningEnvelopeDocument,
-  signer: FinalizePorts["signer"]
-): Promise<SealedDecision[]> => {
+const sealDecisions = async ({
+  doc,
+  marks,
+  signer,
+}: {
+  doc: SigningEnvelopeDocument;
+  marks: Record<string, Buffer>;
+  signer: FinalizePorts["signer"];
+}): Promise<SealedDecision[]> => {
   const marksBySpot = new Map(doc.marks.map((entry) => [entry.id, entry.mark]));
   const signed = doc.participants
     .filter((participant) => participant.signedAt)
@@ -169,13 +303,14 @@ const sealDecisions = async (
       .filter((spot) => spot.participantId === participant.id && marksBySpot.has(spot.id))
       .map((spot) => {
         const mark = marksBySpot.get(spot.id) as SigningMark["mark"];
-        const digest = sha256Hex(markBytes(mark));
+        const drawn = decodePngMark(mark);
+        const value = drawn ? `sha256:${sha256Hex(drawn)}` : (mark.text?.trim() ?? "");
         return {
-          appearanceSha256: digest,
-          markSha256: digest,
+          appearanceSha256: sha256Hex(marks[spot.id]),
+          markSha256: sha256Hex(value),
           spotId: spot.id,
           type: spot.type as SealedFieldType,
-          value: mark.text?.trim() ?? "",
+          value,
         };
       });
     const decision = await sealDecision({
@@ -196,11 +331,58 @@ const sealDecisions = async (
   return decisions;
 };
 
+/** The hash-chained record of what was accepted and when: one event per decision, then completion. */
+const chainEvents = (
+  decisions: SealedDecision[],
+  completedAt: string
+): Record<string, unknown>[] => {
+  const events: Record<string, unknown>[] = [];
+  const push = (event: Record<string, unknown>): void => {
+    const previousDigest = events.length > 0 ? events[events.length - 1].digest : null;
+    const body = {...event, previousDigest, seq: events.length + 1};
+    events.push({...body, digest: sha256Hex(canonicalJson(body))});
+  };
+  for (const decision of decisions) {
+    push({
+      at: decision.acceptedAt,
+      decisionDigest: decision.digest,
+      participantId: decision.participantId,
+      requestId: decision.requestId,
+      type: "decision-accepted",
+    });
+  }
+  push({at: completedAt, type: "completed"});
+  return events;
+};
+
+const certificateFor = ({
+  completedAt,
+  decisions,
+  doc,
+}: {
+  completedAt: string;
+  decisions: SealedDecision[];
+  doc: SigningEnvelopeDocument;
+}): string =>
+  [
+    "Certificate of completion",
+    `Envelope: ${doc.id}`,
+    `Frozen record digest: ${doc.digest ?? ""}`,
+    ...decisions.map((decision) => {
+      const participant = doc.participants.find((p) => p.id === decision.participantId);
+      return `Signed by ${participant?.name ?? decision.participantId} <${participant?.email ?? ""}> at ${decision.acceptedAt} (decision ${decision.digest})`;
+    }),
+    `Completed: ${completedAt}`,
+    "This is an application attestation of an email-verified signature, not a signer-owned certificate.",
+  ].join("\n");
+
+const parseStored = <T>(bytes: Buffer): T => JSON.parse(bytes.toString("utf8")) as T;
+
 /**
  * The durable `finalize` job. Stamps approved marks onto the frozen pages, uploads the final PDF,
- * seals a manifest over it, and only then marks the envelope completed and queues the single
- * `completed` job. Every step is safe to repeat: objects are create-only and a retry reuses what
- * an earlier attempt already wrote.
+ * seals each decision and a manifest over every artifact, and only then marks the envelope
+ * completed and queues the single `completed` job. Every step is safe to repeat: objects are
+ * create-only and a retry reuses what an earlier attempt already wrote.
  */
 export const finalize = async (
   envelopeId: string,
@@ -217,40 +399,72 @@ export const finalize = async (
     throw new APIError({status: 409, title: "Envelope is not finalizing"});
   }
 
-  const original = await storage.get(`review/${envelopeId}/original.pdf`);
-  if (!original) {
+  const source = await loadSourceCopies(storage, envelopeId);
+  if (!source) {
     throw new APIError({status: 409, title: "Frozen original is missing"});
   }
 
   const finalKey = `final/${envelopeId}/final.pdf`;
   const manifestKey = `final/${envelopeId}/manifest.json`;
   const decisionsKey = `final/${envelopeId}/decisions.json`;
+  const evidenceKey = `final/${envelopeId}/evidence.json`;
   // A crash after the upload leaves the published bytes in place; reuse them, never rewrite.
   let finalPdf = await storage.get(finalKey);
   if (!finalPdf) {
-    finalPdf = await stampPdf(original, doc);
+    finalPdf = await stampPdf(source.review, doc);
     await storage.put(finalKey, finalPdf);
   }
 
   const existingManifest = await storage.get(manifestKey);
   if (!existingManifest) {
-    // The manifest is sealed over the stored decisions, so a retry reuses them as written.
-    const storedDecisions = await storage.get(decisionsKey);
+    // The manifest is sealed over the stored decisions and evidence, so a retry reuses them as
+    // written instead of sealing a second, different set.
+    const storedEvidence = await storage.get(evidenceKey);
+    let evidence: StoredEvidence;
     let decisions: SealedDecision[];
-    if (storedDecisions) {
-      decisions = JSON.parse(storedDecisions.toString("utf8")) as SealedDecision[];
+    if (storedEvidence) {
+      evidence = parseStored<StoredEvidence>(storedEvidence);
+      decisions = parseStored<SealedDecision[]>((await storage.get(decisionsKey)) as Buffer);
     } else {
-      decisions = await sealDecisions(doc, signer);
-      await storage.put(decisionsKey, Buffer.from(JSON.stringify(decisions), "utf8"));
+      const {finalPages, marks} = await captureAppearances({doc, finalPdf, storage});
+      const storedDecisions = await storage.get(decisionsKey);
+      if (storedDecisions) {
+        decisions = parseStored<SealedDecision[]>(storedDecisions);
+      } else {
+        decisions = await sealDecisions({doc, marks, signer});
+        await storage.put(decisionsKey, Buffer.from(JSON.stringify(decisions), "utf8"));
+      }
+      const completedAt = DateTime.utc().toISO();
+      evidence = {
+        certificate: certificateFor({completedAt, decisions, doc}),
+        completedAt,
+        events: chainEvents(decisions, completedAt),
+        finalPages: finalPages.map((page) => page.toString("base64")),
+        frozenCanonical: frozenRecord(doc),
+        marks: Object.fromEntries(
+          Object.entries(marks).map(([spotId, png]) => [spotId, png.toString("base64")])
+        ),
+      };
+      await storage.put(evidenceKey, Buffer.from(JSON.stringify(evidence), "utf8"));
+    }
+    const artifacts: Record<string, string> = {
+      certificate: sha256Hex(evidence.certificate),
+      final: sha256Hex(finalPdf),
+      original: sha256Hex(source.original),
+      review: sha256Hex(source.review),
+    };
+    for (const [index, page] of evidence.finalPages.entries()) {
+      artifacts[`finalPage:${index}`] = sha256Hex(Buffer.from(page, "base64"));
+      artifacts[`reviewPage:${index}`] = doc.pages[index].sha256 as string;
+    }
+    for (const [spotId, png] of Object.entries(evidence.marks)) {
+      artifacts[`mark:${spotId}`] = sha256Hex(Buffer.from(png, "base64"));
     }
     const manifest = await sealManifest({
-      artifacts: {
-        "final.pdf": sha256Hex(finalPdf),
-        "original.pdf": sha256Hex(original),
-      },
-      completedAt: new Date().toISOString(),
+      artifacts,
+      completedAt: evidence.completedAt,
       decisions,
-      eventHead: doc.digest ?? "",
+      eventHead: evidence.events[evidence.events.length - 1].digest as string,
       frozenDigest: doc.digest ?? "",
       signer,
     });

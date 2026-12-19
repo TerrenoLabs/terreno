@@ -89,6 +89,10 @@
       "default": "./dist/sentry.js",
       "types": "./dist/sentry.d.ts"
     },
+    "./signingVerifier": {
+      "default": "./dist/signing/verifier/verify.js",
+      "types": "./dist/signing/verifier/verify.d.ts"
+    },
     "./testing": {
       "default": "./dist/tests.js",
       "types": "./dist/tests.d.ts"

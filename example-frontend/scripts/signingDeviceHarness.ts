@@ -3,7 +3,7 @@
  * invitations from the test-only mailbox, and prints the `maestro` command for
  * `.maestro/flows/signing/device.yaml` with every `-e` value filled in.
  *
- *   SIGNING_ENABLED=true bun run backend:dev          # non-production backend
+ *   SIGNING_ENABLED=true SIGNING_TEST_ROUTES=true bun run backend:dev   # non-production backend
  *   bun run signing:device-harness                    # prints the maestro command
  *
  * Environment: BACKEND_URL (harness to backend, default http://localhost:4000), DEVICE_API_URL
@@ -77,7 +77,9 @@ const call = async (
     method: init.method ?? "POST",
   });
   if (!res.ok) {
-    throw new Error(`${path} failed with ${res.status}. Is SIGNING_ENABLED=true set?`);
+    throw new Error(
+      `${path} failed with ${res.status}. Are SIGNING_ENABLED=true and SIGNING_TEST_ROUTES=true set?`
+    );
   }
   return (await res.json()) as {data: Record<string, unknown>};
 };

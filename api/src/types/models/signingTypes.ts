@@ -11,7 +11,7 @@ export type SigningEnvelopeStatus =
   | "expired";
 
 /** A guest credential. Only its digest is stored; `kind` keeps a cookie from acting as a bearer. */
-export interface SigningSession {
+interface SigningSession {
   hash: string;
   kind: "bearer" | "cookie";
   expires: Date;
@@ -76,9 +76,9 @@ export interface SigningMark {
 }
 
 // biome-ignore lint/complexity/noBannedTypes: No methods.
-export type SigningEnvelopeMethods = {};
+type SigningEnvelopeMethods = {};
 
-export interface SigningEnvelopeStatics
+interface SigningEnvelopeStatics
   extends FindExactlyOnePlugin<SigningEnvelopeDocument>,
     FindOneOrNonePlugin<SigningEnvelopeDocument> {}
 
@@ -92,7 +92,8 @@ export interface SigningEnvelopeDocument extends mongoose.Document {
   ownerId: string;
   status: SigningEnvelopeStatus;
   revision: number;
-  pages: {height: number; width: number}[];
+  /** Displayed page sizes; `sha256` is the hash of the frozen review image when known. */
+  pages: {height: number; sha256?: string; width: number}[];
   participants: SigningParticipant[];
   outbox: SigningOutboxEntry[];
   spots: SigningSpot[];

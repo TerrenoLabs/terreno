@@ -18,7 +18,7 @@ export const MAX_CODE_ATTEMPTS = 5;
 
 const THROTTLE_WINDOW_MINUTES = 10;
 const MAX_PER_RECIPIENT = 5;
-const MAX_PER_IP = 30;
+export const DEFAULT_MAX_ATTEMPTS_PER_IP = 30;
 
 export const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
 
@@ -40,7 +40,7 @@ export const codeDigest = (
 export const pkceMatches = (verifier: string, challenge: string): boolean =>
   hashesMatch(createHash("sha256").update(verifier).digest("base64url"), challenge);
 
-export const readCookie = (req: Request, name: string): string | undefined => {
+const readCookie = (req: Request, name: string): string | undefined => {
   const header = req.headers.cookie;
   if (!header) {
     return undefined;
@@ -57,6 +57,17 @@ export const readCookie = (req: Request, name: string): string | undefined => {
 /** Counts attempts per key inside a sliding window; one instance per SigningApp. */
 export class AttemptLimiter {
   private readonly hits = new Map<string, number[]>();
+  private readonly maxPerIp: number;
+
+  constructor({maxPerIp = DEFAULT_MAX_ATTEMPTS_PER_IP}: {maxPerIp?: number} = {}) {
+    if (!Number.isInteger(maxPerIp) || maxPerIp < 1) {
+      throw new APIError({
+        status: 500,
+        title: "SigningApp maxAttemptsPerIp must be a whole number of at least 1",
+      });
+    }
+    this.maxPerIp = maxPerIp;
+  }
 
   /** Records an attempt and throws 429 once the key has used its allowance. */
   consume(key: string, max: number): void {
@@ -72,7 +83,7 @@ export class AttemptLimiter {
   }
 
   throttleIp(req: Request): void {
-    this.consume(`ip:${req.ip ?? "unknown"}`, MAX_PER_IP);
+    this.consume(`ip:${req.ip ?? "unknown"}`, this.maxPerIp);
   }
 
   throttleRecipient(envelopeId: string, participantId: string): void {
@@ -158,7 +169,7 @@ export const issueSession = (
  * Cookies are sent by the browser automatically, so a cookie-authenticated request carrying
  * a cross-origin Origin header is refused unless the host listed that origin.
  */
-export const assertAllowedOrigin = (req: Request, allowedOrigins: string[]): void => {
+const assertAllowedOrigin = (req: Request, allowedOrigins: string[]): void => {
   const origin = req.headers.origin;
   if (!origin) {
     return;
@@ -176,10 +187,17 @@ export interface GuestSession {
   participant: SigningParticipant;
 }
 
-/** Resolves the recipient behind a cookie or bearer credential, or throws 401. */
+const CLOSED_STATUSES = ["voided", "declined", "expired"] as const;
+
+/**
+ * Resolves the recipient behind a cookie or bearer credential, or throws 401. A live session on
+ * an envelope that was voided, declined or expired gets 409 instead, unless the caller handles
+ * closed envelopes itself (a repeated decline is answered with the original outcome).
+ */
 export const resolveSession = async (
   req: Request,
-  allowedOrigins: string[]
+  allowedOrigins: string[],
+  options: {allowClosed?: boolean} = {}
 ): Promise<GuestSession> => {
   const bearer = /^Bearer (.+)$/i.exec(req.headers.authorization ?? "")?.[1];
   const cookie = readCookie(req, SESSION_COOKIE);
@@ -194,7 +212,7 @@ export const resolveSession = async (
   const kind = bearer ? "bearer" : "cookie";
   const doc = await SigningEnvelope.findOneOrNone({
     participants: {$elemMatch: {"sessions.hash": hash}},
-    status: {$in: ["sent", "finalizing", "completed"]},
+    status: {$in: ["sent", "finalizing", "completed", ...CLOSED_STATUSES]},
   });
   const participant = doc?.participants.find((p) =>
     p.sessions.some(
@@ -203,6 +221,11 @@ export const resolveSession = async (
   );
   if (!doc || !participant) {
     throw new APIError({status: 401, title: "Verification required"});
+  }
+  // The recipient proved who they are, so they are told the request ended rather than asked to
+  // verify again for an envelope nobody can sign any more.
+  if (!options.allowClosed && (CLOSED_STATUSES as readonly string[]).includes(doc.status)) {
+    throw new APIError({code: "closed", status: 409, title: "This request is no longer open"});
   }
   return {doc, participant};
 };

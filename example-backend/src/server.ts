@@ -484,7 +484,10 @@ export const start = async (
     // Opt-in: signing is registered only when SIGNING_ENABLED=true.
     if (isSigningEnabled()) {
       const signing = createExampleSigning();
-      terraApp.register(signing.mailbox).register(signing.app);
+      for (const plugin of signing.plugins) {
+        terraApp.register(plugin);
+      }
+      terraApp.register(signing.app);
     }
 
     terraApp

@@ -9,9 +9,15 @@ import type {
   SigningSpot,
 } from "../../types/models/signingTypes";
 import type {SigningPorts, SigningStoragePort} from "../contracts";
-import {frozenRecord} from "../decisions";
+import {
+  appendAuditEvent,
+  loadAuditChain,
+  type SigningAuditRecord,
+  SYSTEM_AUDIT_CONTEXT,
+} from "../evidence/audit";
 import type {StoredEvidence} from "../evidence/bundle";
 import {canonicalJson, sha256Hex} from "../evidence/canonical";
+import {envelopeDigest, frozenRecord} from "../evidence/frozen";
 import {
   type SealedDecision,
   type SealedField,
@@ -116,7 +122,10 @@ const stampSpot = async ({
   });
 };
 
-const stampPdf = async (original: Buffer, doc: SigningEnvelopeDocument): Promise<Buffer> => {
+const stampPdf = async (
+  original: Buffer,
+  doc: Pick<SigningEnvelopeDocument, "marks" | "pages" | "spots">
+): Promise<Buffer> => {
   const marksBySpot = new Map(doc.marks.map((entry) => [entry.id, entry.mark]));
   const missing = doc.spots.filter((spot) => !marksBySpot.has(spot.id));
   if (missing.length > 0) {
@@ -220,40 +229,223 @@ const overlayAppearance = (page: PNG, rect: PixelRect, appearance: Buffer): void
   }
 };
 
-interface Appearances {
-  /** Final page images: review pixels plus every approved appearance. Empty without page hashes. */
-  finalPages: Buffer[];
-  /** Appearance image per spot id. */
+const altered = (title: string): APIError =>
+  new APIError({code: "acceptance-altered", status: 409, title});
+
+export const acceptedAppearanceKey = (envelopeId: string, digest: string): string =>
+  `accepted/${envelopeId}/${digest}.png`;
+
+// What a mark is sealed as: a typed value as entered, a drawn mark as the digest of its image.
+const sealedValue = (mark: SigningMark["mark"]): string => {
+  const drawn = decodePngMark(mark);
+  return drawn ? `sha256:${sha256Hex(drawn)}` : (mark.text?.trim() ?? "");
+};
+
+/**
+ * Seals one signer's decision at the moment it is accepted. Renders that signer's marks on the
+ * frozen pages, stores each field's appearance under its own digest, and signs the decision over
+ * the frozen record digest, the audit head the signer acted after, and every field. The caller
+ * stores the result in the same write that records the marks.
+ */
+export const sealAcceptance = async ({
+  acceptedAt,
+  doc,
+  marks,
+  participantId,
+  previousEventDigest,
+  requestId,
+  signer,
+  storage,
+}: {
+  acceptedAt: string;
+  doc: SigningEnvelopeDocument;
+  marks: SigningMark[];
+  participantId: string;
+  previousEventDigest: string;
+  requestId: string;
+  signer: FinalizePorts["signer"];
+  storage: SigningStoragePort;
+}): Promise<SealedDecision> => {
+  const source = await loadSourceCopies(storage, doc.id);
+  const spots = doc.spots.filter((spot) => spot.participantId === participantId);
+  const marksBySpot = new Map(marks.map((entry) => [entry.id, entry.mark]));
+  // A host whose renderer stored no review copy has no pages to render on: the decision is
+  // still sealed over the values, and such an envelope cannot be completed.
+  const rendered = source
+    ? await rasterizePdf(await stampPdf(source.review, {marks, pages: doc.pages, spots}))
+    : undefined;
+  const fields: SealedField[] = [];
+  for (const spot of spots) {
+    const value = sealedValue(marksBySpot.get(spot.id) as SigningMark["mark"]);
+    let appearanceSha256 = sha256Hex(value);
+    if (rendered) {
+      const page = rendered[spot.page];
+      if (!page) {
+        throw new APIError({status: 409, title: `Spot ${spot.id} is on a missing page`});
+      }
+      const appearance = cropAppearance(page, spotPixels(spot, page));
+      appearanceSha256 = sha256Hex(appearance);
+      const key = acceptedAppearanceKey(doc.id, appearanceSha256);
+      if (!(await storage.get(key))) {
+        await storage.put(key, appearance);
+      }
+    }
+    fields.push({
+      appearanceSha256,
+      markSha256: sha256Hex(value),
+      spotId: spot.id,
+      type: spot.type as SealedFieldType,
+      value,
+    });
+  }
+  return sealDecision({
+    acceptedAt,
+    // Left out, not undefined, when there is none: a stored undefined would come back as null.
+    ...(doc.disclosure ? {disclosureVersion: doc.disclosure.version} : {}),
+    fields,
+    frozenDigest: envelopeDigest(doc),
+    participantId,
+    previousEventDigest,
+    requestId,
+    signer,
+  });
+};
+
+const EVENT_WAIT_ATTEMPTS = 20;
+const EVENT_WAIT_MS = 100;
+
+/**
+ * The audit chain once it names every stored decision. A signer's events are chained right after
+ * the write that recorded the decision, so a racing final signer may arrive a moment before
+ * them; this waits briefly, then fails closed.
+ */
+const chainWithDecisions = async (
+  envelopeId: string,
+  digests: string[]
+): Promise<SigningAuditRecord[]> => {
+  for (let attempt = 0; ; attempt += 1) {
+    const chain = await loadAuditChain(envelopeId);
+    const hasAll = digests.every((digest) =>
+      chain.some((event) => event.type === "decision-accepted" && event.decisionDigest === digest)
+    );
+    if (hasAll) {
+      return chain;
+    }
+    if (attempt >= EVENT_WAIT_ATTEMPTS) {
+      throw altered("An accepted decision is missing from the audit trail");
+    }
+    await new Promise((resolve) => setTimeout(resolve, EVENT_WAIT_MS));
+  }
+};
+
+interface Accepted {
+  chain: SigningAuditRecord[];
+  /** Sealed decisions in the order the audit trail accepted them. */
+  decisions: SealedDecision[];
+  /** The appearance each signer approved, per spot id. */
   marks: Record<string, Buffer>;
 }
 
 /**
- * Renders the final PDF and takes each field's appearance from it. When the frozen record carries
- * page hashes, also builds the final page images on the frozen review pixels, after checking that
- * the stored review images are the ones that were hashed at prepare.
+ * Checks everything stored at acceptance against the frozen record before anything is completed:
+ * the frozen digest and original hash, one sealed decision per participant whose seal digest
+ * still matches its content, the marks and appearances each seal names, and the audit trail.
+ * Any missing or changed value refuses completion.
  */
-const captureAppearances = async ({
+const loadAccepted = async ({
   doc,
-  finalPdf,
+  original,
   storage,
 }: {
   doc: SigningEnvelopeDocument;
-  finalPdf: Buffer;
+  original: Buffer;
   storage: SigningStoragePort;
-}): Promise<Appearances> => {
-  const rendered = await rasterizePdf(finalPdf);
-  const marks: Record<string, Buffer> = {};
-  for (const spot of doc.spots) {
-    const page = rendered[spot.page];
-    if (!page) {
-      throw new APIError({status: 409, title: `Spot ${spot.id} is on a missing page`});
-    }
-    marks[spot.id] = cropAppearance(page, spotPixels(spot, page));
+}): Promise<Accepted> => {
+  const frozenDigest = envelopeDigest(doc);
+  if (doc.digest !== frozenDigest) {
+    throw altered("The frozen record changed after signing");
   }
+  if (doc.originalSha256 && doc.originalSha256 !== sha256Hex(original)) {
+    throw altered("The frozen original changed after it was sent");
+  }
+  const marksBySpot = new Map(doc.marks.map((entry) => [entry.id, entry.mark]));
+  const marks: Record<string, Buffer> = {};
+  const sealed: SealedDecision[] = [];
+  for (const participant of doc.participants) {
+    const decision = participant.decision as SealedDecision | undefined;
+    if (!decision || !participant.signedAt) {
+      throw altered(`No sealed decision for participant ${participant.id}`);
+    }
+    const {digest, keyId: _keyId, signature: _signature, ...payload} = decision;
+    const spots = doc.spots.filter((spot) => spot.participantId === participant.id);
+    const isIntact =
+      sha256Hex(canonicalJson(payload)) === digest &&
+      decision.participantId === participant.id &&
+      decision.frozenDigest === frozenDigest &&
+      decision.requestId === participant.requestId &&
+      decision.acceptedAt === DateTime.fromJSDate(participant.signedAt).toUTC().toISO() &&
+      (decision.disclosureVersion ?? undefined) === doc.disclosure?.version &&
+      Array.isArray(decision.fields) &&
+      decision.fields.length === spots.length;
+    if (!isIntact) {
+      throw altered(`The sealed decision of participant ${participant.id} was altered`);
+    }
+    for (const spot of spots) {
+      const field = decision.fields.find((candidate) => candidate.spotId === spot.id);
+      const mark = marksBySpot.get(spot.id);
+      const value = mark ? sealedValue(mark) : undefined;
+      if (!field || field.type !== spot.type || field.value !== value) {
+        throw altered(`The approved mark for spot ${spot.id} was altered`);
+      }
+      if (field.markSha256 !== sha256Hex(field.value)) {
+        throw altered(`The approved mark for spot ${spot.id} was altered`);
+      }
+      const appearance = await storage.get(acceptedAppearanceKey(doc.id, field.appearanceSha256));
+      if (!appearance || sha256Hex(appearance) !== field.appearanceSha256) {
+        throw altered(`The approved appearance for spot ${spot.id} is missing`);
+      }
+      marks[spot.id] = appearance;
+    }
+    sealed.push(decision);
+  }
+  const chain = await chainWithDecisions(
+    doc.id,
+    sealed.map((decision) => decision.digest)
+  );
+  const seqOf = (decision: SealedDecision): number =>
+    chain.find(
+      (event) => event.type === "decision-accepted" && event.decisionDigest === decision.digest
+    )?.seq as number;
+  for (const decision of sealed) {
+    const isChained =
+      decision.previousEventDigest === frozenDigest ||
+      chain.some(
+        (event) => event.digest === decision.previousEventDigest && event.seq < seqOf(decision)
+      );
+    if (!isChained) {
+      throw altered(`The decision of participant ${decision.participantId} left the audit trail`);
+    }
+  }
+  return {chain, decisions: sealed.sort((a, b) => seqOf(a) - seqOf(b)), marks};
+};
+
+/**
+ * Final page images: the frozen review pixels plus every approved appearance. Empty when the
+ * frozen record has no page hashes. The stored review images must be the ones hashed at prepare.
+ */
+const composeFinalPages = async ({
+  doc,
+  marks,
+  storage,
+}: {
+  doc: SigningEnvelopeDocument;
+  marks: Record<string, Buffer>;
+  storage: SigningStoragePort;
+}): Promise<Buffer[]> => {
   const finalPages: Buffer[] = [];
   const hasPageHashes = doc.pages.length > 0 && doc.pages.every((page) => page.sha256);
   if (!hasPageHashes) {
-    return {finalPages, marks};
+    return finalPages;
   }
   for (const [index, frozen] of doc.pages.entries()) {
     const reviewPng = await storage.get(reviewPageKey(doc.id, index));
@@ -261,98 +453,12 @@ const captureAppearances = async ({
       throw new APIError({status: 409, title: `Frozen review page ${index + 1} is missing`});
     }
     const page = PNG.sync.read(reviewPng);
-    const final = rendered[index];
-    if (!final || final.width !== page.width || final.height !== page.height) {
-      throw new APIError({status: 409, title: `Final page ${index + 1} changed size`});
-    }
     for (const spot of doc.spots.filter((candidate) => candidate.page === index)) {
       overlayAppearance(page, spotPixels(spot, page), marks[spot.id]);
     }
     finalPages.push(PNG.sync.write(page));
   }
-  return {finalPages, marks};
-};
-
-/**
- * Seals one decision per participant from what each signer approved, in signing order. Each
- * decision names the digest before it, so removing or reordering one breaks the chain. A typed
- * value is sealed as entered; a drawn mark is sealed as the digest of the image the signer drew.
- */
-const sealDecisions = async ({
-  doc,
-  marks,
-  signer,
-}: {
-  doc: SigningEnvelopeDocument;
-  marks: Record<string, Buffer>;
-  signer: FinalizePorts["signer"];
-}): Promise<SealedDecision[]> => {
-  const marksBySpot = new Map(doc.marks.map((entry) => [entry.id, entry.mark]));
-  const signed = doc.participants
-    .filter((participant) => participant.signedAt)
-    .sort(
-      (a, b) =>
-        DateTime.fromJSDate(a.signedAt as Date).toMillis() -
-        DateTime.fromJSDate(b.signedAt as Date).toMillis()
-    );
-  const frozenDigest = doc.digest ?? "";
-  const decisions: SealedDecision[] = [];
-  let previousEventDigest = frozenDigest;
-  for (const participant of signed) {
-    const fields: SealedField[] = doc.spots
-      .filter((spot) => spot.participantId === participant.id && marksBySpot.has(spot.id))
-      .map((spot) => {
-        const mark = marksBySpot.get(spot.id) as SigningMark["mark"];
-        const drawn = decodePngMark(mark);
-        const value = drawn ? `sha256:${sha256Hex(drawn)}` : (mark.text?.trim() ?? "");
-        return {
-          appearanceSha256: sha256Hex(marks[spot.id]),
-          markSha256: sha256Hex(value),
-          spotId: spot.id,
-          type: spot.type as SealedFieldType,
-          value,
-        };
-      });
-    const decision = await sealDecision({
-      acceptedAt:
-        DateTime.fromJSDate(participant.signedAt as Date)
-          .toUTC()
-          .toISO() ?? "",
-      fields,
-      frozenDigest,
-      participantId: participant.id,
-      previousEventDigest,
-      requestId: participant.requestId ?? "",
-      signer,
-    });
-    decisions.push(decision);
-    previousEventDigest = decision.digest;
-  }
-  return decisions;
-};
-
-/** The hash-chained record of what was accepted and when: one event per decision, then completion. */
-const chainEvents = (
-  decisions: SealedDecision[],
-  completedAt: string
-): Record<string, unknown>[] => {
-  const events: Record<string, unknown>[] = [];
-  const push = (event: Record<string, unknown>): void => {
-    const previousDigest = events.length > 0 ? events[events.length - 1].digest : null;
-    const body = {...event, previousDigest, seq: events.length + 1};
-    events.push({...body, digest: sha256Hex(canonicalJson(body))});
-  };
-  for (const decision of decisions) {
-    push({
-      at: decision.acceptedAt,
-      decisionDigest: decision.digest,
-      participantId: decision.participantId,
-      requestId: decision.requestId,
-      type: "decision-accepted",
-    });
-  }
-  push({at: completedAt, type: "completed"});
-  return events;
+  return finalPages;
 };
 
 const certificateFor = ({
@@ -368,6 +474,8 @@ const certificateFor = ({
     "Certificate of completion",
     `Envelope: ${doc.id}`,
     `Frozen record digest: ${doc.digest ?? ""}`,
+    ...(doc.originalSha256 ? [`Original SHA-256: ${doc.originalSha256}`] : []),
+    ...(doc.disclosure ? [`Disclosure version: ${doc.disclosure.version}`] : []),
     ...decisions.map((decision) => {
       const participant = doc.participants.find((p) => p.id === decision.participantId);
       return `Signed by ${participant?.name ?? decision.participantId} <${participant?.email ?? ""}> at ${decision.acceptedAt} (decision ${decision.digest})`;
@@ -426,19 +534,31 @@ export const finalize = async (
       evidence = parseStored<StoredEvidence>(storedEvidence);
       decisions = parseStored<SealedDecision[]>((await storage.get(decisionsKey)) as Buffer);
     } else {
-      const {finalPages, marks} = await captureAppearances({doc, finalPdf, storage});
-      const storedDecisions = await storage.get(decisionsKey);
-      if (storedDecisions) {
-        decisions = parseStored<SealedDecision[]>(storedDecisions);
-      } else {
-        decisions = await sealDecisions({doc, marks, signer});
+      // Nothing is sealed here: the decisions and the trail were written at acceptance, and are
+      // only checked and copied into the evidence.
+      const accepted = await loadAccepted({doc, original: source.original, storage});
+      const {marks} = accepted;
+      decisions = accepted.decisions;
+      const finalPages = await composeFinalPages({doc, marks, storage});
+      if (!(await storage.get(decisionsKey))) {
         await storage.put(decisionsKey, Buffer.from(JSON.stringify(decisions), "utf8"));
       }
-      const completedAt = DateTime.utc().toISO();
+      // A retry after a crash reuses the completion event an earlier attempt chained.
+      const completedEvent =
+        accepted.chain.find((event) => event.type === "completed") ??
+        (await appendAuditEvent({
+          ...SYSTEM_AUDIT_CONTEXT,
+          envelopeId,
+          revision: doc.revision,
+          type: "completed",
+        }));
+      const events = accepted.chain.filter((event) => event.seq < completedEvent.seq);
+      events.push(completedEvent);
+      const completedAt = completedEvent.at as string;
       evidence = {
         certificate: certificateFor({completedAt, decisions, doc}),
         completedAt,
-        events: chainEvents(decisions, completedAt),
+        events,
         finalPages: finalPages.map((page) => page.toString("base64")),
         frozenCanonical: frozenRecord(doc),
         marks: Object.fromEntries(

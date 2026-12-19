@@ -7,8 +7,10 @@ import {PNG} from "pngjs";
 import {setupDb} from "../../tests";
 import type {SigningEnvelopeStatus} from "../../types/models/signingTypes";
 import type {SigningPorts} from "../contracts";
+import {SigningAuditEvent} from "../evidence/audit";
 import {prepare} from "../renderer/prepare";
 import {SigningEnvelope} from "../signingEnvelope";
+import {acceptAll} from "../tests/acceptance";
 import {createFixtureSigningPorts} from "../tests/fixturePorts";
 import {finalize} from "./finalize";
 
@@ -122,6 +124,8 @@ const marksFor = (): {id: string; mark: {kind: string; png?: string; text?: stri
   });
 
 interface World {
+  /** Digest of the frozen record every decision is sealed over. */
+  digest: string;
   id: string;
   jobs: {envelopeId: string; kind: string}[];
   original: Buffer;
@@ -154,6 +158,8 @@ const arrange = async (
   const id = envelope.id as string;
   storage.objects.set(`staging/${id}`, original);
   await prepare({envelopeId: id, storage});
+  // Each signer's decision is sealed when it is accepted, before finalize ever runs.
+  const {digest} = await acceptAll(id, {signer: createFixtureSigningPorts().ports.signer, storage});
   // The renderer is tested in its own suite; this world only needs its stored review pages.
   const jobs: {envelopeId: string; kind: string}[] = [];
   const signCalls: World["signCalls"] = [];
@@ -169,6 +175,7 @@ const arrange = async (
     },
   };
   return {
+    digest,
     id,
     jobs,
     original,
@@ -366,7 +373,7 @@ describe("finalize", () => {
       (world.storage.objects.get(`final/${world.id}/manifest.json`) as Buffer).toString("utf8")
     );
     expect(manifest.keyId).toBe("fixture-key-1");
-    expect(manifest.frozenDigest).toBe("frozen-digest-1");
+    expect(manifest.frozenDigest).toBe(world.digest);
     expect(Object.values(manifest.artifacts)).toContain(sha256(finalPdf));
     expect((await SigningEnvelope.findById(world.id))?.status).toBe("completed");
     expect(world.jobs).toEqual([{envelopeId: world.id, kind: "completed"}]);
@@ -392,16 +399,21 @@ describe("finalize", () => {
     for (const decision of decisions) {
       expect(decision.keyId).toBe("fixture-key-1");
       expect(decision.signature).toBeTruthy();
-      expect(decision.frozenDigest).toBe("frozen-digest-1");
+      expect(decision.frozenDigest).toBe(world.digest);
       expect(decision.fields.map((f) => f.spotId).sort()).toEqual(
         SPOTS.filter((spot) => spot.participantId === decision.participantId)
           .map((spot) => spot.id)
           .sort()
       );
     }
-    // Each decision names the one before it.
-    expect(decisions[0].previousEventDigest).toBe("frozen-digest-1");
-    expect(decisions[1].previousEventDigest).toBe(decisions[0].digest);
+    // Each decision names the audit head its signer acted after: the frozen record for the
+    // first, then the event that accepted the decision before it.
+    const events = (await SigningAuditEvent.find({envelopeId: world.id}).sort({seq: 1})).map(
+      (entry) => entry.event
+    );
+    expect(decisions[0].previousEventDigest).toBe(world.digest);
+    expect(events[0].decisionDigest).toBe(decisions[0].digest);
+    expect(decisions[1].previousEventDigest).toBe(events[0].digest);
   });
 
   it("reuses the stored decisions when the manifest seal is retried", async () => {

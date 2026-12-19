@@ -68,9 +68,29 @@ export interface SigningRetentionOptions {
   periodDays: number;
 }
 
+/** What every signer must accept. The version names this exact wording in the evidence. */
+export interface SigningDisclosure {
+  /** The statement of intent the signer confirms, such as "I intend to sign this document." */
+  intent: string;
+  /** The electronic-records disclosure the signer accepts. */
+  text: string;
+  version: string;
+}
+
+export const DEFAULT_SIGNING_DISCLOSURE: SigningDisclosure = {
+  intent: "I intend to sign this document and I adopt my marks as my signature.",
+  text: "I agree to use electronic records and signatures for this document.",
+  version: "terreno-2026-12",
+};
+
 export interface SigningAppOptions {
   /** Browser origins other than the API's own that may send cookie-authenticated requests. */
   allowedOrigins?: string[];
+  /**
+   * The disclosure and intent text frozen into every envelope at send and shown on review.
+   * Defaults to `DEFAULT_SIGNING_DISCLOSURE`; change `version` whenever the wording changes.
+   */
+  disclosure?: SigningDisclosure;
   /**
    * Drain mode (host supplied). While it returns true `start` and `send` answer 503 so no new
    * envelope enters flight; guest signing, status and retrieval of existing envelopes keep working.

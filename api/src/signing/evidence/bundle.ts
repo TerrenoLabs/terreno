@@ -33,6 +33,8 @@ export interface StoredEvidence {
  * base64-encoded, plus the envelope id and the plain receipt.
  */
 export interface SigningEvidenceExport {
+  /** Audit events chained after the sealed head, such as downloads. The manifest does not seal them. */
+  accessEvents?: Record<string, unknown>[];
   certificate: string;
   decisions: SealedDecision[];
   envelopeId: string;

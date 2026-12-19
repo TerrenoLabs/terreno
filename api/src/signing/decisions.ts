@@ -6,8 +6,16 @@ import {createHash, timingSafeEqual} from "node:crypto";
 import {DateTime} from "luxon";
 import {APIError} from "../errors";
 import type {SigningEnvelopeDocument, SigningMark, SigningSpot} from "../types/models/signingTypes";
-import type {SigningJobsPort} from "./contracts";
-import {canonicalJson, sha256Hex} from "./evidence/canonical";
+import {sealAcceptance} from "./completion/finalize";
+import type {SigningJobsPort, SigningSignerPort, SigningStoragePort} from "./contracts";
+import {
+  appendAuditEvent,
+  auditHead,
+  type SigningAuditContext,
+  SigningAuditEvent,
+} from "./evidence/audit";
+import {envelopeDigest} from "./evidence/frozen";
+import type {SealedDecision} from "./evidence/seal";
 import {SigningEnvelope} from "./signingEnvelope";
 
 const MAX_PNG_BYTES = 5 * 1024 * 1024;
@@ -25,34 +33,19 @@ export const bindDecisionJobs = (jobs: SigningJobsPort): void => {
   jobsPort = jobs;
 };
 
-const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
+let evidencePorts: {signer: SigningSignerPort; storage: SigningStoragePort} | undefined;
 
 /**
- * Canonical JSON of the record frozen at send: the pages (with the hash of each review image when
- * the renderer supplied one), the recipients and their spots. Evidence exports carry these exact
- * bytes so a verifier can recompute the digest every signer bound.
+ * The plugin binds its signer and storage so every decision is sealed when it is accepted.
+ * Without them `sign` still records the marks, but such an envelope can never be completed.
  */
-export const frozenRecord = (doc: SigningEnvelopeDocument): string =>
-  canonicalJson({
-    envelopeId: doc.id,
-    pageHashes: doc.pages.every((page) => page.sha256) ? doc.pages.map((page) => page.sha256) : [],
-    pages: doc.pages.map(({height, width}) => ({height, width})),
-    participants: doc.participants.map((p) => ({email: p.email, id: p.id, name: p.name})),
-    spots: doc.spots.map(({h, id, label, page, participantId, type, w, x, y}) => ({
-      h,
-      id,
-      label,
-      page,
-      participantId,
-      type,
-      w,
-      x,
-      y,
-    })),
-  });
+export const bindDecisionEvidence = (
+  ports: {signer: SigningSignerPort; storage: SigningStoragePort} | undefined
+): void => {
+  evidencePorts = ports;
+};
 
-export const envelopeDigest = (doc: SigningEnvelopeDocument): string =>
-  sha256Hex(frozenRecord(doc));
+const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
 
 const hashesMatch = (a: string, b: string): boolean => {
   const left = Buffer.from(a);
@@ -95,6 +88,12 @@ export const review = async ({
 }): Promise<{
   assignments: SigningSpot[];
   digest: string;
+  /** The disclosure the signer must accept, exactly as frozen at send. */
+  disclosure?: {text: string; version: string};
+  expiresAt?: string;
+  /** The statement of intent the signer confirms, exactly as frozen at send. */
+  intent?: string;
+  originalSha256?: string;
   pages: SigningEnvelopeDocument["pages"];
   previewDigest: string;
 }> => {
@@ -105,6 +104,15 @@ export const review = async ({
   return {
     assignments: assignmentsFor(doc, participantId),
     digest: envelopeDigest(doc),
+    disclosure: doc.disclosure
+      ? {text: doc.disclosure.text, version: doc.disclosure.version}
+      : undefined,
+    expiresAt:
+      doc.disclosure && doc.expiresAt
+        ? (DateTime.fromJSDate(doc.expiresAt).toUTC().toISO() ?? undefined)
+        : undefined,
+    intent: doc.disclosure?.intent,
+    originalSha256: doc.originalSha256,
     pages: doc.pages,
     previewDigest: previewDigestFor(doc, participantId),
   };
@@ -117,6 +125,8 @@ interface FieldInput {
 
 export interface SignInput {
   acceptedDisclosure: boolean;
+  /** Who is signing and from where; recorded on the audit events, never in the seal. */
+  audit?: SigningAuditContext;
   digest: string;
   envelopeId: string;
   fields: FieldInput[];
@@ -254,6 +264,52 @@ const assertOpen = (doc: SigningEnvelopeDocument, now: DateTime): void => {
   }
 };
 
+/**
+ * Chains the events of one accepted decision: the disclosure, the intent, then the decision with
+ * the digest of every mark. A replay after a crash adds them when they are missing, never twice.
+ */
+const recordAcceptance = async (
+  doc: SigningEnvelopeDocument,
+  participantId: string,
+  context: SigningAuditContext | undefined
+): Promise<void> => {
+  const participant = doc.participants.find((p) => p.id === participantId);
+  const decision = participant?.decision as SealedDecision | undefined;
+  if (!participant || !decision) {
+    return;
+  }
+  const isRecorded = await SigningAuditEvent.exists({
+    envelopeId: doc.id,
+    "event.decisionDigest": decision.digest,
+    "event.type": "decision-accepted",
+  });
+  if (isRecorded) {
+    return;
+  }
+  const base = {
+    ...context,
+    actor: participantId,
+    envelopeId: doc.id,
+    participantId,
+    revision: doc.revision,
+    signingRequestId: decision.requestId,
+    verified: {address: participant.email, method: "email-code"},
+  };
+  await appendAuditEvent({
+    ...base,
+    disclosureVersion: doc.disclosure?.version,
+    type: "disclosure-accepted",
+  });
+  await appendAuditEvent({...base, type: "intent-accepted"});
+  await appendAuditEvent({
+    ...base,
+    acceptedAt: decision.acceptedAt,
+    decisionDigest: decision.digest,
+    fields: decision.fields.map(({markSha256, spotId, type}) => ({markSha256, spotId, type})),
+    type: "decision-accepted",
+  });
+};
+
 export const sign = async (
   input: SignInput
 ): Promise<{participantId: string; signedAt: string | null}> => {
@@ -264,6 +320,7 @@ export const sign = async (
   }
   const prior = priorDecision(doc, input);
   if (prior) {
+    await recordAcceptance(doc, participant.id, input.audit);
     return prior;
   }
   const now = DateTime.utc();
@@ -304,6 +361,19 @@ export const sign = async (
   // signed envelope open for a void, decline or expiry to close. Signer-supplied values go
   // through $literal so a leading "$" is never read as a field path.
   const signedAt = now.toJSDate();
+  // Sealed now, from what this signer approved and the audit head they signed after, and stored
+  // in the same write as the marks: a decision exists only together with its seal.
+  const decision = evidencePorts
+    ? await sealAcceptance({
+        acceptedAt: now.toISO(),
+        doc,
+        marks,
+        participantId: participant.id,
+        previousEventDigest: (await auditHead(doc.id)) ?? envelopeDigest(doc),
+        requestId: input.requestId,
+        ...evidencePorts,
+      })
+    : undefined;
   const updated = await SigningEnvelope.findOneAndUpdate(
     {
       _id: doc._id,
@@ -325,6 +395,7 @@ export const sign = async (
                     $mergeObjects: [
                       "$$p",
                       {
+                        ...(decision ? {decision: {$literal: decision}} : {}),
                         requestHash: {$literal: requestHash(input)},
                         requestId: {$literal: input.requestId},
                         signedAt,
@@ -370,11 +441,13 @@ export const sign = async (
     const latest = await loadEnvelope(input.envelopeId);
     const replay = priorDecision(latest, input);
     if (replay) {
+      await recordAcceptance(latest, participant.id, input.audit);
       return replay;
     }
     assertOpen(latest, DateTime.utc());
     throw conflict("Envelope changed, try again");
   }
+  await recordAcceptance(updated, participant.id, input.audit);
   // Only the write that flipped the envelope sees finalizing here, so work is queued once.
   if (updated.status === "finalizing") {
     await jobsPort?.enqueue({envelopeId: updated.id, kind: "finalize"});

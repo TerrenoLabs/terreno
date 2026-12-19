@@ -56,6 +56,8 @@ export interface SigningParticipant {
   signedAt?: Date;
   requestId?: string;
   requestHash?: string;
+  /** The decision sealed when this participant signed (a `SealedDecision`). */
+  decision?: Record<string, unknown>;
 }
 
 export interface SigningSpot {
@@ -109,6 +111,10 @@ export interface SigningEnvelopeDocument extends mongoose.Document {
   /** Set when retention disposed of the stored objects; the record keeps no content. */
   disposedAt?: Date;
   sourceDigest?: string;
+  /** Disclosure and intent text frozen at send, with the host's version label. */
+  disclosure?: {intent: string; text: string; version: string};
+  /** SHA-256 (hex) of the PDF bytes frozen at send. */
+  originalSha256?: string;
   signature?: {keyId: string; signature: string};
   created: Date;
   updated: Date;

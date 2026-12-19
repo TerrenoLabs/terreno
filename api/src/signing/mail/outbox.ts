@@ -14,6 +14,7 @@ import type {
   SigningParticipant,
 } from "../../types/models/signingTypes";
 import type {SigningKmsPort, SigningMailPort} from "../contracts";
+import {appendAuditEvent, SYSTEM_AUDIT_CONTEXT} from "../evidence/audit";
 import {SigningEnvelope} from "../signingEnvelope";
 
 interface OutboxPayload {
@@ -155,6 +156,14 @@ export const flushOutbox = async (input: {
         await settle(doc, entry, "superseded");
         continue;
       }
+      const mailEvent = {
+        ...SYSTEM_AUDIT_CONTEXT,
+        deliveryId: entry.deliveryId,
+        envelopeId: doc.id,
+        mailKind: entry.kind,
+        participantId: participant.id,
+        revision: doc.revision,
+      };
       try {
         const payload = JSON.parse(await input.kms.decrypt(entry.ciphertext)) as OutboxPayload;
         if (entry.kind === "code" && !participant.codeHash) {
@@ -172,11 +181,16 @@ export const flushOutbox = async (input: {
             continue;
           }
         }
+        // The trail records the attempt and the provider's answer. Provider acceptance is not
+        // proof of delivery, and the link or code itself is never recorded.
+        await appendAuditEvent({...mailEvent, type: "mail-attempted"});
         await input.mail.send({...payload, deliveryId: entry.deliveryId, to: participant.email});
         await settle(doc, entry, "delivered");
+        await appendAuditEvent({...mailEvent, type: "mail-accepted"});
         sent += 1;
       } catch (error) {
         failed += 1;
+        await appendAuditEvent({...mailEvent, type: "mail-failed"});
         await SigningEnvelope.collection.updateOne(
           {_id: doc._id},
           {$inc: {"outbox.$[e].attempts": 1}},

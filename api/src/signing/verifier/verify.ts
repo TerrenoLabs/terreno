@@ -14,6 +14,7 @@ export type VerifyFailureReason =
   | "artifact-modified"
   | "artifact-swapped"
   | "certificate-forged"
+  | "decision-chain-mismatch"
   | "decision-event-missing"
   | "decision-frozen-mismatch"
   | "decision-set-mismatch"
@@ -29,6 +30,7 @@ export type VerifyFailureReason =
   | "mark-value-mismatch"
   | "missing-signer"
   | "missing-spot"
+  | "original-hash-mismatch"
   | "page-hash-mismatch"
   | "seal-invalid"
   | "unexpected-signer"
@@ -44,6 +46,8 @@ const MAX_TEXT_LENGTH = 120;
 const DATE_FORMAT = "yyyy-MM-dd";
 
 const frozenSchema = z.object({
+  disclosure: z.object({text: z.string(), version: z.string()}).optional(),
+  originalSha256: z.string().optional(),
   pageHashes: z.array(z.string()),
   participants: z.array(z.object({id: z.string()})),
   spots: z.array(
@@ -123,6 +127,19 @@ const verifyEvents = (bundle: EvidenceBundle): void => {
     );
     if (!hasEvent) {
       fail("decision-event-missing");
+    }
+    // The decision names the audit head its signer acted after: an event before its own
+    // acceptance, or the frozen record when the trail starts with it.
+    const acceptedSeq = events.find((event) => event.decisionDigest === decision.digest)
+      ?.seq as number;
+    const isChained =
+      decision.previousEventDigest === manifest.frozenDigest ||
+      events.some(
+        (event) =>
+          event.digest === decision.previousEventDigest && (event.seq as number) < acceptedSeq
+      );
+    if (!isChained) {
+      fail("decision-chain-mismatch");
     }
   }
 };
@@ -297,6 +314,19 @@ const run = (bundle: EvidenceBundle, trustedKeys: TrustedKeys): void => {
       fail("page-hash-mismatch");
     }
   });
+  // The frozen record names the original it was made from and the disclosure every signer saw.
+  // Every decision already seals the frozen digest; one that also names a version must agree.
+  if (frozen.originalSha256 && frozen.originalSha256 !== manifest.artifacts.original) {
+    fail("original-hash-mismatch");
+  }
+  for (const decision of bundle.decisions) {
+    const isSameDisclosure =
+      decision.disclosureVersion === undefined ||
+      decision.disclosureVersion === frozen.disclosure?.version;
+    if (!isSameDisclosure) {
+      fail("decision-frozen-mismatch");
+    }
+  }
   verifyEvents(bundle);
   verifyArtifacts(bundle, frozen);
   verifyParticipants(bundle, frozen);

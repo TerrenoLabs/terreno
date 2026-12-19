@@ -442,6 +442,11 @@ const SignGuestScreen: React.FC = () => {
       <Box alignSelf="center" maxWidth={640} scroll width="100%">
         <Review
           assignments={reviewData.assignments}
+          disclosureText={
+            reviewData.disclosure
+              ? `${reviewData.disclosure.text} ${reviewData.intent ?? ""} (Disclosure version ${reviewData.disclosure.version})`
+              : undefined
+          }
           errorText={errorText}
           isSubmitting={isBusy}
           onDecline={handleDecline}

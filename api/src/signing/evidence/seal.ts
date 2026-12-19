@@ -21,6 +21,8 @@ export interface Seal {
 
 export interface DecisionPayload {
   acceptedAt: string;
+  /** Version of the disclosure the signer accepted, as frozen at send. */
+  disclosureVersion?: string;
   fields: SealedField[];
   frozenDigest: string;
   participantId: string;

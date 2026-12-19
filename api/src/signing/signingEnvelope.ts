@@ -8,10 +8,15 @@ const signingEnvelopeSchema = new mongoose.Schema<SigningEnvelopeDocument, Signi
     declinedBy: {description: "Participant who declined", type: String},
     declineRequestId: {description: "Request id of the decline", type: String},
     digest: {description: "Digest of the frozen document and assignments", type: String},
+    disclosure: {
+      description: "Disclosure and intent text frozen at send, with its version",
+      type: mongoose.Schema.Types.Mixed,
+    },
     disposedAt: {description: "When retention deleted the stored objects", type: Date},
     expiresAt: {description: "Deadline after which signing is refused", type: Date},
     frozenKey: {description: "Storage key of the private copy frozen at send", type: String},
     marks: {default: [], description: "Recorded signer marks", type: mongoose.Schema.Types.Mixed},
+    originalSha256: {description: "SHA-256 of the PDF bytes frozen at send", type: String},
     outbox: {
       default: [],
       description: "Durable mail outbox; payloads are KMS-sealed until settled",

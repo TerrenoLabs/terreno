@@ -58,24 +58,60 @@ create-only, and only after every page rendered.
 
 ## Final copy
 
+Each decision is sealed when it is accepted, not at completion. `sign` renders the signer's marks
+on the frozen pages, stores each field's appearance under its own digest
+(`accepted/<envelopeId>/<sha256>.png`), and has the signer port sign the decision over the frozen
+record digest, the audit head the signer acted after, the disclosure version and every field. The
+sealed decision is stored in the same conditional write as the marks, so a decision never exists
+without its seal, and racing signers still produce one ordering.
+
 `finalize(envelopeId, {jobs, signer, storage})` in `api/src/signing/completion/finalize.ts` is the
 durable `finalize` job. It stamps each approved mark onto the frozen page (spots are normalized to
 the displayed page; the PDF y axis is inverted and page rotation and crop box are honoured) and
-writes `final/<envelopeId>/final.pdf`. It then renders that PDF and takes each field's appearance
-from its rectangle, seals one decision per recipient (`decisions.json`), stores the rest of the
-evidence (`evidence.json`: the canonical frozen record, the appearance images, the final page
-images, the event chain and the certificate) and seals `manifest.json` over every artifact digest.
-All objects are create-only. Only then does it move the envelope from `finalizing` to `completed`
-and queue exactly one `completed` job. A retry reuses objects an earlier attempt wrote, so a crash
-after an upload never rewrites published bytes or seals a second set of decisions, and a duplicate
-job on a completed envelope does nothing. Missing marks, a changed review page or a signer failure
-leave the envelope `finalizing`.
+writes `final/<envelopeId>/final.pdf`. It seals no decision. It checks what acceptance stored
+against the frozen values and fails closed (409 `acceptance-altered`, envelope stays `finalizing`)
+when the frozen digest or original hash changed, a participant has no sealed decision, a seal's
+digest no longer matches its content, a mark or appearance differs from what the seal names, or
+the audit trail is broken or lacks a decision. It then copies the decisions (`decisions.json`),
+stores the rest of the evidence (`evidence.json`: the canonical frozen record, the accepted
+appearance images, the final page images, the audit chain up to `completed` and the certificate)
+and seals `manifest.json` over every artifact digest. All objects are create-only. Only then does
+it move the envelope from `finalizing` to `completed` and queue exactly one `completed` job. A
+retry reuses objects and the `completed` event an earlier attempt wrote, and a duplicate job on a
+completed envelope does nothing.
 
-The frozen record is the canonical JSON of the envelope id, page sizes, page image hashes,
-recipients and spots (`frozenRecord` in `decisions.ts`). Its SHA-256 is the digest every recipient
-reviews and signs against, each decision seals and the manifest binds. Page hashes come from the
-renderer port: `prepare` returns `sha256` per page for the image it stored. A renderer that returns
-no hashes still completes, but its export carries no page images to compare.
+The frozen record is the canonical JSON of the envelope id, the SHA-256 of the original PDF, the
+disclosure text and version, the intent statement, the deadline, page sizes, page image hashes,
+recipients and spots (`frozenRecord` in `evidence/frozen.ts`). Its SHA-256 is the digest every
+recipient reviews and signs against, each decision seals and the manifest binds. The host sets the
+wording with `new SigningApp({disclosure: {version, text, intent}})`; it is frozen at send, and
+`review` returns that exact `disclosure`, `intent`, `originalSha256` and `expiresAt` for the screen
+to show. Page hashes come from the renderer port: `prepare` returns `sha256` per page for the image
+it stored. A renderer that stores no review copy still lets recipients sign, but the envelope
+cannot be completed.
+
+## Audit trail
+
+`api/src/signing/evidence/audit.ts` keeps one append-only, hash-chained list of events per
+envelope in the `signingauditevents` collection. Each event has `seq`, `previousDigest`, `digest`,
+server UTC `at`, `actor`, `type`, `revision`, and for a live request `ip` (Express `req.ip`, so set
+`trustProxy` behind a proxy), `userAgent` and `requestId`; recipient events add
+`verified: {address, method: "email-code"}`. The sequence number is part of the document id, so
+two writers cannot take the same position. Events never hold a link, a code or mark bytes.
+
+| Type | Recorded when |
+| --- | --- |
+| `envelope-sent` | the sender sends |
+| `mail-attempted`, `mail-accepted`, `mail-failed` | each mail try; provider acceptance is not proof of delivery |
+| `recipient-verified`, `review-served` | a code is redeemed; the review is served (not proof it was read) |
+| `disclosure-accepted`, `intent-accepted`, `decision-accepted` | a decision is accepted; the last names the decision digest and each mark digest |
+| `declined`, `voided`, `expired`, `completed` | the envelope closes |
+| `final-downloaded`, `receipt-downloaded`, `evidence-downloaded` | a retrieval after completion |
+
+The manifest seals the chain up to `completed`. Later events (downloads) stay in the live chain and
+travel in the owner export as `accessEvents`, outside the sealed `events`. The export is refused
+with 409 when the stored evidence, decisions or chain no longer match the manifest. A recipient's
+receipt holds only their own sealed decision and the completion digests, never audit events.
 
 ## Recipient authentication
 

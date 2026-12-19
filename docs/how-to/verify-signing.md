@@ -71,3 +71,9 @@ A verified recipient gets theirs with `POST /signing/:id/retrieve {kind: "receip
 `projectRecipientReceipt(bundle, participantId)` returns the recipient's own sealed decision and the
 completion digests. It never includes audit events, IP addresses, user agents or other participants'
 decisions.
+
+## Reasons added with acceptance-time seals
+
+- `original-hash-mismatch`: the frozen record names an original PDF hash other than the one the manifest seals.
+- `decision-chain-mismatch`: a decision names an audit head that is not an event before its own acceptance.
+- `decision-frozen-mismatch` also covers a decision that names a disclosure version other than the frozen one.

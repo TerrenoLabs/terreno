@@ -25,6 +25,10 @@ interface GuestSpot {
 export interface GuestReview {
   assignments: GuestSpot[];
   digest: string;
+  /** The disclosure frozen into the envelope at send; the digest binds this exact text. */
+  disclosure?: {text: string; version: string};
+  /** The statement of intent frozen with the disclosure. */
+  intent?: string;
   /** Every page carries its frozen image; a review with a missing page is never returned. */
   pages: {width: number; height: number; imageUrl: string}[];
   previewDigest: string;

@@ -39,24 +39,34 @@ import {
   SESSION_TTL_MINUTES,
   sha256,
 } from "./access/guestAccess";
-import {finalize, loadSourceCopies} from "./completion/finalize";
+import {acceptedAppearanceKey, finalize, loadSourceCopies} from "./completion/finalize";
 import {
+  DEFAULT_SIGNING_DISCLOSURE,
   SIGNING_PORT_NAMES,
   type SigningAppOptions,
+  type SigningDisclosure,
   type SigningPorts,
   type SigningRetentionOptions,
 } from "./contracts";
 import {expire} from "./deadlines";
 import {
+  bindDecisionEvidence,
   bindDecisionJobs,
   DEFAULT_DEADLINE_DAYS,
   decline,
-  envelopeDigest,
   review,
   sign,
   voidEnvelope,
 } from "./decisions";
+import {
+  appendAuditEvent,
+  auditContextFor,
+  loadAuditChain,
+  type SigningAuditEventType,
+} from "./evidence/audit";
 import type {SigningEvidenceExport, StoredEvidence} from "./evidence/bundle";
+import {sha256Hex} from "./evidence/canonical";
+import {envelopeDigest} from "./evidence/frozen";
 import {projectRecipientReceipt} from "./evidence/receipt";
 import type {SealedDecision, SealedManifest} from "./evidence/seal";
 import {enqueueMail, eraseOutbox, flushOutbox} from "./mail/outbox";
@@ -193,6 +203,11 @@ const objectKeys = (doc: SigningEnvelopeDocument): string[] => [
   `final/${doc.id}/decisions.json`,
   `final/${doc.id}/evidence.json`,
   `final/${doc.id}`,
+  ...doc.participants.flatMap((participant) =>
+    ((participant.decision as unknown as SealedDecision | undefined)?.fields ?? []).map((field) =>
+      acceptedAppearanceKey(doc.id, field.appearanceSha256)
+    )
+  ),
 ];
 
 const storedJson = async <T>(
@@ -308,6 +323,7 @@ export class SigningApp implements TerrenoPlugin {
   private readonly limiter: AttemptLimiter;
   private readonly retention?: SigningRetentionOptions;
   private readonly drain?: () => boolean;
+  private readonly disclosure: SigningDisclosure;
 
   constructor(options: SigningAppOptions) {
     this.ports = assertPorts(options.ports);
@@ -321,6 +337,19 @@ export class SigningApp implements TerrenoPlugin {
       });
     }
     bindDecisionJobs(this.ports.jobs);
+    bindDecisionEvidence({signer: this.ports.signer, storage: this.ports.storage});
+    this.disclosure = options.disclosure ?? DEFAULT_SIGNING_DISCLOSURE;
+    const hasDisclosure = [
+      this.disclosure.intent,
+      this.disclosure.text,
+      this.disclosure.version,
+    ].every((value) => typeof value === "string" && value.trim().length > 0);
+    if (!hasDisclosure) {
+      throw new APIError({
+        status: 500,
+        title: "SigningApp disclosure needs a version, text and intent",
+      });
+    }
     this.allowedOrigins = options.allowedOrigins ?? [];
     this.fileUploadsEnabled = options.fileUploadsEnabled ?? true;
   }
@@ -338,6 +367,35 @@ export class SigningApp implements TerrenoPlugin {
     return expire({now: input.now ?? DateTime.utc()});
   }
 
+  /** Chains one audit event for a live request. */
+  private async audit(
+    req: Request,
+    doc: SigningEnvelopeDocument,
+    type: SigningAuditEventType,
+    detail: {actor: string; participantId?: string; verified?: {address: string; method: string}}
+  ): Promise<void> {
+    await appendAuditEvent({
+      ...auditContextFor(req, detail.actor),
+      ...detail,
+      envelopeId: doc.id,
+      revision: doc.revision,
+      type,
+    });
+  }
+
+  /** The audit identity of a verified recipient. */
+  private guestAudit(participant: SigningParticipant): {
+    actor: string;
+    participantId: string;
+    verified: {address: string; method: string};
+  } {
+    return {
+      actor: participant.id,
+      participantId: participant.id,
+      verified: {address: participant.email, method: "email-code"},
+    };
+  }
+
   /**
    * The owner's evidence export: every artifact the manifest seals, with binaries base64-encoded.
    * `verifyExport` checks it offline against pinned public keys.
@@ -353,6 +411,27 @@ export class SigningApp implements TerrenoPlugin {
     if (!manifest || !evidence || !source) {
       throw new APIError({status: 404, title: "Evidence not found"});
     }
+    const decisions =
+      (await storedJson<SealedDecision[]>(storage, `final/${doc.id}/decisions.json`)) ?? [];
+    // Checked against the sealed manifest and the live trail on every export: a stored value
+    // that no longer matches what was sealed is refused, never exported.
+    const chain = await loadAuditChain(doc.id);
+    const head = evidence.events[evidence.events.length - 1];
+    const isIntact =
+      sha256Hex(evidence.frozenCanonical) === manifest.frozenDigest &&
+      doc.digest === manifest.frozenDigest &&
+      envelopeDigest(doc) === manifest.frozenDigest &&
+      head?.digest === manifest.eventHead &&
+      evidence.events.every((event, index) => chain[index]?.digest === event.digest) &&
+      decisions.length === manifest.decisionDigests.length &&
+      decisions.every((decision, index) => decision.digest === manifest.decisionDigests[index]);
+    if (!isIntact) {
+      throw new APIError({
+        code: "acceptance-altered",
+        status: 409,
+        title: "Stored evidence no longer matches what was sealed",
+      });
+    }
     const reviewPages: string[] = [];
     for (const index of evidence.finalPages.keys()) {
       const page = await storage.get(`review/${doc.id}/page-${index}.png`);
@@ -362,9 +441,10 @@ export class SigningApp implements TerrenoPlugin {
       reviewPages.push(page.toString("base64"));
     }
     return {
+      // Downloads and other events after the sealed head; not part of what the manifest seals.
+      accessEvents: chain.slice(evidence.events.length),
       certificate: evidence.certificate,
-      decisions:
-        (await storedJson<SealedDecision[]>(storage, `final/${doc.id}/decisions.json`)) ?? [],
+      decisions,
       envelopeId: doc.id,
       events: evidence.events,
       final: finalPdf.toString("base64"),
@@ -635,11 +715,16 @@ export class SigningApp implements TerrenoPlugin {
           noStore(res);
           const input = body as z.infer<typeof declineBody>;
           const {doc, participant} = await this.sessionFor(req, {allowClosed: true});
-          return decline({
+          const result = await decline({
             envelopeId: doc.id,
             participantId: participant.id,
             requestId: input.requestId,
           });
+          const hasEvent = (await loadAuditChain(doc.id)).some((e) => e.type === "declined");
+          if (!hasEvent) {
+            await this.audit(req, doc, "declined", this.guestAudit(participant));
+          }
+          return result;
         },
         method: "POST",
       },
@@ -703,7 +788,10 @@ export class SigningApp implements TerrenoPlugin {
         handler: async ({req, res}) => {
           noStore(res);
           const {doc, participant} = await this.sessionFor(req);
-          return review({envelopeId: doc.id, participantId: participant.id});
+          const served = await review({envelopeId: doc.id, participantId: participant.id});
+          // Serving the pages is recorded as such; it is not evidence that they were read.
+          await this.audit(req, doc, "review-served", this.guestAudit(participant));
+          return served;
         },
         method: "POST",
       },
@@ -714,7 +802,12 @@ export class SigningApp implements TerrenoPlugin {
           noStore(res);
           const input = body as z.infer<typeof signBody>;
           const {doc, participant} = await this.sessionFor(req);
-          await sign({...input, envelopeId: doc.id, participantId: participant.id});
+          await sign({
+            ...input,
+            audit: auditContextFor(req, participant.id),
+            envelopeId: doc.id,
+            participantId: participant.id,
+          });
           const latest = await SigningEnvelope.findExactlyOne({_id: doc._id});
           if (latest.status === "finalizing") {
             await this.complete(latest);
@@ -835,6 +928,7 @@ export class SigningApp implements TerrenoPlugin {
           if (redeemed.modifiedCount !== 1) {
             throw new APIError({status: 401, title: "Code is not valid"});
           }
+          await this.audit(req, doc, "recipient-verified", this.guestAudit(participant));
           const identity = {envelopeId: doc.id, participantId: participant.id};
           if (kind === "bearer") {
             return {...identity, bearer: secret, expiresAt: DateTime.fromJSDate(expires).toISO()};
@@ -984,12 +1078,18 @@ export class SigningApp implements TerrenoPlugin {
           }
           noStore(res);
           res.setHeader("X-Content-Type-Options", "nosniff");
+          const downloader = guestParticipantId
+            ? this.guestAudit(
+                doc.participants.find((p) => p.id === guestParticipantId) as SigningParticipant
+              )
+            : {actor: `sender:${user?.id}`};
           if (kind === "final" || kind === "evidence") {
             const finalPdf = await this.ports.storage.get(finalKey(doc.id));
             if (!finalPdf) {
               throw new APIError({status: 404, title: "Final copy not found"});
             }
             if (kind === "final") {
+              await this.audit(req, doc, "final-downloaded", downloader);
               res
                 .status(200)
                 .type("application/pdf")
@@ -998,6 +1098,7 @@ export class SigningApp implements TerrenoPlugin {
               return;
             }
             const exported = await this.evidenceExport(doc, finalPdf);
+            await this.audit(req, doc, "evidence-downloaded", downloader);
             res
               .status(200)
               .type("application/json")
@@ -1008,6 +1109,7 @@ export class SigningApp implements TerrenoPlugin {
           const receipt = guestParticipantId
             ? await this.recipientReceipt(doc, guestParticipantId)
             : this.receiptFor(doc);
+          await this.audit(req, doc, "receipt-downloaded", downloader);
           // Served as a download so no intermediary caches or renders it inline.
           res
             .status(200)
@@ -1047,7 +1149,7 @@ export class SigningApp implements TerrenoPlugin {
       send: {
         ...sender,
         body: revisionBody,
-        handler: async ({body, doc, user}) => {
+        handler: async ({body, doc, req, user}) => {
           this.assertNotDraining();
           requireOwner(doc, user?.id);
           requireDraft(doc, (body as z.infer<typeof revisionBody>).revision);
@@ -1085,8 +1187,11 @@ export class SigningApp implements TerrenoPlugin {
             {
               $inc: {revision: 1},
               $set: {
+                // Frozen with the pages: what every signer is shown and binds by digest.
+                disclosure: {...this.disclosure},
                 expiresAt: DateTime.utc().plus({days: DEFAULT_DEADLINE_DAYS}).toJSDate(),
                 frozenKey: frozenKey(doc.id),
+                originalSha256: sha256Hex(staged),
                 outbox: plain(doc.outbox),
                 participants: plain(doc.participants),
                 status: "sent",
@@ -1097,6 +1202,7 @@ export class SigningApp implements TerrenoPlugin {
           if (!sent) {
             throw new APIError({status: 409, title: "Envelope is no longer a draft"});
           }
+          await this.audit(req, sent, "envelope-sent", {actor: `sender:${user?.id}`});
           await this.deliverQuietly(doc.id);
           return {status: sent.status};
         },
@@ -1129,7 +1235,7 @@ export class SigningApp implements TerrenoPlugin {
       },
       void: {
         ...sender,
-        handler: async ({doc, user}) => {
+        handler: async ({doc, req, user}) => {
           requireOwner(doc, user?.id);
           if (doc.status !== "draft" && doc.status !== "sent") {
             throw new APIError({status: 409, title: "Envelope can no longer be voided"});
@@ -1141,6 +1247,7 @@ export class SigningApp implements TerrenoPlugin {
           }
           // One conditional write, so a void racing the last signature has a single outcome.
           await voidEnvelope({envelopeId: doc.id, ownerId: doc.ownerId});
+          await this.audit(req, doc, "voided", {actor: `sender:${user?.id}`});
           const voided = await SigningEnvelope.findExactlyOne({_id: doc._id});
           eraseOutbox(voided);
           await saveEnvelope(voided);

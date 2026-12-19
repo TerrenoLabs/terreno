@@ -65,10 +65,19 @@ describe("extractInvitation", () => {
     expect(extractInvitation("https://app.example.test/sign#short")).toBeUndefined();
     expect(extractInvitation("https://app.example.test/sign")).toBeUndefined();
     expect(extractInvitation("")).toBeUndefined();
+    expect(extractInvitation(`/sign#${INVITATION}`)).toBeUndefined();
   });
 });
 
 describe("createNativeGuestClient", () => {
+  it("retains the HTTP status when recovery fails without JSON", async () => {
+    const {fetchImpl} = makeFetch(() => new Response("offline", {status: 503}));
+    const client = createNativeGuestClient({baseUrl: BASE_URL, fetchImpl});
+    await expect(client.recoverLink(INVITATION)).rejects.toMatchObject({
+      message: "Request failed",
+      status: 503,
+    });
+  });
   it("sends the PKCE challenge, never the verifier, when it asks for the code", async () => {
     const {calls, fetchImpl} = makeFetch(() => jsonResponse(200, {}));
     const client = createNativeGuestClient({baseUrl: BASE_URL, fetchImpl});

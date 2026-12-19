@@ -84,9 +84,10 @@ const workerPlugin = (app: SigningApp): TerrenoPlugin => {
     }
   };
   return {
-    onServerCreated: (): void => {
+    onServerCreated: (server): void => {
       void runOnce();
-      setInterval(() => void runOnce(), WORKER_INTERVAL_MS).unref();
+      const timer = setInterval(() => void runOnce(), WORKER_INTERVAL_MS).unref();
+      server.once("close", () => clearInterval(timer));
     },
     register: (): void => {},
   };

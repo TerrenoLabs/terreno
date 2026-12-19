@@ -14,10 +14,6 @@
  */
 import {DEVICE_DECLINE_SPOTS, DEVICE_SIGN_SPOTS, type DeviceSeedSpot} from "./signingDeviceSeed";
 
-const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:4000";
-const DEVICE_API_URL = process.env.DEVICE_API_URL ?? BACKEND_URL;
-const LINK_HOST = process.env.LINK_HOST ?? "app.terreno.example";
-const FRONTEND_ORIGIN = process.env.FRONTEND_URL ?? "http://localhost:8082";
 const OWNER = {
   email: "e2e-admin@terreno.dev",
   name: "E2E Admin User",
@@ -40,90 +36,103 @@ const readToken = (body: unknown): string => {
   return b.data?.session?.token ?? b.session?.token ?? b.data?.token ?? b.token ?? "";
 };
 
-const ownerToken = async (): Promise<string> => {
-  const headers = {"content-type": "application/json", origin: FRONTEND_ORIGIN};
-  let res = await fetch(`${BACKEND_URL}/api/auth/sign-up/email`, {
-    body: JSON.stringify(OWNER),
-    headers,
-    method: "POST",
-  });
-  if (!res.ok) {
-    res = await fetch(`${BACKEND_URL}/api/auth/sign-in/email`, {
-      body: JSON.stringify({email: OWNER.email, password: OWNER.password}),
+interface HarnessOptions {
+  env: Record<string, string | undefined>;
+  request: (url: string, init?: RequestInit) => Promise<Response>;
+}
+
+export const buildDeviceCommand = async ({env, request}: HarnessOptions): Promise<string> => {
+  const BACKEND_URL = env.BACKEND_URL ?? "http://localhost:4000";
+  const DEVICE_API_URL = env.DEVICE_API_URL ?? BACKEND_URL;
+  const LINK_HOST = env.LINK_HOST ?? "app.terreno.example";
+  const FRONTEND_ORIGIN = env.FRONTEND_URL ?? "http://localhost:8082";
+  const ownerToken = async (): Promise<string> => {
+    const headers = {"content-type": "application/json", origin: FRONTEND_ORIGIN};
+    let res = await request(`${BACKEND_URL}/api/auth/sign-up/email`, {
+      body: JSON.stringify(OWNER),
       headers,
       method: "POST",
     });
-  }
-  const token = res.ok ? readToken(await res.json()) : "";
-  if (!token) {
-    throw new Error(`Owner sign-in failed (${res.status}); is the backend running?`);
-  }
-  // Creates the Mongoose user row owner-scoped routes need.
-  await fetch(`${BACKEND_URL}/auth/me`, {headers: {authorization: `Bearer ${token}`, ...headers}});
-  return token;
-};
+    if (!res.ok) {
+      res = await request(`${BACKEND_URL}/api/auth/sign-in/email`, {
+        body: JSON.stringify({email: OWNER.email, password: OWNER.password}),
+        headers,
+        method: "POST",
+      });
+    }
+    const token = res.ok ? readToken(await res.json()) : "";
+    if (!token) {
+      throw new Error(`Owner sign-in failed (${res.status}); is the backend running?`);
+    }
+    // Creates the Mongoose user row owner-scoped routes need.
+    await request(`${BACKEND_URL}/auth/me`, {
+      headers: {authorization: `Bearer ${token}`, ...headers},
+    });
+    return token;
+  };
 
-const call = async (
-  path: string,
-  token: string,
-  init: {body?: string; contentType?: string; method?: string} = {}
-): Promise<{data: Record<string, unknown>}> => {
-  const res = await fetch(`${BACKEND_URL}${path}`, {
-    body: init.body ?? (init.method === "GET" ? undefined : "{}"),
-    headers: {
-      authorization: `Bearer ${token}`,
-      "content-type": init.contentType ?? "application/json",
-    },
-    method: init.method ?? "POST",
-  });
-  if (!res.ok) {
-    throw new Error(
-      `${path} failed with ${res.status}. Are SIGNING_ENABLED=true and SIGNING_TEST_ROUTES=true set?`
-    );
-  }
-  return (await res.json()) as {data: Record<string, unknown>};
-};
+  const call = async (
+    path: string,
+    token: string,
+    init: {body?: string; contentType?: string; method?: string} = {}
+  ): Promise<{data: Record<string, unknown>}> => {
+    const res = await request(`${BACKEND_URL}${path}`, {
+      body: init.body ?? (init.method === "GET" ? undefined : "{}"),
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": init.contentType ?? "application/json",
+      },
+      method: init.method ?? "POST",
+    });
+    if (!res.ok) {
+      throw new Error(
+        `${path} failed with ${res.status}. Are SIGNING_ENABLED=true and SIGNING_TEST_ROUTES=true set?`
+      );
+    }
+    return (await res.json()) as {data: Record<string, unknown>};
+  };
 
-const mailbox = async (): Promise<Mail[]> => {
-  const res = await fetch(`${BACKEND_URL}/signing/test/mailbox`);
-  if (!res.ok) {
-    throw new Error(`Mailbox returned ${res.status}; the backend must be non-production.`);
-  }
-  return ((await res.json()) as {data: Mail[]}).data;
-};
+  const mailbox = async (): Promise<Mail[]> => {
+    const res = await request(`${BACKEND_URL}/signing/test/mailbox`);
+    if (!res.ok) {
+      throw new Error(`Mailbox returned ${res.status}; the backend must be non-production.`);
+    }
+    return ((await res.json()) as {data: Mail[]}).data;
+  };
 
-/** Sends one single-recipient envelope with the given spots and returns the mailed invitation. */
-const sendEnvelope = async (
-  token: string,
-  email: string,
-  spots: DeviceSeedSpot[]
-): Promise<string> => {
-  const id = String((await call("/signing/start", token)).data.id);
-  await call(`/signing/${id}/upload`, token, {
-    body: MINIMAL_PDF,
-    contentType: "application/pdf",
-    method: "PUT",
-  });
-  const prepared = await call(`/signing/${id}/prepare`, token, {body: '{"revision":0}'});
-  await call(`/signing/${id}/saveDraft`, token, {
-    body: JSON.stringify({
-      participants: [{email, id: "p1", name: "p1"}],
-      revision: prepared.data.revision,
-      spots: spots.map((spot) => ({...spot, participantId: "p1"})),
-    }),
-  });
-  const draft = await call(`/signing/${id}/draft`, token, {method: "GET"});
-  await call(`/signing/${id}/send`, token, {body: JSON.stringify({revision: draft.data.revision})});
-  const invitation = [...(await mailbox())]
-    .reverse()
-    .find((m) => m.to === email && m.invitation)?.invitation;
-  if (!invitation) {
-    throw new Error(`No invitation mailed to ${email}`);
-  }
-  return invitation;
-};
+  /** Sends one single-recipient envelope with the given spots and returns the mailed invitation. */
+  const sendEnvelope = async (
+    token: string,
+    email: string,
+    spots: DeviceSeedSpot[]
+  ): Promise<string> => {
+    const id = String((await call("/signing/start", token)).data.id);
+    await call(`/signing/${id}/upload`, token, {
+      body: MINIMAL_PDF,
+      contentType: "application/pdf",
+      method: "PUT",
+    });
+    const prepared = await call(`/signing/${id}/prepare`, token, {body: '{"revision":0}'});
+    await call(`/signing/${id}/saveDraft`, token, {
+      body: JSON.stringify({
+        participants: [{email, id: "p1", name: "p1"}],
+        revision: prepared.data.revision,
+        spots: spots.map((spot) => ({...spot, participantId: "p1"})),
+      }),
+    });
+    const draft = await call(`/signing/${id}/draft`, token, {method: "GET"});
+    await call(`/signing/${id}/send`, token, {
+      body: JSON.stringify({revision: draft.data.revision}),
+    });
+    const invitation = [...(await mailbox())]
+      .reverse()
+      .find((m) => m.to === email && m.invitation)?.invitation;
+    if (!invitation) {
+      throw new Error(`No invitation mailed to ${email}`);
+    }
+    return invitation;
+  };
 
-const main = async (): Promise<void> => {
   const token = await ownerToken();
   const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
   const email = `device-sign-${stamp}@example.com`;
@@ -141,14 +150,18 @@ const main = async (): Promise<void> => {
     MAILBOX_URL: `${DEVICE_API_URL}/signing/test/mailbox`,
     WRONG_CODE,
   };
-  const device = process.env.MAESTRO_DEVICE ? ` --device ${process.env.MAESTRO_DEVICE}` : "";
+  const device = env.MAESTRO_DEVICE ? ` --device ${env.MAESTRO_DEVICE}` : "";
   const flags = Object.entries(values)
     .map(([key, value]) => `-e ${key}='${value}'`)
     .join(" ");
-  console.info(`maestro${device} test .maestro/flows/signing/device.yaml ${flags}`);
+  return `maestro${device} test .maestro/flows/signing/device.yaml ${flags}`;
 };
 
-main().catch((error) => {
-  console.error(error instanceof Error ? error.message : error);
-  process.exit(1);
-});
+if (import.meta.main) {
+  try {
+    console.info(await buildDeviceCommand({env: process.env, request: fetch}));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
+}

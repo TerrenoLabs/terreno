@@ -2,8 +2,9 @@
  * The example signing host: what survives a process restart, which browser origins may use the
  * guest cookie, and where the adapters and test routes refuse to exist.
  */
-import {afterEach, beforeEach, describe, expect, it} from "bun:test";
+import {afterEach, beforeEach, describe, expect, it, spyOn} from "bun:test";
 import {mkdtemp, rm} from "node:fs/promises";
+import {createServer} from "node:http";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {
@@ -145,6 +146,26 @@ describe("example signing host", () => {
       }
     }
     await rm(dataDirectory, {force: true, recursive: true});
+  });
+
+  it("delivers pending mail and expires overdue requests when the server starts", async () => {
+    const {app, plugins} = createExampleSigning();
+    const deliver = spyOn(app, "deliverPending");
+    const expire = spyOn(app, "expireOverdue");
+    const server = createServer();
+    try {
+      for (const plugin of plugins) {
+        plugin.onServerCreated?.(server);
+      }
+      expect(deliver).toHaveBeenCalledTimes(1);
+      await deliver.mock.results[0].value;
+      expect(expire).toHaveBeenCalledTimes(1);
+      await expire.mock.results[0].value;
+    } finally {
+      server.close();
+      deliver.mockRestore();
+      expire.mockRestore();
+    }
   });
 
   it("keeps the PDF, queued mail and verifiable evidence across a restart, with the same key", async () => {

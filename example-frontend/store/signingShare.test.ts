@@ -2,7 +2,7 @@
  * T12: sharing the final copy from a phone writes a temporary file for the OS share sheet. The
  * signed agreement must not linger in the app cache afterwards, whether sharing worked or not.
  */
-import {describe, expect, it} from "bun:test";
+import {describe, expect, it, spyOn} from "bun:test";
 
 import {shareSignedCopy} from "./signingShare";
 
@@ -77,5 +77,28 @@ describe("shareSignedCopy", () => {
     await shareSignedCopy({bytes: BYTES, cacheDir: "file:///cache/", ports: first.ports});
     await shareSignedCopy({bytes: BYTES, cacheDir: "file:///cache/", ports: second.ports});
     expect(first.events[0]).not.toBe(second.events[0]);
+  });
+  it("reports a cleanup failure without masking a share failure", async () => {
+    const warning = spyOn(console, "warn").mockImplementation(() => {});
+    const cleanupError = new Error("delete denied");
+    const {ports} = makePorts({
+      share: async () => {
+        throw new Error("share cancelled");
+      },
+    });
+    ports.deleteFile = async () => {
+      throw cleanupError;
+    };
+    try {
+      await expect(
+        shareSignedCopy({bytes: BYTES, cacheDir: "file:///cache", ports})
+      ).rejects.toThrow("share cancelled");
+      expect(warning).toHaveBeenCalledWith(
+        "Could not delete the temporary signed copy",
+        cleanupError
+      );
+    } finally {
+      warning.mockRestore();
+    }
   });
 });

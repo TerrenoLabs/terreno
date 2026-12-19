@@ -2702,6 +2702,17 @@ appears only for a feature the server has on. When the methods request fails, Tr
 `refetch()`; when the methods loaded but the cards' data failed, Try again calls `load` again. Leave `sessions` out on apps that don't want to
 show it.
 
+## Signing placement
+
+`Placement` (`ui/src/signing/Placement.tsx`) is the page canvas for preparing a PDF for signature. It is controlled: pass `pages` (displayed size and an optional `imageUrl`), `participants`, `spots`, `zoom`, `onChange` and `onZoomChange`.
+
+- Spots are normalized top-left rectangles (`x`, `y`, `w`, `h`, 0 to 1) on the displayed page, matching the signing API.
+- Each spot is focusable and labelled with its assignee and field type. Arrow keys nudge a focused spot by 0.01, clamped to the page.
+- Numeric inputs (`placement-spot-{id}-{x|y|w|h}-input`) are the keyboard-free alternative. A value that leaves the page or overlaps another field shows `placement-spot-{id}-error` and is not applied.
+- Zoom runs 50% to 200% in 25% steps. `locked` makes the canvas read-only.
+
+The example app mounts it in Documents → Signing (web only; `example-frontend/components/SigningSection.tsx`).
+
 ## Testing
 
 Wrap a component in `TerrenoProvider` when you render it in a test, because most components read the theme. Select elements by `testID`.

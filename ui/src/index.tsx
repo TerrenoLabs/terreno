@@ -1535,3 +1535,4 @@ export interface Options {
    */
   blurOnUnmount?: boolean;
 }
+export * from "./signing/Placement";

@@ -153,7 +153,11 @@ const signBody = z
     requestId: z.string().min(1),
   })
   .strict();
-const retrieveBody = z.object({kind: z.enum(["receipt", "final", "evidence"])}).strict();
+const retrieveBody = z.union([
+  z.object({kind: z.enum(["receipt", "final", "evidence"])}).strict(),
+  // A zero-based page of the review copy, served to the owner while preparing a draft.
+  z.object({page: z.number().int().min(0)}).strict(),
+]);
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
@@ -500,6 +504,22 @@ export class SigningApp implements TerrenoPlugin {
         },
         method: "POST",
       },
+      mine: {
+        ...sender,
+        handler: async ({user}) => {
+          const docs = await SigningEnvelope.find({ownerId: user?.id})
+            .sort({created: -1})
+            .limit(50);
+          return docs.map((doc) => ({
+            id: doc.id,
+            pageCount: doc.pages.length,
+            participantCount: doc.participants.length,
+            revision: doc.revision,
+            status: doc.status,
+          }));
+        },
+        method: "GET",
+      },
       recover: {
         ...guest,
         body: recoverBody,
@@ -787,7 +807,19 @@ export class SigningApp implements TerrenoPlugin {
         body: retrieveBody,
         handler: async ({body, doc, req, res, user}) => {
           requireNotDisposed(doc);
-          const {kind} = body as z.infer<typeof retrieveBody>;
+          const input = body as z.infer<typeof retrieveBody>;
+          if ("page" in input) {
+            requireOwner(doc, user?.id);
+            const png = await this.ports.storage.get(`review/${doc.id}/page-${input.page}.png`);
+            if (input.page >= doc.pages.length || !png) {
+              throw new APIError({status: 404, title: "Page not found"});
+            }
+            noStore(res);
+            res.setHeader("X-Content-Type-Options", "nosniff");
+            res.status(200).type("image/png").send(png);
+            return;
+          }
+          const {kind} = input;
           if (user) {
             requireOwner(doc, user.id);
           } else {

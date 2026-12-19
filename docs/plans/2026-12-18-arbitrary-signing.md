@@ -135,7 +135,7 @@ Write failing cases first. Each row below is one task's test brief and acceptanc
   Files: runtime/, example-backend/src signing registration and OpenAPI snapshots, example-frontend/store/apiSdk.ts, E1, docs/reference/api.md
   Seam: configured host. Interface: generated actions and authorized binary transfer. Cases: E1, crash after mail provider acceptance and retry without rotating credentials, hold and disposal, automatic completion mail and owner-triggered POST /:id/resend for completed participants only to their frozen address, no address override, throttled per participant and IP, single-use 24-hour retrieval invitation with fresh code, reject redirects and deny after disposal, old links revoked, no anonymous object URLs. Blast radius: existing SDK operations preserved. Run bun run sdk from example-frontend with signing enabled. Test skills: model-router-actions, debug-with-mcp.
 
-- [ ] **T9** — Prepare an agreement
+- [x] **T9** — Prepare an agreement
 
   Depends on: T8
   Files: ui/src/signing/Placement.tsx, example-frontend/components/SigningSection.tsx, example-frontend/app/(tabs)/documents.tsx and test, E2, docs/reference/ui.md

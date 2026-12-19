@@ -137,6 +137,33 @@ describe("SigningApp tracer", () => {
     );
   });
 
+  it("lists the owner's envelopes and serves draft pages only to the owner", async () => {
+    const fixture = createFixtureSigningPorts();
+    const app = buildApp(fixture);
+    const sender = await authAsUser(app, "admin");
+    const other = await authAsUser(app, "notAdmin");
+    const started = await sender.post("/signing/start").send({}).expect(200);
+    const envelopeId: string = started.body.data?.id ?? started.body.id;
+    const doc = await PDFDocument.create();
+    doc.addPage([612, 792]);
+    await fixture.stageUpload(envelopeId, Buffer.from(await doc.save()));
+    await sender.post(`/signing/${envelopeId}/prepare`).send({revision: 0}).expect(200);
+
+    const mine = await sender.get("/signing/mine").expect(200);
+    const rows = mine.body.data ?? mine.body;
+    expect(rows.map((row: {id: string}) => row.id)).toEqual([envelopeId]);
+    expect(rows[0].status).toBe("draft");
+    const others = await other.get("/signing/mine").expect(200);
+    expect(others.body.data ?? others.body).toEqual([]);
+
+    const page = await sender.post(`/signing/${envelopeId}/retrieve`).send({page: 0}).expect(200);
+    expect(page.headers["content-type"]).toContain("image/png");
+    expect(page.headers["cache-control"]).toContain("no-store");
+    await sender.post(`/signing/${envelopeId}/retrieve`).send({page: 5}).expect(404);
+    await other.post(`/signing/${envelopeId}/retrieve`).send({page: 0}).expect(404);
+    await supertest(app).post(`/signing/${envelopeId}/retrieve`).send({page: 0}).expect(404);
+  });
+
   it("does not expose any /signing route unless SigningApp is registered", async () => {
     const app = buildApp();
     const sender = await authAsUser(app, "admin");

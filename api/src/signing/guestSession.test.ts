@@ -1,6 +1,8 @@
 import {beforeEach, describe, expect, it} from "bun:test";
+import {createHash} from "node:crypto";
 import type express from "express";
-import {PDFDocument} from "pdf-lib";
+import {PDFDocument, rgb} from "pdf-lib";
+import {PNG} from "pngjs";
 import supertest from "supertest";
 
 import type {UserModel as AuthUserModel} from "../auth";
@@ -54,7 +56,10 @@ const sendEnvelope = async (
   const started = await sender.post("/signing/start").send({}).expect(200);
   const envelopeId = unwrap<{id: string}>(started.body).id;
   const doc = await PDFDocument.create();
-  doc.addPage([612, 792]);
+  // Visible content, so a served page can be told apart from a blank one.
+  doc
+    .addPage([612, 792])
+    .drawRectangle({color: rgb(0, 0, 1), height: 200, width: 300, x: 100, y: 400});
   await fixture.stageUpload(envelopeId, Buffer.from(await doc.save()));
   const prepared = await sender
     .post(`/signing/${envelopeId}/prepare`)
@@ -276,5 +281,101 @@ describe("stale guest tabs", () => {
       .expect(200);
     // Ada never signed, so the envelope is still waiting on her.
     expect(await ownerStatus(sent)).toBe("sent");
+  });
+});
+
+describe("frozen review pages for verified guests", () => {
+  beforeEach(async () => {
+    await setupDb();
+  });
+
+  const pagePath = (sent: Sent): string => `/signing/${sent.envelopeId}/retrieve`;
+
+  it("serves the frozen page a cookie session is reviewing, uncached and nonblank", async () => {
+    const sent = await setup();
+    const ada = supertest.agent(sent.app);
+    await verifyAs(ada, sent.fixture, sent.invitations.p1, "ada@example.com");
+    const tab = {"x-signing-envelope": sent.envelopeId, "x-signing-participant": "p1"};
+    const res = await ada.post(pagePath(sent)).set(tab).send({page: 0}).buffer(true).expect(200);
+    expect(res.headers["content-type"]).toContain("image/png");
+    expect(res.headers["cache-control"]).toContain("no-store");
+    expect(res.headers["x-content-type-options"]).toBe("nosniff");
+    const png = PNG.sync.read(res.body as Buffer);
+    expect({height: png.height, width: png.width}).toEqual({height: 792, width: 612});
+    let inked = 0;
+    for (let offset = 0; offset < png.data.length; offset += 4) {
+      // The fixture's rectangle is pure blue on a white page.
+      if (png.data[offset] < 80 && png.data[offset + 2] > 180) {
+        inked += 1;
+      }
+    }
+    expect(inked).toBeGreaterThan(10_000);
+    // The same bytes the owner placed fields on.
+    const owner = await sent.sender.post(pagePath(sent)).send({page: 0}).buffer(true).expect(200);
+    expect(Buffer.compare(owner.body as Buffer, res.body as Buffer)).toBe(0);
+  });
+
+  it("serves the page to a native bearer session", async () => {
+    const sent = await setup();
+    const verifier = "v".repeat(43);
+    const codeChallenge = createHash("sha256").update(verifier).digest("base64url");
+    const invitation = sent.invitations.p1;
+    await supertest(sent.app).post("/signing/challenge").send({codeChallenge, invitation});
+    const code = [...sent.fixture.outbox].reverse().find((m) => m.code)?.code;
+    const verified = await supertest(sent.app)
+      .post("/signing/verify")
+      .send({code, codeVerifier: verifier, invitation})
+      .expect(200);
+    const {bearer} = unwrap<{bearer: string}>(verified.body);
+    const res = await supertest(sent.app)
+      .post(pagePath(sent))
+      .set("Authorization", `Bearer ${bearer}`)
+      .send({page: 0})
+      .expect(200);
+    expect(res.headers["content-type"]).toContain("image/png");
+    expect(res.headers["cache-control"]).toContain("no-store");
+  });
+
+  it("refuses pages outside the document", async () => {
+    const sent = await setup();
+    const ada = supertest.agent(sent.app);
+    await verifyAs(ada, sent.fixture, sent.invitations.p1, "ada@example.com");
+    await ada.post(pagePath(sent)).send({page: 1}).expect(404);
+    await ada.post(pagePath(sent)).send({page: 9999}).expect(404);
+    await ada.post(pagePath(sent)).send({page: -1}).expect(400);
+    await ada.post(pagePath(sent)).send({page: 0.5}).expect(400);
+  });
+
+  it("refuses a caller with no session", async () => {
+    const sent = await setup();
+    const res = await supertest(sent.app).post(pagePath(sent)).send({page: 0}).expect(404);
+    expect(res.headers["content-type"]).not.toContain("image/png");
+  });
+
+  it("refuses a session verified for another envelope", async () => {
+    const sent = await setup();
+    const other = await sendEnvelope(sent.fixture, sent.app);
+    const ada = supertest.agent(sent.app);
+    await verifyAs(ada, sent.fixture, sent.invitations.p1, "ada@example.com");
+    await ada.post(`/signing/${other.envelopeId}/retrieve`).send({page: 0}).expect(404);
+  });
+
+  it("refuses a tab whose recipient no longer matches the shared cookie", async () => {
+    const sent = await setup();
+    const browser = supertest.agent(sent.app);
+    await verifyAs(browser, sent.fixture, sent.invitations.p1, "ada@example.com");
+    await verifyAs(browser, sent.fixture, sent.invitations.p2, "bo@example.com");
+    const adaTab = {"x-signing-envelope": sent.envelopeId, "x-signing-participant": "p1"};
+    const boTab = {"x-signing-envelope": sent.envelopeId, "x-signing-participant": "p2"};
+    await browser.post(pagePath(sent)).set(adaTab).send({page: 0}).expect(404);
+    await browser.post(pagePath(sent)).set(boTab).send({page: 0}).expect(200);
+  });
+
+  it("stops serving pages once the recipient's session is closed by a decline", async () => {
+    const sent = await setup();
+    const ada = supertest.agent(sent.app);
+    await verifyAs(ada, sent.fixture, sent.invitations.p1, "ada@example.com");
+    await ada.post("/signing/decline").send({requestId: "decline-1"}).expect(200);
+    await ada.post(pagePath(sent)).send({page: 0}).expect(404);
   });
 });

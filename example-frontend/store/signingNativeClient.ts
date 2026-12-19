@@ -5,8 +5,13 @@
  * answers with a short-lived scoped bearer. The bearer lives in this closure only. It is never
  * written to disk, so a relaunched app starts with no session and verifies again.
  */
-import type {GuestIdentity, GuestMark, GuestReview} from "@/store/signingGuestClient";
-import {GuestApiError} from "@/store/signingGuestClient";
+import type {
+  GuestIdentity,
+  GuestMark,
+  GuestReview,
+  GuestReviewSummary,
+} from "@/store/signingGuestClient";
+import {GuestApiError, withPageImages} from "@/store/signingGuestClient";
 
 interface PkcePair {
   challenge: string;
@@ -154,7 +159,14 @@ export const createNativeGuestClient = ({
       return new Uint8Array(await res.arrayBuffer());
     },
     hasSession: () => bearer !== undefined,
-    loadReview: () => sendJson<GuestReview>("/signing/review", {}, true),
+    loadReview: async () => {
+      const summary = await sendJson<GuestReviewSummary>("/signing/review", {}, true);
+      const path = `/signing/${encodeURIComponent(identity?.envelopeId ?? "")}/retrieve`;
+      return withPageImages(summary, async (page) => {
+        const res = await send(path, {page}, true);
+        return new Uint8Array(await res.arrayBuffer());
+      });
+    },
     recoverLink: async (invitation) => {
       await send("/signing/recover", {invitation}, false);
     },

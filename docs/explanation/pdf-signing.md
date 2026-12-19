@@ -100,6 +100,12 @@ mails a six-digit code (valid ten minutes, five attempts).
   the host lists that exact origin in `allowedOrigins`. A web app served from another origin than
   the API (the example: web on `localhost:8082`, API on `localhost:4000`) must be listed, or every
   guest call after `verify` is refused.
+- **Review pages:** `review` returns the recipient's spots and the page sizes. The recipient's
+  client then loads every frozen page with `retrieve {page: n}` under the same session, and
+  opens the review only when all of them arrived as PNG images. These are the same bytes the
+  owner placed fields on and the digest covers. A failed page shows a retry, never a blank page,
+  and `Review` refuses to finish while a page is not shown. The page route answers a caller with
+  no matching session with the 404 an unknown envelope gets.
 - **Closed envelopes:** a live session on an envelope that was voided, declined or expired gets
   409 (`code: "closed"`) from `review`, `sign` and `retrieve`, so the recipient is told the request
   ended instead of being asked to verify again. A repeated `decline` with the same request id

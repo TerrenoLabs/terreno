@@ -13,8 +13,19 @@ import {ADMIN_USER} from "./fixtures/testUsers";
 import {signUpOrSignInBetterAuth} from "./helpers/betterAuthSession";
 
 const API_URL = process.env.BACKEND_URL ?? "http://localhost:4000";
+// One Letter page with a solid blue rectangle, so a rendered page can be told from a blank one.
+const PAGE_CONTENT = "0 0 1 rg 100 400 300 200 re f\n";
 const MINIMAL_PDF = Buffer.from(
-  "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"
+  [
+    "%PDF-1.4",
+    "1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj",
+    "2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj",
+    "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R>>endobj",
+    `4 0 obj<</Length ${PAGE_CONTENT.length}>>stream\n${PAGE_CONTENT}endstream endobj`,
+    "trailer<</Root 1 0 R>>",
+    "%%EOF",
+    "",
+  ].join("\n")
 );
 const MOBILE = {height: 800, width: 390};
 
@@ -228,6 +239,84 @@ test.describe("guest signing (E3)", () => {
     await page.getByTestId("sign-done-root").waitFor({state: "visible"});
     // Bo has not signed: the copy is pending, not final.
     await expect(page.getByTestId("sign-pending-copy")).toBeVisible();
+  });
+
+  test("recipient sees the document pages behind their fields", async ({page, playwright}) => {
+    const request = await playwright.request.newContext();
+    const email = uniqueEmail("pages");
+    const {id, invitations} = await sendEnvelope(request, [
+      {email, id: "p1", spots: [spot("s1", "p1", "signature", 0.1)]},
+    ]);
+
+    // A caller with no verified session is refused the page.
+    const anonymous = await playwright.request.newContext();
+    const refused = await post(anonymous, `/signing/${id}/retrieve`, {page: 0});
+    expect(refused.status()).toBe(404);
+
+    const pageResponse = page.waitForResponse(
+      (res) => res.url().endsWith(`/signing/${id}/retrieve`) && res.request().method() === "POST"
+    );
+    await openAndVerify(page, request, invitations[email], email);
+    const served = await pageResponse;
+    expect(served.status()).toBe(200);
+    expect(served.headers()["content-type"]).toContain("image/png");
+    expect(served.headers()["cache-control"]).toContain("no-store");
+
+    // The page is on screen at a readable size and in the document's own shape.
+    const image = page.getByTestId("review-page-image-0");
+    await expect(image).toBeVisible();
+    await expect(page.getByTestId("review-page-error-0")).toHaveCount(0);
+    const frame = await page.getByTestId("review-page-frame-0").boundingBox();
+    expect(frame).not.toBeNull();
+    const {height, width, x, y} = frame as NonNullable<typeof frame>;
+    expect(width).toBeGreaterThan(250);
+    expect(height).toBeGreaterThan(320);
+    expect(width / height).toBeCloseTo(612 / 792, 1);
+
+    // The pixels are the document's: the fixture's blue rectangle covers about a fifth of it.
+    const inked = await image.locator("img").evaluate(async (node) => {
+      const img = node as HTMLImageElement;
+      await img.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const context = canvas.getContext("2d") as CanvasRenderingContext2D;
+      context.drawImage(img, 0, 0);
+      const {data} = context.getImageData(0, 0, canvas.width, canvas.height);
+      let blue = 0;
+      for (let offset = 0; offset < data.length; offset += 4) {
+        if (data[offset] < 80 && data[offset + 2] > 180) {
+          blue += 1;
+        }
+      }
+      return {blue, height: img.naturalHeight, width: img.naturalWidth};
+    });
+    expect({height: inked.height, width: inked.width}).toEqual({height: 792, width: 612});
+    expect(inked.blue).toBeGreaterThan(40_000);
+
+    // The spot sits on the page where the sender placed it (10% in, 10% down, 30% wide).
+    const placed = await page.getByTestId("review-placeholder-s1").boundingBox();
+    expect(placed).not.toBeNull();
+    const box = placed as NonNullable<typeof placed>;
+    expect((box.x - x) / width).toBeCloseTo(0.1, 1);
+    expect((box.y - y) / height).toBeCloseTo(0.1, 1);
+    expect(box.width / width).toBeCloseTo(0.3, 1);
+
+    // Zoomed in, the page grows and the spot keeps its place on it.
+    await page.getByTestId("review-zoom-in").click();
+    await expect(page.getByTestId("review-zoom-value")).toHaveText("125%");
+    const zoomed = await page.getByTestId("review-page-frame-0").boundingBox();
+    const zoomedSpot = await page.getByTestId("review-placeholder-s1").boundingBox();
+    expect(zoomed?.width ?? 0).toBeGreaterThan(width);
+    expect(((zoomedSpot?.x ?? 0) - (zoomed?.x ?? 0)) / (zoomed?.width ?? 1)).toBeCloseTo(0.1, 1);
+    expect(((zoomedSpot?.y ?? 0) - (zoomed?.y ?? 0)) / (zoomed?.height ?? 1)).toBeCloseTo(0.1, 1);
+
+    // The typed mark is previewed at the spot, over the document.
+    await typeSignature(page, "s1", "Ada Lovelace");
+    const mark = page.getByTestId("review-preview-mark-s1");
+    await expect(mark).toContainText("Ada Lovelace");
+    const markBox = await mark.boundingBox();
+    expect(((markBox?.y ?? 0) - (zoomed?.y ?? 0)) / (zoomed?.height ?? 1)).toBeCloseTo(0.1, 1);
   });
 
   test("the last signer downloads the final copy", async ({page, playwright}) => {

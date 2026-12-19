@@ -26,7 +26,7 @@ export interface ReviewSpot {
 export interface ReviewPage {
   width: number;
   height: number;
-  /** Rendered page, when the host can load it; otherwise a blank page shows the marks. */
+  /** The frozen page the signer reviews. Without one the frame shows only the marks. */
   imageUrl?: string;
 }
 
@@ -50,6 +50,10 @@ export interface ReviewProps {
   isSubmitting?: boolean;
   errorText?: string;
   disclosureText?: string;
+  /** Called when the signer asks to load a page again after it failed to display. */
+  onReloadPages?: () => void;
+  /** Treats a page with no image as a failed page, so nothing can be signed unseen. */
+  requirePageImages?: boolean;
 }
 
 type Entry = {mode: "text"; text: string} | {mode: "signature"; value: SignatureCaptureValue};
@@ -83,17 +87,23 @@ const markFor = (entry: Entry | undefined): ReviewMark | undefined => {
   return text ? {kind: "typed", text} : undefined;
 };
 
+/** Where a spot sits on its page, as a share of the page so it holds at every zoom. */
+const spotOffset = (spot: ReviewSpot): {left: `${number}%`; top: `${number}%`} => ({
+  left: `${spot.x * 100}%`,
+  top: `${spot.y * 100}%`,
+});
+
 const PreviewMark: React.FC<{mark: ReviewMark; spot: ReviewSpot}> = ({mark, spot}) => (
   <Box
     alignItems="center"
     color="base"
+    dangerouslySetInlineStyle={{__style: spotOffset(spot)}}
     height={`${spot.h * 100}%`}
     justifyContent="center"
     overflow="hidden"
     position="absolute"
     testID={`review-preview-mark-${spot.id}`}
     width={`${spot.w * 100}%`}
-    {...({style: {left: `${spot.x * 100}%`, top: `${spot.y * 100}%`}} as object)}
   >
     {mark.kind === "drawn" ? (
       <Image
@@ -121,6 +131,8 @@ export const Review: React.FC<ReviewProps> = ({
   isSubmitting = false,
   errorText,
   disclosureText = DEFAULT_DISCLOSURE,
+  onReloadPages,
+  requirePageImages = false,
 }) => {
   const [entries, setEntries] = useState<Record<string, Entry | undefined>>({});
   // Bumped on clear so the capture field remounts empty and the spot can be redrawn.
@@ -129,6 +141,11 @@ export const Review: React.FC<ReviewProps> = ({
   const [isDeclining, setIsDeclining] = useState(false);
   const [unsignedCount, setUnsignedCount] = useState<number | undefined>();
   const [hasDisclosureError, setHasDisclosureError] = useState(false);
+  // Pages whose image failed to display. Signing waits until none is left.
+  const [failedPages, setFailedPages] = useState<Record<number, boolean>>({});
+  // Bumped on retry so the image remounts and loads again.
+  const [pageReloads, setPageReloads] = useState<Record<number, number>>({});
+  const [hasPagesError, setHasPagesError] = useState(false);
   const {theme} = useTheme();
   // Buttons zoom the pages, so a small spot can be read on a phone without a pinch gesture.
   const [zoom, setZoom] = useState(1);
@@ -150,6 +167,28 @@ export const Review: React.FC<ReviewProps> = ({
   const fittedWidth =
     availableWidth === undefined ? undefined : Math.min(availableWidth, PAGE_WIDTH);
   const pageWidth = fittedWidth === undefined ? "100%" : fittedWidth * zoom;
+
+  const isPageFailed = useCallback(
+    (index: number): boolean =>
+      Boolean(failedPages[index]) || (requirePageImages && !pages[index]?.imageUrl),
+    [failedPages, pages, requirePageImages]
+  );
+  const failPage = useCallback((index: number): void => {
+    setFailedPages((prev) => ({...prev, [index]: true}));
+  }, []);
+  const loadedPage = useCallback((index: number): void => {
+    setFailedPages((prev) => (prev[index] ? {...prev, [index]: false} : prev));
+    setHasPagesError(false);
+  }, []);
+  const retryPage = useCallback(
+    (index: number): void => {
+      setFailedPages((prev) => ({...prev, [index]: false}));
+      setPageReloads((prev) => ({...prev, [index]: (prev[index] ?? 0) + 1}));
+      setHasPagesError(false);
+      onReloadPages?.();
+    },
+    [onReloadPages]
+  );
 
   const marks = useMemo(() => {
     const result: Record<string, ReviewMark | undefined> = {};
@@ -178,6 +217,11 @@ export const Review: React.FC<ReviewProps> = ({
     if (isSubmitting) {
       return;
     }
+    // A signer must be able to see every page of what they sign.
+    if (pages.some((_page, index) => isPageFailed(index))) {
+      setHasPagesError(true);
+      return;
+    }
     const latest: Record<string, ReviewMark | undefined> = {};
     for (const spot of assignments) {
       latest[spot.id] = markFor(entriesRef.current[spot.id]);
@@ -193,7 +237,7 @@ export const Review: React.FC<ReviewProps> = ({
       fields: assignments.map((spot) => ({id: spot.id, mark: latest[spot.id] as ReviewMark})),
       intent: true,
     });
-  }, [assignments, isAccepted, isSubmitting, onFinish]);
+  }, [assignments, isAccepted, isPageFailed, isSubmitting, onFinish, pages]);
 
   const toggleAccepted = useCallback((): void => {
     setIsAccepted((prev) => !prev);
@@ -254,9 +298,10 @@ export const Review: React.FC<ReviewProps> = ({
         </Pressable>
       </Box>
 
-      <Box onLayout={measurePages} width="100%">
-        <ScrollView contentContainerStyle={{flexGrow: 1, gap: 16}} horizontal>
-          <Box gap={4} width="100%">
+      <Box onLayout={measurePages} testID="review-pages" width="100%">
+        <ScrollView contentContainerStyle={{flexGrow: 1}} horizontal>
+          {/* Sized by its pages once measured, so a zoomed page widens the scrollable area. */}
+          <Box gap={4} {...(fittedWidth === undefined ? {width: "100%"} : {})}>
             {pages.map((page, pageIndex) => (
               <Box
                 border="default"
@@ -268,17 +313,44 @@ export const Review: React.FC<ReviewProps> = ({
                 width={pageWidth}
               >
                 <Box
+                  dangerouslySetInlineStyle={{__style: {aspectRatio: page.width / page.height}}}
                   position="relative"
+                  testID={`review-page-frame-${pageIndex}`}
                   width="100%"
-                  {...({style: {aspectRatio: page.width / page.height}} as object)}
                 >
-                  {Boolean(page.imageUrl) && (
+                  {Boolean(page.imageUrl) && !isPageFailed(pageIndex) && (
                     <Image
                       accessibilityLabel={`Page ${pageIndex + 1}`}
+                      key={`image-${pageReloads[pageIndex] ?? 0}`}
+                      onError={() => failPage(pageIndex)}
+                      onLoad={() => loadedPage(pageIndex)}
                       resizeMode="contain"
                       source={{uri: page.imageUrl}}
-                      style={{height: "100%", width: "100%"}}
+                      style={{height: "100%", left: 0, position: "absolute", top: 0, width: "100%"}}
+                      testID={`review-page-image-${pageIndex}`}
                     />
+                  )}
+                  {isPageFailed(pageIndex) && (
+                    <Box
+                      accessibilityRole="alert"
+                      alignItems="center"
+                      gap={2}
+                      height="100%"
+                      justifyContent="center"
+                      padding={3}
+                      testID={`review-page-error-${pageIndex}`}
+                      width="100%"
+                    >
+                      <Text color="error">{`Page ${pageIndex + 1} could not be shown.`}</Text>
+                      <Pressable
+                        accessibilityLabel={`Load page ${pageIndex + 1} again`}
+                        accessibilityRole="button"
+                        onPress={() => retryPage(pageIndex)}
+                        testID={`review-page-retry-${pageIndex}`}
+                      >
+                        <Text color="link">Try again</Text>
+                      </Pressable>
+                    </Box>
                   )}
                   {assignments
                     .filter((spot) => spot.page === pageIndex)
@@ -289,14 +361,12 @@ export const Review: React.FC<ReviewProps> = ({
                       ) : (
                         <Box
                           border="focus"
+                          dangerouslySetInlineStyle={{__style: spotOffset(spot)}}
                           height={`${spot.h * 100}%`}
                           key={spot.id}
                           position="absolute"
                           testID={`review-placeholder-${spot.id}`}
                           width={`${spot.w * 100}%`}
-                          {...({
-                            style: {left: `${spot.x * 100}%`, top: `${spot.y * 100}%`},
-                          } as object)}
                         />
                       );
                     })}
@@ -367,6 +437,11 @@ export const Review: React.FC<ReviewProps> = ({
         {hasDisclosureError && (
           <Text color="error" testID="review-disclosure-error">
             Accept the disclosure to finish signing.
+          </Text>
+        )}
+        {hasPagesError && (
+          <Text color="error" testID="review-pages-error">
+            Every page must be shown before you can sign. Load the missing page again.
           </Text>
         )}
         {unsignedCount !== undefined && (

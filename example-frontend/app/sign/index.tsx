@@ -30,7 +30,15 @@ import {
 import {createNativeGuestClient, extractInvitation} from "@/store/signingNativeClient";
 import {shareSignedCopy} from "@/store/signingShare";
 
-type Stage = "request" | "code" | "review" | "done" | "declined" | "expired";
+type Stage =
+  | "request"
+  | "code"
+  | "loading"
+  | "unavailable"
+  | "review"
+  | "done"
+  | "declined"
+  | "expired";
 
 const newRequestId = (): string =>
   globalThis.crypto?.randomUUID?.() ?? `req-${Math.random().toString(36).slice(2)}-${Date.now()}`;
@@ -211,22 +219,61 @@ const SignGuestScreen: React.FC = () => {
     }
   }, [api, invitation]);
 
+  // Loads the spots and every frozen page. The review opens only once all of it is here, so
+  // nobody signs a document they could not see; a failure offers a retry instead.
+  const loadDocument = useCallback(
+    async (who: GuestIdentity, {quiet = false}: {quiet?: boolean} = {}): Promise<void> => {
+      if (!quiet) {
+        setStage("loading");
+      }
+      try {
+        setReviewData(await api.loadReview(who));
+        setStage("review");
+      } catch (error) {
+        if (error instanceof GuestApiError && error.status === 401) {
+          setStage("expired");
+          return;
+        }
+        console.warn("Could not load the document to review", error);
+        setReviewData(undefined);
+        setStage("unavailable");
+      }
+    },
+    [api]
+  );
+
   const handleVerify = useCallback(async (): Promise<void> => {
     setIsBusy(true);
     setCodeError(undefined);
+    let who: GuestIdentity;
     try {
-      const who = await api.verify(invitation, code.trim());
-      const data = await api.loadReview(who);
-      setIdentity(who);
-      setReviewData(data);
-      setStage("review");
+      who = await api.verify(invitation, code.trim());
     } catch (error) {
       console.warn("Could not verify the signing code", error);
       setCodeError("That code is not valid. Check it or request a new one.");
-    } finally {
       setIsBusy(false);
+      return;
     }
-  }, [api, code, invitation]);
+    setIdentity(who);
+    await loadDocument(who);
+    setIsBusy(false);
+  }, [api, code, invitation, loadDocument]);
+
+  const handleRetryDocument = useCallback(async (): Promise<void> => {
+    if (!identity) {
+      return;
+    }
+    setIsBusy(true);
+    await loadDocument(identity);
+    setIsBusy(false);
+  }, [identity, loadDocument]);
+
+  // A page that would not display is fetched again without discarding the marks already made.
+  const handleReloadPages = useCallback((): void => {
+    if (identity) {
+      void loadDocument(identity, {quiet: true});
+    }
+  }, [identity, loadDocument]);
 
   const handleFinish = useCallback(
     async (input: ReviewFinishInput): Promise<void> => {
@@ -366,6 +413,30 @@ const SignGuestScreen: React.FC = () => {
     );
   }
 
+  if (stage === "loading") {
+    return (
+      <Shell testID="sign-loading-root" title="Loading the document">
+        <Spinner />
+      </Shell>
+    );
+  }
+
+  if (stage === "unavailable") {
+    return (
+      <Shell testID="sign-document-error-root" title="The document could not be loaded">
+        <Text>
+          You can sign only after every page is shown. Check your connection and try again.
+        </Text>
+        <Button
+          loading={isBusy}
+          onClick={handleRetryDocument}
+          testID="sign-document-retry-button"
+          text="Try again"
+        />
+      </Shell>
+    );
+  }
+
   if (stage === "review" && reviewData) {
     return (
       <Box alignSelf="center" maxWidth={640} scroll width="100%">
@@ -375,7 +446,9 @@ const SignGuestScreen: React.FC = () => {
           isSubmitting={isBusy}
           onDecline={handleDecline}
           onFinish={handleFinish}
+          onReloadPages={handleReloadPages}
           pages={reviewData.pages}
+          requirePageImages
         />
       </Box>
     );

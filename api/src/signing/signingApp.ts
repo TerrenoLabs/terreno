@@ -11,7 +11,7 @@ import {DateTime} from "luxon";
 import mongoose from "mongoose";
 import type {CollectionActionConfig, InstanceActionConfig} from "../actions";
 import {asyncHandler, modelRouter, type OpenApiMiddleware} from "../api";
-import {APIError} from "../errors";
+import {APIError, isAPIError} from "../errors";
 import {logger} from "../logger";
 import {Permissions} from "../permissions";
 import type {TerrenoPlugin} from "../terrenoPlugin";
@@ -169,7 +169,7 @@ const signBody = z
   .strict();
 const retrieveBody = z.union([
   z.object({kind: z.enum(["receipt", "final", "evidence"])}).strict(),
-  // A zero-based page of the review copy, served to the owner while preparing a draft.
+  // A zero-based page of the frozen review copy, served to the owner and to a verified recipient.
   z.object({page: z.number().int().min(0)}).strict(),
 ]);
 
@@ -437,6 +437,27 @@ export class SigningApp implements TerrenoPlugin {
       throw new APIError({status: 401, title: "Verification required"});
     }
     return session;
+  }
+
+  /**
+   * Lets a verified recipient read the frozen pages of the one envelope their session is for.
+   * Every refusal is the same 404 an unknown envelope gets, so the route never confirms that an
+   * envelope exists to a caller with no session, another envelope's session or a replaced cookie.
+   */
+  private async requirePageSession(req: Request, doc: SigningEnvelopeDocument): Promise<void> {
+    const notFound = new APIError({status: 404, title: "Envelope not found"});
+    let session: GuestSession;
+    try {
+      session = await this.sessionFor(req);
+    } catch (error) {
+      if (isAPIError(error) && error.status < 500) {
+        throw notFound;
+      }
+      throw error;
+    }
+    if (session.doc.id !== doc.id) {
+      throw notFound;
+    }
   }
 
   /**
@@ -927,9 +948,17 @@ export class SigningApp implements TerrenoPlugin {
           requireNotDisposed(doc);
           const input = body as z.infer<typeof retrieveBody>;
           if ("page" in input) {
-            requireOwner(doc, user?.id);
+            if (user) {
+              requireOwner(doc, user.id);
+            } else {
+              await this.requirePageSession(req, doc);
+            }
+            // Checked before storage is touched, so a page number never forms an unknown key.
+            if (input.page >= doc.pages.length) {
+              throw new APIError({status: 404, title: "Page not found"});
+            }
             const png = await this.ports.storage.get(`review/${doc.id}/page-${input.page}.png`);
-            if (input.page >= doc.pages.length || !png) {
+            if (!png) {
               throw new APIError({status: 404, title: "Page not found"});
             }
             noStore(res);

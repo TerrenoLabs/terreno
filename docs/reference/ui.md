@@ -2704,7 +2704,10 @@ show it.
 
 ## Signing review
 
-`Review` (`ui/src/signing/Review.tsx`) is the guest signing screen. Pass the signer's own `assignments` only, `pages` (displayed size, optional `imageUrl`), `onFinish`, and optionally `onDecline`, `isSubmitting`, `errorText` and `disclosureText`.
+`Review` (`ui/src/signing/Review.tsx`) is the guest signing screen. Pass the signer's own `assignments` only, `pages` (displayed size and the `imageUrl` of the frozen page), `onFinish`, and optionally `onDecline`, `isSubmitting`, `errorText`, `disclosureText`, `onReloadPages` and `requirePageImages`.
+
+- Each page is drawn in its own shape (`review-page-frame-{n}`) with its image (`review-page-image-{n}`) under the signer's spots. Spots are placed as a share of the page, so they hold their place at every zoom.
+- A page whose image fails to display shows `review-page-error-{n}` with `review-page-retry-{n}`, which calls `onReloadPages`. `onFinish` does not run while any page is failed (`review-pages-error`). With `requirePageImages`, a page with no `imageUrl` counts as failed; the guest screen sets it.
 
 - Signature and initials spots use `SignatureCaptureField` (typed or drawn); date and text spots use a text field. Marks are `typed`, `drawn` (bare base64 PNG) or `value`.
 - `review-preview-mark-{id}` shows exactly what will be stamped at the spot. `review-spot-{id}-clear-button` returns a spot to unsigned.

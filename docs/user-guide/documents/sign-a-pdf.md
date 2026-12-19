@@ -23,7 +23,8 @@ document, you confirm it is you with a code, add your marks and finish.
 
 1. Open the link in your email.
 2. Select **Email me a code**. A six-digit code arrives at the same address.
-3. Enter the code and select **Verify**.
+3. Enter the code and select **Verify**. The document opens with your spots marked on its
+   pages. If it says the document could not be loaded, select **Try again**.
 4. For each spot, type or draw your signature, or enter the date or text asked for. The page
    previews exactly what will be stamped. Select **Clear** to redo a spot.
 5. Tick the disclosure, then select **Finish signing**. Every spot needs a mark first.

@@ -340,3 +340,94 @@ describe("createNativeGuestClient", () => {
     }
   });
 });
+
+describe("native guest client review pages", () => {
+  const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+  const verified = jsonResponse(200, {
+    data: {bearer: "bearer-1", envelopeId: "env1", expiresAt: "x", participantId: "p1"},
+  });
+  const reviewed = jsonResponse(200, {
+    data: {
+      assignments: [],
+      digest: "d",
+      pages: [
+        {height: 792, width: 612},
+        {height: 792, width: 612},
+      ],
+      previewDigest: "pd",
+    },
+  });
+  const pngResponse = (): Response =>
+    new Response(PNG_BYTES, {headers: {"content-type": "image/png"}, status: 200});
+
+  it("loads every frozen page with the bearer and hands back displayable images", async () => {
+    const {calls, fetchImpl} = makeFetch((call) => {
+      if (call.url.endsWith("/verify")) {
+        return verified.clone();
+      }
+      if (call.url.endsWith("/review")) {
+        return reviewed.clone();
+      }
+      if (call.url.endsWith("/retrieve")) {
+        return pngResponse();
+      }
+      return jsonResponse(200, {});
+    });
+    const client = createNativeGuestClient({baseUrl: BASE_URL, fetchImpl});
+    await client.requestCode(INVITATION);
+    await client.verifyCode(INVITATION, "123456");
+    const review = await client.loadReview();
+    expect(review.pages).toHaveLength(2);
+    const expected = `data:image/png;base64,${Buffer.from(PNG_BYTES).toString("base64")}`;
+    for (const page of review.pages) {
+      expect(page.imageUrl).toBe(expected);
+    }
+    const pageCalls = calls.filter((c) => c.url.endsWith("/retrieve"));
+    expect(pageCalls.map((c) => c.body)).toEqual([{page: 0}, {page: 1}]);
+    for (const c of pageCalls) {
+      expect(c.url).toBe(`${BASE_URL}/signing/env1/retrieve`);
+      expect(c.headers.authorization).toBe("Bearer bearer-1");
+      expect(c.headers["x-signing-envelope"]).toBe("env1");
+      expect(c.headers["x-signing-participant"]).toBe("p1");
+      expect(c.init.credentials).toBe("omit");
+    }
+  });
+
+  it("fails the review when any page cannot be loaded", async () => {
+    const {fetchImpl} = makeFetch((call) => {
+      if (call.url.endsWith("/verify")) {
+        return verified.clone();
+      }
+      if (call.url.endsWith("/review")) {
+        return reviewed.clone();
+      }
+      if (call.url.endsWith("/retrieve")) {
+        return call.body.page === 1 ? jsonResponse(404, {title: "Page not found"}) : pngResponse();
+      }
+      return jsonResponse(200, {});
+    });
+    const client = createNativeGuestClient({baseUrl: BASE_URL, fetchImpl});
+    await client.requestCode(INVITATION);
+    await client.verifyCode(INVITATION, "123456");
+    await expect(client.loadReview()).rejects.toMatchObject({status: 404});
+  });
+
+  it("fails the review when a page is not a PNG image", async () => {
+    const {fetchImpl} = makeFetch((call) => {
+      if (call.url.endsWith("/verify")) {
+        return verified.clone();
+      }
+      if (call.url.endsWith("/review")) {
+        return reviewed.clone();
+      }
+      if (call.url.endsWith("/retrieve")) {
+        return new Response("<html>", {status: 200});
+      }
+      return jsonResponse(200, {});
+    });
+    const client = createNativeGuestClient({baseUrl: BASE_URL, fetchImpl});
+    await client.requestCode(INVITATION);
+    await client.verifyCode(INVITATION, "123456");
+    await expect(client.loadReview()).rejects.toMatchObject({name: "GuestApiError"});
+  });
+});

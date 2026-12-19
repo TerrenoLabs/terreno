@@ -1,5 +1,6 @@
 import {describe, expect, it, mock} from "bun:test";
 import {fireEvent, within} from "@testing-library/react-native";
+import {StyleSheet} from "react-native";
 
 import {renderWithTheme} from "../test-utils";
 import {Review, type ReviewFinishInput, type ReviewSpot} from "./Review";
@@ -187,5 +188,84 @@ describe("Review zoom", () => {
     expect(
       within(view.getByTestId("review-preview-mark-s1")).getByText("Ada Lovelace")
     ).toBeTruthy();
+  });
+});
+
+// Integration defect: the page frame had no height and every spot sat at the top-left corner,
+// because the geometry was passed to Box in a prop it does not read. The signer saw no document.
+describe("Review page rendering", () => {
+  const styleOf = (view: ReturnType<typeof setup>, testID: string): Record<string, unknown> =>
+    StyleSheet.flatten(view.getByTestId(testID).props.style) as Record<string, unknown>;
+
+  it("gives each page frame the page's own shape so the image has a height", () => {
+    const view = setup();
+    expect(styleOf(view, "review-page-frame-0").aspectRatio).toBeCloseTo(612 / 792, 5);
+  });
+
+  it("shows the frozen page image it was given", () => {
+    const view = setup();
+    const image = view.getByTestId("review-page-image-0");
+    expect(image.props.source).toEqual({uri: "blob:page-0"});
+    expect(image.props.accessibilityLabel).toBe("Page 1");
+  });
+
+  it("puts an empty spot where the sender placed it", () => {
+    const view = setup();
+    const style = styleOf(view, "review-placeholder-s2");
+    expect(style).toMatchObject({height: "5%", left: "50%", top: "50%", width: "20%"});
+    expect(style.position).toBe("absolute");
+  });
+
+  it("previews a mark at the same place the spot was", () => {
+    const view = setup();
+    fireEvent.changeText(view.getByTestId("review-spot-s2-input"), "CEO");
+    const style = styleOf(view, "review-preview-mark-s2");
+    expect(style).toMatchObject({height: "5%", left: "50%", top: "50%", width: "20%"});
+  });
+
+  it("keeps spot positions relative to the page when zoomed", () => {
+    const view = setup();
+    fireEvent(view.getByTestId("review-pages"), "layout", {
+      nativeEvent: {layout: {height: 600, width: 400, x: 0, y: 0}},
+    });
+    // Box adds its border to a numeric width, so compare the growth, not exact pixels.
+    const fitted = Number(styleOf(view, "review-page-0").width);
+    expect(fitted).toBeGreaterThanOrEqual(400);
+    expect(fitted).toBeLessThan(410);
+    fireEvent.press(view.getByTestId("review-zoom-in"));
+    expect(Number(styleOf(view, "review-page-0").width) - fitted).toBe(100);
+    expect(styleOf(view, "review-page-frame-0").aspectRatio).toBeCloseTo(612 / 792, 5);
+    expect(styleOf(view, "review-placeholder-s2")).toMatchObject({left: "50%", top: "50%"});
+  });
+
+  it("blocks Finish signing while a page failed to display, and offers a retry", () => {
+    const onReloadPages = mock(() => {});
+    const {onFinish, ...view} = setup({onReloadPages});
+    fillAll({onFinish, ...view});
+    fireEvent.press(view.getByTestId("review-disclosure-checkbox"));
+    fireEvent(view.getByTestId("review-page-image-0"), "error", {nativeEvent: {error: "x"}});
+    expect(view.getByTestId("review-page-error-0")).toBeTruthy();
+    fireEvent.press(view.getByTestId("review-finish-button"));
+    expect(onFinish).not.toHaveBeenCalled();
+    expect(view.getByTestId("review-pages-error")).toBeTruthy();
+
+    fireEvent.press(view.getByTestId("review-page-retry-0"));
+    expect(onReloadPages).toHaveBeenCalledTimes(1);
+    expect(view.queryByTestId("review-page-error-0")).toBeNull();
+    fireEvent(view.getByTestId("review-page-image-0"), "load");
+    fireEvent.press(view.getByTestId("review-finish-button"));
+    expect(onFinish).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks Finish signing when a page has no image to show", () => {
+    const {onFinish, ...view} = setup({
+      pages: [{height: 792, width: 612}],
+      requirePageImages: true,
+    });
+    fillAll({onFinish, ...view});
+    fireEvent.press(view.getByTestId("review-disclosure-checkbox"));
+    expect(view.getByTestId("review-page-error-0")).toBeTruthy();
+    fireEvent.press(view.getByTestId("review-finish-button"));
+    expect(onFinish).not.toHaveBeenCalled();
   });
 });

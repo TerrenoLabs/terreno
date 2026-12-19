@@ -201,6 +201,8 @@ export interface McpOAuthClientIdMetadataDocumentsOption {
 
 /** `mcpOAuth.consent`: who may approve a connection. */
 export interface McpOAuthConsentOption {
+  /** Restrict app-hosted consent to scopes available for this user and client. */
+  scopesFor?: (identity: {userId: string; clientId: string}) => Promise<readonly string[]>;
   /**
    * `"builtin"` serves a consent page from the API that asks for email, password, and an
    * authenticator code on every approval; it needs a `BetterAuthApp` with `twoFactor`.
@@ -326,7 +328,12 @@ export interface ResolvedMcpOAuthOptions {
       }
     | undefined;
   /** Approval policy, enforced on the consent endpoints, and where consent happens. */
-  consent: {mode: "builtin" | "url"; requireAdmin: boolean; requireTwoFactor: boolean};
+  consent: {
+    scopesFor?: McpOAuthConsentOption["scopesFor"];
+    mode: "builtin" | "url";
+    requireAdmin: boolean;
+    requireTwoFactor: boolean;
+  };
   /** The app's consent page. Undefined in builtin mode without one. */
   consentUrl: string | undefined;
   dynamicClientRegistration: boolean;
@@ -469,10 +476,17 @@ export const resolveMcpOAuthOption = (
   if (mode !== "builtin" && mode !== "url") {
     throw misconfigured(`mcpOAuth.consent.mode must be "builtin" or "url", got "${mode}"`);
   }
+  if (
+    option.consent?.scopesFor &&
+    (mode !== "url" || option.clientIdMetadataDocuments?.isEnabled)
+  ) {
+    throw misconfigured("Per-client scope selection requires app-hosted consent");
+  }
   const consent = {
     mode,
     requireAdmin: option.consent?.requireAdmin === true,
     requireTwoFactor: option.consent?.requireTwoFactor === true,
+    scopesFor: option.consent?.scopesFor,
   };
   if (consent.requireTwoFactor && !context.betterAuthTwoFactor) {
     throw misconfigured(

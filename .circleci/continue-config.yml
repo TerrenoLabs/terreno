@@ -90,6 +90,9 @@ parameters:
   run-feature-flags:
     type: boolean
     default: false
+  run-mcp-gateway:
+    type: boolean
+    default: false
   run-test-package:
     type: boolean
     default: false
@@ -1238,7 +1241,7 @@ jobs:
           name: Fetch coverage base
           command: git fetch origin master
       - compile_packages:
-          packages: api blocks jobs ai api-health comms admin-backend feature-flags ui syncdb admin-frontend admin-spa announcements create-terreno-app mcp-server
+          packages: api blocks jobs ai api-health comms admin-backend feature-flags ui syncdb admin-frontend admin-spa announcements create-terreno-app mcp-gateway mcp-server
       - run:
           # demo/demoConfig.tsx requires this gitignored file; the demo catalog test loads it.
           name: Generate demo UI type documentation
@@ -1264,6 +1267,7 @@ jobs:
             add_skip "<< pipeline.parameters.run-create-terreno-app >>" create-terreno-app
             add_skip "<< pipeline.parameters.run-feature-flags >>" feature-flags
             add_skip "<< pipeline.parameters.run-jobs >>" jobs
+            add_skip "<< pipeline.parameters.run-mcp-gateway >>" mcp-gateway
             add_skip "<< pipeline.parameters.run-mcp-server >>" mcp-server
             add_skip "<< pipeline.parameters.run-syncdb >>" syncdb
             add_skip "<< pipeline.parameters.run-test-package >>" test
@@ -2891,6 +2895,84 @@ jobs:
           path: example-frontend/test-results
           destination: playwright-test-results-cross-site
 
+  # The MCP gateway consent flows (gateway.spec.ts, mcpOAuthConsent.spec.ts) against the example
+  # backend in gateway mode. GATEWAY_FIXTURE=1 makes playwright.config.ts start a loopback fake
+  # upstream beside the backend, point MCP_GATEWAY_UPSTREAM at it and select only these two specs,
+  # so no vendor secret is involved. Its own invocation: ordinary shards run with the gateway off.
+  # Skips are failures here, because a skipped gateway flow proves nothing.
+  e2e-gateway:
+    executor: node22_browsers_mongo_rs_heavy
+    steps:
+      - checkout
+      - restore_e2e_dists
+      - install_bun_and_deps
+      - init_mongo_replica
+      - resolve_e2e_secrets
+      - run:
+          name: Install Playwright Chromium
+          working_directory: ~/project/example-frontend
+          command: bunx playwright install --with-deps chromium
+      - run:
+          name: Serve exported web
+          working_directory: ~/project/example-frontend
+          background: true
+          command: bunx serve dist -s -l 8082
+      - run:
+          name: Wait for static web
+          command: |
+            set -euo pipefail
+            for i in $(seq 1 30); do
+              code="$(curl -sS --max-time 2 -o /dev/null -w '%{http_code}' http://localhost:8082/login || true)"
+              if [ "$code" = "200" ]; then
+                echo "static web ready after ${i} attempts"
+                exit 0
+              fi
+              sleep 1
+            done
+            echo "static web failed to become ready"
+            exit 1
+      - run:
+          name: Seed example-backend
+          working_directory: ~/project/example-backend
+          command: |
+            set -euo pipefail
+            # shellcheck disable=SC1090
+            source "$BASH_ENV"
+            export AUTH_PROVIDER=better-auth
+            export BETTER_AUTH_URL=http://localhost:4000
+            export MONGO_URI="mongodb://127.0.0.1/terreno-e2e?replicaSet=rs0"
+            export TOKEN_ISSUER=terreno-e2e
+            bun run seed
+      - run:
+          name: Playwright gateway flows
+          working_directory: ~/project/example-frontend
+          no_output_timeout: 20m
+          environment:
+            CI: "true"
+            EXPO_NO_TELEMETRY: "1"
+            MONGO_URI: "mongodb://127.0.0.1/terreno-e2e?replicaSet=rs0"
+            NODE_OPTIONS: "--max-old-space-size=2048"
+            TOKEN_ISSUER: terreno-e2e
+          command: |
+            set -euo pipefail
+            # shellcheck disable=SC1090
+            source "$BASH_ENV"
+            # gateway.spec.ts and mcpOAuthConsent.spec.ts are the only specs the config selects.
+            GATEWAY_FIXTURE=1 MCP_OAUTH_ENABLED=true bunx playwright test \
+              --config playwright.circleci.config.ts \
+              --reporter=list --reporter=html \
+              gateway.spec.ts mcpOAuthConsent.spec.ts 2>&1 | tee /tmp/gateway-e2e.log
+            if grep -Eq '^\s+[0-9]+ skipped' /tmp/gateway-e2e.log; then
+              echo "::error::A gateway flow was skipped; the fixture did not take effect"
+              exit 1
+            fi
+      - store_artifacts:
+          path: example-frontend/playwright-report
+          destination: playwright-report-gateway
+      - store_artifacts:
+          path: example-frontend/test-results
+          destination: playwright-test-results-gateway
+
   # Heavier syncdb-loadlab spec — nightly/manual only, never PR-blocking
   # (mirrors GHA e2e-load-nightly).
   e2e-load:
@@ -3365,7 +3447,7 @@ jobs:
             set -euo pipefail
             packages=(
               api test blocks ui admin-backend admin-frontend admin-spa ai
-              api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb cli
+              api-health announcements comms feature-flags jobs create-terreno-app mcp-gateway mcp-server syncdb cli
             )
             filters=()
             for package in "${packages[@]}"; do
@@ -3397,7 +3479,7 @@ jobs:
             fi
             packages=(
               api test blocks ui admin-backend admin-frontend admin-spa ai
-              api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb cli
+              api-health announcements comms feature-flags jobs create-terreno-app mcp-gateway mcp-server syncdb cli
             )
             export TERRENO_PUBLISH_PREBUILT=1
             # npm does not resolve dependencies at publish time, so order does not
@@ -3419,7 +3501,7 @@ jobs:
             # Publish rewrites catalog:/workspace:* specifiers in the working tree;
             # --force drops those edits so only the version bump is committed.
             git checkout --force -B release-master origin/master
-            for package in api test blocks ui admin-backend admin-frontend admin-spa ai api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb cli; do
+            for package in api test blocks ui admin-backend admin-frontend admin-spa ai api-health announcements comms feature-flags jobs create-terreno-app mcp-gateway mcp-server syncdb cli; do
               [ -d "$package" ] || continue
               node -e "
                 const fs=require('fs');
@@ -3718,6 +3800,13 @@ workflows:
           package: feature-flags
           compile-deps: api
 
+  mcp-gateway:
+    when: << pipeline.parameters.run-mcp-gateway >>
+    jobs:
+      - packages-ci:
+          package: mcp-gateway
+          compile-deps: api test
+
   test-package:
     when: << pipeline.parameters.run-test-package >>
     jobs:
@@ -3751,6 +3840,9 @@ workflows:
                 - admin-table
                 - syncdb
       - e2e-cross-site:
+          requires:
+            - e2e-prepare
+      - e2e-gateway:
           requires:
             - e2e-prepare
 

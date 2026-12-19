@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 These packages are versioned in lockstep and published at the same version:
 
 <!-- terreno:lockstep-names:start -->
-`@terreno/admin-backend`, `@terreno/admin-frontend`, `@terreno/admin-spa`, `@terreno/ai`, `@terreno/announcements`, `@terreno/api`, `@terreno/api-health`, `@terreno/blocks`, `@terreno/cli`, `@terreno/comms`, `@terreno/feature-flags`, `@terreno/jobs`, `@terreno/mcp`, `@terreno/syncdb`, `@terreno/test`, `@terreno/ui`, `create-terreno-app`
+`@terreno/admin-backend`, `@terreno/admin-frontend`, `@terreno/admin-spa`, `@terreno/ai`, `@terreno/announcements`, `@terreno/api`, `@terreno/api-health`, `@terreno/blocks`, `@terreno/cli`, `@terreno/comms`, `@terreno/feature-flags`, `@terreno/jobs`, `@terreno/mcp`, `@terreno/mcp-gateway`, `@terreno/syncdb`, `@terreno/test`, `@terreno/ui`, `create-terreno-app`
 <!-- terreno:lockstep-names:end -->
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).

@@ -10,6 +10,7 @@ import {z} from "zod";
 
 import type {UserModel} from "../auth";
 import type {BetterAuthInstance} from "../betterAuthSetup";
+import {logger} from "../logger";
 import {McpOAuthToken} from "../models/mcpOAuthToken";
 import {McpRequestLog} from "../models/mcpRequestLog";
 import {McpServiceToken} from "../models/mcpServiceToken";
@@ -421,6 +422,73 @@ describe("MCP grant enforcement", () => {
 
   afterEach(() => {
     clearMCPRegistry();
+  });
+
+  it("isolates a per-request provider from the global registry and anonymous requests", async () => {
+    const app = express();
+    app.use(express.json());
+    mountMCPServer(app, {
+      requireAuth: false,
+      toolProvider: async () => [],
+      userModel,
+    });
+    expect((await mcpPost(app, {id: 1, jsonrpc: "2.0", method: "tools/list"}, {})).status).toBe(
+      401
+    );
+    registerGrantTools();
+    const isolated = express();
+    isolated.use(express.json());
+    mountMCPServer(isolated, {
+      mcpOAuth: resolveMcpOAuthOption({
+        consentUrl: "https://app.example.com/oauth/consent",
+        enabled: true,
+        issuer: GRANT_ISSUER,
+      }),
+      toolProvider: async (auth) =>
+        auth.oauthHasRefreshToken && auth.scopes?.includes("logs")
+          ? [
+              {
+                access: "read",
+                description: "Search logs",
+                handler: async () => ({content: [{text: "ok", type: "text"}]}),
+                inputSchema: {},
+                name: "search",
+                zodSchema: z.object({}),
+              },
+            ]
+          : [],
+      userModel: GrantUser as unknown as UserModel,
+    });
+    const allowed = await bearer("logs");
+    expect(await toolNames(isolated, allowed)).toEqual(["search"]);
+    const warned: unknown[][] = [];
+    const originalWarn = logger.warn;
+    logger.warn = ((...args: unknown[]) => {
+      warned.push(args);
+    }) as typeof logger.warn;
+    try {
+      expect(isRefusal((await callGrantTool(isolated, "search", allowed)).text)).toBe(false);
+      expect(warned).toEqual([]);
+      expect(
+        isRefusal(
+          (await callGrantTool(isolated, "search", await bearer("issues"), {secret: "private-arg"}))
+            .text
+        )
+      ).toBe(true);
+    } finally {
+      logger.warn = originalWarn;
+    }
+    // The denial entry carries the actor only, never tool arguments or results.
+    expect(warned).toEqual([["[mcp] Tool denied", {userId: String(user._id)}]]);
+    const machine = await McpOAuthToken.issue({
+      accessTokenTtlSeconds: 60,
+      clientId: "machine",
+      includeRefreshToken: false,
+      refreshTokenTtlSeconds: 60,
+      scope: "logs",
+      userId: user._id,
+    });
+    expect(await toolNames(isolated, {authorization: `Bearer ${machine.accessToken}`})).toEqual([]);
   });
 
   it("shows a mcp:read token only the read tools", async () => {

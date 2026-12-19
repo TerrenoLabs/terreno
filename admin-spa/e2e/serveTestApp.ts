@@ -42,7 +42,12 @@ const E2E_ADMIN_USER = {
 // Minimal admin config matching @terreno/admin-backend's /admin/config response shape,
 // enough for AdminGate (200 = admin) and AdminHome (slot widgets) to render.
 const ADMIN_CONFIG = {
-  customScreens: [],
+  customScreens: [
+    {displayName: "Connections", group: "MCP Gateway", name: "gateway-connections"},
+    {displayName: "Service tokens", group: "MCP Gateway", name: "gateway-machines"},
+    {displayName: "Owners", group: "MCP Gateway", name: "gateway-owners"},
+    {displayName: "OAuth apps", group: "MCP Gateway", name: "gateway-apps"},
+  ],
   home: {
     slots: {
       main: ["modelsGrid"],

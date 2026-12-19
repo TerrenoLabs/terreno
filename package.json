@@ -375,6 +375,7 @@
     "example-frontend",
     "feature-flags",
     "jobs",
+    "mcp-gateway",
     "mcp-server",
     "syncdb",
     "test",

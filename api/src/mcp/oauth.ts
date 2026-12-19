@@ -785,6 +785,28 @@ const addAuthorizeRoute = (
   );
 };
 
+// Re-evaluate when approving. A pending request must not outlive a policy change.
+const availableScope = async (
+  oauth: ResolvedMcpOAuthOptions,
+  user: User,
+  pending: {clientId: string; scope?: string | null}
+): Promise<string | undefined> => {
+  if (!oauth.consent.scopesFor) {
+    return pending.scope ?? undefined;
+  }
+  const allowed = new Set(
+    await oauth.consent.scopesFor({clientId: pending.clientId, userId: user.id})
+  );
+  const scopes = splitScope(pending.scope).filter((scope) => allowed.has(scope));
+  if (!scopes.length) {
+    throw new ForbiddenError({
+      code: "mcp-oauth-scope-denied",
+      title: "No permissions available for this connection",
+    });
+  }
+  return scopes.join(" ");
+};
+
 const addConsentRoutes = (
   app: Application,
   oauth: ResolvedMcpOAuthOptions,
@@ -835,20 +857,21 @@ const addConsentRoutes = (
         .build(),
     ],
     asyncHandler(async (req, res) => {
-      requireUser(req);
+      const user = requireUser(req);
       const authorization = await loadPendingAuthorization(String(req.params.request));
+      const scope = await availableScope(oauth, user, authorization);
       const client = await loadActiveClient(authorization.clientId);
       return res.json({
         data: {
           clientId: authorization.clientId,
           clientName: client.clientName ?? null,
           expiresAt: authorization.expiresAt.toISOString(),
-          grants: consentGrantsFor(authorization.scope, oauth.grants),
+          grants: consentGrantsFor(scope, oauth.grants),
           redirectHost: redirectDestination(authorization.redirectUri),
           redirectUri: authorization.redirectUri,
           requestId: authorization.requestId,
           resource: authorization.resource ?? oauth.resource,
-          scope: authorization.scope ?? null,
+          scope: scope ?? null,
         },
       });
     })
@@ -905,7 +928,10 @@ const addConsentRoutes = (
         });
       }
       const pending = await loadPendingAuthorization(String(req.params.request));
-      const scope = approvedScope(req.body, pending.scope);
+      if (oauth.consent.scopesFor && !req.body?.scope) {
+        throw new BadRequestError({title: "Select permissions for this connection"});
+      }
+      const scope = approvedScope(req.body, await availableScope(oauth, user, pending));
       const problem = await approvalPolicyProblem(user, oauth, betterAuth, cimdConsent);
       if (problem) {
         throw new ForbiddenError({code: "mcp-oauth-approver-not-allowed", title: problem});
@@ -921,6 +947,8 @@ const addConsentRoutes = (
     asyncHandler(async (req, res) => {
       const user = requireUser(req);
       const pending = await loadPendingAuthorization(String(req.params.request));
+      // An account outside the owner policy must not be able to consume the owner's pending request.
+      await availableScope(oauth, user, pending);
       const redirectUrl = await denyAuthorization({oauth, pending, userId: String(user._id)});
       return res.json({data: {redirectUrl}});
     })

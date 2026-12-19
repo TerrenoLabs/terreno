@@ -236,6 +236,10 @@ new TerrenoApp({
 
 `mcpServiceTokens: true` is `{enabled: true}`. When enabled, TerrenoApp mounts the self-serve routes (passing its OpenAPI bundle) and sets `mcpServiceTokens` on MCP auth. Operator steps: [Connect an MCP client with a service token](../how-to/connect-mcp-service-token.md).
 
+### Scoped MCP gateway
+
+`mcpToolProvider(auth)` replaces the global registry with an authenticated request-specific catalog. App-hosted OAuth consent can restrict the requested scopes with `mcpOAuth.consent.scopesFor({userId, clientId})`. The callback is checked at display and approval. Approval must specify a nonempty subset. See the [gateway reference](mcp-gateway.md).
+
 ### MCP server name
 
 ```typescript

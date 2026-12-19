@@ -356,6 +356,8 @@ describe("jobs recurring schedules", () => {
     });
     registerJobsApp(jobsApp);
     await jobsApp.startWorker();
+    // Register the schedule, then let only the manual ticks below claim it.
+    await jobsApp.stopWorker();
 
     const schedule = await JobSchedule.findExactlyOne({name: "enqueue-retry"});
     const dueRunAt = DateTime.utc().minus({minutes: 1}).toJSDate();
@@ -386,8 +388,6 @@ describe("jobs recurring schedules", () => {
       (await Job.findExactlyOne({name: "enqueue-retry"})).idempotencyKey,
       buildScheduleRunIdempotencyKey(schedule._id.toString(), dueRunAt)
     );
-
-    await jobsApp.stopWorker();
   });
 
   it("isolates tick errors so other due schedules still enqueue", async (): Promise<void> => {
@@ -402,6 +402,7 @@ describe("jobs recurring schedules", () => {
     });
     registerJobsApp(jobsApp);
     await jobsApp.startWorker();
+    await jobsApp.stopWorker();
 
     const due = DateTime.utc().minus({minutes: 1}).toJSDate();
     await JobSchedule.updateMany({}, {$set: {nextRunAt: due}});
@@ -419,8 +420,6 @@ describe("jobs recurring schedules", () => {
 
     assert.equal(await Job.countDocuments({name: "fail-tick"}), 0);
     assert.equal(await Job.countDocuments({name: "ok-tick"}), 1);
-
-    await jobsApp.stopWorker();
   });
 
   it("keeps the worker running after a schedule tick enqueue failure", async (): Promise<void> => {

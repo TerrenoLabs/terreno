@@ -37,14 +37,19 @@ import {
   apiFallthroughErrorMiddleware,
   apiUnauthorizedMiddleware,
 } from "./errors";
-import {type AddRoutes, type AuthOptions, logRequests} from "./expressServer";
+import {type AddRoutes, type AuthOptions, createRequestLogger, logRequests} from "./expressServer";
 import {addGitHubAuthRoutes, type GitHubAuthOptions, setupGitHubAuth} from "./githubAuth";
 import {type LoggingOptions, logger, setupLogging} from "./logger";
 import {type McpRequestLogAppOption, resolveMcpRequestLogOption} from "./mcp/adminTracking";
 import {addMcpOAuthRoutes, addOAuthCors} from "./mcp/oauth";
 import {addMcpOAuthConsentPage} from "./mcp/oauthConsentPage";
 import {type McpOAuthAppOption, resolveMcpOAuthOption} from "./mcp/oauthMetadata";
-import {type McpServerAppOption, mountMCPServer, resolveMcpServerOption} from "./mcp/server";
+import {
+  type MCPServerOptions,
+  type McpServerAppOption,
+  mountMCPServer,
+  resolveMcpServerOption,
+} from "./mcp/server";
 import {
   addMcpServiceTokenRoutes,
   type McpServiceTokensAppOption,
@@ -203,6 +208,8 @@ export interface TerrenoAppOptions {
    * and tools an admin switches off are hidden from `tools/list` and rejected by `tools/call`.
    */
   mcpToolSettings?: boolean;
+  /** Replace the global tool registry with an authenticated, per-request catalog. */
+  mcpToolProvider?: MCPServerOptions["toolProvider"];
   /**
    * When true, `/mcp` answers 401 to any request without a valid credential, including
    * `initialize` and `tools/list`. With `mcpOAuth` active the 401 carries the OAuth challenge;
@@ -589,7 +596,7 @@ export class TerrenoApp {
     }
 
     if (options.logRequests !== false && options.loggingOptions?.logRequests !== false) {
-      app.use(logRequests);
+      app.use(options.mcpToolProvider ? createRequestLogger({omitMcpBodies: true}) : logRequests);
     }
 
     // Store logging options on the response locals
@@ -720,6 +727,7 @@ export class TerrenoApp {
       requestLog: resolveMcpRequestLogOption(options.mcpRequestLog),
       requireAuth: options.mcpRequireAuth !== false,
       serverInfo: mcpServer,
+      toolProvider: options.mcpToolProvider,
       toolSettings: options.mcpToolSettings === true,
       userModel: options.userModel,
     });

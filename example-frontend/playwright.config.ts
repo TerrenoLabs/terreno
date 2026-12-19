@@ -1,7 +1,33 @@
+import {execFileSync} from "node:child_process";
 import {defineConfig, devices, type Project} from "@playwright/test";
 import {MOCK_OIDC_ISSUER} from "./e2e/helpers/mockOidcProvider";
 
 const chromium = {...devices["Desktop Chrome"]};
+
+/**
+ * `GATEWAY_FIXTURE=1` (with MCP_OAUTH_ENABLED=true) runs the example backend as the dedicated MCP
+ * gateway in front of a loopback fake upstream (e2e/helpers/gatewayFakeUpstream.ts), and selects
+ * only the two gateway consent flows. The fake starts and stops with the run and needs no vendor
+ * secret. Ordinary runs never set it.
+ */
+const isGatewayFixtureRun = process.env.GATEWAY_FIXTURE === "1";
+/**
+ * Asks the OS for a free loopback port. The config loads in the runner and again in every worker,
+ * so the choice is stored in the environment, which the workers inherit.
+ */
+const freeLoopbackPort = (): string =>
+  execFileSync(process.execPath, [
+    "-e",
+    "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})",
+  ])
+    .toString()
+    .trim();
+if (isGatewayFixtureRun && !process.env.GATEWAY_FIXTURE_PORT) {
+  process.env.GATEWAY_FIXTURE_PORT = freeLoopbackPort();
+}
+const GATEWAY_FIXTURE_PORT = process.env.GATEWAY_FIXTURE_PORT ?? "4317";
+const GATEWAY_FIXTURE_BEARER = "fixture-upstream-token";
+const GATEWAY_FLOWS = /(gateway|mcpOAuthConsent)\.spec\.ts$/;
 
 /**
  * Cross-site bearer run (the spec files in CROSS_SITE_SPEC_FILES). The web
@@ -143,7 +169,23 @@ const crossSiteBearerProjects: Project[] = [
   },
 ];
 
+// Only the two gateway specs run, in one project, and none of them may skip.
+const gatewayProjects: Project[] = [
+  {name: "setup", testMatch: /auth\.setup\.ts/},
+  {
+    dependencies: ["setup"],
+    // The todo-scope tests in mcpOAuthConsent.spec.ts need the default registry, not the gateway.
+    grep: /gateway (?:consent with two approvals|enforces separate app and owner policies)/i,
+    name: "gateway",
+    testMatch: GATEWAY_FLOWS,
+    use: chromium,
+  },
+];
+
 const selectProjects = (): Project[] => {
+  if (isGatewayFixtureRun) {
+    return gatewayProjects;
+  }
   if (isCrossSiteBearerRun) {
     return crossSiteBearerProjects;
   }
@@ -173,6 +215,16 @@ export default defineConfig({
   webServer: [
     // First: Better Auth reads the provider's discovery document when the backend starts, and
     // Playwright starts these servers in order.
+    ...(isGatewayFixtureRun
+      ? [
+          {
+            command: "bun e2e/helpers/gatewayFakeUpstream.ts",
+            env: {GATEWAY_FIXTURE_PORT},
+            reuseExistingServer: false,
+            url: `http://127.0.0.1:${GATEWAY_FIXTURE_PORT}/health`,
+          },
+        ]
+      : []),
     ...(isCrossSiteBearerRun
       ? [
           {
@@ -201,6 +253,12 @@ export default defineConfig({
         TOKEN_ISSUER: process.env.TOKEN_ISSUER ?? "terreno-e2e",
         TOKEN_SECRET: process.env.TOKEN_SECRET ?? "e2e-token-secret-dev",
         ...(accountLinkingMode ? {AUTH_ACCOUNT_LINKING: accountLinkingMode} : {}),
+        ...(isGatewayFixtureRun
+          ? {
+              MCP_GATEWAY_BEARER: GATEWAY_FIXTURE_BEARER,
+              MCP_GATEWAY_UPSTREAM: `http://127.0.0.1:${GATEWAY_FIXTURE_PORT}/mcp`,
+            }
+          : {}),
         // The API's own URL is 127.0.0.1 in the cross-site run, so the OAuth callback (and the
         // state cookie it reads) stays on the site the app starts the sign-in on.
         ...(isCrossSiteBearerRun
@@ -222,7 +280,7 @@ export default defineConfig({
       },
       port: 4000,
       // The cross-site run needs the backend's OAuth settings above, so it never reuses one.
-      reuseExistingServer: !isCrossSiteBearerRun,
+      reuseExistingServer: !isCrossSiteBearerRun && !isGatewayFixtureRun,
     },
     {
       command: process.env.CI ? "bun expo start --web --port 8082" : "bun run web",
@@ -247,5 +305,6 @@ export default defineConfig({
   // across workers (fullyParallel stays false, preserving in-file test order). Capped
   // at 6 because a single Metro dev server cannot survive a dozen simultaneous
   // browsers requesting the bundle.
-  workers: process.env.CI ? 1 : 6,
+  // The gateway fixture specs share one issuer policy, so they never run in parallel.
+  workers: process.env.CI || isGatewayFixtureRun ? 1 : 6,
 });

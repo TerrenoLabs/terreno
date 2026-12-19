@@ -14,6 +14,7 @@ import {MarkdownFieldWidget, PromptFieldWidget, TextareaFieldWidget} from "./bui
 import {CONSENT_ADMIN_WIDGETS} from "./consentWidgets";
 import {DOCUMENT_STORAGE_ADMIN_WIDGETS} from "./DocumentsScreenWidget";
 import {FeatureFlagsOverridesWidget} from "./FeatureFlagsOverridesWidget";
+import {GatewayApps, GatewayConnections, GatewayMachines, GatewayOwners} from "./GatewayScreens";
 import {HARNESS_ADMIN_WIDGETS} from "./harness/HarnessApprovalsScreenWidget";
 import {ModelsGridWidget} from "./ModelsGridWidget";
 import {RecentActivityWidget} from "./RecentActivityWidget";
@@ -38,6 +39,10 @@ export const BUILT_IN_SCREEN_WIDGETS: Record<string, ScreenWidgetComponent> = {
   ...COMMS_ADMIN_WIDGETS,
   ...DOCUMENT_STORAGE_ADMIN_WIDGETS,
   ...HARNESS_ADMIN_WIDGETS,
+  "gateway-apps": GatewayApps,
+  "gateway-connections": GatewayConnections,
+  "gateway-machines": GatewayMachines,
+  "gateway-owners": GatewayOwners,
   ...JOBS_ADMIN_WIDGETS,
   "version-config": VersionConfigScreenWidget,
 };

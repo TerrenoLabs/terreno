@@ -17,6 +17,7 @@ export const PUBLISHED_PACKAGES = [
   "create-terreno-app",
   "feature-flags",
   "jobs",
+  "mcp-gateway",
   "mcp-server",
   "syncdb",
   "cli",

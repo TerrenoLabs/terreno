@@ -6,6 +6,7 @@ import winston from "winston";
 
 import type {UserModel as UserModelType} from "./auth";
 import {
+  createRequestLogger,
   createRouter,
   createRouterWithAuth,
   cronjob,
@@ -195,6 +196,69 @@ describe("expressServer", () => {
       expect(nextCalled).toBe(true);
       // Original body should not be modified
       expect(req.body.password).toBe("secret123");
+    });
+
+    it("omits arbitrary MCP tool arguments from request logs", () => {
+      const logged: string[] = [];
+      const original = logger.debug;
+      logger.debug = ((message: string) => {
+        logged.push(message);
+      }) as typeof logger.debug;
+      try {
+        createRequestLogger({omitMcpBodies: true})(
+          {
+            body: {params: {arguments: {search: "private-filter"}}},
+            method: "POST",
+            url: "/mcp/?test=1",
+          },
+          {locals: {}, on: () => {}} as never,
+          () => {}
+        );
+        expect(logged.join(" ")).toContain("/mcp");
+        expect(logged.join(" ")).not.toContain("private-filter");
+      } finally {
+        logger.debug = original;
+      }
+    });
+
+    it("keeps MCP-path bodies in request logs for ordinary apps", () => {
+      const logged: string[] = [];
+      const original = logger.debug;
+      logger.debug = ((message: string) => {
+        logged.push(message);
+      }) as typeof logger.debug;
+      try {
+        logRequests(
+          {body: {page: "visible"}, method: "POST", url: "/mcp"},
+          {locals: {}, on: () => {}} as never,
+          () => {}
+        );
+        expect(logged.join(" ")).toContain("visible");
+      } finally {
+        logger.debug = original;
+      }
+    });
+
+    it("omits MCP tool arguments for an absolute-form request target", () => {
+      const logged: string[] = [];
+      const original = logger.debug;
+      logger.debug = ((message: string) => {
+        logged.push(message);
+      }) as typeof logger.debug;
+      try {
+        createRequestLogger({omitMcpBodies: true})(
+          {
+            body: {params: {arguments: {search: "private-filter"}}},
+            method: "POST",
+            url: "http://gateway.example/mcp",
+          },
+          {locals: {}, on: () => {}} as never,
+          () => {}
+        );
+        expect(logged.join(" ")).not.toContain("private-filter");
+      } finally {
+        logger.debug = original;
+      }
     });
 
     it("redacts token and newPassword in logged request bodies", () => {

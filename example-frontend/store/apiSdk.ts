@@ -213,6 +213,38 @@ export const useAnnouncementsImportReleaseMutation = (
     {invalidatesTags: ["announcements"], ...options}
   );
 
+export type ApproveMcpOAuthRequestArgs = {
+  request: string;
+  body?: {
+    scope?: string;
+  };
+};
+
+export type ApproveMcpOAuthRequestRes =
+  | {
+      redirectUrl?: string;
+    }
+  | {
+      data?: {
+        redirectUrl?: string;
+      };
+    };
+
+export const approveMcpOAuthRequestRequest = (arg: ApproveMcpOAuthRequestArgs): ApiRequestArgs => ({
+  body: arg.body,
+  method: "POST",
+  url: `/oauth/authorize/${encodeURIComponent(String(arg.request))}/approve`,
+});
+
+/** Approve a pending MCP OAuth request */
+export const useApproveMcpOAuthRequestMutation = (
+  options: UseApiMutationOptions<ApproveMcpOAuthRequestArgs, ApproveMcpOAuthRequestRes> = {}
+): UseApiMutationResult<ApproveMcpOAuthRequestArgs, ApproveMcpOAuthRequestRes> =>
+  useApiMutation<ApproveMcpOAuthRequestArgs, ApproveMcpOAuthRequestRes>(
+    approveMcpOAuthRequestRequest,
+    {invalidatesTags: ["mcp"], ...options}
+  );
+
 export type CommsTestPushArgs = {
   body?: string;
   title?: string;
@@ -954,6 +986,32 @@ export const useDeleteUsersByUserIdSecurityPasskeysByPasskeyIdMutation = (
     DeleteUsersByUserIdSecurityPasskeysByPasskeyIdRes
   >(deleteUsersByUserIdSecurityPasskeysByPasskeyIdRequest, {
     invalidatesTags: ["account-security"],
+    ...options,
+  });
+
+export type DenyMcpOAuthRequestArgs = string;
+
+export type DenyMcpOAuthRequestRes =
+  | {
+      redirectUrl?: string;
+    }
+  | {
+      data?: {
+        redirectUrl?: string;
+      };
+    };
+
+export const denyMcpOAuthRequestRequest = (arg: DenyMcpOAuthRequestArgs): ApiRequestArgs => ({
+  method: "POST",
+  url: `/oauth/authorize/${encodeURIComponent(String(arg))}/deny`,
+});
+
+/** Deny a pending MCP OAuth request */
+export const useDenyMcpOAuthRequestMutation = (
+  options: UseApiMutationOptions<DenyMcpOAuthRequestArgs, DenyMcpOAuthRequestRes> = {}
+): UseApiMutationResult<DenyMcpOAuthRequestArgs, DenyMcpOAuthRequestRes> =>
+  useApiMutation<DenyMcpOAuthRequestArgs, DenyMcpOAuthRequestRes>(denyMcpOAuthRequestRequest, {
+    invalidatesTags: ["mcp"],
     ...options,
   });
 
@@ -2242,6 +2300,11 @@ export type GetAdminFeatureFlagsArgs = {
     | {
         $in?: boolean[];
       };
+  archived?:
+    | boolean
+    | {
+        $in?: boolean[];
+      };
   defaultVariant?:
     | string
     | {
@@ -2254,11 +2317,6 @@ export type GetAdminFeatureFlagsArgs = {
         $gte?: string;
         $lt?: string;
         $lte?: string;
-      };
-  archived?:
-    | boolean
-    | {
-        $in?: boolean[];
       };
   page?: number;
   sort?: string;
@@ -2441,9 +2499,6 @@ export type GetAdminGptSkillsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
-  totalMode?: "exact" | "capped" | "none";
-  pagination?: "cursor";
-  after?: string;
 };
 
 export type GetAdminGptSkillsRes = {
@@ -2477,27 +2532,22 @@ export type GetAdminGptSkillsRes = {
   }[];
   limit?: number;
   more?: boolean;
-  nextCursor?: string | null;
   page?: number;
   total?: number;
-  totalCapped?: boolean;
 };
 
 export const getAdminGptSkillsRequest = (arg: GetAdminGptSkillsArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
-    after: arg.after,
     description: arg.description,
     enabled: arg.enabled,
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
-    pagination: arg.pagination,
     q: arg.q,
     scope: arg.scope,
     sort: arg.sort,
-    totalMode: arg.totalMode,
     updated: arg.updated,
   },
   url: `/admin/gpt/skills/`,
@@ -4364,14 +4414,6 @@ export type GetAiObservabilityTracesArgs = {
   thumbs?: "up" | "down";
   signal?: "accepted" | "dismissed" | "copied" | "edited" | "regenerated";
   hasComment?: boolean;
-  costMin?: number;
-  costMax?: number;
-  latencyMsMin?: number;
-  latencyMsMax?: number;
-  inputTokensMin?: number;
-  inputTokensMax?: number;
-  outputTokensMin?: number;
-  outputTokensMax?: number;
   sort?:
     | "cost"
     | "-cost"
@@ -4402,15 +4444,7 @@ export const getAiObservabilityTracesRequest = (
 ): ApiRequestArgs => ({
   method: "GET",
   params: {
-    costMax: arg.costMax,
-    costMin: arg.costMin,
     hasComment: arg.hasComment,
-    inputTokensMax: arg.inputTokensMax,
-    inputTokensMin: arg.inputTokensMin,
-    latencyMsMax: arg.latencyMsMax,
-    latencyMsMin: arg.latencyMsMin,
-    outputTokensMax: arg.outputTokensMax,
-    outputTokensMin: arg.outputTokensMin,
     prompt: arg.prompt,
     promptVersion: arg.promptVersion,
     scope: arg.scope,
@@ -5609,9 +5643,6 @@ export type GetGptSkillsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
-  totalMode?: "exact" | "capped" | "none";
-  pagination?: "cursor";
-  after?: string;
 };
 
 export type GetGptSkillsRes = {
@@ -5645,25 +5676,20 @@ export type GetGptSkillsRes = {
   }[];
   limit?: number;
   more?: boolean;
-  nextCursor?: string | null;
   page?: number;
   total?: number;
-  totalCapped?: boolean;
 };
 
 export const getGptSkillsRequest = (arg: GetGptSkillsArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
-    after: arg.after,
     enabled: arg.enabled,
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
-    pagination: arg.pagination,
     scope: arg.scope,
     sort: arg.sort,
-    totalMode: arg.totalMode,
   },
   url: `/gpt/skills/`,
 });
@@ -5940,15 +5966,10 @@ export type GetHarnessConversationsRes = {
       outputSchema?: string;
       tools?: string[];
     };
-    compactionTaskId?: string;
     ownerKey?: string;
     ownership?: {
       id?: string;
       kind?: "root" | "task";
-    };
-    parent?: {
-      conversationId?: string;
-      seq?: number;
     };
     queued?: {
       content?: unknown;
@@ -6026,15 +6047,10 @@ export type GetHarnessConversationsByIdRes = {
     outputSchema?: string;
     tools?: string[];
   };
-  compactionTaskId?: string;
   ownerKey?: string;
   ownership?: {
     id?: string;
     kind?: "root" | "task";
-  };
-  parent?: {
-    conversationId?: string;
-    seq?: number;
   };
   queued?: {
     content?: unknown;
@@ -6129,7 +6145,6 @@ export type GetHarnessTasksRes = {
     };
     phase: string;
     requestId?: string;
-    requestIdAliases?: string[];
     retry?: {
       backoffMs?: number;
       maxAttempts?: number;
@@ -6227,7 +6242,6 @@ export type GetHarnessTasksByIdRes = {
   };
   phase: string;
   requestId?: string;
-  requestIdAliases?: string[];
   retry?: {
     backoffMs?: number;
     maxAttempts?: number;
@@ -6451,6 +6465,68 @@ export const useLazyGetJobsStatsQuery = (
     ...options,
     providesTags: ["admin", "jobs"],
     toRequest: (): ApiRequestArgs => getJobsStatsRequest(),
+  });
+
+export type GetMcpOAuthRequestArgs = string;
+
+export type GetMcpOAuthRequestRes =
+  | {
+      clientId?: string;
+      clientName?: string;
+      expiresAt?: string;
+      grants?: {
+        access?: "read" | "write";
+        description?: string | null;
+        label?: string;
+        scope?: string;
+      }[];
+      redirectHost?: string;
+      redirectUri?: string;
+      requestId?: string;
+      resource?: string;
+      scope?: string;
+    }
+  | {
+      data?: {
+        clientId?: string;
+        clientName?: string;
+        expiresAt?: string;
+        grants?: {
+          access?: "read" | "write";
+          description?: string | null;
+          label?: string;
+          scope?: string;
+        }[];
+        redirectHost?: string;
+        redirectUri?: string;
+        requestId?: string;
+        resource?: string;
+        scope?: string;
+      };
+    };
+
+export const getMcpOAuthRequestRequest = (arg: GetMcpOAuthRequestArgs): ApiRequestArgs => ({
+  method: "GET",
+  url: `/oauth/authorize/${encodeURIComponent(String(arg))}`,
+});
+
+/** Read a pending MCP OAuth authorization request */
+export const useGetMcpOAuthRequestQuery = (
+  arg: GetMcpOAuthRequestArgs,
+  options: ApiSdkQueryOptions<GetMcpOAuthRequestRes> = {}
+): UseApiQueryResult<GetMcpOAuthRequestRes> =>
+  useApiQuery<GetMcpOAuthRequestRes>(getMcpOAuthRequestRequest(arg), {
+    ...options,
+    providesTags: ["mcp"],
+  });
+
+export const useLazyGetMcpOAuthRequestQuery = (
+  options: ApiSdkLazyOptions<GetMcpOAuthRequestRes> = {}
+): UseLazyApiQueryResult<GetMcpOAuthRequestRes, GetMcpOAuthRequestArgs> =>
+  useLazyApiQuery<GetMcpOAuthRequestRes, GetMcpOAuthRequestArgs>({
+    ...options,
+    providesTags: ["mcp"],
+    toRequest: getMcpOAuthRequestRequest,
   });
 
 export type GetOrgsArgs = void;

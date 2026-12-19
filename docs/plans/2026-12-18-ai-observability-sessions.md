@@ -268,5 +268,5 @@ in-session search) instead of the design's timeline, that is X4.
 
 ## Sign-off
 
-Status: approved 2026-12-18
+Status: complete — delivered in #1825; approved 2026-12-18
 Cut: 1 round, 12 findings: 11 fixed, 1 moved to expansions (F11 remix → X10), 0 rebutted; no blocking findings, so no second round

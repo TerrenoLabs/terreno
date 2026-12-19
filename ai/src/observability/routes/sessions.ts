@@ -23,13 +23,23 @@ export interface ObservabilitySessionRouteOptions extends ObservabilityRouteAcce
   store: LocalTraceStore;
 }
 
-const parseInstant = (value: unknown, label: string): DateTime | undefined => {
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A date-only `to` means the end of that UTC day, so the picked day is included. */
+const parseInstant = (
+  value: unknown,
+  label: string,
+  {endOfDay = false}: {endOfDay?: boolean} = {}
+): DateTime | undefined => {
   if (value === undefined) {
     return undefined;
   }
   const parsed = typeof value === "string" ? DateTime.fromISO(value, {zone: "utc"}) : undefined;
   if (!parsed?.isValid) {
     throw new APIError({status: 400, title: `${label} must be an ISO datetime`});
+  }
+  if (endOfDay && typeof value === "string" && DATE_ONLY.test(value)) {
+    return parsed.endOf("day");
   }
   return parsed;
 };
@@ -95,7 +105,7 @@ export const addObservabilitySessionRoutes = (
     ),
     asyncHandler(async (req, res) => {
       const now = DateTime.utc();
-      const to = parseInstant(req.query.to, "to");
+      const to = parseInstant(req.query.to, "to", {endOfDay: true});
       const from =
         parseInstant(req.query.from, "from") ?? (to ?? now).minus({days: DEFAULT_WINDOW_DAYS});
       if (to && from > to) {

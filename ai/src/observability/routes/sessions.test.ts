@@ -285,6 +285,27 @@ describe("GET /ai/observability/sessions", () => {
     expect([...res.body.data[0].userIds].sort()).toEqual([u1, u2]);
   });
 
+  it("leaves traces without a user out of userIds", async () => {
+    const t = now.minus({hours: 2});
+    await addTrace({sessionId: "mixed", startedAt: t, userId: u1});
+    await addTrace({sessionId: "mixed", startedAt: t.plus({seconds: 1})});
+    await addTrace({sessionId: "anon", startedAt: t});
+
+    const rows = rowsById((await list()).body);
+    expect(rows.mixed.userIds).toEqual([u1]);
+    expect(rows.anon.userIds).toEqual([]);
+  });
+
+  it("treats a date-only to as the end of that day", async () => {
+    const day = now.minus({days: 2}).startOf("day");
+    await addTrace({sessionId: "late", startedAt: day.plus({hours: 15})});
+    await addTrace({sessionId: "next", startedAt: day.plus({days: 1, hours: 1})});
+
+    const res = await list(`?to=${day.toISODate()}`);
+    expect(res.status).toBe(200);
+    expect(res.body.data.map((row) => row.id)).toEqual(["late"]);
+  });
+
   it("matches q as an escaped id prefix", async () => {
     const t = now.minus({hours: 2});
     await addTrace({sessionId: "s1-abc", startedAt: t});

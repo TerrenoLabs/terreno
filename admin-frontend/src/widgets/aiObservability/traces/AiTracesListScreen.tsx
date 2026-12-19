@@ -70,6 +70,7 @@ export const AiTracesScreenWidget: React.FC<AiTracesScreenWidgetProps> = (props)
     ...filters,
     limit: TRACE_PAGE_SIZE,
     page,
+    sessionId: filters.sessionId.trim(),
     sort,
   });
   const {data: evaluatorsRaw} = useEvaluatorsQuery();
@@ -129,7 +130,7 @@ export const AiTracesScreenWidget: React.FC<AiTracesScreenWidgetProps> = (props)
   }, []);
 
   const handleSessionFilterChange = useCallback((next: string): void => {
-    setFilters((current) => ({...current, sessionId: next.trim()}));
+    setFilters((current) => ({...current, sessionId: next}));
     setPage(1);
     setSelectedIds([]);
   }, []);

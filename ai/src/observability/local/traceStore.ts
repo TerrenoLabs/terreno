@@ -537,7 +537,10 @@ const toSessionListItem = (
       outputTokens: row.outputTokens,
       totalTokens: row.inputTokens + row.outputTokens,
     },
-    userIds: row.userIds.map(String).sort(),
+    userIds: row.userIds
+      .filter((id) => id != null)
+      .map(String)
+      .sort(),
   };
 };
 
@@ -597,7 +600,7 @@ export class LocalTraceStore {
                 },
               },
               {$group: {_id: "$sessionId"}},
-            ])
+            ]).allowDiskUse(true)
           ).map((row) => row._id)
         : undefined;
     const sortField = sort.key === "lastTraceAt" ? "lastTraceAt" : sort.key;
@@ -637,7 +640,7 @@ export class LocalTraceStore {
           total: [{$count: "n"}],
         },
       },
-    ]);
+    ]).allowDiskUse(true);
     const rows = result?.rows ?? [];
     const scoreCounts = await this.sessionScoreCounts(rows.map((row) => row._id));
     return {

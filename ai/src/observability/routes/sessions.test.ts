@@ -313,6 +313,13 @@ describe("GET /ai/observability/sessions", () => {
     expect(res.status).toBe(200);
   });
 
+  it("accepts a from later on the same day as a date-only to", async () => {
+    const day = now.minus({days: 1}).startOf("day");
+    const from = encodeURIComponent(day.plus({hours: 9}).toISO() ?? "");
+    const res = await list(`?from=${from}&to=${day.toISODate()}`);
+    expect(res.status).toBe(200);
+  });
+
   it("matches q as an escaped id prefix", async () => {
     const t = now.minus({hours: 2});
     await addTrace({sessionId: "s1-abc", startedAt: t});

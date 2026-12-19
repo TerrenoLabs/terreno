@@ -97,7 +97,7 @@ export const addObservabilitySessionRoutes = (
     ),
     asyncHandler(async (req, res) => {
       const now = DateTime.utc();
-      // The range is checked on `to` as given; a date-only `to` then covers that whole UTC day.
+      // The 90-day cap uses `to` as given; a date-only `to` still covers that whole UTC day.
       const toBound = parseInstant(req.query.to, "to");
       const to =
         toBound && typeof req.query.to === "string" && DATE_ONLY.test(req.query.to)
@@ -105,7 +105,7 @@ export const addObservabilitySessionRoutes = (
           : toBound;
       const from =
         parseInstant(req.query.from, "from") ?? (toBound ?? now).minus({days: DEFAULT_WINDOW_DAYS});
-      if (toBound && from > toBound) {
+      if (to && from > to) {
         throw new APIError({status: 400, title: "from must not be after to"});
       }
       if ((toBound ?? now).diff(from, "days").days > MAX_WINDOW_DAYS) {

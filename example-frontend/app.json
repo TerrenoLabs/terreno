@@ -15,7 +15,10 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.terreno.todo"
+      "bundleIdentifier": "com.terreno.todo",
+      "associatedDomains": [
+        "applinks:app.terreno.example"
+      ]
     },
     "android": {
       "adaptiveIcon": {
@@ -23,7 +26,24 @@
         "backgroundColor": "#ffffff"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.terreno.todo"
+      "package": "com.terreno.todo",
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "app.terreno.example",
+              "pathPrefix": "/sign"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
+      ]
     },
     "extra": {
       "eas": {

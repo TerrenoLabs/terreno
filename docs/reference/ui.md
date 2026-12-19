@@ -2710,6 +2710,7 @@ show it.
 - `review-preview-mark-{id}` shows exactly what will be stamped at the spot. `review-spot-{id}-clear-button` returns a spot to unsigned.
 - `onFinish({acceptedDisclosure, fields, intent})` runs only when every spot has a mark and the disclosure is accepted; otherwise `review-unsigned-error` or `review-disclosure-error` shows. It is ignored while `isSubmitting`.
 - Decline is two steps: `review-decline-button`, then `review-decline-confirm-button`.
+- `Review` owns its page zoom: `review-zoom-out` and `review-zoom-in` step by 25% between 50% and 200%, `review-zoom-value` shows the level, and zoomed pages scroll sideways. Marks are kept when the zoom changes.
 
 ## Signing placement
 

@@ -1,3 +1,4 @@
+import {baseUrl} from "@terreno/syncdb/config";
 import {
   Box,
   Button,
@@ -8,8 +9,9 @@ import {
   Text,
   TextField,
 } from "@terreno/ui";
+import * as Linking from "expo-linking";
 import type React from "react";
-import {useCallback, useRef, useState} from "react";
+import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {Platform} from "react-native";
 
 import {
@@ -25,6 +27,8 @@ import {
   submitSignature,
   verifyCode,
 } from "@/store/signingGuestClient";
+import {createNativeGuestClient, extractInvitation} from "@/store/signingNativeClient";
+import {shareSignedCopy} from "@/store/signingShare";
 
 type Stage = "request" | "code" | "review" | "done" | "declined" | "expired";
 
@@ -56,6 +60,68 @@ const takeInvitationFromFragment = (): string => {
   return fragment;
 };
 
+// Web keeps the session in an HttpOnly cookie. A phone cannot, so it holds a PKCE-bound bearer in
+// memory and reaches the same routes through this one shape.
+interface GuestApi {
+  decline: (who: GuestIdentity, requestId: string) => Promise<unknown>;
+  fetchFinal: (who: GuestIdentity) => Promise<Blob | Uint8Array>;
+  loadReview: (who: GuestIdentity) => Promise<GuestReview>;
+  recover: (invitation: string) => Promise<void>;
+  requestCode: (invitation: string) => Promise<void>;
+  sign: (
+    who: GuestIdentity,
+    input: Parameters<typeof submitSignature>[1]
+  ) => Promise<{status: string}>;
+  verify: (invitation: string, code: string) => Promise<GuestIdentity>;
+}
+
+const webApi: GuestApi = {
+  decline: declineRequest,
+  fetchFinal: fetchFinalCopy,
+  loadReview,
+  recover: recoverLink,
+  requestCode,
+  sign: submitSignature,
+  verify: verifyCode,
+};
+
+const createNativeApi = (): GuestApi => {
+  const client = createNativeGuestClient({baseUrl});
+  return {
+    decline: (_who, id) => client.decline(id),
+    fetchFinal: () => client.fetchFinalCopy(),
+    loadReview: () => client.loadReview(),
+    recover: (invitation) => client.recoverLink(invitation),
+    requestCode: (invitation) => client.requestCode(invitation),
+    sign: (_who, input) => client.sign(input),
+    verify: (invitation, code) => client.verifyCode(invitation, code),
+  };
+};
+
+const shareFromCache = async (bytes: Uint8Array): Promise<void> => {
+  const [{File, Paths}, Sharing] = await Promise.all([
+    import("expo-file-system"),
+    import("expo-sharing"),
+  ]);
+  await shareSignedCopy({
+    bytes,
+    cacheDir: Paths.cache.uri,
+    ports: {
+      deleteFile: async (uri) => {
+        const file = new File(uri);
+        if (file.exists) {
+          file.delete();
+        }
+      },
+      share: (uri, options) =>
+        Sharing.shareAsync(uri, {mimeType: options.mimeType, UTI: "com.adobe.pdf"}),
+      writeFile: async (uri, data) => {
+        new File(uri).write(data);
+      },
+    },
+  });
+};
+
 const Shell: React.FC<{children: React.ReactNode; testID: string; title: string}> = ({
   children,
   testID,
@@ -69,7 +135,13 @@ const Shell: React.FC<{children: React.ReactNode; testID: string; title: string}
 
 const SignGuestScreen: React.FC = () => {
   // Lazy state keeps the secret across re-renders after the fragment has been scrubbed.
-  const [invitation] = useState<string>(takeInvitationFromFragment);
+  const [webInvitation] = useState<string>(takeInvitationFromFragment);
+  // On a phone the link arrives through the OS (universal link or app scheme), possibly after
+  // first render. The latest valid invitation wins, so opening a recovery link replaces an old one.
+  const linkUrl = Linking.useLinkingURL();
+  const [nativeInvitation, setNativeInvitation] = useState<string>("");
+  const invitation = Platform.OS === "web" ? webInvitation : nativeInvitation;
+  const api = useMemo<GuestApi>(() => (Platform.OS === "web" ? webApi : createNativeApi()), []);
   const [stage, setStage] = useState<Stage>(isInvitationShape(invitation) ? "request" : "expired");
   const [code, setCode] = useState("");
   const [codeError, setCodeError] = useState<string | undefined>();
@@ -83,11 +155,29 @@ const SignGuestScreen: React.FC = () => {
   const requestId = useRef<string>(newRequestId());
   const inFlight = useRef(false);
 
+  // A newly opened invitation link restarts the flow with a clean session on this device.
+  useEffect(() => {
+    if (Platform.OS === "web" || !linkUrl) {
+      return;
+    }
+    const found = extractInvitation(linkUrl);
+    if (!found) {
+      return;
+    }
+    setNativeInvitation(found);
+    setCode("");
+    setCodeError(undefined);
+    setIdentity(undefined);
+    setReviewData(undefined);
+    setIsRecoverySent(false);
+    setStage("request");
+  }, [linkUrl]);
+
   const handleRequestCode = useCallback(async (): Promise<void> => {
     setIsBusy(true);
     setCodeError(undefined);
     try {
-      await requestCode(invitation);
+      await api.requestCode(invitation);
       setStage("code");
     } catch (error) {
       console.warn("Could not request a signing code", error);
@@ -95,14 +185,14 @@ const SignGuestScreen: React.FC = () => {
     } finally {
       setIsBusy(false);
     }
-  }, [invitation]);
+  }, [api, invitation]);
 
   const handleVerify = useCallback(async (): Promise<void> => {
     setIsBusy(true);
     setCodeError(undefined);
     try {
-      const who = await verifyCode(invitation, code.trim());
-      const data = await loadReview(who);
+      const who = await api.verify(invitation, code.trim());
+      const data = await api.loadReview(who);
       setIdentity(who);
       setReviewData(data);
       setStage("review");
@@ -112,7 +202,7 @@ const SignGuestScreen: React.FC = () => {
     } finally {
       setIsBusy(false);
     }
-  }, [code, invitation]);
+  }, [api, code, invitation]);
 
   const handleFinish = useCallback(
     async (input: ReviewFinishInput): Promise<void> => {
@@ -123,7 +213,7 @@ const SignGuestScreen: React.FC = () => {
       setIsBusy(true);
       setErrorText(undefined);
       try {
-        const result = await submitSignature(identity, {
+        const result = await api.sign(identity, {
           ...input,
           digest: reviewData.digest,
           previewDigest: reviewData.previewDigest,
@@ -145,7 +235,7 @@ const SignGuestScreen: React.FC = () => {
         setIsBusy(false);
       }
     },
-    [identity, reviewData]
+    [api, identity, reviewData]
   );
 
   const handleDecline = useCallback(async (): Promise<void> => {
@@ -155,7 +245,7 @@ const SignGuestScreen: React.FC = () => {
     inFlight.current = true;
     setIsBusy(true);
     try {
-      await declineRequest(identity, requestId.current);
+      await api.decline(identity, requestId.current);
       setStage("declined");
     } catch (error) {
       if (error instanceof GuestApiError && error.status === 401) {
@@ -167,12 +257,12 @@ const SignGuestScreen: React.FC = () => {
       inFlight.current = false;
       setIsBusy(false);
     }
-  }, [identity]);
+  }, [api, identity]);
 
   const handleRecover = useCallback(async (): Promise<void> => {
     setIsBusy(true);
     try {
-      await recoverLink(invitation);
+      await api.recover(invitation);
     } catch (error) {
       console.warn("Recover request failed", error);
     } finally {
@@ -180,19 +270,24 @@ const SignGuestScreen: React.FC = () => {
       setIsRecoverySent(true);
       setIsBusy(false);
     }
-  }, [invitation]);
+  }, [api, invitation]);
 
   const handleDownload = useCallback(async (): Promise<void> => {
     if (!identity) {
       return;
     }
     try {
-      saveBlob(await fetchFinalCopy(identity));
+      const copy = await api.fetchFinal(identity);
+      if (copy instanceof Uint8Array) {
+        await shareFromCache(copy);
+      } else {
+        saveBlob(copy);
+      }
     } catch (error) {
       console.warn("Could not download the final copy", error);
       setErrorText("The final copy is not available yet.");
     }
-  }, [identity]);
+  }, [api, identity]);
 
   if (stage === "expired") {
     return (
@@ -230,13 +325,11 @@ const SignGuestScreen: React.FC = () => {
         {isFinal ? (
           <>
             <Text>Everyone has signed. Keep a copy of the final document.</Text>
-            {Platform.OS === "web" && (
-              <Button
-                onClick={handleDownload}
-                testID="sign-download-button"
-                text="Download final copy"
-              />
-            )}
+            <Button
+              onClick={handleDownload}
+              testID="sign-download-button"
+              text={Platform.OS === "web" ? "Download final copy" : "Share signed copy"}
+            />
           </>
         ) : (
           <Text testID="sign-pending-copy">

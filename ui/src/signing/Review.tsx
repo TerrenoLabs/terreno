@@ -1,13 +1,14 @@
 import type React from "react";
 import {useCallback, useMemo, useRef, useState} from "react";
-import {Image, Pressable} from "react-native";
+import {Image, Pressable, ScrollView} from "react-native";
 
 import {Box} from "../Box";
 import {CheckBox} from "../CheckBox";
-import type {SignatureCaptureValue} from "../Common";
+import type {LayoutChangeEvent, SignatureCaptureValue} from "../Common";
 import {SignatureCaptureField} from "../SignatureCaptureField";
 import {Text} from "../Text";
 import {TextField} from "../TextField";
+import {useTheme} from "../Theme";
 
 export interface ReviewSpot {
   id: string;
@@ -56,6 +57,9 @@ type Entry = {mode: "text"; text: string} | {mode: "signature"; value: Signature
 const DEFAULT_DISCLOSURE =
   "I agree to sign electronically. My typed or drawn mark is my signature, and I have reviewed this document.";
 const PAGE_WIDTH = 520;
+const ZOOM_STEP = 0.25;
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 2;
 const DATA_URL_PREFIX = /^data:image\/png;base64,/;
 
 const isSignatureSpot = (spot: ReviewSpot): boolean =>
@@ -125,6 +129,27 @@ export const Review: React.FC<ReviewProps> = ({
   const [isDeclining, setIsDeclining] = useState(false);
   const [unsignedCount, setUnsignedCount] = useState<number | undefined>();
   const [hasDisclosureError, setHasDisclosureError] = useState(false);
+  const {theme} = useTheme();
+  // Buttons zoom the pages, so a small spot can be read on a phone without a pinch gesture.
+  const [zoom, setZoom] = useState(1);
+  // Width the pages may fill, measured so a zoomed page has a real size to scroll across.
+  const [availableWidth, setAvailableWidth] = useState<number | undefined>();
+
+  const zoomOut = useCallback((): void => {
+    setZoom((prev) => Math.max(prev - ZOOM_STEP, MIN_ZOOM));
+  }, []);
+  const zoomIn = useCallback((): void => {
+    setZoom((prev) => Math.min(prev + ZOOM_STEP, MAX_ZOOM));
+  }, []);
+  const measurePages = useCallback((event: LayoutChangeEvent): void => {
+    setAvailableWidth(event.nativeEvent.layout.width);
+  }, []);
+
+  const isMinZoom = zoom <= MIN_ZOOM;
+  const isMaxZoom = zoom >= MAX_ZOOM;
+  const fittedWidth =
+    availableWidth === undefined ? undefined : Math.min(availableWidth, PAGE_WIDTH);
+  const pageWidth = fittedWidth === undefined ? "100%" : fittedWidth * zoom;
 
   const marks = useMemo(() => {
     const result: Record<string, ReviewMark | undefined> = {};
@@ -191,50 +216,96 @@ export const Review: React.FC<ReviewProps> = ({
         </Box>
       )}
 
-      {pages.map((page, pageIndex) => (
-        <Box
-          border="default"
-          color="base"
-          // Pages have a fixed order and no other identity.
-          key={`page-${pageIndex}`}
-          maxWidth={PAGE_WIDTH}
-          testID={`review-page-${pageIndex}`}
-          width="100%"
+      <Box alignItems="center" direction="row" gap={2}>
+        <Pressable
+          accessibilityLabel="Zoom out"
+          accessibilityRole="button"
+          accessibilityState={{disabled: isMinZoom}}
+          disabled={isMinZoom}
+          onPress={zoomOut}
+          style={{
+            borderColor: theme.border.default,
+            borderWidth: 1,
+            opacity: isMinZoom ? 0.4 : 1,
+            paddingHorizontal: 12,
+            paddingVertical: 6,
+          }}
+          testID="review-zoom-out"
         >
-          <Box
-            position="relative"
-            width="100%"
-            {...({style: {aspectRatio: page.width / page.height}} as object)}
-          >
-            {Boolean(page.imageUrl) && (
-              <Image
-                accessibilityLabel={`Page ${pageIndex + 1}`}
-                resizeMode="contain"
-                source={{uri: page.imageUrl}}
-                style={{height: "100%", width: "100%"}}
-              />
-            )}
-            {assignments
-              .filter((spot) => spot.page === pageIndex)
-              .map((spot) => {
-                const mark = marks[spot.id];
-                return mark ? (
-                  <PreviewMark key={spot.id} mark={mark} spot={spot} />
-                ) : (
-                  <Box
-                    border="focus"
-                    height={`${spot.h * 100}%`}
-                    key={spot.id}
-                    position="absolute"
-                    testID={`review-placeholder-${spot.id}`}
-                    width={`${spot.w * 100}%`}
-                    {...({style: {left: `${spot.x * 100}%`, top: `${spot.y * 100}%`}} as object)}
-                  />
-                );
-              })}
+          <Text>−</Text>
+        </Pressable>
+        <Text testID="review-zoom-value">{`${Math.round(zoom * 100)}%`}</Text>
+        <Pressable
+          accessibilityLabel="Zoom in"
+          accessibilityRole="button"
+          accessibilityState={{disabled: isMaxZoom}}
+          disabled={isMaxZoom}
+          onPress={zoomIn}
+          style={{
+            borderColor: theme.border.default,
+            borderWidth: 1,
+            opacity: isMaxZoom ? 0.4 : 1,
+            paddingHorizontal: 12,
+            paddingVertical: 6,
+          }}
+          testID="review-zoom-in"
+        >
+          <Text>+</Text>
+        </Pressable>
+      </Box>
+
+      <Box onLayout={measurePages} width="100%">
+        <ScrollView contentContainerStyle={{flexGrow: 1, gap: 16}} horizontal>
+          <Box gap={4} width="100%">
+            {pages.map((page, pageIndex) => (
+              <Box
+                border="default"
+                color="base"
+                // Pages have a fixed order and no other identity.
+                key={`page-${pageIndex}`}
+                maxWidth={PAGE_WIDTH * zoom}
+                testID={`review-page-${pageIndex}`}
+                width={pageWidth}
+              >
+                <Box
+                  position="relative"
+                  width="100%"
+                  {...({style: {aspectRatio: page.width / page.height}} as object)}
+                >
+                  {Boolean(page.imageUrl) && (
+                    <Image
+                      accessibilityLabel={`Page ${pageIndex + 1}`}
+                      resizeMode="contain"
+                      source={{uri: page.imageUrl}}
+                      style={{height: "100%", width: "100%"}}
+                    />
+                  )}
+                  {assignments
+                    .filter((spot) => spot.page === pageIndex)
+                    .map((spot) => {
+                      const mark = marks[spot.id];
+                      return mark ? (
+                        <PreviewMark key={spot.id} mark={mark} spot={spot} />
+                      ) : (
+                        <Box
+                          border="focus"
+                          height={`${spot.h * 100}%`}
+                          key={spot.id}
+                          position="absolute"
+                          testID={`review-placeholder-${spot.id}`}
+                          width={`${spot.w * 100}%`}
+                          {...({
+                            style: {left: `${spot.x * 100}%`, top: `${spot.y * 100}%`},
+                          } as object)}
+                        />
+                      );
+                    })}
+                </Box>
+              </Box>
+            ))}
           </Box>
-        </Box>
-      ))}
+        </ScrollView>
+      </Box>
 
       {assignments.map((spot) => (
         <Box

@@ -106,7 +106,7 @@ describe("Review", () => {
     fireEvent.press(view.getByTestId("review-disclosure-checkbox"));
     fireEvent.press(view.getByTestId("review-finish-button"));
     expect(onFinish).not.toHaveBeenCalled();
-    typeInto(view, "s1", "Ada L");
+    typeInto({onFinish, ...view}, "s1", "Ada L");
     fireEvent.press(view.getByTestId("review-finish-button"));
     expect(onFinish.mock.calls[0][0].fields[0]).toEqual({
       id: "s1",
@@ -126,6 +126,64 @@ describe("Review", () => {
     const view = setup({errorText: "Your session expired"});
     fillAll(view);
     expect(view.getByText("Your session expired")).toBeTruthy();
+    expect(
+      within(view.getByTestId("review-preview-mark-s1")).getByText("Ada Lovelace")
+    ).toBeTruthy();
+  });
+});
+
+// T12 (answer 1a): the guest zooms the review pages with buttons, because Maestro cannot pinch.
+// Review owns its zoom; the controls follow Placement's placement-zoom-* pattern.
+describe("Review zoom", () => {
+  const zoomText = (view: ReturnType<typeof setup>): string => {
+    const value = view.getByTestId("review-zoom-value");
+    const text = within(value).queryAllByText(/%/);
+    return text.length > 0 ? String(text[0].props.children) : String(value.props.children);
+  };
+  const percent = (text: string): number => Number(text.replace("%", ""));
+
+  it("starts at 100% with labelled zoom buttons", () => {
+    const view = setup();
+    expect(zoomText(view)).toBe("100%");
+    expect(view.getByTestId("review-zoom-in").props.accessibilityLabel).toBeTruthy();
+    expect(view.getByTestId("review-zoom-out").props.accessibilityLabel).toBeTruthy();
+  });
+
+  it("zooms in above 100% and back out to 100%", () => {
+    const view = setup();
+    fireEvent.press(view.getByTestId("review-zoom-in"));
+    expect(percent(zoomText(view))).toBeGreaterThan(100);
+    fireEvent.press(view.getByTestId("review-zoom-out"));
+    expect(zoomText(view)).toBe("100%");
+  });
+
+  it("stops at a minimum and disables zoom out there", () => {
+    const view = setup();
+    for (let i = 0; i < 20; i++) {
+      fireEvent.press(view.getByTestId("review-zoom-out"));
+    }
+    const lowest = percent(zoomText(view));
+    expect(lowest).toBeGreaterThan(0);
+    expect(lowest).toBeLessThan(100);
+    expect(view.getByTestId("review-zoom-out").props.accessibilityState?.disabled).toBe(true);
+    fireEvent.press(view.getByTestId("review-zoom-out"));
+    expect(percent(zoomText(view))).toBe(lowest);
+  });
+
+  it("stops at a maximum and disables zoom in there", () => {
+    const view = setup();
+    for (let i = 0; i < 20; i++) {
+      fireEvent.press(view.getByTestId("review-zoom-in"));
+    }
+    const highest = percent(zoomText(view));
+    expect(highest).toBeGreaterThan(100);
+    expect(view.getByTestId("review-zoom-in").props.accessibilityState?.disabled).toBe(true);
+  });
+
+  it("keeps the marks when the zoom changes", () => {
+    const view = setup();
+    fillAll(view);
+    fireEvent.press(view.getByTestId("review-zoom-in"));
     expect(
       within(view.getByTestId("review-preview-mark-s1")).getByText("Ada Lovelace")
     ).toBeTruthy();

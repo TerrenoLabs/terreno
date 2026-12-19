@@ -156,7 +156,7 @@ Write failing cases first. Each row below is one task's test brief and acceptanc
   Design: #track, #done
   Seam: owner status. Interface: reopen request, resend, void, download and export. Cases: E4 plus failed delivery, worker retry and revoked access. Blast radius: completed recipients retain access through fresh verification, voided recipients cannot sign. Test skills: accessibility-testing, debug-with-mcp.
 
-- [ ] **T12** — Sign inside iOS and Android
+- [x] **T12** — Sign inside iOS and Android
 
   Depends on: T10
   Files: example-frontend/app.json, app/sign/ native bindings, native guest client, E5 harness and flow, G4 (index entry already owned by T10), docs/regression/ui-native.md, docs/how-to/signing-links.md

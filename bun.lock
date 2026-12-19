@@ -611,6 +611,7 @@
         "expo-crypto": "catalog:",
         "expo-dev-client": "catalog:",
         "expo-device": "catalog:",
+        "expo-file-system": "catalog:",
         "expo-font": "catalog:",
         "expo-linking": "catalog:",
         "expo-local-authentication": "catalog:",

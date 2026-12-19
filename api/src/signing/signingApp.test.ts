@@ -135,6 +135,21 @@ describe("SigningApp tracer", () => {
     expect(receipt.body.toString?.() ?? JSON.stringify(receipt.body)).toContain(
       "signer@example.com"
     );
+
+    // The owner's export carries the signer's sealed decision, bound into the manifest.
+    const exported = await sender
+      .post(`/signing/${envelopeId}/retrieve`)
+      .send({kind: "evidence"})
+      .expect(200);
+    const evidence = exported.body as {
+      decisions: {digest: string; participantId: string; signature: string}[];
+      envelopeId: string;
+      manifest: {decisionDigests: string[]};
+    };
+    expect(evidence.envelopeId).toBe(envelopeId);
+    expect(evidence.decisions.map((d) => d.participantId)).toEqual(["p1"]);
+    expect(evidence.decisions[0].signature).toBeTruthy();
+    expect(evidence.manifest.decisionDigests).toEqual([evidence.decisions[0].digest]);
   });
 
   it("lists the owner's envelopes and serves draft pages only to the owner", async () => {

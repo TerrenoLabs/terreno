@@ -19,7 +19,7 @@ added: arbitrary-signing
 You get an email with a signing link. You do not need an account. The link opens the
 document, you confirm it is you with a code, add your marks and finish.
 
-## Steps
+## How to use it
 
 1. Open the link in your email.
 2. Select **Email me a code**. A six-digit code arrives at the same address.
@@ -30,18 +30,15 @@ document, you confirm it is you with a code, add your marks and finish.
 6. When everyone has signed, select **Download final copy**. Until then you see that your
    signature is recorded and the final copy will be emailed.
 
-## If your link or session expired
+If your link or session expired, select **Email me a new link**. If the request is still
+open, a fresh link goes to the address it was sent to. The page gives the same answer either
+way. Open the new link and verify again with a new code.
 
-Select **Email me a new link**. If the request is still open, a fresh link goes to the
-address it was sent to. The page gives the same answer either way. Open the new link and
-verify again with a new code.
+To decline, select **Decline to sign**, then **Decline and close the request**. This closes
+the request for everyone and cannot be undone. Ask the sender for a new request if you
+change your mind.
 
-## Decline
+## Intended use
 
-Select **Decline to sign**, then **Decline and close the request**. This closes the request
-for everyone and cannot be undone. Ask the sender for a new request if you change your mind.
-
-## Limits
-
-- Your code is valid for ten minutes and five tries.
-- Signing from a phone works in the browser. Native app signing is a later change.
+Your code is valid for ten minutes and five tries. Signing from a phone works in the
+browser. Native app signing is a later change.

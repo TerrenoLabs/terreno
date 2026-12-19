@@ -17,7 +17,8 @@ added: user-guide-backfill
 ## What it does
 
 The **Documents** tab holds your files in folders. Its **Consents** section lists the
-consent forms you have agreed to.
+consent forms you have agreed to. On the web, its **Signing** section sends a PDF to other
+people for signature.
 
 ## How to use it
 
@@ -29,6 +30,9 @@ consent forms you have agreed to.
    row to save a copy.
 
 To review the consent forms you signed, tap **Consents** at the top.
+
+To get a PDF signed by other people, tap **Signing** at the top (web only) and see
+[Send a PDF for signature and track it](send-for-signature.md).
 
 ## Intended use
 

@@ -133,8 +133,10 @@ mails a six-digit code (valid ten minutes, five attempts).
 - **Resend:** after completion `POST /signing/:id/resend {participantId}` mails a new retrieval
   link to the address frozen at send (no address field is accepted; extra keys are a 400), revokes
   the older link and sessions, and is limited to five per participant (and per IP), then 429.
-- **Owner export:** `retrieve {kind: "evidence"}` returns the final PDF, original, manifest and
-  receipt as one JSON download.
+- **Owner export:** `retrieve {kind: "evidence"}` returns the final PDF, original, manifest,
+  receipt and one sealed decision per recipient as one JSON download. `finalize` seals the
+  decisions (`final/<id>/decisions.json`) in signing order, each naming the digest before it,
+  and the manifest's `decisionDigests` lists them.
 - **Upload:** `PUT /signing/:id/upload` (raw `application/pdf`, owner only, 25 MB) fills the
   staging key `start` returned; a raw body cannot go through a JSON action.
 - **Retention:** `new SigningApp({retention: {periodDays, isHeld}})` plus

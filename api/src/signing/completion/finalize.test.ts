@@ -372,6 +372,53 @@ describe("finalize", () => {
     expect(world.jobs).toEqual([{envelopeId: world.id, kind: "completed"}]);
   });
 
+  it("seals one decision per signer and binds them into the manifest", async () => {
+    const world = await arrange();
+    await finalize(world.id, world.ports);
+    const read = (name: string): Buffer =>
+      world.storage.objects.get(`final/${world.id}/${name}`) as Buffer;
+    const decisions = JSON.parse(read("decisions.json").toString("utf8")) as {
+      digest: string;
+      fields: {spotId: string}[];
+      frozenDigest: string;
+      keyId: string;
+      participantId: string;
+      previousEventDigest: string;
+      signature: string;
+    }[];
+    const manifest = JSON.parse(read("manifest.json").toString("utf8"));
+    expect(decisions.map((d) => d.participantId).sort()).toEqual(["p1", "p2"]);
+    expect(manifest.decisionDigests).toEqual(decisions.map((d) => d.digest));
+    for (const decision of decisions) {
+      expect(decision.keyId).toBe("fixture-key-1");
+      expect(decision.signature).toBeTruthy();
+      expect(decision.frozenDigest).toBe("frozen-digest-1");
+      expect(decision.fields.map((f) => f.spotId).sort()).toEqual(
+        SPOTS.filter((spot) => spot.participantId === decision.participantId)
+          .map((spot) => spot.id)
+          .sort()
+      );
+    }
+    // Each decision names the one before it.
+    expect(decisions[0].previousEventDigest).toBe("frozen-digest-1");
+    expect(decisions[1].previousEventDigest).toBe(decisions[0].digest);
+  });
+
+  it("reuses the stored decisions when the manifest seal is retried", async () => {
+    const world = await arrange();
+    world.storage.failNextPutOf = `final/${world.id}/manifest.json`;
+    await expect(finalize(world.id, world.ports)).rejects.toThrow();
+    const first = world.storage.objects.get(`final/${world.id}/decisions.json`) as Buffer;
+    await finalize(world.id, world.ports);
+    expect(world.storage.objects.get(`final/${world.id}/decisions.json`)).toEqual(first);
+    const manifest = JSON.parse(
+      (world.storage.objects.get(`final/${world.id}/manifest.json`) as Buffer).toString("utf8")
+    );
+    expect(manifest.decisionDigests).toEqual(
+      (JSON.parse(first.toString("utf8")) as {digest: string}[]).map((d) => d.digest)
+    );
+  });
+
   it("does not complete or announce before the seal exists", async () => {
     const world = await arrange();
     await finalize(world.id, world.ports);

@@ -1,3 +1,4 @@
+import {DateTime} from "luxon";
 import {degrees, PDFDocument, type PDFFont, type PDFPage, rgb, StandardFonts} from "pdf-lib";
 
 import {APIError} from "../../errors";
@@ -8,7 +9,13 @@ import type {
 } from "../../types/models/signingTypes";
 import type {SigningPorts} from "../contracts";
 import {sha256Hex} from "../evidence/canonical";
-import {sealManifest} from "../evidence/seal";
+import {
+  type SealedDecision,
+  type SealedField,
+  type SealedFieldType,
+  sealDecision,
+  sealManifest,
+} from "../evidence/seal";
 import {SigningEnvelope} from "../signingEnvelope";
 
 type FinalizePorts = Pick<SigningPorts, "jobs" | "signer" | "storage">;
@@ -135,6 +142,60 @@ const stampPdf = async (original: Buffer, doc: SigningEnvelopeDocument): Promise
   return Buffer.from(await pdf.save());
 };
 
+const markBytes = (mark: SigningMark["mark"]): Buffer =>
+  decodePngMark(mark) ?? Buffer.from(mark.text?.trim() ?? "", "utf8");
+
+/**
+ * Seals one decision per participant from what each signer approved, in signing order. Each
+ * decision names the digest before it, so removing or reordering one breaks the chain.
+ */
+const sealDecisions = async (
+  doc: SigningEnvelopeDocument,
+  signer: FinalizePorts["signer"]
+): Promise<SealedDecision[]> => {
+  const marksBySpot = new Map(doc.marks.map((entry) => [entry.id, entry.mark]));
+  const signed = doc.participants
+    .filter((participant) => participant.signedAt)
+    .sort(
+      (a, b) =>
+        DateTime.fromJSDate(a.signedAt as Date).toMillis() -
+        DateTime.fromJSDate(b.signedAt as Date).toMillis()
+    );
+  const frozenDigest = doc.digest ?? "";
+  const decisions: SealedDecision[] = [];
+  let previousEventDigest = frozenDigest;
+  for (const participant of signed) {
+    const fields: SealedField[] = doc.spots
+      .filter((spot) => spot.participantId === participant.id && marksBySpot.has(spot.id))
+      .map((spot) => {
+        const mark = marksBySpot.get(spot.id) as SigningMark["mark"];
+        const digest = sha256Hex(markBytes(mark));
+        return {
+          appearanceSha256: digest,
+          markSha256: digest,
+          spotId: spot.id,
+          type: spot.type as SealedFieldType,
+          value: mark.text?.trim() ?? "",
+        };
+      });
+    const decision = await sealDecision({
+      acceptedAt:
+        DateTime.fromJSDate(participant.signedAt as Date)
+          .toUTC()
+          .toISO() ?? "",
+      fields,
+      frozenDigest,
+      participantId: participant.id,
+      previousEventDigest,
+      requestId: participant.requestId ?? "",
+      signer,
+    });
+    decisions.push(decision);
+    previousEventDigest = decision.digest;
+  }
+  return decisions;
+};
+
 /**
  * The durable `finalize` job. Stamps approved marks onto the frozen pages, uploads the final PDF,
  * seals a manifest over it, and only then marks the envelope completed and queues the single
@@ -163,6 +224,7 @@ export const finalize = async (
 
   const finalKey = `final/${envelopeId}/final.pdf`;
   const manifestKey = `final/${envelopeId}/manifest.json`;
+  const decisionsKey = `final/${envelopeId}/decisions.json`;
   // A crash after the upload leaves the published bytes in place; reuse them, never rewrite.
   let finalPdf = await storage.get(finalKey);
   if (!finalPdf) {
@@ -172,13 +234,22 @@ export const finalize = async (
 
   const existingManifest = await storage.get(manifestKey);
   if (!existingManifest) {
+    // The manifest is sealed over the stored decisions, so a retry reuses them as written.
+    const storedDecisions = await storage.get(decisionsKey);
+    let decisions: SealedDecision[];
+    if (storedDecisions) {
+      decisions = JSON.parse(storedDecisions.toString("utf8")) as SealedDecision[];
+    } else {
+      decisions = await sealDecisions(doc, signer);
+      await storage.put(decisionsKey, Buffer.from(JSON.stringify(decisions), "utf8"));
+    }
     const manifest = await sealManifest({
       artifacts: {
         "final.pdf": sha256Hex(finalPdf),
         "original.pdf": sha256Hex(original),
       },
       completedAt: new Date().toISOString(),
-      decisions: [],
+      decisions,
       eventHead: doc.digest ?? "",
       frozenDigest: doc.digest ?? "",
       signer,

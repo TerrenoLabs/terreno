@@ -149,7 +149,7 @@ Write failing cases first. Each row below is one task's test brief and acceptanc
   Design: #sign, #done
   Seam: fresh browser. Interface: invitation through SignatureCaptureField to Finish signing. Cases: E3 plus unsigned spots block finish, preview exact marks, clear and redraw, expired session recovery and copy download. Blast radius: no login redirect or access to other app data. Test skills: accessibility-testing.
 
-- [ ] **T11** — Close the sender loop
+- [x] **T11** — Close the sender loop
 
   Depends on: T9,T10
   Files: example-frontend/components/SigningSection.tsx, E4, G1, G3 and guide index

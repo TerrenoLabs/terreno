@@ -189,6 +189,7 @@ const objectKeys = (doc: SigningEnvelopeDocument): string[] => [
   ...doc.pages.map((_page, index) => `review/${doc.id}/page-${index}.png`),
   finalKey(doc.id),
   `final/${doc.id}/manifest.json`,
+  `final/${doc.id}/decisions.json`,
   `final/${doc.id}`,
 ];
 
@@ -884,6 +885,7 @@ export class SigningApp implements TerrenoPlugin {
               return;
             }
             const manifest = await this.ports.storage.get(`final/${doc.id}/manifest.json`);
+            const decisions = await this.ports.storage.get(`final/${doc.id}/decisions.json`);
             const original = await this.ports.storage.get(`review/${doc.id}/original.pdf`);
             res
               .status(200)
@@ -892,6 +894,7 @@ export class SigningApp implements TerrenoPlugin {
             res.send(
               Buffer.from(
                 JSON.stringify({
+                  decisions: decisions ? JSON.parse(decisions.toString("utf8")) : [],
                   envelopeId: doc.id,
                   final: finalPdf.toString("base64"),
                   manifest: manifest ? JSON.parse(manifest.toString("utf8")) : null,
@@ -1000,8 +1003,22 @@ export class SigningApp implements TerrenoPlugin {
         ...sender,
         handler: async ({doc, user}) => {
           requireOwner(doc, user?.id);
+          // Mail that failed at least once and is still pending is a failed delivery; a
+          // finalizing envelope that stayed that way past the grace period is being retried.
+          const failedMail = new Set(
+            doc.outbox
+              .filter((e) => e.status === "pending" && e.attempts > 0)
+              .map((e) => e.participantId)
+          );
+          const staleMs = DateTime.now().toMillis() - DateTime.fromJSDate(doc.updated).toMillis();
           return {
-            participants: doc.participants.map((p) => ({id: p.id, signed: Boolean(p.signedAt)})),
+            participants: doc.participants.map((p) => ({
+              deliveryFailed: !p.signedAt && failedMail.has(p.id),
+              id: p.id,
+              name: p.name,
+              signed: Boolean(p.signedAt),
+            })),
+            retrying: doc.status === "finalizing" && Boolean(doc.signature) && staleMs > 60_000,
             status: doc.status,
           };
         },

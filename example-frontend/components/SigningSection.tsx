@@ -15,7 +15,7 @@ import {
 import type React from "react";
 import {createElement, useCallback, useEffect, useRef, useState} from "react";
 import {Platform} from "react-native";
-
+import {SigningTrack} from "@/components/SigningTrack";
 import {
   useSigningenvelopesPrepareMutation,
   useSigningenvelopesSaveDraftMutation,
@@ -113,6 +113,7 @@ export const SigningSection: React.FC<SigningSectionProps> = ({allowUpload}) => 
   const [saveDraft] = useSigningenvelopesSaveDraftMutation();
   const [sendEnvelope] = useSigningenvelopesSendMutation();
 
+  const [trackId, setTrackId] = useState<string | null>(null);
   const [draft, setDraft] = useState<DraftState | null>(null);
   const [pageUrls, setPageUrls] = useState<string[]>([]);
   const [zoom, setZoom] = useState(1);
@@ -621,6 +622,18 @@ export const SigningSection: React.FC<SigningSectionProps> = ({allowUpload}) => 
     );
   }
 
+  if (trackId) {
+    return (
+      <SigningTrack
+        id={trackId}
+        onClose={() => {
+          setTrackId(null);
+          void list.refetch();
+        }}
+      />
+    );
+  }
+
   const envelopes = Array.isArray(list.data) ? list.data : [];
   return (
     <Box gap={4} padding={4} scroll testID="signing-section">
@@ -685,6 +698,14 @@ export const SigningSection: React.FC<SigningSectionProps> = ({allowUpload}) => 
                 onClick={() => openDraft(envelope.id)}
                 testID="signing-resume-button"
                 text="Resume"
+                variant="outline"
+              />
+            )}
+            {envelope.status !== "draft" && (
+              <Button
+                onClick={() => setTrackId(envelope.id)}
+                testID={`signing-open-button-${envelope.id}`}
+                text="Open"
                 variant="outline"
               />
             )}

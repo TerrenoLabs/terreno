@@ -1,8 +1,11 @@
-import {Storage, type StorageOptions} from "@google-cloud/storage";
+import type {StorageOptions} from "@google-cloud/storage";
 import {logger} from "@terreno/api";
 import {DateTime} from "luxon";
 
 import {FileAttachment} from "../models/fileAttachment";
+
+const loadStorage = () => import("@google-cloud/storage");
+type StorageClient = InstanceType<Awaited<ReturnType<typeof loadStorage>>["Storage"]>;
 
 export interface UploadFileParams {
   buffer: Buffer;
@@ -41,15 +44,20 @@ export interface UploadFileResult {
 }
 
 export class FileStorageService {
-  private storage: Storage;
-  private bucketName: string;
+  private storage?: StorageClient;
+  private readonly bucketName: string;
+  private readonly storageOptions?: StorageOptions;
 
   constructor({bucketName, storageOptions}: {bucketName: string; storageOptions?: StorageOptions}) {
-    this.storage = new Storage(storageOptions);
+    this.storageOptions = storageOptions;
     this.bucketName = bucketName;
   }
 
-  private get bucket() {
+  private async getBucket() {
+    if (!this.storage) {
+      const {Storage} = await loadStorage();
+      this.storage ??= new Storage(this.storageOptions);
+    }
     return this.storage.bucket(this.bucketName);
   }
 
@@ -67,7 +75,7 @@ export class FileStorageService {
     const timestamp = DateTime.now().toMillis();
     const sanitizedFilename = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
     const gcsKey = `${keyPrefix}/${userId.toString()}/${timestamp}-${sanitizedFilename}`;
-    await this.bucket.file(gcsKey).save(buffer, {
+    await (await this.getBucket()).file(gcsKey).save(buffer, {
       contentType: mimeType,
       metadata: {userId: userId.toString()},
     });
@@ -77,7 +85,7 @@ export class FileStorageService {
   async upload(params: UploadFileParams): Promise<UploadFileResult> {
     const {buffer, filename, mimeType, userId} = params;
     const {gcsKey} = await this.storeObject(params);
-    const file = this.bucket.file(gcsKey);
+    const file = (await this.getBucket()).file(gcsKey);
     const url = `https://storage.googleapis.com/${this.bucketName}/${gcsKey}`;
 
     const attachment = await FileAttachment.create({
@@ -103,12 +111,13 @@ export class FileStorageService {
 
   /** The bytes of an upload, so a `files` ask answer can reach the model. */
   async download(gcsKey: string): Promise<Buffer> {
-    const [contents] = await this.bucket.file(gcsKey).download();
+    const bucket = await this.getBucket();
+    const [contents] = await bucket.file(gcsKey).download();
     return contents;
   }
 
   async getSignedUrl(gcsKey: string): Promise<string> {
-    const file = this.bucket.file(gcsKey);
+    const file = (await this.getBucket()).file(gcsKey);
     const [url] = await file.getSignedUrl({
       action: "read",
       expires: DateTime.now().plus({hours: 1}).toMillis(),
@@ -118,7 +127,7 @@ export class FileStorageService {
   }
 
   async delete(gcsKey: string): Promise<void> {
-    const file = this.bucket.file(gcsKey);
+    const file = (await this.getBucket()).file(gcsKey);
     await file.delete({ignoreNotFound: true});
 
     await FileAttachment.findOneAndUpdate({gcsKey}, {deleted: true});

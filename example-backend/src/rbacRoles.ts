@@ -1,5 +1,5 @@
 import type {RoleDefinition} from "@terreno/api";
-import {terrenoStatements} from "@terreno/api";
+import {terrenoStatements} from "@terreno/api/rbac/statements";
 
 /**
  * Baseline role every signed-up user receives. Terreno's shipped `member` role grants

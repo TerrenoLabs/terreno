@@ -1,4 +1,4 @@
-import * as Sentry from "@sentry/bun";
+import * as Sentry from "@sentry/core";
 import axios from "axios";
 
 import {APIError, errorMessage} from "../errors";

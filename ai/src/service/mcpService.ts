@@ -1,4 +1,3 @@
-import {createMCPClient} from "@ai-sdk/mcp";
 import {logger} from "@terreno/api";
 import type {Tool} from "ai";
 
@@ -25,25 +24,9 @@ export class MCPService {
   }
 
   async connect(): Promise<void> {
-    const connectPromises = Array.from(this.connections.entries()).map(
-      async ([_name, connection]) => {
-        try {
-          const client = await createMCPClient({
-            transport: {
-              headers: connection.config.transport.headers,
-              type: "sse",
-              url: connection.config.transport.url,
-            },
-          });
-          connection.client = client as unknown as MCPClientInstance;
-          connection.connected = true;
-        } catch {
-          connection.connected = false;
-          connection.client = null;
-        }
-      }
+    const connectPromises = Array.from(this.connections.values(), (connection) =>
+      this.connectServer(connection)
     );
-
     await Promise.allSettled(connectPromises);
   }
 
@@ -77,7 +60,12 @@ export class MCPService {
       }
     }
 
+    return this.connectServer(connection);
+  }
+
+  private async connectServer(connection: MCPConnection): Promise<boolean> {
     try {
+      const {createMCPClient} = await import("@ai-sdk/mcp");
       const client = await createMCPClient({
         transport: {
           headers: connection.config.transport.headers,

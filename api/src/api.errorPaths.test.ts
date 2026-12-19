@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, it, spyOn} from "bun:test";
-import * as Sentry from "@sentry/bun";
+import * as Sentry from "@sentry/core";
 import {assert} from "chai";
 import type express from "express";
 import {DateTime} from "luxon";

@@ -1,5 +1,5 @@
 import type {OutgoingMessage} from "node:http";
-import * as Sentry from "@sentry/bun";
+import * as Sentry from "@sentry/core";
 import cron from "cron";
 import express, {type Router} from "express";
 import type jwt from "jsonwebtoken";

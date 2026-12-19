@@ -1,0 +1,82 @@
+name: Backend memory
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - ".github/workflows/backend-memory.yml"
+      - "example-backend/e2e/memory*.ts"
+      - "example-backend/src/index.ts"
+      - "example-backend/src/server.ts"
+      - "example-backend/src/instrument.ts"
+      - "example-backend/src/cloudTrace.ts"
+      - "example-backend/src/todosFunction.ts"
+      - "example-backend/src/jobs/bootstrapJobsWorker.ts"
+      - "example-backend/src/jobsWorker.ts"
+      - "example-backend/package.json"
+      - "api/package.json"
+      - "api/src/index.ts"
+      - "api/src/api.ts"
+      - "api/src/expressServer.ts"
+      - "api/src/terrenoApp.ts"
+      - "api/src/betterAuthSetup.ts"
+      - "api/src/betterAuthFeatures.ts"
+      - "api/src/errorTracking.ts"
+      - "admin-backend/src/documentStorageApp.ts"
+      - "ai/src/service/fileStorage.ts"
+      - "ai/src/service/mcpService.ts"
+      - "example-backend/src/jobs/createExampleJobsRuntime.ts"
+      - "api/src/realtime/realtimeApp.ts"
+      - "api/src/mcp/server.ts"
+      - "jobs/src/jobsApp.ts"
+      - "jobs/src/runners/mongoRunner.ts"
+  schedule:
+    - cron: "17 16 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  memory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Validate weekly Slack webhook
+        if: github.event_name == 'schedule'
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          if [ -z "$SLACK_WEBHOOK_URL" ]; then
+            echo "::error::Missing required secret SLACK_WEBHOOK_URL"
+            exit 1
+          fi
+      - uses: actions/checkout@v6.0.3
+      - uses: ./.github/actions/setup-bun-workspace
+      - run: bun run compile
+      - name: Measure startup and retained heap
+        working-directory: example-backend
+        env:
+          MEMORY_REPORT: ${{ runner.temp }}/memory-report.txt
+        run: bun run e2e:memory
+      - name: Summarize measurements
+        if: always()
+        run: |
+          if [ -s "$RUNNER_TEMP/memory-report.txt" ]; then
+            sed 's/^/- /' "$RUNNER_TEMP/memory-report.txt" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Send weekly results
+        if: always() && github.event_name == 'schedule'
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          RESULT: ${{ job.status }}
+        run: |
+          test -n "$SLACK_WEBHOOK_URL" || exit 1
+          report="Run stopped before measurements completed."
+          if [ -s "$RUNNER_TEMP/memory-report.txt" ]; then
+            report=$(cat "$RUNNER_TEMP/memory-report.txt")
+          fi
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          message=$(printf 'Backend memory · %s · Todos budget 128 MiB\n%s\n<%s|View run>' "$RESULT" "$report" "$url")
+          jq -n --arg text "$message" '{text: $text}' | curl --fail --silent --show-error \
+            --max-time 20 -H 'Content-Type: application/json' --data-binary @- "$SLACK_WEBHOOK_URL"

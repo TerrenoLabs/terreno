@@ -20,6 +20,11 @@ initErrorTracking();
 It returns `true` when error tracking started and `false` when there is no DSN. With no DSN it
 does nothing and never throws, so the same code runs in every environment.
 
+The API uses `@sentry/core` for request context, logging and event capture.
+Without a DSN, the helper leaves the Bun SDK unloaded. Initialize tracking before
+building `TerrenoApp` so it can register the Express error handler for the active
+client. Keep the core and Bun SDK versions aligned when upgrading.
+
 The API error middleware, `APIError`'s `disableExternalErrorTracking` and the `USE_SENTRY_LOGGING`
 mirror keep working as before: they send to whatever DSN is active.
 

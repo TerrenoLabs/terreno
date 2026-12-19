@@ -2,7 +2,6 @@ import {APIError} from "@terreno/api";
 import {type JobRunner, type JobsAppOptions, MongoJobRunner} from "@terreno/jobs";
 import {type GcpCloudTasksClient, GcpCloudTasksRunner} from "@terreno/jobs/runners/gcpCloudTasks";
 import type {Request} from "express";
-import {OAuth2Client} from "google-auth-library";
 
 import {createGcpCloudTasksHttpClient} from "./createGcpCloudTasksHttpClient";
 
@@ -59,7 +58,7 @@ const createExecuteAuth = ({
 }: {
   audience: string;
   expectedEmail: string;
-  verifier: IdTokenVerifier;
+  verifier?: IdTokenVerifier;
 }): NonNullable<JobsAppOptions["executeAuth"]> => {
   return async (request): Promise<boolean> => {
     const idToken = readBearerToken(request);
@@ -67,6 +66,10 @@ const createExecuteAuth = ({
       return false;
     }
 
+    if (!verifier) {
+      const {OAuth2Client} = await import("google-auth-library");
+      verifier ??= new OAuth2Client();
+    }
     const ticket = await verifier.verifyIdToken({audience, idToken});
     const payload = ticket.getPayload();
     return payload?.email_verified === true && payload.email === expectedEmail;
@@ -95,13 +98,12 @@ export const createExampleJobsRuntime = (
   );
   const oidcAudience =
     environment.GCP_TASKS_OIDC_AUDIENCE?.trim() || `${publicUrl.replace(/\/+$/, "")}/jobs/execute`;
-  const verifier = options.idTokenVerifier ?? new OAuth2Client();
 
   return {
     executeAuth: createExecuteAuth({
       audience: oidcAudience,
       expectedEmail: serviceAccountEmail,
-      verifier,
+      verifier: options.idTokenVerifier,
     }),
     runner: new GcpCloudTasksRunner({
       client: options.cloudTasksClient ?? createGcpCloudTasksHttpClient(),

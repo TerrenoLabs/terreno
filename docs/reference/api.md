@@ -102,6 +102,29 @@ Built-in permissions take the structural `PermissionUser`, so the registered use
 
 All stay exported and behave as before until removal.
 
+## `@terreno/api/modelRouter`
+
+For a function that mounts a model router on an existing Express app, import
+`modelRouter` and `type ModelRouterOptions` from `@terreno/api/modelRouter`.
+This entry loads the router implementation directly. Any runtime import from
+`@terreno/api` elsewhere in the function, including in a model, can still load the
+full package. Type-only imports are erased.
+
+Build the router once per instance and reuse the database connection. The host
+must provide request parsing, authentication, and error handling. Models shared
+with a function can import their existing helpers from these package subpaths.
+
+| Subpath under `@terreno/api` | Examples |
+| --- | --- |
+| `/permissions` | `OwnerQueryFilter`, `Permissions` |
+| `/plugins` | `createdUpdatedPlugin`, `isDeletedPlugin`, `findExactlyOne` |
+| `/syncPlugin` | `syncPlugin` |
+| `/rbac/statements` | `terrenoStatements` |
+| `/rbac/userPlugin` | `rbacUserPlugin` |
+
+Keep the same permissions and tenant filters as the original route. See the
+[startup measurements](../explanation/backend-memory.md).
+
 ## `@terreno/api/testing`
 
 `@terreno/api/testing` imports `@terreno/test`, which is an optional peer dependency of `@terreno/api`. An app that imports the testing entry installs it: `bun add -d @terreno/test`. Test files no longer ship in the `@terreno/api` tarball.
@@ -621,6 +644,10 @@ the batch continues. The response is always 200; read each entry's `status`.
   `terreno-syncdb-codegen --api-out` emits a hook for it.
 
 ## MCP tools
+
+The API registers tools at startup and loads the MCP SDK transport on the first
+request that passes the configured authentication checks. Each mount shares
+the transport initialization. Each request gets its own server instance and grants.
 
 Opt a model into Model Context Protocol tools with `mcp` on `modelRouter`. `TerrenoApp` mounts `POST /mcp` when any model has `mcp` or a custom tool is registered.
 

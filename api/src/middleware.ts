@@ -1,4 +1,4 @@
-import * as Sentry from "@sentry/bun";
+import * as Sentry from "@sentry/core";
 import type {NextFunction, Request, Response} from "express";
 
 import {APIError} from "./errors";

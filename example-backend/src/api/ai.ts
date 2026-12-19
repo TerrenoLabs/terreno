@@ -34,7 +34,6 @@ import type {LanguageModel, Tool} from "ai";
 import {tool, zodSchema} from "ai";
 import type express from "express";
 import {DateTime} from "luxon";
-import {PDFDocument, rgb, StandardFonts} from "pdf-lib";
 import {z} from "zod";
 import {exampleUiBlocksOptions} from "../ai/hostActions";
 import {createFindPhotosTool, createTodoStatsTool} from "../ai/tools";
@@ -404,6 +403,7 @@ const generatePdfBytes = async ({
   content: string;
   author?: string;
 }): Promise<Uint8Array> => {
+  const {PDFDocument, rgb, StandardFonts} = await import("pdf-lib");
   const pdfDoc = await PDFDocument.create();
   pdfDoc.setTitle(title);
   if (author) {

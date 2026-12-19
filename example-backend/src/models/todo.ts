@@ -1,4 +1,4 @@
-import {syncPlugin} from "@terreno/api";
+import {syncPlugin} from "@terreno/api/syncPlugin";
 import mongoose from "mongoose";
 import type {TodoDocument, TodoModel} from "../types/models/todoTypes";
 import {addDefaultPlugins} from "./modelPlugins";

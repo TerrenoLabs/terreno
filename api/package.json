@@ -13,6 +13,7 @@
     "@modelcontextprotocol/node": "catalog:",
     "@modelcontextprotocol/server": "catalog:",
     "@sentry/bun": "catalog:",
+    "@sentry/core": "catalog:",
     "@thream/socketio-jwt": "catalog:",
     "@types/qs": "catalog:",
     "ajv": "8.20.0",
@@ -82,9 +83,33 @@
     "./expressUser": {
       "types": "./types/expressUser.d.ts"
     },
+    "./modelRouter": {
+      "default": "./dist/api.js",
+      "types": "./dist/api.d.ts"
+    },
+    "./permissions": {
+      "default": "./dist/permissions.js",
+      "types": "./dist/permissions.d.ts"
+    },
+    "./plugins": {
+      "default": "./dist/plugins.js",
+      "types": "./dist/plugins.d.ts"
+    },
+    "./rbac/statements": {
+      "default": "./dist/rbac/statements.js",
+      "types": "./dist/rbac/statements.d.ts"
+    },
+    "./rbac/userPlugin": {
+      "default": "./dist/rbac/userPlugin.js",
+      "types": "./dist/rbac/userPlugin.d.ts"
+    },
     "./sentry": {
       "default": "./dist/sentry.js",
       "types": "./dist/sentry.d.ts"
+    },
+    "./syncPlugin": {
+      "default": "./dist/sync/syncSeqPlugin.js",
+      "types": "./dist/sync/syncSeqPlugin.d.ts"
     },
     "./testing": {
       "default": "./dist/tests.js",

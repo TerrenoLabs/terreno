@@ -9,7 +9,6 @@ import {createPrivateKey, createSign, type KeyObject} from "node:crypto";
 // Reflect polyfill, and `bun build --compile` can run tsyringe ahead of x509's own import.
 import "reflect-metadata";
 import {expo} from "@better-auth/expo";
-import {passkey} from "@better-auth/passkey";
 import type {BetterAuthPlugin} from "better-auth";
 import {APIError as BetterAuthAPIError, createAuthMiddleware} from "better-auth/api";
 import {lastLoginMethod, multiSession, oAuthProxy, twoFactor} from "better-auth/plugins";
@@ -118,6 +117,8 @@ export const buildFeaturePlugins = (
   if (config.passkey) {
     const {origin, rpID, rpName} = config.passkey;
     assertPasskeyOrigins(origin, rpID);
+    // Plugin construction is synchronous. Keep WebAuthn and X.509 out of non-passkey processes.
+    const {passkey} = require("@better-auth/passkey") as typeof import("@better-auth/passkey");
     plugins.push(passkey({origin, rpID, rpName}) as unknown as BetterAuthPlugin);
   }
   if (config.twoFactor || config.passkey) {

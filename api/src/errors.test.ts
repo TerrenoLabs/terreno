@@ -1,5 +1,5 @@
 import {beforeEach, describe, expect, it, mock, spyOn} from "bun:test";
-import * as Sentry from "@sentry/bun";
+import * as Sentry from "@sentry/core";
 import express, {type NextFunction, type Request, type Response} from "express";
 import mongoose, {Schema} from "mongoose";
 import supertest from "supertest";

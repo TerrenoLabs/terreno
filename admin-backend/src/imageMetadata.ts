@@ -337,12 +337,7 @@ const stripWebp = (bytes: Buffer): Buffer => {
 
 // GIFs pass through untouched. Cameras and phones never write GIF, so it carries no camera EXIF;
 // only an editor can add metadata, as a comment or an XMP application extension.
-// A Map, not an object: a client-sent type such as "constructor" can never name a stripper.
-const STRIPPERS = new Map<string, (bytes: Buffer) => Buffer>([
-  ["image/jpeg", stripJpeg],
-  ["image/png", stripPng],
-  ["image/webp", stripWebp],
-]);
+const STRIPPABLE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 /**
  * Removes metadata that can identify a person or place (EXIF with GPS, XMP, IPTC, comments,
@@ -350,8 +345,17 @@ const STRIPPERS = new Map<string, (bytes: Buffer) => Buffer>([
  * EXIF orientation). Other types are returned unchanged. Throws when the image cannot be walked.
  */
 const stripImageMetadata = ({bytes, mimeType}: {bytes: Buffer; mimeType: string}): Buffer => {
-  const strip = STRIPPERS.get(normalizeType(mimeType));
-  return strip ? strip(bytes) : bytes;
+  // Named calls only: a client-sent type never selects which function runs.
+  switch (normalizeType(mimeType)) {
+    case "image/jpeg":
+      return stripJpeg(bytes);
+    case "image/png":
+      return stripPng(bytes);
+    case "image/webp":
+      return stripWebp(bytes);
+    default:
+      return bytes;
+  }
 };
 
 /**
@@ -370,7 +374,7 @@ export const storableUploadBytes = ({
   const unreadable = (): APIError =>
     new APIError({disableExternalErrorTracking: true, status: 400, title: UNREADABLE_IMAGE_TITLE});
   const sniffed = sniffFileBytes(buffer);
-  const imageType = STRIPPERS.has(sniffed) ? sniffed : mimeType;
+  const imageType = STRIPPABLE_TYPES.has(sniffed) ? sniffed : mimeType;
   let stripped: Buffer;
   try {
     stripped = stripImageMetadata({bytes: buffer, mimeType: imageType});

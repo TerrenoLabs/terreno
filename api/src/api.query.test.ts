@@ -138,6 +138,22 @@ describe("query and list methods", () => {
     expect(res.body.total).toBe(3);
   });
 
+  it("rejects invalid paging and unsafe filters independently of schema validation", async () => {
+    for (const query of [
+      {limit: -1},
+      {limit: 0},
+      {limit: 1.5},
+      {page: -1},
+      {page: 1000002},
+      {name: {$ne: "Apple"}},
+      {name: {$regex: ".*"}},
+      {$or: "bad"},
+      {$and: [{name: {$in: [{$ne: "Apple"}]}}]},
+    ]) {
+      await agent.get(`/food?${qs.stringify(query)}`).expect(400);
+    }
+  });
+
   it("list limit", async () => {
     const res = await agent.get("/food?limit=1").expect(200);
     expect(res.body.data).toHaveLength(1);

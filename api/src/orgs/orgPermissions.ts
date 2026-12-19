@@ -19,11 +19,11 @@ export const OrgQueryFilter = (
 };
 
 export const isOrgMemberPermission: PermissionMethod<unknown> = async (_method, user, obj) => {
+  if (!user?.id || user.isAnonymous) {
+    return false;
+  }
   if (!obj) {
     return true;
-  }
-  if (!user) {
-    return false;
   }
   const organizationId = (obj as {organizationId?: unknown}).organizationId;
   if (!organizationId) {

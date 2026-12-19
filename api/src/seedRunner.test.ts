@@ -648,6 +648,7 @@ describe("seedBetterAuthUser with an existing passport User", () => {
           baseURL: "http://localhost:3000",
           enabled: true,
           secret: "test-secret-at-least-32-characters-long",
+          signUp: {mode: "open"},
         },
         mongoClient: getMongoClientFromMongoose(),
         ...(withUserModel ? {userModel: LegacySeedUser as never} : {}),

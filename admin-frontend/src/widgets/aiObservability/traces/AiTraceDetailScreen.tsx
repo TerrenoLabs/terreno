@@ -22,6 +22,14 @@ export const AiTraceDetailScreenWidget: React.FC<AdminScreenWidgetProps> = (prop
     router.push(backHref);
   }, [backHref]);
 
+  const handleOpenSession = useCallback(
+    (sessionId: string): void => {
+      // Admin screens share one dynamic route, so a push of the same href can resolve to the hidden earlier instance; replace swaps trace detail for the session screen.
+      router.replace(`${prefix}/ai-session-detail?id=${encodeURIComponent(sessionId)}`);
+    },
+    [prefix]
+  );
+
   if (!id) {
     return (
       <AiObservabilityChrome {...props} backHref={backHref} screenName="ai-trace-detail">
@@ -60,7 +68,7 @@ export const AiTraceDetailScreenWidget: React.FC<AdminScreenWidgetProps> = (prop
 
   return (
     <AiObservabilityChrome {...props} backHref={backHref} screenName="ai-trace-detail">
-      <AiTraceDetailView detail={detail} onBack={handleBack} />
+      <AiTraceDetailView detail={detail} onBack={handleBack} onOpenSession={handleOpenSession} />
     </AiObservabilityChrome>
   );
 };

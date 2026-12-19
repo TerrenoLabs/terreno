@@ -4279,6 +4279,101 @@ export const useLazyGetAiObservabilityReviewByIdQuery = (
     toRequest: getAiObservabilityReviewByIdRequest,
   });
 
+export type GetAiObservabilitySessionsArgs = {
+  from?: string;
+  to?: string;
+  userId?: string;
+  q?: string;
+  sort?:
+    | "lastTraceAt"
+    | "-lastTraceAt"
+    | "traceCount"
+    | "-traceCount"
+    | "durationMs"
+    | "-durationMs"
+    | "costUsd"
+    | "-costUsd"
+    | "totalTokens"
+    | "-totalTokens";
+  page?: number;
+  limit?: number;
+};
+
+export type GetAiObservabilitySessionsRes =
+  | unknown[]
+  | {
+      data?: unknown[];
+    };
+
+export const getAiObservabilitySessionsRequest = (
+  arg: GetAiObservabilitySessionsArgs
+): ApiRequestArgs => ({
+  method: "GET",
+  params: {
+    from: arg.from,
+    limit: arg.limit,
+    page: arg.page,
+    q: arg.q,
+    sort: arg.sort,
+    to: arg.to,
+    userId: arg.userId,
+  },
+  url: `/ai/observability/sessions`,
+});
+
+/** List observability sessions */
+export const useGetAiObservabilitySessionsQuery = (
+  arg: GetAiObservabilitySessionsArgs,
+  options: ApiSdkQueryOptions<GetAiObservabilitySessionsRes> = {}
+): UseApiQueryResult<GetAiObservabilitySessionsRes> =>
+  useApiQuery<GetAiObservabilitySessionsRes>(getAiObservabilitySessionsRequest(arg), {
+    ...options,
+    providesTags: ["observability"],
+  });
+
+export const useLazyGetAiObservabilitySessionsQuery = (
+  options: ApiSdkLazyOptions<GetAiObservabilitySessionsRes> = {}
+): UseLazyApiQueryResult<GetAiObservabilitySessionsRes, GetAiObservabilitySessionsArgs> =>
+  useLazyApiQuery<GetAiObservabilitySessionsRes, GetAiObservabilitySessionsArgs>({
+    ...options,
+    providesTags: ["observability"],
+    toRequest: getAiObservabilitySessionsRequest,
+  });
+
+export type GetAiObservabilitySessionsByIdArgs = string;
+
+export type GetAiObservabilitySessionsByIdRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const getAiObservabilitySessionsByIdRequest = (
+  arg: GetAiObservabilitySessionsByIdArgs
+): ApiRequestArgs => ({
+  method: "GET",
+  url: `/ai/observability/sessions/${encodeURIComponent(String(arg))}`,
+});
+
+/** Get one observability session */
+export const useGetAiObservabilitySessionsByIdQuery = (
+  arg: GetAiObservabilitySessionsByIdArgs,
+  options: ApiSdkQueryOptions<GetAiObservabilitySessionsByIdRes> = {}
+): UseApiQueryResult<GetAiObservabilitySessionsByIdRes> =>
+  useApiQuery<GetAiObservabilitySessionsByIdRes>(getAiObservabilitySessionsByIdRequest(arg), {
+    ...options,
+    providesTags: ["observability"],
+  });
+
+export const useLazyGetAiObservabilitySessionsByIdQuery = (
+  options: ApiSdkLazyOptions<GetAiObservabilitySessionsByIdRes> = {}
+): UseLazyApiQueryResult<GetAiObservabilitySessionsByIdRes, GetAiObservabilitySessionsByIdArgs> =>
+  useLazyApiQuery<GetAiObservabilitySessionsByIdRes, GetAiObservabilitySessionsByIdArgs>({
+    ...options,
+    providesTags: ["observability"],
+    toRequest: getAiObservabilitySessionsByIdRequest,
+  });
+
 export type GetAiObservabilityStatusArgs = void;
 
 export type GetAiObservabilityStatusRes =

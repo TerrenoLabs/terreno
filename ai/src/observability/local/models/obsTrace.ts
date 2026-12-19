@@ -93,6 +93,10 @@ const traceIndexSpecs: Array<Array<[string, -1 | 1]>> = [
     ["created", -1],
   ],
   [
+    ["sessionId", 1],
+    ["startedAt", -1],
+  ],
+  [
     ["status", 1],
     ["created", -1],
   ],

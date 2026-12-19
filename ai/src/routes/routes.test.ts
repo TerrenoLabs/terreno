@@ -18,7 +18,7 @@ import type {ObservabilityPlugin} from "../observability/types";
 import {AIService} from "../service/aiService";
 import type {FileStorageService} from "../service/fileStorage";
 import type {MCPService} from "../service/mcpService";
-import {createImageOnlyModel} from "../tests/chatHarness";
+import {buildApp, createImageOnlyModel, createScriptedModel, textStep} from "../tests/chatHarness";
 import {
   authAsUser,
   ensureTestUsers,
@@ -2872,5 +2872,116 @@ describe("AI Routes", () => {
       expect(res.status).toBe(200);
       expect(res.body.total).toBe(1);
     });
+  });
+});
+
+describe("Chat thread is the default observability session", () => {
+  const makeSink = (): MemoryTraceSink => {
+    const sink = new MemoryTraceSink();
+    const plugin: ObservabilityPlugin = {
+      capabilities: new Set([
+        "datasets",
+        "experiments",
+        "prompts",
+        "reviewQueue",
+        "scores",
+        "traces",
+      ]),
+      datasetStore: {},
+      experimentRunner: {},
+      id: "local",
+      promptRegistry: {get: async () => undefined},
+      reviewQueue: {},
+      traceSink: sink,
+    };
+    new ObservabilityApp({plugins: [plugin]});
+    return sink;
+  };
+  const collectSse = (
+    r: {on: (event: string, handler: (arg: Buffer) => void) => void},
+    cb: (err: Error | null, data: string) => void
+  ): void => {
+    let data = "";
+    r.on("data", (chunk: Buffer) => {
+      data += chunk.toString();
+    });
+    r.on("end", () => cb(null, data));
+  };
+
+  let chatApp: express.Application;
+
+  beforeAll(async () => {
+    await ensureTestUsers();
+  });
+
+  beforeEach(() => {
+    chatApp = buildApp({
+      asks: true,
+      model: createScriptedModel({steps: [textStep("one"), textStep("two"), textStep("three")]}),
+    });
+  });
+
+  afterEach(async () => {
+    resetObservabilityApp();
+    await GptHistory.collection.deleteMany({});
+  });
+
+  const prompt = async (
+    agent: Awaited<ReturnType<typeof authAsUser>>,
+    {body, header}: {body: Record<string, unknown>; header?: string}
+  ): Promise<void> => {
+    const req = agent.post("/gpt/prompt");
+    if (header !== undefined) {
+      req.set("x-ai-session-id", header);
+    }
+    const res = await req.send(body).buffer(true).parse(collectSse);
+    expect(res.status).toBe(200);
+  };
+
+  it("uses the created history id as the session, across turns", async () => {
+    const sink = makeSink();
+    const agent = await authAsUser(chatApp, "notAdmin");
+    await prompt(agent, {body: {prompt: "Hi"}});
+    const history = await GptHistory.collection.findOne({});
+    const historyId = String(history?._id);
+    expect(sink.traces.length).toBe(1);
+    expect(sink.traces[0].sessionId).toBe(historyId);
+
+    await prompt(agent, {body: {historyId, prompt: "Again"}});
+    expect(sink.traces.length).toBe(2);
+    expect(sink.traces[1].sessionId).toBe(historyId);
+  });
+
+  it("lets the header win over the history id", async () => {
+    const sink = makeSink();
+    const agent = await authAsUser(chatApp, "notAdmin");
+    await prompt(agent, {body: {prompt: "Hi"}, header: "abc"});
+    expect(sink.traces[0].sessionId).toBe("abc");
+  });
+
+  it("lets the body sessionId win over the header", async () => {
+    const sink = makeSink();
+    const agent = await authAsUser(chatApp, "notAdmin");
+    await prompt(agent, {body: {prompt: "Hi", sessionId: "b"}, header: "abc"});
+    expect(sink.traces[0].sessionId).toBe("b");
+  });
+
+  it("falls back to the history id when the header is 250 characters", async () => {
+    const sink = makeSink();
+    const agent = await authAsUser(chatApp, "notAdmin");
+    await prompt(agent, {body: {prompt: "Hi"}, header: "a".repeat(250)});
+    const history = await GptHistory.collection.findOne({});
+    expect(sink.traces[0].sessionId).toBe(String(history?._id));
+  });
+
+  it("uses the history id for a headless turn", async () => {
+    const sink = makeSink();
+    const agent = await authAsUser(chatApp, "notAdmin");
+    const created = await agent.post("/gpt/histories").send({});
+    const historyId = created.body.data._id;
+    const res = await agent.post(`/gpt/histories/${historyId}/turn`).send({prompt: "Hi"});
+    expect(res.status).toBe(200);
+    expect(sink.traces.length).toBe(1);
+    expect(sink.traces[0].sessionId).toBe(historyId);
   });
 });

@@ -54,7 +54,18 @@ per PDF point on the displayed, rotated and cropped box, so the review and the f
 identical pixels. Outputs (`review/<envelopeId>/original.pdf` and `page-<n>.png`) are written
 create-only, and only after every page rendered.
 
+## Final copy
+
+`finalize(envelopeId, {jobs, signer, storage})` in `api/src/signing/completion/finalize.ts` is the
+durable `finalize` job. It stamps each approved mark onto the frozen page (spots are normalized to
+the displayed page; the PDF y axis is inverted and page rotation and crop box are honoured), writes
+`final/<envelopeId>/final.pdf` and a sealed `manifest.json` create-only, then moves the envelope
+from `finalizing` to `completed` and queues exactly one `completed` job. A retry reuses objects an
+earlier attempt wrote, so a crash after the upload never rewrites the published bytes, and a
+duplicate job on a completed envelope does nothing. Missing marks or a signer failure leave the
+envelope `finalizing`.
+
 ## Not yet built
 
-PDF output, evidence export, production adapters and the sender and
+Evidence export, production adapters and the sender and
 guest screens are later tasks in `docs/plans/2026-12-18-arbitrary-signing.md`.

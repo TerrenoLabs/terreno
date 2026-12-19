@@ -117,7 +117,7 @@ Write failing cases first. Each row below is one task's test brief and acceptanc
   Files: decisions.ts, deadlines.ts
   Seam: transactional state machine. Interface: review, sign, decline, void, expire. Cases: require review digest, explicit disclosure acceptance and intent, bounded decoded PNG or typed name rendered with pinned font, exact own spot set. Reject impossible dates, text overflow, altered previews and missing fields. Race final two signers, duplicate clicks, decline, deadline and void. Assert one valid ordering and no orphan decisions. Blast radius: sender counts and worker queue agree with committed events. Test skills: replica-set Bun tests.
 
-- [ ] **T6** — Stamp the final copy
+- [x] **T6** — Stamp the final copy
 
   Depends on: T2,T5
   Files: completion/

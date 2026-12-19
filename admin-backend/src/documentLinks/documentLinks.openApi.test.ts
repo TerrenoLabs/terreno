@@ -34,7 +34,12 @@ describe("document links OpenAPI", () => {
 
   beforeEach(async () => {
     await setupDb();
-    const app = new TerrenoApp({skipListen: true, userModel: UserModel as unknown as UserModelType})
+    const app = new TerrenoApp({
+      // The spec is read anonymously here; the default now requires a signed-in user.
+      openApiAccess: "public",
+      skipListen: true,
+      userModel: UserModel as unknown as UserModelType,
+    })
       .register(new AuditApp())
       .register(
         new DocumentStorageApp({

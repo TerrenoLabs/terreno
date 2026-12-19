@@ -5,12 +5,14 @@
  * recipient verification, signing and a sealed receipt. All I/O goes through injected ports
  * (`SigningPorts`); registration throws when a port is missing so a host cannot run unsealed.
  */
-import {createHash, randomBytes, randomInt, timingSafeEqual} from "node:crypto";
+import {randomInt} from "node:crypto";
 import type {Application, Request, Response} from "express";
 import {DateTime} from "luxon";
+import mongoose from "mongoose";
 import type {CollectionActionConfig, InstanceActionConfig} from "../actions";
 import {modelRouter} from "../api";
 import {APIError} from "../errors";
+import {logger} from "../logger";
 import {Permissions} from "../permissions";
 import type {TerrenoPlugin} from "../terrenoPlugin";
 import type {
@@ -19,39 +21,58 @@ import type {
   SigningSpot,
 } from "../types/models/signingTypes";
 import {z} from "../zodOpenApi";
+import {
+  AttemptLimiter,
+  CODE_TTL_MINUTES,
+  codeDigest,
+  findInvitation,
+  type GuestSession,
+  hashesMatch,
+  issueSession,
+  MAX_CODE_ATTEMPTS,
+  newSecret,
+  pkceMatches,
+  requireInvitation,
+  resolveSession,
+  SESSION_COOKIE,
+  SESSION_TTL_MINUTES,
+  sha256,
+} from "./access/guestAccess";
 import {SIGNING_PORT_NAMES, type SigningAppOptions, type SigningPorts} from "./contracts";
 import {bindDecisionJobs, DEFAULT_DEADLINE_DAYS, envelopeDigest, review, sign} from "./decisions";
+import {enqueueMail, eraseOutbox, flushOutbox} from "./mail/outbox";
 import {SigningEnvelope} from "./signingEnvelope";
-
-const SESSION_COOKIE = "signing_session";
-const CODE_TTL_MINUTES = 10;
-const MAX_CODE_ATTEMPTS = 5;
-
-const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
-
-const hashesMatch = (a: string, b: string): boolean => {
-  const left = Buffer.from(a);
-  const right = Buffer.from(b);
-  return left.length === right.length && timingSafeEqual(left, right);
-};
-
-const readCookie = (req: Request, name: string): string | undefined => {
-  const header = req.headers.cookie;
-  if (!header) {
-    return undefined;
-  }
-  for (const part of header.split(";")) {
-    const [key, ...rest] = part.trim().split("=");
-    if (key === name) {
-      return decodeURIComponent(rest.join("="));
-    }
-  }
-  return undefined;
-};
 
 const noStore = (res: Response): void => {
   res.setHeader("Cache-Control", "no-store");
 };
+
+/**
+ * The session cookie is Secure everywhere except local development and tests, which run over
+ * plain HTTP. Staging, preview and unset environments are treated as HTTPS deployments.
+ */
+const INSECURE_COOKIE_ENVIRONMENTS = ["development", "test"];
+const isSecureCookieEnvironment = (): boolean =>
+  !INSECURE_COOKIE_ENVIRONMENTS.includes(process.env.NODE_ENV ?? "");
+
+/**
+ * Saves an envelope a guest or resend request changed. Code attempts bump the document version,
+ * so a save from a snapshot older than a guess fails here instead of rewinding the counter.
+ */
+const saveEnvelope = async (doc: SigningEnvelopeDocument): Promise<void> => {
+  try {
+    await doc.save();
+  } catch (error) {
+    if (error instanceof mongoose.Error.VersionError) {
+      throw new APIError({status: 409, title: "The envelope changed. Try again."});
+    }
+    throw error;
+  }
+};
+
+/** A participant as stored: unset fields are dropped rather than written as null. */
+const storedParticipant = (participant: SigningParticipant): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(participant).filter(([, value]) => value !== undefined));
 
 const stagingKey = (envelopeId: string): string => `staging/${envelopeId}`;
 const frozenKey = (envelopeId: string): string => `frozen/${envelopeId}`;
@@ -94,8 +115,19 @@ const saveDraftBody = z
     spots: z.array(spotSchema),
   })
   .strict();
-const challengeBody = z.object({invitation: z.string().min(1)}).strict();
-const verifyBody = z.object({code: z.string().min(1), invitation: z.string().min(1)}).strict();
+const challengeBody = z
+  .object({codeChallenge: z.string().min(43).max(128).optional(), invitation: z.string().min(1)})
+  .strict();
+const verifyBody = z
+  .object({
+    code: z.string().min(1),
+    codeVerifier: z.string().min(43).max(128).optional(),
+    invitation: z.string().min(1),
+  })
+  .strict();
+// Not strict: extra fields such as an address are ignored, never honored.
+const recoverBody = z.object({invitation: z.string().min(1)});
+const resendBody = z.object({participantId: z.string().min(1)}).strict();
 const signBody = z
   .object({
     acceptedDisclosure: z.literal(true),
@@ -209,64 +241,46 @@ const requireDraft = (doc: SigningEnvelopeDocument, revision: number): void => {
   }
 };
 
-const findByInvitation = async (invitation: string): Promise<SigningEnvelopeDocument> => {
-  const hash = sha256(invitation);
-  const doc = await SigningEnvelope.findOneOrNone({
-    participants: {$elemMatch: {invitationHash: hash}},
-    status: "sent",
-  });
-  if (!doc) {
-    throw new APIError({status: 401, title: "Invitation is not valid"});
-  }
-  return doc;
-};
-
-const invitationParticipant = (
-  doc: SigningEnvelopeDocument,
-  invitation: string
-): SigningParticipant => {
-  const hash = sha256(invitation);
-  const participant = doc.participants.find((p) => p.invitationHash === hash);
-  if (!participant) {
-    throw new APIError({status: 401, title: "Invitation is not valid"});
-  }
-  return participant;
-};
-
-const sessionFor = async (
-  req: Request
-): Promise<{doc: SigningEnvelopeDocument; participant: SigningParticipant}> => {
-  const token = readCookie(req, SESSION_COOKIE);
-  if (!token) {
-    throw new APIError({status: 401, title: "Verification required"});
-  }
-  const hash = sha256(token);
-  const doc = await SigningEnvelope.findOneOrNone({
-    participants: {$elemMatch: {sessionHashes: hash}},
-    status: {$in: ["sent", "finalizing", "completed"]},
-  });
-  const participant = doc?.participants.find((p) => p.sessionHashes.includes(hash));
-  if (!doc || !participant) {
-    throw new APIError({status: 401, title: "Verification required"});
-  }
-  return {doc, participant};
-};
-
 export class SigningApp implements TerrenoPlugin {
   private readonly ports: SigningPorts;
-
+  private readonly allowedOrigins: string[];
   private readonly fileUploadsEnabled: boolean | (() => boolean);
+  private readonly limiter = new AttemptLimiter();
 
   constructor(options: SigningAppOptions) {
     this.ports = assertPorts(options.ports);
     bindDecisionJobs(this.ports.jobs);
+    this.allowedOrigins = options.allowedOrigins ?? [];
     this.fileUploadsEnabled = options.fileUploadsEnabled ?? true;
+  }
+
+  /**
+   * Delivers every queued message (all envelopes, or one). Hosts call it from a job or timer to
+   * retry mail left pending by a crash or a provider outage; a retry reuses the delivery id.
+   */
+  deliverPending(envelopeId?: string): Promise<{failed: number; sent: number}> {
+    return flushOutbox({envelopeId, kms: this.ports.kms, mail: this.ports.mail});
+  }
+
+  /** Delivery after the state change committed; the queued mail survives a failure here. */
+  private async deliverQuietly(envelopeId: string): Promise<void> {
+    try {
+      await this.deliverPending(envelopeId);
+    } catch (error) {
+      logger.warn("Signing mail flush failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   private isUploadEnabled(): boolean {
     return typeof this.fileUploadsEnabled === "function"
       ? this.fileUploadsEnabled()
       : this.fileUploadsEnabled;
+  }
+
+  private sessionFor(req: Request): Promise<GuestSession> {
+    return resolveSession(req, this.allowedOrigins);
   }
 
   /** Seals an envelope once every participant has signed. */
@@ -289,18 +303,78 @@ export class SigningApp implements TerrenoPlugin {
       challenge: {
         ...guest,
         body: challengeBody,
-        handler: async ({body}) => {
-          const {invitation} = body as z.infer<typeof challengeBody>;
-          const doc = await findByInvitation(invitation);
-          const participant = invitationParticipant(doc, invitation);
+        handler: async ({body, req, res}) => {
+          noStore(res);
+          const input = body as z.infer<typeof challengeBody>;
+          this.limiter.throttleIp(req);
+          const {doc, linkHash, participant} = await requireInvitation(input.invitation);
+          this.limiter.throttleRecipient(doc.id, participant.id);
           const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-          participant.codeHash = sha256(code);
+          participant.codeHash = await codeDigest(this.ports.kms, {
+            code,
+            envelopeId: doc.id,
+            participantId: participant.id,
+          });
+          participant.codeLinkHash = linkHash;
+          participant.codeChallenge = input.codeChallenge;
           participant.codeExpires = DateTime.now().plus({minutes: CODE_TTL_MINUTES}).toJSDate();
           participant.codeAttempts = 0;
           doc.markModified("participants");
-          await doc.save();
-          await this.ports.mail.send({code, to: participant.email});
+          await enqueueMail({
+            doc,
+            expires: participant.codeExpires,
+            kind: "code",
+            kms: this.ports.kms,
+            participantId: participant.id,
+            payload: {code},
+            supersedes: ["code"],
+          });
+          await saveEnvelope(doc);
+          // Unlike recover, the caller already proved the link, so a provider failure is shown.
+          const {failed} = await this.deliverPending(doc.id);
+          if (failed > 0) {
+            throw new APIError({status: 502, title: "The code could not be sent. Try again."});
+          }
           return {sent: true};
+        },
+        method: "POST",
+      },
+      recover: {
+        ...guest,
+        body: recoverBody,
+        handler: async ({body, req, res}) => {
+          noStore(res);
+          const {invitation} = body as z.infer<typeof recoverBody>;
+          this.limiter.throttleIp(req);
+          this.limiter.consume(`recover:${sha256(invitation)}`, 3);
+          const match = await findInvitation(invitation);
+          // The answer is identical whether or not the link matched, so it reveals nothing.
+          if (match && !match.isRecovery && !match.participant.signedAt) {
+            const {doc, participant} = match;
+            const fresh = newSecret();
+            participant.recoveryHash = sha256(fresh);
+            doc.markModified("participants");
+            await enqueueMail({
+              doc,
+              kind: "recover",
+              kms: this.ports.kms,
+              participantId: participant.id,
+              payload: {invitation: fresh},
+              supersedes: ["recover"],
+            });
+            try {
+              await doc.save();
+            } catch (error) {
+              // Lost a race with another write: answer as always, so a match stays invisible.
+              if (!(error instanceof mongoose.Error.VersionError)) {
+                throw error;
+              }
+              return {accepted: true};
+            }
+            // Never surfaced: a delivery error here would tell the caller the link matched.
+            await this.deliverQuietly(doc.id);
+          }
+          return {accepted: true};
         },
         method: "POST",
       },
@@ -308,7 +382,7 @@ export class SigningApp implements TerrenoPlugin {
         ...guest,
         handler: async ({req, res}) => {
           noStore(res);
-          const {doc, participant} = await sessionFor(req);
+          const {doc, participant} = await this.sessionFor(req);
           return review({envelopeId: doc.id, participantId: participant.id});
         },
         method: "POST",
@@ -319,7 +393,7 @@ export class SigningApp implements TerrenoPlugin {
         handler: async ({body, req, res}) => {
           noStore(res);
           const input = body as z.infer<typeof signBody>;
-          const {doc, participant} = await sessionFor(req);
+          const {doc, participant} = await this.sessionFor(req);
           await sign({...input, envelopeId: doc.id, participantId: participant.id});
           const latest = await SigningEnvelope.findExactlyOne({_id: doc._id});
           if (latest.status === "finalizing") {
@@ -344,35 +418,109 @@ export class SigningApp implements TerrenoPlugin {
       verify: {
         ...guest,
         body: verifyBody,
-        handler: async ({body, res}) => {
+        handler: async ({body, req, res}) => {
           noStore(res);
           const input = body as z.infer<typeof verifyBody>;
-          const doc = await findByInvitation(input.invitation);
-          const participant = invitationParticipant(doc, input.invitation);
-          const attempts = participant.codeAttempts ?? 0;
+          this.limiter.throttleIp(req);
+          const {doc, isRecovery, linkHash, participant} = await requireInvitation(
+            input.invitation
+          );
           const isExpired =
             !participant.codeExpires ||
             DateTime.fromJSDate(participant.codeExpires) < DateTime.now();
-          if (!participant.codeHash || isExpired || attempts >= MAX_CODE_ATTEMPTS) {
+          // A code redeems only the link it was requested through, so a recovery link needs its own.
+          const isForThisLink = participant.codeLinkHash === linkHash;
+          const issuedHash = participant.codeHash;
+          if (!issuedHash || isExpired || !isForThisLink) {
             throw new APIError({status: 401, title: "Code is not valid"});
           }
-          if (!hashesMatch(sha256(input.code), participant.codeHash)) {
-            participant.codeAttempts = attempts + 1;
-            doc.markModified("participants");
-            await doc.save();
+          // Reserve the attempt atomically before comparing, so parallel guesses cannot exceed the
+          // cap; the filter also pins the code issued, so a newer challenge cannot be burned.
+          const reserved = await SigningEnvelope.collection.updateOne(
+            {
+              _id: doc._id,
+              participants: {
+                $elemMatch: {
+                  $or: [{codeAttempts: {$lt: MAX_CODE_ATTEMPTS}}, {codeAttempts: {$exists: false}}],
+                  codeHash: issuedHash,
+                  id: participant.id,
+                },
+              },
+            },
+            // The version bump makes a save from an older snapshot fail rather than rewind the count.
+            {$inc: {__v: 1, "participants.$.codeAttempts": 1}}
+          );
+          if (reserved.modifiedCount !== 1) {
             throw new APIError({status: 401, title: "Code is not valid"});
           }
-          const session = randomBytes(32).toString("base64url");
-          participant.sessionHashes.push(sha256(session));
+          const isCodeRight = hashesMatch(
+            await codeDigest(this.ports.kms, {
+              code: input.code,
+              envelopeId: doc.id,
+              participantId: participant.id,
+            }),
+            issuedHash
+          );
+          const challenge = participant.codeChallenge;
+          const isVerifierRight = challenge
+            ? Boolean(input.codeVerifier) && pkceMatches(input.codeVerifier as string, challenge)
+            : !input.codeVerifier;
+          if (!isCodeRight || !isVerifierRight) {
+            throw new APIError({status: 401, title: "Code is not valid"});
+          }
+          // A redeemed recovery link replaces the old link and cuts off every earlier session.
+          if (isRecovery) {
+            participant.invitationHash = participant.recoveryHash;
+            participant.sessions = [];
+          }
+          // The link is one-time: from here it only identifies the recipient to recover.
+          participant.invitationRedeemedAt = DateTime.now().toJSDate();
+          participant.recoveryHash = undefined;
           participant.codeHash = undefined;
-          doc.markModified("participants");
-          await doc.save();
-          res.cookie(SESSION_COOKIE, session, {
+          participant.codeLinkHash = undefined;
+          participant.codeChallenge = undefined;
+          participant.codeAttempts = 0;
+          const kind = challenge ? "bearer" : "cookie";
+          const {expires, secret} = issueSession(participant, kind);
+          // One write redeems the code, stores the session and retires queued code and recovery
+          // mail. It matches only while the code is still unredeemed, so of several correct
+          // verifies racing exactly one wins, and no stale snapshot is saved over newer state.
+          const redeemed = await SigningEnvelope.collection.updateOne(
+            {_id: doc._id, participants: {$elemMatch: {codeHash: issuedHash, id: participant.id}}},
+            {
+              $inc: {__v: 1},
+              $set: {
+                "outbox.$[mail].status": "superseded",
+                "participants.$[recipient]": storedParticipant(participant),
+              },
+              $unset: {"outbox.$[mail].ciphertext": ""},
+            },
+            {
+              arrayFilters: [
+                {"recipient.id": participant.id},
+                {
+                  "mail.kind": {$in: ["code", "recover"]},
+                  "mail.participantId": participant.id,
+                  "mail.status": "pending",
+                },
+              ],
+            }
+          );
+          if (redeemed.modifiedCount !== 1) {
+            throw new APIError({status: 401, title: "Code is not valid"});
+          }
+          const identity = {envelopeId: doc.id, participantId: participant.id};
+          if (kind === "bearer") {
+            return {...identity, bearer: secret, expiresAt: DateTime.fromJSDate(expires).toISO()};
+          }
+          res.cookie(SESSION_COOKIE, secret, {
             httpOnly: true,
+            maxAge: SESSION_TTL_MINUTES * 60 * 1000,
+            path: "/signing",
             sameSite: "strict",
-            secure: process.env.NODE_ENV === "production",
+            secure: isSecureCookieEnvironment(),
           });
-          return {envelopeId: doc.id, participantId: participant.id};
+          return identity;
         },
         method: "POST",
       },
@@ -419,6 +567,43 @@ export class SigningApp implements TerrenoPlugin {
         },
         method: "POST",
       },
+      resend: {
+        ...sender,
+        body: resendBody,
+        handler: async ({body, doc, user}) => {
+          requireOwner(doc, user?.id);
+          const {participantId} = body as z.infer<typeof resendBody>;
+          const participant = doc.participants.find((p) => p.id === participantId);
+          if (!participant) {
+            throw new APIError({status: 404, title: "Participant not found"});
+          }
+          if (doc.status !== "sent" || participant.signedAt) {
+            throw new APIError({status: 409, title: "Participant cannot be re-invited"});
+          }
+          // The mailbox is the one frozen at send time; the owner cannot redirect it.
+          const invitation = newSecret();
+          participant.invitationHash = sha256(invitation);
+          participant.invitationRedeemedAt = undefined;
+          participant.recoveryHash = undefined;
+          participant.codeHash = undefined;
+          participant.codeLinkHash = undefined;
+          participant.codeChallenge = undefined;
+          participant.sessions = [];
+          doc.markModified("participants");
+          await enqueueMail({
+            doc,
+            kind: "invite",
+            kms: this.ports.kms,
+            participantId: participant.id,
+            payload: {invitation},
+            supersedes: ["invite", "recover", "code"],
+          });
+          await saveEnvelope(doc);
+          await this.deliverQuietly(doc.id);
+          return {status: doc.status};
+        },
+        method: "POST",
+      },
       retrieve: {
         ...sender,
         body: retrieveBody,
@@ -459,7 +644,7 @@ export class SigningApp implements TerrenoPlugin {
             email: p.email.trim().toLowerCase(),
             id: p.id,
             name: p.name,
-            sessionHashes: [],
+            sessions: [],
           }));
           const updated = await SigningEnvelope.findOneAndUpdate(
             {_id: doc._id, revision: doc.revision, status: "draft"},
@@ -494,15 +679,20 @@ export class SigningApp implements TerrenoPlugin {
           }
           // Sent bytes live under their own key so replacing the staged upload cannot alter them.
           await this.ports.storage.put(frozenKey(doc.id), Buffer.from(staged));
-          const invitations = doc.participants.map((participant) => {
-            const invitation = randomBytes(32).toString("base64url");
-            return {invitation, invitationHash: sha256(invitation), participant};
-          });
-          const participants = invitations.map(({invitationHash, participant}) => ({
-            ...plain(participant),
-            invitationHash,
-          }));
-          // The status guard makes concurrent sends race to one winner.
+          for (const participant of doc.participants) {
+            const invitation = newSecret();
+            participant.invitationHash = sha256(invitation);
+            await enqueueMail({
+              doc,
+              kind: "invite",
+              kms: this.ports.kms,
+              participantId: participant.id,
+              payload: {invitation},
+              supersedes: [],
+            });
+          }
+          // The status guard makes concurrent sends race to one winner; the invitations are
+          // queued in the same write, so a crash after it cannot lose them.
           const sent = await SigningEnvelope.findOneAndUpdate(
             {_id: doc._id, revision: doc.revision, status: "draft"},
             {
@@ -510,7 +700,8 @@ export class SigningApp implements TerrenoPlugin {
               $set: {
                 expiresAt: DateTime.utc().plus({days: DEFAULT_DEADLINE_DAYS}).toJSDate(),
                 frozenKey: frozenKey(doc.id),
-                participants,
+                outbox: plain(doc.outbox),
+                participants: plain(doc.participants),
                 status: "sent",
               },
             },
@@ -519,9 +710,7 @@ export class SigningApp implements TerrenoPlugin {
           if (!sent) {
             throw new APIError({status: 409, title: "Envelope is no longer a draft"});
           }
-          for (const {invitation, participant} of invitations) {
-            await this.ports.mail.send({invitation, to: participant.email});
-          }
+          await this.deliverQuietly(doc.id);
           return {status: sent.status};
         },
         method: "POST",
@@ -536,6 +725,20 @@ export class SigningApp implements TerrenoPlugin {
           };
         },
         method: "GET",
+      },
+      void: {
+        ...sender,
+        handler: async ({doc, user}) => {
+          requireOwner(doc, user?.id);
+          if (doc.status !== "draft" && doc.status !== "sent") {
+            throw new APIError({status: 409, title: "Envelope can no longer be voided"});
+          }
+          doc.status = "voided";
+          eraseOutbox(doc);
+          await saveEnvelope(doc);
+          return {status: doc.status};
+        },
+        method: "POST",
       },
     };
 

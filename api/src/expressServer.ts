@@ -19,11 +19,13 @@ const REDACTED = "<REDACTED>";
 const MAX_REDACTION_DEPTH = 32;
 
 // Matched anywhere in a key after lowercasing and removing separators, e.g. currentPassword,
-// refresh_token, client_secret, code_verifier, x-api-key.
+// refresh_token, client_secret, code_verifier, x-api-key. `invitation` is the signing guest's
+// bearer link secret.
 const SENSITIVE_KEY_FRAGMENTS = [
   "apikey",
   "authorization",
   "credential",
+  "invitation",
   "passcode",
   "passphrase",
   "passwd",

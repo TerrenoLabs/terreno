@@ -1,3 +1,4 @@
+import {createCipheriv, createDecipheriv, createHmac, randomBytes} from "node:crypto";
 import type {SigningPorts} from "../contracts";
 
 // A one-page PDF with no fields, enough for a port that does not parse it.
@@ -6,6 +7,7 @@ export const FIXTURE_PDF = Buffer.from(
 );
 
 export interface FixtureSentMail {
+  deliveryId?: string;
   to: string;
   code?: string;
   invitation?: string;
@@ -28,9 +30,27 @@ export interface FixtureSigningPorts {
 export const createFixtureSigningPorts = (): FixtureSigningPorts => {
   const objects = new Map<string, Buffer>();
   const outbox: FixtureSentMail[] = [];
+  const key = randomBytes(32);
+  const macKey = randomBytes(32);
   const ports = {
     jobs: {
       enqueue: async (_job: unknown): Promise<void> => {},
+    },
+    kms: {
+      decrypt: async (ciphertext: string): Promise<string> => {
+        const raw = Buffer.from(ciphertext, "base64");
+        const decipher = createDecipheriv("aes-256-gcm", key, raw.subarray(0, 12));
+        decipher.setAuthTag(raw.subarray(12, 28));
+        return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString();
+      },
+      encrypt: async (plaintext: string): Promise<string> => {
+        const iv = randomBytes(12);
+        const cipher = createCipheriv("aes-256-gcm", key, iv);
+        const body = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+        return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64");
+      },
+      mac: async (value: string): Promise<string> =>
+        createHmac("sha256", macKey).update(value).digest("hex"),
     },
     mail: {
       send: async (message: FixtureSentMail): Promise<void> => {

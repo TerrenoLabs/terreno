@@ -10,16 +10,46 @@ export type SigningEnvelopeStatus =
   | "voided"
   | "expired";
 
+/** A guest credential. Only its digest is stored; `kind` keeps a cookie from acting as a bearer. */
+export interface SigningSession {
+  hash: string;
+  kind: "bearer" | "cookie";
+  expires: Date;
+}
+
+export type SigningOutboxKind = "code" | "invite" | "recover";
+
+/** One queued mail. The payload is sealed by the KMS port and erased once it is settled. */
+export interface SigningOutboxEntry {
+  deliveryId: string;
+  kind: SigningOutboxKind;
+  participantId: string;
+  status: "pending" | "delivered" | "superseded" | "expired";
+  ciphertext?: string;
+  created: Date;
+  expires?: Date;
+  delivered?: Date;
+  attempts: number;
+}
+
 export interface SigningParticipant {
   id: string;
   name: string;
   /** Lowercased mailbox frozen when the envelope is sent. */
   email: string;
   invitationHash?: string;
+  /** Set once the link passed a code check; from then on it only identifies the recipient to recover. */
+  invitationRedeemedAt?: Date;
+  /** Pending replacement link from a recovery request; it takes over once redeemed. */
+  recoveryHash?: string;
   codeHash?: string;
+  /** Digest of the link the code was requested through; the code redeems that link only. */
+  codeLinkHash?: string;
+  /** S256 PKCE challenge a native device registered when it asked for the code. */
+  codeChallenge?: string;
   codeExpires?: Date;
   codeAttempts?: number;
-  sessionHashes: string[];
+  sessions: SigningSession[];
   signedAt?: Date;
   requestId?: string;
   requestHash?: string;
@@ -61,9 +91,11 @@ export interface SigningEnvelopeDocument extends mongoose.Document {
   revision: number;
   pages: {height: number; width: number}[];
   participants: SigningParticipant[];
+  outbox: SigningOutboxEntry[];
   spots: SigningSpot[];
   marks: SigningMark[];
   digest?: string;
+  /** Signing deadline; after it no link or code is mailed or accepted. */
   expiresAt?: Date;
   declinedBy?: string;
   declineRequestId?: string;

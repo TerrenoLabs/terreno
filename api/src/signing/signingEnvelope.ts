@@ -10,6 +10,11 @@ const signingEnvelopeSchema = new mongoose.Schema<SigningEnvelopeDocument, Signi
     expiresAt: {description: "Deadline after which signing is refused", type: Date},
     frozenKey: {description: "Storage key of the private copy frozen at send", type: String},
     marks: {default: [], description: "Recorded signer marks", type: mongoose.Schema.Types.Mixed},
+    outbox: {
+      default: [],
+      description: "Durable mail outbox; payloads are KMS-sealed until settled",
+      type: mongoose.Schema.Types.Mixed,
+    },
     ownerId: {description: "The sender", index: true, required: true, type: String},
     pages: {default: [], description: "Prepared page sizes", type: mongoose.Schema.Types.Mixed},
     participants: {

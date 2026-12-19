@@ -6,14 +6,15 @@
 ## Ports
 
 The plugin does no I/O itself. A host passes `SigningPorts` (`contracts.ts`): `storage`,
-`renderer`, `signer`, `mail` and `jobs`. Constructing `SigningApp` with any port missing throws,
-so a host cannot run without sealing or delivery. Tests use in-memory fixtures in
+`renderer`, `signer`, `mail`, `kms` and `jobs`. The `kms` port seals queued mail
+(`encrypt`/`decrypt`) and keys code digests (`mac`). Constructing `SigningApp` with any port
+missing throws, so a host cannot run without sealing, delivery or key custody. Tests use in-memory fixtures in
 `api/src/signing/tests/fixturePorts.ts`; production adapters are a later task.
 
 ## Flow
 
 Sender actions (authenticated, owner only): `start`, `prepare`, `saveDraft`, `draft`, `send`,
-`status`, `retrieve`. Drafts carry a `revision`; a stale revision is a 409. `send` freezes the
+`status`, `resend`, `void`, `retrieve`. Drafts carry a `revision`; a stale revision is a 409. `send` freezes the
 lowercased mailboxes and mails one invitation token per participant.
 
 Validation: shape errors are 400; semantic draft errors are 422 (unknown field type, spot off the
@@ -27,8 +28,9 @@ when the host passes `fileUploadsEnabled: false` (or a function returning false)
 
 Guest actions (no login): `challenge` mails a six-digit code for an invitation, `verify` trades
 invitation plus code for an httpOnly session cookie, `review` returns only the caller's spots
-and a digest, and `sign` records marks for exactly those spots. Secrets (invitation, code,
-session) are stored as SHA-256 hashes; codes expire after 10 minutes and lock after 5 misses.
+and a digest, and `sign` records marks for exactly those spots. Invitations and session secrets
+are stored as SHA-256 digests and the code as an HMAC keyed by the `kms` port; codes expire after
+10 minutes and lock after 5 misses.
 
 Decisions (`decisions.ts`, `deadlines.ts`): `review`, `sign`, `decline`, `voidEnvelope` and `expire`
 are single conditional updates, so racing signers, declines, voids and deadlines give one valid
@@ -69,3 +71,52 @@ envelope `finalizing`.
 
 Evidence export, production adapters and the sender and
 guest screens are later tasks in `docs/plans/2026-12-18-arbitrary-signing.md`.
+
+## Recipient authentication
+
+Guests have no account. The invitation is a random 256-bit secret in the link fragment; only its
+SHA-256 digest is stored. Opening the link sends nothing: the guest page POSTs `challenge`, which
+mails a six-digit code (valid ten minutes, five attempts).
+
+- **One-time link:** a successful `verify` redeems the link. A redeemed link gets 401 from
+  `challenge` and `verify` and mails nothing; it only identifies the recipient to `recover`. A
+  code redeems only the link it was requested through, and of several correct verifies racing,
+  exactly one gets a session and the rest get 401.
+- **Concurrent writes:** `verify` reserves each attempt and redeems the code with single atomic
+  updates that bump the document version. A `challenge`, `resend` or `sign` that loaded the
+  envelope before a guess and saves after it gets 409 instead of rewinding the attempt count;
+  `recover` in that position still answers as usual and mails nothing.
+
+- **Web:** `verify` sets the `signing_session` cookie (HttpOnly, SameSite=Strict, `Secure`, path
+  `/signing`, 15 minutes). `Secure` is dropped only when `NODE_ENV` is `development` or `test`,
+  which run over plain HTTP; staging, preview and unset environments get it. A cookie request with a foreign `Origin` gets 403 unless
+  the host lists it in `allowedOrigins`.
+- **Native:** `challenge` takes a device-generated `codeChallenge` (S256, base64url); `verify` then
+  needs the matching `codeVerifier` and returns a 15-minute `bearer` instead of a cookie. A wrong
+  verifier counts as a failed attempt.
+- **Code digest:** the six-digit code is stored as an HMAC over the envelope id, participant id
+  and code, under a key held by the `kms` port (`mac`). There is no per-code salt; the key never
+  sits beside the digest, so a copied document cannot be searched offline.
+- **Throttling:** challenge, recover and verify are limited per IP; challenge per recipient and
+  recover per link, each in its own bucket, with 429. Recover throttles before it looks the link
+  up, so a known and an unknown link get the same status. Limits are in memory per process.
+- **Resend:** the owner's `POST /signing/:id/resend` rotates the link and revokes the old link,
+  any pending code or recovery link and every session. The new link is unredeemed. The mailbox is the one frozen at send time.
+- **Recover:** `POST /signing/recover` takes the current link, redeemed or not, as a lookup only,
+  answers the same way for any input, and mails a fresh link to the frozen mailbox. A later
+  recovery replaces an earlier pending fresh link. Existing sessions stay valid until the fresh
+  link passes a code requested through that fresh link; then it becomes the current (redeemed)
+  link, the old link stops matching anything and every earlier session is revoked.
+
+- **Mail outbox:** invitations, codes and recovery links are queued on the envelope in the same
+  write as the state change, sealed by the `kms` port (`encrypt`/`decrypt`). Each entry has a stable
+  `deliveryId` that the mail port must use as its idempotency key; a retry resends the identical
+  payload under it. A new code, resend or recovery supersedes older queued mail, and a void, a
+  passed `expiresAt` deadline, a signed recipient or an expired code suppresses it. Ciphertext is
+  erased on acknowledgment, supersession or expiry; entries keep only ids and status.
+  `deliverPending()` on `SigningApp` is the retry entry point for a job or timer. `challenge` shows
+  a delivery failure (502); recover, resend and send never do. Recover also mails nothing after the
+  `expiresAt` deadline.
+- **Logs:** a failed delivery logs the delivery id, kind, attempt count and error class only,
+  never the provider's message, which can echo the payload. Request logging redacts the
+  `invitation`, `code` and `token` body fields.

@@ -105,7 +105,7 @@ Write failing cases first. Each row below is one task's test brief and acceptanc
   Files: envelopes.ts, models/, dispatch.ts
   Seam: Mongo. Interface: start, saveDraft, send. Cases: disabled upload, foreign owner, stale revision, unknown field type, date-only signer, absent or intersecting spots and duplicate emails fail. Valid send snapshots exactly once and schedules one invitation per recipient. Blast radius: replacing or deleting staged upload cannot change sent bytes. Test skills: model-router-actions.
 
-- [ ] **T4** — Authenticate one recipient
+- [x] **T4** — Authenticate one recipient
 
   Depends on: T1
   Files: access/, mail/

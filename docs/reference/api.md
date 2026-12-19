@@ -49,6 +49,10 @@ REST API framework built on Express and Mongoose. Provides modelRouter (CRUD end
 - Notifiers: `sendToSlack`, `formatSlackUserMention`, `lookupSlackUserIdByEmail`, `createSlackPrivateChannel`, `inviteSlackUsersToChannel`, `postSlackMessage`, `findSlackChannelByName`, `sendToGoogleChat`, `sendToZoom`
 - HTTP client: `createAuthenticatedClient`, `withApiErrorHandling`, `normalizeApiError`, `markRetryUnsafe`
 
+## Storage adapters
+
+`StorageAdapter`, `MemoryStorageAdapter`, `LocalDiskStorageAdapter`, `LocalStorageApp`, `GcsStorageAdapter`, `S3StorageAdapter`, `StorageNotFoundError` and `assertValidStorageKey` are exported from the package root; `storageAdapterContractCases` is in `@terreno/api/testing`. See [Storage adapters](storage.md).
+
 ## Registering your user type
 
 `@terreno/api` types `user` in modelRouter actions, `queryFilter`, permission functions, and the lifecycle hooks as `RegisteredUser`. Without registration that is the framework `User`. Register your own type once and every callback sees it, with no cast:
@@ -532,6 +536,10 @@ operations in one request. Each one goes through the same functions as `POST /`,
 same order), transformer, `preCreate` / `preUpdate` / `preDelete`, body validation, RBAC
 write guards, Mongoose validation, population, soft delete, post hooks, audit, and
 `responseHandler`.
+
+When a `responseHandler` strips or renames model fields, list them in
+`openApiOmitModelProperties` (and add computed ones with `openApiExtraModelProperties`) so the
+OpenAPI spec and generated SDK types match what the route returns. It changes the spec only.
 
 ```typescript
 modelRouter("/todos", Todo, {

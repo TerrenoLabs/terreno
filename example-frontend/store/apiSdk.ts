@@ -245,6 +245,36 @@ export const useApproveMcpOAuthRequestMutation = (
     {invalidatesTags: ["mcp"], ...options}
   );
 
+export type CommsOutboxArgs = string | undefined;
+
+export type CommsOutboxRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const commsOutboxRequest = (arg?: CommsOutboxArgs): ApiRequestArgs => ({
+  method: "GET",
+  params: {to: arg},
+  url: `/comms/dev/outbox`,
+});
+
+/** Read recent development mail, newest first */
+export const useCommsOutboxQuery = (
+  arg?: CommsOutboxArgs,
+  options: ApiSdkQueryOptions<CommsOutboxRes> = {}
+): UseApiQueryResult<CommsOutboxRes> =>
+  useApiQuery<CommsOutboxRes>(commsOutboxRequest(arg), {...options, providesTags: ["comms"]});
+
+export const useLazyCommsOutboxQuery = (
+  options: ApiSdkLazyOptions<CommsOutboxRes> = {}
+): UseLazyApiQueryResult<CommsOutboxRes, CommsOutboxArgs> =>
+  useLazyApiQuery<CommsOutboxRes, CommsOutboxArgs>({
+    ...options,
+    providesTags: ["comms"],
+    toRequest: commsOutboxRequest,
+  });
+
 export type CommsTestPushArgs = {
   body?: string;
   title?: string;
@@ -1743,7 +1773,7 @@ export type GetAdminAuditEventsRes = {
     organizationId?: string;
     recordId?: string;
     recordLabel?: string;
-    source: "admin" | "modelRouter" | "rbac" | "security";
+    source: "admin" | "modelRouter" | "rbac" | "security" | "share";
     verb: "created" | "deleted" | "updated" | "viewed";
     _id: string;
     updated: string;
@@ -1806,7 +1836,7 @@ export type GetAdminAuditEventsByIdRes = {
   organizationId?: string;
   recordId?: string;
   recordLabel?: string;
-  source: "admin" | "modelRouter" | "rbac" | "security";
+  source: "admin" | "modelRouter" | "rbac" | "security" | "share";
   verb: "created" | "deleted" | "updated" | "viewed";
   _id: string;
   updated: string;
@@ -11298,4 +11328,317 @@ export const useTodosMarkCompleteMutation = (
   useApiMutation<TodosMarkCompleteArgs, TodosMarkCompleteRes>(todosMarkCompleteRequest, {
     invalidatesTags: ["todos"],
     ...options,
+  });
+
+export type DocumentLinkAccessStartArgs = {
+  email: string;
+  token: string;
+};
+
+export type DocumentLinkAccessStartRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const documentLinkAccessStartRequest = (
+  arg: DocumentLinkAccessStartArgs
+): ApiRequestArgs => ({
+  body: arg,
+  method: "POST",
+  url: `/document-links/access/start`,
+});
+
+/** Email a one-time code to the recipient */
+
+export const useDocumentLinkAccessStartMutation = (
+  options: UseApiMutationOptions<DocumentLinkAccessStartArgs, DocumentLinkAccessStartRes> = {}
+): UseApiMutationResult<DocumentLinkAccessStartArgs, DocumentLinkAccessStartRes> =>
+  useApiMutation<DocumentLinkAccessStartArgs, DocumentLinkAccessStartRes>(
+    documentLinkAccessStartRequest,
+    {invalidatesTags: ["document-links"], ...options}
+  );
+
+export type DocumentLinkAccessStatusArgs = {
+  token: string;
+};
+
+export type DocumentLinkAccessStatusRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const documentLinkAccessStatusRequest = (
+  arg: DocumentLinkAccessStatusArgs
+): ApiRequestArgs => ({
+  body: arg,
+  method: "POST",
+  url: `/document-links/access/status`,
+});
+
+/** Check what a recipient link is and whether it still works */
+
+export const useDocumentLinkAccessStatusMutation = (
+  options: UseApiMutationOptions<DocumentLinkAccessStatusArgs, DocumentLinkAccessStatusRes> = {}
+): UseApiMutationResult<DocumentLinkAccessStatusArgs, DocumentLinkAccessStatusRes> =>
+  useApiMutation<DocumentLinkAccessStatusArgs, DocumentLinkAccessStatusRes>(
+    documentLinkAccessStatusRequest,
+    {invalidatesTags: ["document-links"], ...options}
+  );
+
+export type DocumentLinkAccessVerifyArgs = {
+  code: string;
+  email: string;
+  token: string;
+};
+
+export type DocumentLinkAccessVerifyRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const documentLinkAccessVerifyRequest = (
+  arg: DocumentLinkAccessVerifyArgs
+): ApiRequestArgs => ({
+  body: arg,
+  method: "POST",
+  url: `/document-links/access/verify`,
+});
+
+/** Exchange the emailed code for a short-lived session */
+
+export const useDocumentLinkAccessVerifyMutation = (
+  options: UseApiMutationOptions<DocumentLinkAccessVerifyArgs, DocumentLinkAccessVerifyRes> = {}
+): UseApiMutationResult<DocumentLinkAccessVerifyArgs, DocumentLinkAccessVerifyRes> =>
+  useApiMutation<DocumentLinkAccessVerifyArgs, DocumentLinkAccessVerifyRes>(
+    documentLinkAccessVerifyRequest,
+    {invalidatesTags: ["document-links"], ...options}
+  );
+
+export type DocumentlinksActivityArgs = string;
+
+export type DocumentlinksActivityRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const documentlinksActivityRequest = (arg: DocumentlinksActivityArgs): ApiRequestArgs => ({
+  method: "GET",
+  url: `/document-links/${encodeURIComponent(String(arg))}/activity`,
+});
+
+/** List what happened on a link, newest first */
+
+export const useDocumentlinksActivityQuery = (
+  arg: DocumentlinksActivityArgs,
+  options: ApiSdkQueryOptions<DocumentlinksActivityRes> = {}
+): UseApiQueryResult<DocumentlinksActivityRes> =>
+  useApiQuery<DocumentlinksActivityRes>(documentlinksActivityRequest(arg), {
+    ...options,
+    providesTags: ["documentlinks"],
+  });
+
+export const useLazyDocumentlinksActivityQuery = (
+  options: ApiSdkLazyOptions<DocumentlinksActivityRes> = {}
+): UseLazyApiQueryResult<DocumentlinksActivityRes, DocumentlinksActivityArgs> =>
+  useLazyApiQuery<DocumentlinksActivityRes, DocumentlinksActivityArgs>({
+    ...options,
+    providesTags: ["documentlinks"],
+    toRequest: documentlinksActivityRequest,
+  });
+
+export type DocumentlinksRequestArgs = {
+  expiresInHours?: number;
+  maxFiles?: number;
+  note?: string;
+  recipientEmail: string;
+  sendEmail?: boolean;
+};
+
+export type DocumentlinksRequestRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const documentlinksRequestRequest = (arg: DocumentlinksRequestArgs): ApiRequestArgs => ({
+  body: arg,
+  method: "POST",
+  url: `/document-links/request`,
+});
+
+/** Ask one recipient to upload files */
+
+export const useDocumentlinksRequestMutation = (
+  options: UseApiMutationOptions<DocumentlinksRequestArgs, DocumentlinksRequestRes> = {}
+): UseApiMutationResult<DocumentlinksRequestArgs, DocumentlinksRequestRes> =>
+  useApiMutation<DocumentlinksRequestArgs, DocumentlinksRequestRes>(documentlinksRequestRequest, {
+    invalidatesTags: ["documentlinks"],
+    ...options,
+  });
+
+export type DocumentlinksRevokeArgs = string;
+
+export type DocumentlinksRevokeRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const documentlinksRevokeRequest = (arg: DocumentlinksRevokeArgs): ApiRequestArgs => ({
+  method: "POST",
+  url: `/document-links/${encodeURIComponent(String(arg))}/revoke`,
+});
+
+/** Revoke a link so it stops working */
+
+export const useDocumentlinksRevokeMutation = (
+  options: UseApiMutationOptions<DocumentlinksRevokeArgs, DocumentlinksRevokeRes> = {}
+): UseApiMutationResult<DocumentlinksRevokeArgs, DocumentlinksRevokeRes> =>
+  useApiMutation<DocumentlinksRevokeArgs, DocumentlinksRevokeRes>(documentlinksRevokeRequest, {
+    invalidatesTags: ["documentlinks"],
+    ...options,
+  });
+
+export type DocumentlinksShareArgs = {
+  expiresInHours?: number;
+  key: string;
+  maxDownloads?: number | null;
+  note?: string;
+  recipientEmail: string;
+  sendEmail?: boolean;
+};
+
+export type DocumentlinksShareRes =
+  | Record<string, unknown>
+  | {
+      data?: Record<string, unknown>;
+    };
+
+export const documentlinksShareRequest = (arg: DocumentlinksShareArgs): ApiRequestArgs => ({
+  body: arg,
+  method: "POST",
+  url: `/document-links/share`,
+});
+
+/** Share a file with one recipient */
+
+export const useDocumentlinksShareMutation = (
+  options: UseApiMutationOptions<DocumentlinksShareArgs, DocumentlinksShareRes> = {}
+): UseApiMutationResult<DocumentlinksShareArgs, DocumentlinksShareRes> =>
+  useApiMutation<DocumentlinksShareArgs, DocumentlinksShareRes>(documentlinksShareRequest, {
+    invalidatesTags: ["documentlinks"],
+    ...options,
+  });
+
+export type GetDocumentLinksArgs = {
+  _id?: {
+    $in?: string[];
+  };
+  page?: number;
+  sort?: string;
+  limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
+};
+
+export type GetDocumentLinksRes = {
+  data?: {
+    downloadCount?: number;
+    expiresAt: string;
+    fileName: string;
+    filesReceived?: number;
+    kind?: "share" | "request";
+    maxDownloads?: number;
+    maxFiles?: number;
+    note?: string;
+    recipientEmail: string;
+    revokedAt?: string;
+    _id: string;
+    created: string;
+    status?: "active" | "expired" | "locked" | "revoked" | "used";
+  }[];
+  limit?: number;
+  more?: boolean;
+  nextCursor?: string | null;
+  page?: number;
+  total?: number;
+  totalCapped?: boolean;
+};
+
+export const getDocumentLinksRequest = (arg: GetDocumentLinksArgs): ApiRequestArgs => ({
+  method: "GET",
+  params: {
+    _id: arg._id,
+    after: arg.after,
+    limit: arg.limit,
+    page: arg.page,
+    pagination: arg.pagination,
+    sort: arg.sort,
+    totalMode: arg.totalMode,
+  },
+  url: `/document-links/`,
+});
+
+export const useGetDocumentLinksQuery = (
+  arg: GetDocumentLinksArgs,
+  options: ApiSdkQueryOptions<GetDocumentLinksRes> = {}
+): UseApiQueryResult<GetDocumentLinksRes> =>
+  useApiQuery<GetDocumentLinksRes>(getDocumentLinksRequest(arg), {
+    ...options,
+    providesTags: ["documentlinks"],
+  });
+
+export const useLazyGetDocumentLinksQuery = (
+  options: ApiSdkLazyOptions<GetDocumentLinksRes> = {}
+): UseLazyApiQueryResult<GetDocumentLinksRes, GetDocumentLinksArgs> =>
+  useLazyApiQuery<GetDocumentLinksRes, GetDocumentLinksArgs>({
+    ...options,
+    providesTags: ["documentlinks"],
+    toRequest: getDocumentLinksRequest,
+  });
+
+export type GetDocumentLinksByIdArgs = string;
+
+export type GetDocumentLinksByIdRes = {
+  downloadCount?: number;
+  expiresAt: string;
+  fileName: string;
+  filesReceived?: number;
+  kind?: "share" | "request";
+  maxDownloads?: number;
+  maxFiles?: number;
+  note?: string;
+  recipientEmail: string;
+  revokedAt?: string;
+  _id: string;
+  created: string;
+  status?: "active" | "expired" | "locked" | "revoked" | "used";
+};
+
+export const getDocumentLinksByIdRequest = (arg: GetDocumentLinksByIdArgs): ApiRequestArgs => ({
+  method: "GET",
+  url: `/document-links/${encodeURIComponent(String(arg))}`,
+});
+
+export const useGetDocumentLinksByIdQuery = (
+  arg: GetDocumentLinksByIdArgs,
+  options: ApiSdkQueryOptions<GetDocumentLinksByIdRes> = {}
+): UseApiQueryResult<GetDocumentLinksByIdRes> =>
+  useApiQuery<GetDocumentLinksByIdRes>(getDocumentLinksByIdRequest(arg), {
+    ...options,
+    providesTags: ["documentlinks"],
+  });
+
+export const useLazyGetDocumentLinksByIdQuery = (
+  options: ApiSdkLazyOptions<GetDocumentLinksByIdRes> = {}
+): UseLazyApiQueryResult<GetDocumentLinksByIdRes, GetDocumentLinksByIdArgs> =>
+  useLazyApiQuery<GetDocumentLinksByIdRes, GetDocumentLinksByIdArgs>({
+    ...options,
+    providesTags: ["documentlinks"],
+    toRequest: getDocumentLinksByIdRequest,
   });

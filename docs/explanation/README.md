@@ -45,4 +45,6 @@ Understanding-oriented documentation: concepts, architecture, and context.
 - [Example app coverage](example-coverage.md) — Which framework capabilities the example apps exercise
 - [Repository settings](repository-settings.md) — Maintainer GitHub settings that cannot be committed
 - [Why Terreno owns chart SVG](charts.md) — Owned `react-native-svg` vs victory-native
+- [Secure document sharing](secure-document-sharing.md) — Share and request links: the threat model, prefetch safety, single download, and the audit retention a HIPAA app needs
+
 - [Responsive design](responsive-design.md) — Support levels, breakpoints, and the desktop floor

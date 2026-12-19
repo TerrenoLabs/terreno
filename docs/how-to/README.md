@@ -89,6 +89,8 @@ Problem-oriented, practical steps. Use these when you know what you want to do.
 - [Import pre-built admins](admin-import-prebuilt.md) — Plugin `adminContribution()` wiring
 - [Add a custom admin field widget](admin-custom-widget.md) — Custom field widgets
 - [Customize the admin home](admin-custom-home.md) — Home slots and built-in widgets
+- [Share documents securely](share-documents-securely.md) — Share and request links with an emailed code, audited
+
 
 ## Coming Soon
 

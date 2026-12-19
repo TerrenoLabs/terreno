@@ -96,7 +96,9 @@ export {
   serializeCommsDashboardSearchParams,
   withDefaultCommsDashboardDates,
 } from "./comms/commsDashboardParams";
+export {DocumentLinksList} from "./DocumentLinksList";
 export {DocumentStorageBrowser} from "./DocumentStorageBrowser";
+export {DocumentUploadRequestScreen} from "./DocumentUploadRequestScreen";
 export {generateConsentHistoryPdf} from "./generateConsentHistoryPdf";
 export {JobsDashboardScreen, type JobsDashboardScreenProps} from "./jobs/JobsDashboardScreen";
 export {
@@ -159,6 +161,9 @@ export {
   useOptionalOrgContext,
   useOrgContext,
 } from "./orgs/useOrgContext";
+export {RequestFilesModal} from "./RequestFilesModal";
+export {ShareDocumentModal} from "./ShareDocumentModal";
+export {SharedDocumentScreen} from "./SharedDocumentScreen";
 export type {
   AdminCapabilities,
   AdminConfigResponse,

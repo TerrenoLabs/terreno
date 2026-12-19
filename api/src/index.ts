@@ -44,6 +44,7 @@ export {
   maybeRecordAdminAudit,
   persistEnqueuedAuditEvent,
   recordAuditEvent,
+  recordRequiredAuditEvent,
   resetAuditRecorderForTests,
 } from "./audit/record";
 export * from "./auth";
@@ -333,6 +334,30 @@ export * from "./scriptRunner";
 export {adminBodyFieldsToStrip, scrubAdminFields, stripAdminBodyFields} from "./scrubAdminFields";
 export * from "./secretProviders";
 export * from "./seedRunner";
+export {
+  GcsStorageAdapter,
+  type GcsStorageAdapterOptions,
+  type GcsStorageClient,
+} from "./storage/gcsAdapter";
+export {assertValidStorageKey} from "./storage/keys";
+export {
+  LocalDiskStorageAdapter,
+  type LocalDiskStorageAdapterOptions,
+  type VerifySignedUrlArgs,
+} from "./storage/localDiskAdapter";
+export {LocalStorageApp, type LocalStorageAppOptions} from "./storage/localStorageApp";
+export {MemoryStorageAdapter} from "./storage/memoryAdapter";
+export {
+  type S3LikeClient,
+  S3StorageAdapter,
+  type S3StorageAdapterOptions,
+} from "./storage/s3Adapter";
+export {
+  type StorageAdapter,
+  type StorageListResult,
+  StorageNotFoundError,
+  type StorageObject,
+} from "./storage/types";
 export * from "./sync/adminBroadcastScope";
 export * from "./sync/adminWindowMutation";
 export * from "./sync/executors";

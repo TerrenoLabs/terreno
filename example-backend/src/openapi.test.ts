@@ -1,5 +1,5 @@
 /** Verifies generated `/openapi.json` includes registered example-backend routes. */
-import {beforeAll, beforeEach, describe, expect, it} from "bun:test";
+import {afterAll, beforeAll, beforeEach, describe, expect, it} from "bun:test";
 import {getObservabilityApp} from "@terreno/ai";
 import {assert} from "chai";
 import type express from "express";
@@ -13,8 +13,14 @@ describe("OpenAPI spec generation", () => {
 
   let server: ReturnType<typeof supertest.agent>;
 
+  // Sharing mounts only with a secret, and the spec must document its routes.
   beforeAll(async () => {
+    process.env.DOCUMENT_LINK_SECRET = "openapi-test-document-link-secret";
     app = await start(true);
+  });
+
+  afterAll(() => {
+    Reflect.deleteProperty(process.env, "DOCUMENT_LINK_SECRET");
   });
 
   beforeEach(async () => {
@@ -54,6 +60,15 @@ describe("OpenAPI spec generation", () => {
       ["/announcements/{id}/impression", "post"],
       ["/feature-flags/flagConfiguration", "get"],
       ["/files/upload", "post"],
+      ["/document-links/share", "post"],
+      ["/document-links/request", "post"],
+      ["/document-links/", "get"],
+      ["/document-links/{id}", "get"],
+      ["/document-links/{id}/revoke", "post"],
+      ["/document-links/{id}/activity", "get"],
+      ["/document-links/access/status", "post"],
+      ["/document-links/access/start", "post"],
+      ["/document-links/access/verify", "post"],
     ];
     const missing = expected.filter(([path, method]) => !paths[path]?.[method]);
     expect(missing).toEqual([]);

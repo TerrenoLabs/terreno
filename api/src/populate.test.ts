@@ -236,6 +236,15 @@ describe("getOpenApiSpecForModel edge cases", () => {
     expect(result.properties).toBeDefined();
   });
 
+  it("leaves omitted model properties out of properties and required", () => {
+    const full = getOpenApiSpecForModel(UserModel);
+    const [first] = Object.keys(full.properties);
+    const result = getOpenApiSpecForModel(UserModel, {omitModelProperties: [first]});
+    expect(result.properties).not.toHaveProperty(first);
+    expect(result.required).not.toContain(first);
+    expect(Object.keys(result.properties)).toHaveLength(Object.keys(full.properties).length - 1);
+  });
+
   it("returns with extraModelProperties merged", () => {
     const result = getOpenApiSpecForModel(UserModel, {
       extraModelProperties: {customField: {type: "string"}},

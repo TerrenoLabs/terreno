@@ -78,6 +78,18 @@ describe("FilePickerButton", () => {
     expect(custom.getByTestId("custom")).toBeTruthy();
   });
 
+  it("uses a custom accessibility label for the icon trigger", () => {
+    const {getByLabelText} = renderWithTheme(
+      <FilePickerButton
+        accessibilityLabel="Upload file"
+        iconName="cloud-arrow-up"
+        iconVariant="muted"
+        onFilesSelected={() => {}}
+      />
+    );
+    expect(getByLabelText("Upload file")).toBeTruthy();
+  });
+
   it("passes disabled through to the trigger button", () => {
     const {getByTestId} = renderWithTheme(<FilePickerButton disabled onFilesSelected={() => {}} />);
     expect(getByTestId("file-picker-button").props.accessibilityState).toEqual({disabled: true});

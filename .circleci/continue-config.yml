@@ -516,6 +516,8 @@ commands:
             export TOKEN_ISSUER=terreno-e2e
             # harness-intake asserts the deterministic demo summarizer, never a real provider.
             export CLINIC_DEMO_MODEL=true
+            # Turns on document sharing; no NODE_ENV, so the dev outbox is mounted.
+            export DOCUMENT_LINK_SECRET=e2e-document-link-secret
             # mcpOAuthConsent drives MCP OAuth consent on the example app's /oauth/consent route.
             export MCP_OAUTH_ENABLED=true
             export PUBLIC_API_URL=http://localhost:4000
@@ -587,7 +589,7 @@ commands:
             source "$BASH_ENV"
             shard="<< parameters.spec >>"
             case "$shard" in
-              auth) specs="login login-form signup consents provisionalConsent forgot-password reset-password verify-email two-factor error-tracking" ;;
+              auth) specs="login login-form signup consents provisionalConsent forgot-password reset-password verify-email two-factor error-tracking document-sharing-owner document-sharing-recipient document-requests" ;;
               app-todos) specs="todos todo-windows todo-browser" ;;
               app-shell) specs="profile realtime pdf notifications socket-flags" ;;
               app-ai) specs="ai-chat ai-feedback mcp-tokens mcpOAuthConsent ai-image-generation gpt-skills" ;;

@@ -133,6 +133,7 @@ export const getOpenApiMiddleware = <T>(
 
   const {properties, required} = getOpenApiSpecForModel(model, {
     extraModelProperties: options.openApiExtraModelProperties,
+    omitModelProperties: options.openApiOmitModelProperties,
     populatePaths: options.populatePaths,
   });
 
@@ -145,7 +146,7 @@ export const getOpenApiMiddleware = <T>(
               "application/json": {
                 schema: {
                   properties,
-                  required: [...required, "_id", "created", "updated"],
+                  required: withBaseRequired(required, options.openApiOmitModelProperties),
                   type: "object",
                 },
               },
@@ -160,6 +161,10 @@ export const getOpenApiMiddleware = <T>(
     )
   );
 };
+
+// The always-present base fields, less any the router documents as omitted.
+const withBaseRequired = (required: string[], omitted: string[] = []): string[] =>
+  [...required, "_id", "created", "updated"].filter((name) => !omitted.includes(name));
 
 const resolveSyncScopeLabel = (scope: SyncScope): "owner" | "tenant" | "broadcast" | "custom" => {
   if (typeof scope === "function") {
@@ -283,6 +288,7 @@ export const listOpenApiMiddleware = <T>(
 
   const {properties, required} = getOpenApiSpecForModel(model, {
     extraModelProperties: options.openApiExtraModelProperties,
+    omitModelProperties: options.openApiOmitModelProperties,
     populatePaths: options.populatePaths,
   });
   return options.openApi.path(
@@ -355,7 +361,7 @@ export const listOpenApiMiddleware = <T>(
                     data: {
                       items: {
                         properties,
-                        required: [...required, "_id", "created", "updated"],
+                        required: withBaseRequired(required, options.openApiOmitModelProperties),
                         type: "object",
                       },
                       type: "array",
@@ -412,6 +418,7 @@ export const createOpenApiMiddleware = <T>(
 
   const {properties, required} = getOpenApiSpecForModel(model, {
     extraModelProperties: options.openApiExtraModelProperties,
+    omitModelProperties: options.openApiOmitModelProperties,
     populatePaths: options.populatePaths,
   });
   return options.openApi.path(
@@ -434,7 +441,7 @@ export const createOpenApiMiddleware = <T>(
               "application/json": {
                 schema: {
                   properties,
-                  required: [...required, "_id", "created", "updated"],
+                  required: withBaseRequired(required, options.openApiOmitModelProperties),
                   type: "object",
                 },
               },
@@ -464,6 +471,7 @@ export const patchOpenApiMiddleware = <T>(
 
   const {properties, required} = getOpenApiSpecForModel(model, {
     extraModelProperties: options.openApiExtraModelProperties,
+    omitModelProperties: options.openApiOmitModelProperties,
     populatePaths: options.populatePaths,
   });
   return options.openApi.path(
@@ -486,7 +494,7 @@ export const patchOpenApiMiddleware = <T>(
               "application/json": {
                 schema: {
                   properties,
-                  required: [...required, "_id", "created", "updated"],
+                  required: withBaseRequired(required, options.openApiOmitModelProperties),
                   type: "object",
                 },
               },

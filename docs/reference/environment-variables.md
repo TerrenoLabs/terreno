@@ -151,7 +151,27 @@ Hosting platforms scope variables per environment. Vercel has **Production**, **
 | `GCS_PROJECT_ID` | GCS clients | ❌ | — | No | server |
 | `GCS_SERVICE_ACCOUNT_KEY` | GCS clients | ❌ | — | Yes | server |
 
+Without `GCS_BUCKET`, and outside production, example-backend stores Documents on local disk at `.devdata/storage` (override with `LOCAL_STORAGE_DIR`; signing secret `LOCAL_STORAGE_SIGNING_SECRET`; URLs use `PUBLIC_API_URL`). The built-in development signing secret is only used when the API is served from `localhost`, `127.0.0.1` or `[::1]`; anywhere else the server refuses to start without `LOCAL_STORAGE_SIGNING_SECRET`. When `NODE_ENV` is set to anything other than `development` or `test`, local disk is never used. In production with no bucket, Documents answer 503.
+
+| Variable | Read by | Required | Default | Secret | Scope |
+|----------|---------|----------|---------|--------|-------|
+| `LOCAL_STORAGE_DIR` | example-backend local-disk adapter | ❌ | `.devdata/storage` | No | server |
+| `LOCAL_STORAGE_SIGNING_SECRET` | example-backend local-disk adapter | Required when `PUBLIC_API_URL` is not a loopback address | fixed dev value (loopback only) | Yes | server |
+
 Example-backend Cloud Run deploys set `GCS_BUCKET` to the example documents bucket (`GCP_DOCUMENTS_BUCKET`). Preview deploys also set `GCS_FOLDER_PREFIX=pr-<number>/`.
+
+## Document sharing
+
+| Variable | Read by | Required | Default | Secret | Scope |
+|----------|---------|----------|---------|--------|-------|
+| `DOCUMENT_LINK_SECRET` | example-backend `DocumentSharing` (code hashing) | ✅ to enable sharing | — (sharing off, one warning at boot) | Yes | server |
+| `APP_BASE_URL` | example-backend share-link URLs | ❌ | `http://localhost:8082` | No | server |
+| `DOCUMENT_MAX_FILE_SIZE_MB` | example-backend `DocumentStorageApp` (`maxFileSize`) | ❌ | 25 | No | server |
+| `DOCUMENT_LINK_MAX_UPLOAD_MB` | example-backend `DocumentStorageApp` (`sharing.maxUploadFileSize`) | ❌ | `DOCUMENT_MAX_FILE_SIZE_MB` | No | server |
+
+Both limits are megabytes (fractions allowed). A value that is not a positive number stops the server at startup with an error naming the variable.
+
+Provision `DOCUMENT_LINK_SECRET` (32+ random bytes) before turning the `document-sharing` feature flag on. Outside production a missing `document-sharing` flag means enabled; in production it means disabled (share answers 403). Outside production, sent mail is also kept in a ring of 50 readable by admins at `GET /comms/dev/outbox?to=<email>`; the route is not mounted in production.
 
 ## Feature flags
 

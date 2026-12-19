@@ -5,9 +5,11 @@ import {
   type DataTableCellData,
   type DataTableColumn,
   type DataTableCustomComponentMap,
+  FilePickerButton,
   IconButton,
   Link,
   Modal,
+  type SelectedFile,
   Spinner,
   Text,
   TextField,
@@ -17,6 +19,13 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {Platform} from "react-native";
 
 import {AdminScreenPage} from "./AdminScreenPage";
+import {RequestFilesModal} from "./RequestFilesModal";
+import {ShareDocumentModal} from "./ShareDocumentModal";
+import {
+  appendSelectedFile,
+  DOCUMENT_UPLOAD_TYPES,
+  UPLOAD_MAX_IMAGE_DIMENSION,
+} from "./selectedFileUpload";
 import type {DocumentFile, DocumentListResponse, DocumentStorageBrowserProps} from "./types";
 import {useDocumentStorageApi} from "./useDocumentStorageApi";
 
@@ -38,6 +47,9 @@ const uploadErrorMessage = (err: unknown): string => {
   if (status === 429) {
     return "Upload limit reached. Try again in a minute.";
   }
+  if (status === 413) {
+    return "File too large. Choose a smaller file.";
+  }
   return data?.title ? `Upload failed: ${data.title}` : "Upload failed. Please try again.";
 };
 
@@ -53,6 +65,7 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
   title = "Documents",
   allowDelete = true,
   allowUpload = true,
+  allowSharing = false,
   onFileSelect,
   onSettingsPress,
 }) => {
@@ -63,7 +76,8 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
   const [newFolderName, setNewFolderName] = useState("");
   const [isCreatingFolder, setIsCreatingFolder] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [shareTarget, setShareTarget] = useState<{key: string; name: string} | null>(null);
+  const [showRequestModal, setShowRequestModal] = useState(false);
 
   const {
     useListQuery,
@@ -87,6 +101,13 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
     error: {status?: number; originalStatus?: number} | undefined;
     refetch: () => void;
   };
+  const shareablePrefix = listData?.shareablePrefix;
+  // Admins browse every folder but may only share their own files, so other rows hide Share.
+  const canShare = useCallback(
+    (filePath: string): boolean =>
+      shareablePrefix === undefined || filePath.startsWith(shareablePrefix),
+    [shareablePrefix]
+  );
   const [uploadFile, {isLoading: isUploading}] = useUploadMutation();
   const [deleteFile] = useDeleteMutation();
   const [deleteFolder] = useDeleteFolderMutation();
@@ -176,34 +197,28 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
     }
   }, []);
 
-  const handleUploadClick = useCallback(() => {
-    fileInputRef.current?.click();
-  }, []);
-
-  const handleFileChange = useCallback(
-    async (event: React.ChangeEvent<HTMLInputElement>) => {
-      const file = event.target.files?.[0];
+  const handleFilesSelected = useCallback(
+    async (files: SelectedFile[]): Promise<void> => {
+      const file = files[0];
       if (!file) {
         return;
       }
-
-      const formData = new FormData();
-      formData.append("file", file);
-
       setUploadError(null);
       try {
+        const formData = new FormData();
+        await appendSelectedFile({file, form: formData});
         await uploadFile({formData, prefix: currentPrefix || undefined}).unwrap();
       } catch (err) {
         console.error("Failed to upload file:", err);
         setUploadError(uploadErrorMessage(err));
       }
-
-      if (fileInputRef.current) {
-        fileInputRef.current.value = "";
-      }
     },
     [uploadFile, currentPrefix]
   );
+
+  const handlePickError = useCallback((message: string): void => {
+    setUploadError(message);
+  }, []);
 
   const handleCreateFolder = useCallback(async () => {
     const name = newFolderName.trim();
@@ -263,7 +278,8 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
       if (file && hasFileSelect) {
         return <Link onClick={() => latestRef.current.onFileSelect?.(file)} text={name} />;
       }
-      return <Text>{name}</Text>;
+      // Request-link uploads keep an outside sender's file name, so it never becomes a link.
+      return <Text skipLinking>{name}</Text>;
     },
     [handleFolderClick, hasFileSelect]
   );
@@ -277,6 +293,7 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
         filePath: string;
         isFolder: boolean;
       };
+      const fileName = filePath.split("/").filter(Boolean).pop() ?? filePath;
       if (isFolderItem) {
         if (!allowDelete) {
           return null;
@@ -306,6 +323,16 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
               variant="muted"
             />
           )}
+          {allowSharing && canShare(filePath) && (
+            <IconButton
+              accessibilityLabel="Share"
+              iconName="share-nodes"
+              onClick={() => setShareTarget({key: filePath, name: fileName})}
+              testID={`documents-share-button-${fileName}`}
+              tooltipText="Share"
+              variant="muted"
+            />
+          )}
           {allowDelete && (
             <IconButton
               accessibilityLabel="Delete"
@@ -320,7 +347,7 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
         </Box>
       );
     },
-    [handleDownload, handleDelete, handleDeleteFolder, allowDelete]
+    [handleDownload, handleDelete, handleDeleteFolder, allowDelete, allowSharing, canShare]
   );
 
   const customColumnComponentMap: DataTableCustomComponentMap = useMemo(
@@ -387,25 +414,20 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
 
       {/* Action buttons */}
       <Box alignItems="center" direction="row" gap={1}>
-        {Platform.OS === "web" && allowUpload && (
-          <>
-            <input
-              accept="*/*"
-              onChange={handleFileChange}
-              ref={fileInputRef}
-              style={{display: "none"}}
-              type="file"
-            />
-            <IconButton
-              accessibilityLabel="Upload file"
-              iconName="cloud-arrow-up"
-              loading={isUploading}
-              onClick={handleUploadClick}
-              testID="document-upload-button"
-              tooltipText="Upload file"
-              variant="muted"
-            />
-          </>
+        {allowUpload && isUploading ? <Spinner size="sm" /> : null}
+        {allowUpload && (
+          <FilePickerButton
+            accessibilityLabel="Upload file"
+            disabled={isUploading}
+            documentTypes={DOCUMENT_UPLOAD_TYPES}
+            iconName="cloud-arrow-up"
+            iconVariant="muted"
+            includeCamera
+            maxImageDimension={UPLOAD_MAX_IMAGE_DIMENSION}
+            onError={handlePickError}
+            onFilesSelected={handleFilesSelected}
+            testID="document-upload-button"
+          />
         )}
         {allowUpload && (
           <IconButton
@@ -414,6 +436,15 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
             onClick={() => setShowNewFolderModal(true)}
             testID="document-new-folder-button"
             tooltipText="New folder"
+            variant="muted"
+          />
+        )}
+        {allowSharing && (
+          <Button
+            iconName="envelope"
+            onClick={() => setShowRequestModal(true)}
+            testID="document-request-files-button"
+            text="Request files"
             variant="muted"
           />
         )}
@@ -493,6 +524,19 @@ export const DocumentStorageBrowser: React.FC<DocumentStorageBrowserProps> = ({
         </Box>
       )}
       {renderContent()}
+
+      <ShareDocumentModal
+        basePath={basePath}
+        fileKey={shareTarget?.key ?? ""}
+        fileName={shareTarget?.name ?? ""}
+        onDismiss={() => setShareTarget(null)}
+        visible={shareTarget !== null}
+      />
+      <RequestFilesModal
+        basePath={basePath}
+        onDismiss={() => setShowRequestModal(false)}
+        visible={showRequestModal}
+      />
 
       <Modal
         onDismiss={handleNewFolderModalDismiss}

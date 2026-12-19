@@ -94,6 +94,34 @@ describe("AuditApp", () => {
     );
   });
 
+  it("filters the admin list by source=share", async () => {
+    const app = new TerrenoApp({
+      skipListen: true,
+      userModel: typedUserModel,
+    })
+      .register(new AuditApp())
+      .build();
+    const agent = await authAsUser(app, "admin");
+    const model = createAuditEventModel(mongoose.connection);
+    await model.create({
+      after: {shareAction: "created"},
+      modelName: "DocumentLink",
+      operation: "create",
+      source: "share",
+      verb: "created",
+    });
+    await model.create({
+      modelName: "Todo",
+      operation: "create",
+      source: "modelRouter",
+      verb: "created",
+    });
+    const res = await agent.get("/audit-events?source=share").expect(200);
+    assert.equal(res.body.data.length, 1);
+    assert.equal(res.body.data[0].source, "share");
+    assert.equal(res.body.data[0].modelName, "DocumentLink");
+  });
+
   it("does not expose create, update, or delete", async () => {
     const app = new TerrenoApp({
       skipListen: true,

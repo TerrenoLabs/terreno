@@ -1,6 +1,7 @@
 import type {Request} from "express";
 import mongoose from "mongoose";
 
+import {APIError} from "../errors";
 import {logger} from "../logger";
 import {getOrgContext, ORGANIZATION_ID_HEADER} from "../orgs/orgContext";
 import type {
@@ -275,6 +276,14 @@ const runAuditWrite = async (write: AuditEventWrite): Promise<void> => {
     }
     await persistAuditEvent(write);
   } catch (error: unknown) {
+    // A failed insert or enqueue can quote the row it carried, and a sharing row holds the
+    // recipient's email and a file name, so only the error's class is logged for those.
+    if (write.source === "share") {
+      logger.error("Failed to persist AuditEvent", {
+        errorName: error instanceof Error ? error.name : "UnknownError",
+      });
+      return;
+    }
     logger.error("Failed to persist AuditEvent", error);
   }
 };
@@ -290,6 +299,26 @@ export const recordAuditEvent = (write: AuditEventWrite): Promise<void> => {
     inflightWrites.delete(run);
   });
   return run;
+};
+
+/**
+ * Fail-closed audit write: waits for the Mongo insert and rejects with 503 when it cannot be made.
+ * Never uses the enqueue path, because a queued write cannot prove the row exists.
+ */
+export const recordRequiredAuditEvent = async (write: AuditEventWrite): Promise<void> => {
+  if (!auditEventModel) {
+    throw new APIError({status: 503, title: "Audit log unavailable"});
+  }
+  try {
+    await persistAuditEvent(write);
+  } catch (error: unknown) {
+    // The failed insert can quote the row it carried (recipient email, file name), so only the
+    // error's class is logged.
+    logger.error("Failed to persist required AuditEvent", {
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+    throw new APIError({status: 503, title: "Audit log unavailable"});
+  }
 };
 
 export const maybeRecordModelRouterAudit = async ({

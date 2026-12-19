@@ -262,6 +262,8 @@ const RootLayoutNav = (): React.ReactElement => {
     const isPublicAuthPage =
       isLogin ||
       segments[0] === "oauth" ||
+      segments[0] === "share" ||
+      segments[0] === "upload" ||
       segments[0] === "signup" ||
       segments[0] === "forgotPassword" ||
       segments[0] === "resetPassword" ||
@@ -353,6 +355,8 @@ const RootLayoutNav = (): React.ReactElement => {
         <Stack.Screen name="resetPassword" />
         <Stack.Screen name="verifyEmail" />
         <Stack.Screen name="oauth/consent" />
+        <Stack.Screen name="share/[token]" />
+        <Stack.Screen name="upload/[token]" />
         <Stack.Screen name="syncdb-debug" options={{presentation: "modal"}} />
         <Stack.Screen name="settings" />
         <Stack.Screen name="notifications" />

@@ -24,6 +24,7 @@ const SENSITIVE_KEY_FRAGMENTS = [
   "apikey",
   "authorization",
   "credential",
+  "email",
   "passcode",
   "passphrase",
   "passwd",
@@ -37,8 +38,19 @@ const SENSITIVE_KEY_FRAGMENTS = [
 
 // Matched as whole words of a key, so `code` covers OAuth and verification codes without
 // matching unrelated words that merely contain the letters. `note` and `reason` are free text
-// that can hold PHI, such as a provisional consent signer's note or a void reason.
-const SENSITIVE_KEY_WORDS = new Set<string>(["code", "note", "otp", "pin", "reason"]);
+// that can hold PHI, such as a provisional consent signer's note or a void reason. `key` is a
+// storage path, and a document's file name can hold PHI. `sig` is a signed storage URL
+// credential and `to` is a mail recipient filter.
+const SENSITIVE_KEY_WORDS = new Set<string>([
+  "code",
+  "key",
+  "note",
+  "otp",
+  "pin",
+  "reason",
+  "sig",
+  "to",
+]);
 
 const keyWords = (key: string): string[] => {
   return key

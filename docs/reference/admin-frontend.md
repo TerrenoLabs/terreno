@@ -1151,3 +1151,47 @@ mount `HarnessApp` at another `basePath` or show runs outside admin chrome:
 `example-frontend/e2e/harness-runs.spec.ts` parks a clinical intake run `interrupted` in its
 `write` phase (an expired lease, as after a crash), resolves it with **Retry** on this
 screen, and checks that exactly one note is filed.
+
+## Document sharing modals
+
+`DocumentStorageBrowser` shows a **Share** icon on each file row and a **Request files**
+button in its header when you pass `allowSharing` (default `false`; pass it only when the
+backend sets `sharing` on `DocumentStorageApp`, since those routes answer 404 otherwise).
+Both open modals that are also exported on their own.
+
+With `allowUpload` (default `true`) the header upload button is a `FilePickerButton`
+(testID `document-upload-button`; menu items `document-upload-button-photo`, `-camera`,
+`-document`) on web, iOS, and Android. It offers **Take Photo**, re-encodes photos to JPEG
+at most 2560 px on the longest side, and lists only the non-image types the default
+`DocumentStorageApp` accepts. A 413 shows "File too large. Choose a smaller file."; other
+refusals show the server's title.
+
+`DocumentUploadRequestScreen` (the request-link upload page) uses the same picker. After
+verify it shows `Up to N MB per file` (`upload-size-limit-text`) from the reply's
+`link.maxFileSize`, and marks a picked file whose reported size is over it "This file is too
+large" without sending it. The server stays authoritative: a 413 shows the same message.
+
+```tsx
+import {RequestFilesModal, ShareDocumentModal} from "@terreno/admin-frontend";
+
+<ShareDocumentModal
+  basePath="/documents"
+  fileKey="note.txt"
+  fileName="note.txt"
+  onDismiss={() => setOpen(false)}
+  visible={open}
+/>
+<RequestFilesModal basePath="/documents" onDismiss={() => setOpen(false)} visible={open} />
+```
+
+- `ShareDocumentModal` posts `{key, recipientEmail, expiresInHours, maxDownloads, sendEmail, note?}`
+  to `/document-links/share`. **Single download** sets `maxDownloads` to 1, off sends `null`.
+- `RequestFilesModal` posts `{recipientEmail, expiresInHours, maxFiles, sendEmail, note?}` to
+  `/document-links/request`. **Most files** is 1–20.
+- Both validate **Recipient email** first (`Enter a valid email`), then show the created link
+  with **Copy**. The link is returned only once. The backend needs `DocumentStorageApp`
+  `sharing` options; without them the call fails and the modal shows the error.
+- testIDs: `share-modal`, `share-email-input`, `share-expiry-select`,
+  `share-single-download-checkbox`, `share-send-email-checkbox`, `share-note-input`,
+  `share-create-button`, `share-link-text`, `share-copy-button`, `share-error-text`; the
+  `request-*` equivalents, plus `request-max-files-input`.

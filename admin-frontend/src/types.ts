@@ -425,6 +425,12 @@ export interface DocumentListResponse {
   files: DocumentFile[];
   folders: string[];
   prefix: string;
+  /**
+   * Present when sharing is on: files whose `fullPath` starts with it can be shared or put
+   * behind a link. Empty for users confined to their own folder; `users/<id>/` for admins, who
+   * browse the whole prefix but may only share their own files.
+   */
+  shareablePrefix?: string;
 }
 
 export interface DocumentStorageBrowserProps {
@@ -436,6 +442,11 @@ export interface DocumentStorageBrowserProps {
   title?: string;
   allowDelete?: boolean;
   allowUpload?: boolean;
+  /**
+   * Show Share and Request files. Pass true only when the backend registers
+   * `DocumentStorageApp` with `sharing`; otherwise those routes answer 404. Defaults to false.
+   */
+  allowSharing?: boolean;
   onFileSelect?: (file: DocumentFile) => void;
   onSettingsPress?: () => void;
 }

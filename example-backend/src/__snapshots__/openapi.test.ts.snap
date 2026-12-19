@@ -3911,6 +3911,7 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                               "modelRouter",
                               "rbac",
                               "security",
+                              "share",
                             ],
                             "type": "string",
                           },
@@ -4192,6 +4193,7 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
                         "modelRouter",
                         "rbac",
                         "security",
+                        "share",
                       ],
                       "type": "string",
                     },
@@ -23194,6 +23196,85 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
         ],
       },
     },
+    "/comms/dev/outbox": {
+      "get": {
+        "operationId": "comms_outbox",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful response",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "Read recent development mail, newest first",
+        "tags": [
+          "comms",
+        ],
+      },
+    },
     "/comms/dev/testPush": {
       "post": {
         "operationId": "comms_testPush",
@@ -25987,6 +26068,1051 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
         "summary": "Submit the current user's response to a consent form",
         "tags": [
           "consents",
+        ],
+      },
+    },
+    "/document-links/": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "_id",
+            "schema": {
+              "properties": {
+                "$in": {
+                  "items": {
+                    "type": "string",
+                  },
+                  "type": "array",
+                },
+              },
+              "type": "object",
+            },
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string",
+            },
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "number",
+            },
+          },
+          {
+            "description": "Lower the cost of \`total\`: \`capped\` stops counting at the router's cap, \`none\` omits it. Cannot raise the router's own mode.",
+            "in": "query",
+            "name": "totalMode",
+            "schema": {
+              "enum": [
+                "exact",
+                "capped",
+                "none",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "\`cursor\` pages by \`nextCursor\` instead of \`page\`. The sort must be one field.",
+            "in": "query",
+            "name": "pagination",
+            "schema": {
+              "enum": [
+                "cursor",
+              ],
+              "type": "string",
+            },
+          },
+          {
+            "description": "Cursor from the previous page's \`nextCursor\`; resumes after that row and turns cursor pagination on.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "properties": {
+                          "_id": {
+                            "type": "string",
+                          },
+                          "created": {
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                          "downloadCount": {
+                            "description": "How many downloads this link has used",
+                            "type": "number",
+                          },
+                          "expiresAt": {
+                            "description": "When the link stops working",
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                          "fileName": {
+                            "description": "Display name of the shared file, or of the requested upload",
+                            "type": "string",
+                          },
+                          "filesReceived": {
+                            "description": "How many files a request link has received",
+                            "type": "number",
+                          },
+                          "kind": {
+                            "description": "Whether the link shares a file out (share) or collects uploads (request)",
+                            "enum": [
+                              "share",
+                              "request",
+                            ],
+                            "type": "string",
+                          },
+                          "maxDownloads": {
+                            "description": "Download limit for the link; null means unlimited",
+                            "type": "number",
+                          },
+                          "maxFiles": {
+                            "description": "Upload limit for a request link; null means unlimited",
+                            "type": "number",
+                          },
+                          "note": {
+                            "description": "Optional message from the owner shown to the recipient",
+                            "type": "string",
+                          },
+                          "recipientEmail": {
+                            "description": "Email address the one-time codes are sent to",
+                            "type": "string",
+                          },
+                          "revokedAt": {
+                            "description": "When the owner revoked the link",
+                            "format": "date-time",
+                            "type": "string",
+                          },
+                          "status": {
+                            "description": "Whether the link can be used now",
+                            "enum": [
+                              "active",
+                              "expired",
+                              "locked",
+                              "revoked",
+                              "used",
+                            ],
+                            "type": "string",
+                          },
+                        },
+                        "required": [
+                          "expiresAt",
+                          "fileName",
+                          "recipientEmail",
+                          "_id",
+                          "created",
+                        ],
+                        "type": "object",
+                      },
+                      "type": "array",
+                    },
+                    "limit": {
+                      "type": "number",
+                    },
+                    "more": {
+                      "type": "boolean",
+                    },
+                    "nextCursor": {
+                      "description": "Cursor pagination only: pass as \`after\` for the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string",
+                    },
+                    "page": {
+                      "type": "number",
+                    },
+                    "total": {
+                      "type": "number",
+                    },
+                    "totalCapped": {
+                      "type": "boolean",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful list",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "documentlinks",
+        ],
+      },
+    },
+    "/document-links/access/start": {
+      "post": {
+        "operationId": "documentLinkAccessStart",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "email": {
+                    "description": "The recipient's address",
+                    "required": true,
+                    "type": "string",
+                  },
+                  "token": {
+                    "description": "The token from the link",
+                    "required": true,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "email",
+                  "token",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Success",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "Email a one-time code to the recipient",
+        "tags": [
+          "document-links",
+        ],
+      },
+    },
+    "/document-links/access/status": {
+      "post": {
+        "operationId": "documentLinkAccessStatus",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "token": {
+                    "description": "The token from the link",
+                    "required": true,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "token",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Success",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "Check what a recipient link is and whether it still works",
+        "tags": [
+          "document-links",
+        ],
+      },
+    },
+    "/document-links/access/verify": {
+      "post": {
+        "operationId": "documentLinkAccessVerify",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "code": {
+                    "description": "The six-digit code that was emailed",
+                    "required": true,
+                    "type": "string",
+                  },
+                  "email": {
+                    "description": "The recipient's address",
+                    "required": true,
+                    "type": "string",
+                  },
+                  "token": {
+                    "description": "The token from the link",
+                    "required": true,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "code",
+                  "email",
+                  "token",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Success",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "Exchange the emailed code for a short-lived session",
+        "tags": [
+          "document-links",
+        ],
+      },
+    },
+    "/document-links/request": {
+      "post": {
+        "operationId": "documentlinks_request",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "expiresInHours": {
+                    "maximum": 720,
+                    "minimum": 1,
+                    "type": "integer",
+                  },
+                  "maxFiles": {
+                    "maximum": 20,
+                    "minimum": 1,
+                    "type": "integer",
+                  },
+                  "note": {
+                    "maxLength": 1000,
+                    "type": "string",
+                  },
+                  "recipientEmail": {
+                    "format": "email",
+                    "maxLength": 320,
+                    "minLength": 3,
+                    "type": "string",
+                  },
+                  "sendEmail": {
+                    "type": "boolean",
+                  },
+                },
+                "required": [
+                  "recipientEmail",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful response",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "Ask one recipient to upload files",
+        "tags": [
+          "documentlinks",
+        ],
+      },
+    },
+    "/document-links/share": {
+      "post": {
+        "operationId": "documentlinks_share",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "expiresInHours": {
+                    "maximum": 720,
+                    "minimum": 1,
+                    "type": "integer",
+                  },
+                  "key": {
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxDownloads": {
+                    "maximum": 100,
+                    "minimum": 1,
+                    "nullable": true,
+                    "type": "integer",
+                  },
+                  "note": {
+                    "maxLength": 1000,
+                    "type": "string",
+                  },
+                  "recipientEmail": {
+                    "format": "email",
+                    "maxLength": 320,
+                    "minLength": 3,
+                    "type": "string",
+                  },
+                  "sendEmail": {
+                    "type": "boolean",
+                  },
+                },
+                "required": [
+                  "key",
+                  "recipientEmail",
+                ],
+                "type": "object",
+              },
+            },
+          },
+          "required": true,
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful response",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "Share a file with one recipient",
+        "tags": [
+          "documentlinks",
+        ],
+      },
+    },
+    "/document-links/{id}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "_id": {
+                      "type": "string",
+                    },
+                    "created": {
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "downloadCount": {
+                      "description": "How many downloads this link has used",
+                      "type": "number",
+                    },
+                    "expiresAt": {
+                      "description": "When the link stops working",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "fileName": {
+                      "description": "Display name of the shared file, or of the requested upload",
+                      "type": "string",
+                    },
+                    "filesReceived": {
+                      "description": "How many files a request link has received",
+                      "type": "number",
+                    },
+                    "kind": {
+                      "description": "Whether the link shares a file out (share) or collects uploads (request)",
+                      "enum": [
+                        "share",
+                        "request",
+                      ],
+                      "type": "string",
+                    },
+                    "maxDownloads": {
+                      "description": "Download limit for the link; null means unlimited",
+                      "type": "number",
+                    },
+                    "maxFiles": {
+                      "description": "Upload limit for a request link; null means unlimited",
+                      "type": "number",
+                    },
+                    "note": {
+                      "description": "Optional message from the owner shown to the recipient",
+                      "type": "string",
+                    },
+                    "recipientEmail": {
+                      "description": "Email address the one-time codes are sent to",
+                      "type": "string",
+                    },
+                    "revokedAt": {
+                      "description": "When the owner revoked the link",
+                      "format": "date-time",
+                      "type": "string",
+                    },
+                    "status": {
+                      "description": "Whether the link can be used now",
+                      "enum": [
+                        "active",
+                        "expired",
+                        "locked",
+                        "revoked",
+                        "used",
+                      ],
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "expiresAt",
+                    "fileName",
+                    "recipientEmail",
+                    "_id",
+                    "created",
+                  ],
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful read",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "tags": [
+          "documentlinks",
+        ],
+      },
+    },
+    "/document-links/{id}/activity": {
+      "get": {
+        "operationId": "documentlinks_activity",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful response",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "List what happened on a link, newest first",
+        "tags": [
+          "documentlinks",
+        ],
+      },
+    },
+    "/document-links/{id}/revoke": {
+      "post": {
+        "operationId": "documentlinks_revoke",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+            },
+          },
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                    },
+                  },
+                  "type": "object",
+                },
+              },
+            },
+            "description": "Successful response",
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Bad request",
+          },
+          "401": {
+            "description": "The user must be authenticated",
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on this document",
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "Document not found",
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError",
+                },
+              },
+            },
+            "description": "The user is not allowed to perform this action on any document",
+          },
+        },
+        "summary": "Revoke a link so it stops working",
+        "tags": [
+          "documentlinks",
         ],
       },
     },

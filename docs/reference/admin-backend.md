@@ -332,16 +332,28 @@ See [RBAC user identity writes](api.md#rbac-user-identity-writes).
 
 ## Document storage
 
-`DocumentStorageApp` mounts a GCS file browser at `basePath` (default `/documents`): list, upload, download, create folder, and delete.
+`DocumentStorageApp` mounts a file browser over any `StorageAdapter` (GCS by default) at `basePath` (default `/documents`): list, upload, download, create folder, and delete.
 
 | Option | Default | Notes |
 | --- | --- | --- |
-| `bucketName` | `GCS_BUCKET` | 503 `Storage not configured` when neither is set |
+| `adapter` | GCS adapter | Any `StorageAdapter` from `@terreno/api` (S3, local disk, memory, your own). When set, `bucketName` and `GCS_BUCKET` are ignored. A `StorageNotFoundError` on list returns an empty listing |
+| `bucketName` | `GCS_BUCKET` | Used only without `adapter`. 503 `Storage not configured` when neither is set |
 | `folderPrefix` | `""` | Root inside the bucket. A non-empty value without a trailing `/` gets one, so `pr-5` and `pr-5/` both scope to `pr-5/` |
 | `access` | `"admin"` | `"authenticated"` also admits signed-in non-admins, confined to `{folderPrefix}users/<userId>/`. Admins always see the whole `folderPrefix` |
 | `uploadRateLimit` | off | `{max, windowMs, store?, keyBy?}` on `POST basePath/` only. Keys by IP by default. See [Rate limiting](../how-to/rate-limiting.md#limit-one-route) |
-| `allowedMimeTypes`, `maxFileSize` | images, PDF, text, Office; 10 MB | Upload filter |
+| `allowedMimeTypes`, `maxFileSize` | images, PDF, text, Office; 25 MB | Upload filter. A file over `maxFileSize` answers 413 `File too large` |
 | `fileUploadsEnabled` | `true` | `false` or `(req) => boolean` rejects uploads; list, download, delete stay on |
+
+Every upload also has its bytes checked against its declared type (`checkUploadBytes`): images and PDF by signature, text and CSV as UTF-8, JSON must parse, docx/xlsx must be a ZIP with an entry named `[Content_Types].xml` in the first 2 KB (a marker inside entry data does not count), doc/xls must be OLE. A mismatch answers 400 `File content does not match its type` and stores nothing. Owners may still list a type with no check in `allowedMimeTypes`; request links refuse those, plus SVG and HTML.
+
+Photos can hold GPS coordinates, device details, and captions, so every stored upload (owner and request link) has its image metadata removed first:
+
+- **JPEG:** drops EXIF and XMP (APP1), IPTC, MPF and every other APPn, and comments. Keeps JFIF, the ICC profile and Adobe's colour-transform segment. A non-default EXIF orientation is written back as a minimal EXIF holding only Orientation, so the photo stays upright. Bytes after the end-of-image marker (MPF previews, gain maps, motion-photo video) are dropped.
+- **PNG:** drops `eXIf`, `tEXt`, `iTXt`, `zTXt` and `tIME`, and anything after `IEND`.
+- **WebP:** drops `EXIF` and `XMP ` chunks, clears their VP8X flags, and rewrites the RIFF size.
+- **GIF:** stored as is. Cameras and phones never write GIF, so it has no camera EXIF; an editor can still add a comment or XMP extension, which is kept.
+
+An image whose structure cannot be walked answers 400 `Image could not be read` and stores nothing. HEIC and HEIF (declared `image/heic` / `image/heif`, or HEIC bytes under another type) answer 400 `HEIC photos are not supported. Upload a JPEG or PNG.`, even when listed in `allowedMimeTypes`: clients convert them to JPEG on the device. The reported `size` is the stored size.
 
 ```typescript
 new DocumentStorageApp({
@@ -355,6 +367,50 @@ new DocumentStorageApp({
 Pair it with `DocumentStorageBrowser` from `@terreno/admin-frontend`. Pass `backButton={false}` when the browser is embedded outside admin. Upload failures (including 429) show inline.
 
 Example-backend deploys set `GCS_BUCKET` to the example documents bucket. PR previews also set `GCS_FOLDER_PREFIX` to `pr-<number>/`. Unset `GCS_BUCKET` is the only path that returns 503 `Storage not configured`. A bucket GCS reports as missing lists as an empty folder.
+
+## Document links
+
+`sharing` on `DocumentStorageApp` mounts share and request links. Guide: [Share documents securely](../how-to/share-documents-securely.md). Design and threat model: [Secure document sharing](../explanation/secure-document-sharing.md).
+
+| `sharing` option | Default | Notes |
+| --- | --- | --- |
+| `appBaseUrl` | required | Public web origin. Share URLs are `${appBaseUrl}/share/<token>`, request URLs `${appBaseUrl}/upload/<token>` |
+| `codeSecret` | required | HMAC key for verification codes |
+| `sendMail` | required | `(mail: {to, subject, text, html?}) => Promise<void>`; throw to report a failure |
+| `appName` | `"Terreno"` | Shown in emails |
+| `canShare` | everyone with Documents access | `(req) => boolean`; false answers 403 on create |
+| `accessRateLimit` | 30 per 15 min per IP | One bucket across `access/status`, `access/start`, `access/verify` |
+| `templates` | plain text | `{shareLink, requestLink, code}`; none receives a file name or note |
+| `maxUploadFileSize` | `maxFileSize` | Largest file in bytes accepted on `POST {basePath}/links/upload`, enforced on its own (it may be larger or smaller than `maxFileSize`). Over it answers 413 `File too large` |
+
+Needs `AuditApp`. Without `sharing`, none of these routes exist.
+
+**Owner routes** (signed in; each user sees only their own links, another user's answers 404):
+
+| Route | Notes |
+| --- | --- |
+| `POST /document-links/share` | Body `{key, recipientEmail, expiresInHours?, maxDownloads?, note?, sendEmail?}`. `key` is relative to the caller's own folder `users/<id>/`; an admin may also send it as their Documents view shows it (`users/<adminId>/note.txt`). Files outside the caller's own folder, including an admin's files at the prefix root, answer 404. With `sharing` on, the list response (`GET basePath/`) carries `shareablePrefix` (`users/<adminId>/` for an admin, `""` otherwise), and `DocumentStorageBrowser` shows **Share** only on files under it. Hours 1 to 720 (default 168), downloads 1 to 100 or `null` for unlimited, note up to 1000 characters. Returns 201 `{link, url}`; `link.emailError` is set when the email failed |
+| `POST /document-links/request` | Body `{recipientEmail, expiresInHours?, maxFiles?, note?, sendEmail?}`. `maxFiles` 1 to 20 (default 10). Files land in `users/<id>/requests/<date>-<id>/` |
+| `GET /document-links` | The caller's links, newest first. Never holds a digest or storage key |
+| `GET /document-links/:id` | One link |
+| `GET /document-links/:id/activity` | Audit activity for the link, newest first |
+| `POST /document-links/:id/revoke` | Stops the link at once |
+
+Deleting a file or folder through the browser revokes the links that point at it.
+
+**Recipient routes** (no sign-in; the token, email and code go in the body, the session in an `Authorization: DocumentLink <session>` header):
+
+| Route | Notes |
+| --- | --- |
+| `POST /document-links/access/status` | `{token}` returns `{kind, status}` and records **Opened** |
+| `POST /document-links/access/start` | `{token, email}` always 202. Sends a code only for the link's address |
+| `POST /document-links/access/verify` | `{token, email, code}` returns link details and a 30-minute session. A request link's details are `{senderName, note, expiresAt, filesLeft, maxFileSize}`, where `maxFileSize` is the upload limit in bytes. Five wrong codes lock the link |
+| `POST {basePath}/links/download` | Streams the file. Claims one use before the first byte |
+| `POST {basePath}/links/upload` | Multipart `file`. Claims one file slot. Only types with a byte check; never SVG or HTML |
+
+Link status is `active`, `expired`, `revoked`, `used` or `locked`. Audit rows use the actions `created`, `emailed`, `opened`, `codeSent`, `codeRejected`, `verified`, `downloaded`, `fileReceived`, `refused`, `locked` and `revoked`. In a HIPAA app keep them at least 2,190 days (`AuditApp({retentionDays})` unset or at least that).
+
+Deleting a shared file revokes its links with `after.reason` `fileDeleted`; an owner upload that replaces a shared key revokes them with `fileReplaced`. Recipient upload and download routes have their own per-IP budget (`sharing.accessRateLimit`, 30 per 15 minutes by default), separate from the access routes and independent of app-wide rate limiting.
 
 ## Best Practices
 

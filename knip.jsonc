@@ -132,7 +132,9 @@
         // Test-only helpers: the `bunfig.toml` preload for the shared admin model API double and
         // the observability fetch-stub helpers. Neither is imported from the package entry.
         "src/testing/useAdminModelApiDouble.ts",
-        "src/testing/observabilityTestUtils.tsx"
+        "src/testing/observabilityTestUtils.tsx",
+        // Shared fetch double for the document sharing modal tests; imported only by tests.
+        "src/testing/documentLinksApiMock.ts"
       ]
     },
     "admin-backend": {
@@ -165,8 +167,15 @@
     },
     "api": {
       // The Redis rate-limit store dynamically loads ioredis; legacy auth accepts models enhanced
-      // by passport-local-mongoose. Apps opt into and supply both optional peers.
-      "ignoreDependencies": ["ioredis", "passport-local-mongoose"],
+      // by passport-local-mongoose. Apps opt into and supply both optional peers. The storage
+      // adapters load the vendor SDKs on demand; apps install the one they use.
+      "ignoreDependencies": [
+        "@aws-sdk/client-s3",
+        "@aws-sdk/s3-request-presigner",
+        "@google-cloud/storage",
+        "ioredis",
+        "passport-local-mongoose"
+      ],
       // auth.compile.test.ts compiles this fixture by absolute path; errorTracking.test.ts spawns
       // its probe as a child process so it can run the real @sentry/bun.
       "entry": [

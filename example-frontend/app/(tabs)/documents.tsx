@@ -1,4 +1,9 @@
-import {AdminProvider, ConsentHistory, DocumentStorageBrowser} from "@terreno/admin-frontend";
+import {
+  AdminProvider,
+  ConsentHistory,
+  DocumentLinksList,
+  DocumentStorageBrowser,
+} from "@terreno/admin-frontend";
 import {useSession} from "@terreno/syncdb/auth";
 import {baseUrl} from "@terreno/syncdb/config";
 import {useFeatureFlags} from "@terreno/syncdb/flags";
@@ -10,29 +15,39 @@ import {useSafeAreaInsets} from "react-native-safe-area-context";
 
 import {DocumentsPdfSection} from "@/components/DocumentsPdfSection";
 import {fileUploadsEnabledFromFlags} from "@/lib/fileUploads";
+import {useGetDocumentLinksQuery} from "@/store/apiSdk";
 import {getAdminAuthHeaders} from "@/store/syncdb";
 
 // Section order drives both the segmented control labels and the `section` query param.
 const SECTIONS = [
   {key: "files", label: "Files"},
+  {key: "links", label: "Links"},
   {key: "consents", label: "Consents"},
   {key: "pdf", label: "PDF"},
 ] as const;
 
 type SectionKey = (typeof SECTIONS)[number]["key"];
 
-const sectionIndexFor = (section: string | string[] | undefined): number => {
+const sectionIndexFor = (
+  section: string | string[] | undefined,
+  sections: readonly {key: SectionKey}[]
+): number => {
   const value = Array.isArray(section) ? section[0] : section;
-  const index = SECTIONS.findIndex((s) => s.key === value);
+  const index = sections.findIndex((s) => s.key === value);
   return index === -1 ? 0 : index;
 };
 
 const DocumentsScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
   const {section} = useLocalSearchParams<{section?: string | string[]}>();
-  const selectedIndex = sectionIndexFor(section);
-  const selectedKey: SectionKey = SECTIONS[selectedIndex].key;
   const {userId} = useSession();
+  // Sharing is mounted only when the backend has DOCUMENT_LINK_SECRET; without it the links
+  // routes answer 404, so the Share, Request and Links controls stay hidden.
+  const links = useGetDocumentLinksQuery({limit: 1}, {skip: !userId});
+  const hasSharing = links.data !== undefined && !links.error;
+  const sections = hasSharing ? SECTIONS : SECTIONS.filter((s) => s.key !== "links");
+  const selectedIndex = sectionIndexFor(section, sections);
+  const selectedKey: SectionKey = sections[selectedIndex].key;
   const {flags, isLoading} = useFeatureFlags({
     // The root OpenFeatureBridge refetches the shared flag query on socket pushes.
     skip: !userId,
@@ -41,9 +56,12 @@ const DocumentsScreen: React.FC = () => {
   });
   const allowUpload = fileUploadsEnabledFromFlags({flags, isLoading});
 
-  const handleSectionChange = useCallback((index: number): void => {
-    router.setParams({section: SECTIONS[index].key});
-  }, []);
+  const handleSectionChange = useCallback(
+    (index: number): void => {
+      router.setParams({section: sections[index].key});
+    },
+    [sections]
+  );
 
   const handleSettingsPress = useCallback((): void => {
     router.push("/gcs-settings");
@@ -60,7 +78,7 @@ const DocumentsScreen: React.FC = () => {
       >
         <Box maxWidth={480} width="100%">
           <SegmentedControl
-            items={SECTIONS.map((s) => s.label)}
+            items={sections.map((s) => s.label)}
             onChange={handleSectionChange}
             selectedIndex={selectedIndex}
             size="lg"
@@ -73,6 +91,7 @@ const DocumentsScreen: React.FC = () => {
         <Box flex="grow">
           {selectedKey === "files" && (
             <DocumentStorageBrowser
+              allowSharing={hasSharing}
               allowUpload={allowUpload}
               backButton={false}
               basePath="/documents"
@@ -80,6 +99,7 @@ const DocumentsScreen: React.FC = () => {
               title="Files"
             />
           )}
+          {selectedKey === "links" && <DocumentLinksList basePath="/documents" />}
           {selectedKey === "consents" && <ConsentHistory />}
           {selectedKey === "pdf" && <DocumentsPdfSection />}
         </Box>

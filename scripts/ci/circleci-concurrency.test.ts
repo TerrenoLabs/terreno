@@ -53,6 +53,9 @@ const E2E_SHARDS: Record<string, string[]> = {
     "verify-email",
     "two-factor",
     "error-tracking",
+    "document-sharing-owner",
+    "document-sharing-recipient",
+    "document-requests",
   ],
   syncdb: [
     "syncdb-load-delta",

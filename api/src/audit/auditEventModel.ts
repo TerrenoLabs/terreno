@@ -10,7 +10,7 @@ import {
 
 export type AuditEventVerb = "created" | "deleted" | "updated" | "viewed";
 /** Every framework surface that writes `AuditEvent` rows. `security` is AccountSecurityApp. */
-export const AUDIT_EVENT_SOURCES = ["admin", "modelRouter", "rbac", "security"] as const;
+export const AUDIT_EVENT_SOURCES = ["admin", "modelRouter", "rbac", "security", "share"] as const;
 export type AuditEventSource = (typeof AUDIT_EVENT_SOURCES)[number];
 export type AuditEventOperation =
   | "arrayPush"

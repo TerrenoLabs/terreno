@@ -14,6 +14,9 @@ mock.module("react-native-webview", () => ({
 
 // Mock @terreno/ui to render Modal children inline so we can interact with
 // buttons and inputs directly.
+// The latest props the upload picker stub rendered with, so tests can drive a pick.
+let pickerProps: Record<string, unknown> = {};
+
 mock.module("@terreno/ui", () => {
   const RN = require("react-native");
   const ReactMod = require("react");
@@ -54,6 +57,10 @@ mock.module("@terreno/ui", () => {
       return ReactMod.createElement(RN.View, {key: rowIdx, testID: `data-row-${rowIdx}`}, cells);
     });
     return ReactMod.createElement(RN.View, {testID: "mock-data-table"}, rows);
+  };
+  const FilePickerButton = (props: Record<string, unknown>) => {
+    pickerProps = props;
+    return ReactMod.createElement(RN.Pressable, {testID: props.testID});
   };
   const IconButton = ({onClick, accessibilityLabel, testID}: Record<string, unknown>) =>
     ReactMod.createElement(RN.Pressable, {
@@ -132,6 +139,7 @@ mock.module("@terreno/ui", () => {
     Box,
     Button,
     DataTable,
+    FilePickerButton,
     IconButton,
     Link,
     Modal,
@@ -497,20 +505,25 @@ describe("DocumentStorageBrowser (isolated)", () => {
     expect(toJSON()).toBeDefined();
   });
 
-  it("uploads file via hidden input onChange", async () => {
-    listState.data = {files: [], folders: []};
-    const {UNSAFE_root} = renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);
-    const fileInputs = UNSAFE_root.findAll(
-      (node: ReactTestInstance) => node.type === "input" && node.props?.type === "file"
-    );
-    expect(fileInputs.length).toBe(1);
-    const fakeFile = new File(["x"], "x.txt", {type: "text/plain"});
+  const pick = async (files: unknown[]): Promise<void> => {
     await act(async () => {
-      (fileInputs[0] as ReactTestInstance).props.onChange({
-        target: {files: [fakeFile], value: ""},
-      });
+      await (pickerProps.onFilesSelected as (picked: unknown[]) => Promise<void>)(files);
       await new Promise((r) => setTimeout(r, 30));
     });
+  };
+
+  const textFile = {
+    mimeType: "text/plain",
+    name: "x.txt",
+    uri: `data:text/plain;base64,${Buffer.from("x").toString("base64")}`,
+  };
+
+  it("uploads a file picked with the upload picker", async () => {
+    listState.data = {files: [], folders: []};
+    const {getByTestId} = renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);
+    expect(getByTestId("document-upload-button")).toBeDefined();
+    expect(pickerProps.includeCamera).toBe(true);
+    await pick([textFile]);
     expect(uploadCalls.length).toBe(1);
   });
 
@@ -519,30 +532,15 @@ describe("DocumentStorageBrowser (isolated)", () => {
       throw new Error("upload failed");
     };
     listState.data = {files: [], folders: []};
-    const {UNSAFE_root} = renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);
-    const fileInputs = UNSAFE_root.findAll(
-      (node: ReactTestInstance) => node.type === "input" && node.props?.type === "file"
-    );
-    const fakeFile = new File(["x"], "x.txt", {type: "text/plain"});
-    await act(async () => {
-      (fileInputs[0] as ReactTestInstance).props.onChange({
-        target: {files: [fakeFile], value: ""},
-      });
-      await new Promise((r) => setTimeout(r, 30));
-    });
+    renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);
+    await pick([textFile]);
     expect(uploadCalls.length).toBe(1);
   });
 
   it("ignores upload when no file selected", async () => {
     listState.data = {files: [], folders: []};
-    const {UNSAFE_root} = renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);
-    const fileInputs = UNSAFE_root.findAll(
-      (node: ReactTestInstance) => node.type === "input" && node.props?.type === "file"
-    );
-    await act(async () => {
-      (fileInputs[0] as ReactTestInstance).props.onChange({target: {files: []}});
-      await new Promise((r) => setTimeout(r, 10));
-    });
+    renderWithTheme(<DocumentStorageBrowser basePath="/documents" />);
+    await pick([]);
     expect(uploadCalls.length).toBe(0);
   });
 
@@ -598,28 +596,6 @@ describe("DocumentStorageBrowser (isolated)", () => {
     );
     await press(getByText("Open Settings"));
     expect(onSettingsPress).toHaveBeenCalled();
-  });
-
-  it("triggers handleUploadClick via the upload button (web)", async () => {
-    listState.data = {files: [], folders: []};
-    const clickMock = mock(() => undefined);
-    const {UNSAFE_root, getByTestId} = renderWithTheme(
-      <DocumentStorageBrowser basePath="/documents" />
-    );
-    // Locate the hidden file input and inject a click spy to verify the
-    // button's handler reaches the underlying DOM ref.
-    const fileInputs = UNSAFE_root.findAll(
-      (node: ReactTestInstance) => node.type === "input" && node.props?.type === "file"
-    );
-    expect(fileInputs.length).toBe(1);
-    // Manually override instance.click since the test renderer doesn't execute DOM methods.
-    const instance = fileInputs[0] as ReactTestInstance & {instance?: {click: () => void}};
-    if (instance.instance) {
-      instance.instance.click = clickMock;
-    }
-    await press(getByTestId("document-upload-button"));
-    // The handler just calls fileInputRef.current?.click(); covers line 225.
-    expect(true).toBe(true);
   });
 
   it("renders the viewer via handleViewFile on web (image path + cleanup)", async () => {

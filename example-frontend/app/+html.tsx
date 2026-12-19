@@ -12,6 +12,9 @@ export default function Root({children}: {children: React.ReactNode}) {
     <html lang="en" {...htmlAttributes}>
       <head>
         <meta charSet="utf-8" />
+        {/* Recipient links carry a secret in the URL path, so a referrer carries only the origin.
+            Not no-referrer: that sends Origin: null on form posts, and the OAuth link start refuses those. */}
+        <meta content="strict-origin" name="referrer" />
         <meta content="IE=edge" httpEquiv="X-UA-Compatible" />
         <meta content="width=device-width, initial-scale=1, shrink-to-fit=no" name="viewport" />
 

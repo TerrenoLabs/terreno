@@ -153,12 +153,6 @@ appId: com.terreno.todo
 - assertNotVisible:
     id: "signing-placement"
 
-# Review every field by its accessible label.
-- assertVisible: "Your signature"
-- assertVisible: "Your initials"
-- assertVisible: "Date signed"
-- assertVisible: "Company name"
-
 # Zoom the pages with the review controls (Maestro cannot pinch), then return to 100%.
 - assertVisible:
     id: "review-zoom-value"
@@ -174,6 +168,12 @@ appId: com.terreno.todo
     id: "review-zoom-value"
     text: "100%"
 
+- scrollUntilVisible:
+    element:
+      text: "Your signature"
+    centerElement: true
+    visibilityPercentage: 100
+- assertVisible: "Your signature"
 # Signature: draw it with a finger on the pad.
 - tapOn:
     text: "Draw"
@@ -189,14 +189,34 @@ appId: com.terreno.todo
     timeout: 15000
 - assertVisible: "Clear Your signature"
 
+- scrollUntilVisible:
+    element:
+      text: "Your initials"
+    centerElement: true
+    visibilityPercentage: 100
+- assertVisible: "Your initials"
 # Initials are typed (the capture field's default mode); date and text use the keyboard.
 - tapOn:
     id: "review-spot-ini-capture"
     index: 1
 - inputText: "AL"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      text: "Date signed"
+    centerElement: true
+    visibilityPercentage: 100
+- assertVisible: "Date signed"
 - tapOn:
     id: "review-spot-dat-input"
 - inputText: "2026-12-19"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      text: "Company name"
+    centerElement: true
+    visibilityPercentage: 100
+- assertVisible: "Company name"
 - tapOn:
     id: "review-spot-txt-input"
 - inputText: "Analytical Engines Ltd"
@@ -223,6 +243,9 @@ appId: com.terreno.todo
       - assertVisible:
           id: "review-disclosure-checkbox"
           checked: true
+- scrollUntilVisible:
+    element:
+      id: "review-finish-button"
 - tapOn:
     id: "review-finish-button"
 - extendedWaitUntil:
@@ -296,6 +319,9 @@ appId: com.terreno.todo
     timeout: 30000
 - assertNotVisible:
     id: "signing-placement"
+- scrollUntilVisible:
+    element:
+      id: "review-decline-button"
 - tapOn:
     id: "review-decline-button"
 - tapOn:

@@ -2986,9 +2986,9 @@ for (let i = 0; i < 3; i++) {
 Opt-in plugin: `new SigningApp({ports, retention?, allowedOrigins?, fileUploadsEnabled?})`. Ports
 (`jobs`, `kms`, `mail`, `renderer`, `signer`, `storage`) are required; `storage.delete` is needed
 only with `retention`. Actions live under `/signing` (`start`, `challenge`, `verify`, `recover`,
-`review`, `sign`, `:id/{prepare,saveDraft,send,resend,void,retrieve,status,draft}`) plus
+`review`, `sign`, `decline`, `:id/{prepare,saveDraft,send,resend,void,retrieve,status,draft}`) plus
 `PUT /signing/:id/upload`. `retrieve` takes `kind` of `receipt`, `final` or `evidence`; guests
-may only fetch `final`. `deliverPending(envelopeId?)` retries queued mail and
+may only fetch `final`. `decline` (guest, body `{requestId}`) closes a sent envelope for everyone. A guest call that sends `x-signing-envelope` and `x-signing-participant` must match the session's claims, or it is 401 and the tab re-verifies. `deliverPending(envelopeId?)` retries queued mail and
 `disposeExpired({now})` applies retention. The example backend registers it when
 `SIGNING_ENABLED=true` (with `SIGNING_KMS_SECRET` in production) and serves a test-only mailbox at
 `GET /signing/test/mailbox` outside production. Design: `docs/explanation/pdf-signing.md`.

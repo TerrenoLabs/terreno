@@ -45,7 +45,14 @@ import {
   type SigningPorts,
   type SigningRetentionOptions,
 } from "./contracts";
-import {bindDecisionJobs, DEFAULT_DEADLINE_DAYS, envelopeDigest, review, sign} from "./decisions";
+import {
+  bindDecisionJobs,
+  DEFAULT_DEADLINE_DAYS,
+  decline,
+  envelopeDigest,
+  review,
+  sign,
+} from "./decisions";
 import {enqueueMail, eraseOutbox, flushOutbox} from "./mail/outbox";
 import {SigningEnvelope} from "./signingEnvelope";
 
@@ -133,6 +140,7 @@ const verifyBody = z
   .strict();
 // Not strict: extra fields such as an address are ignored, never honored.
 const recoverBody = z.object({invitation: z.string().min(1)});
+const declineBody = z.object({requestId: z.string().min(1)}).strict();
 const resendBody = z.object({participantId: z.string().min(1)}).strict();
 const signBody = z
   .object({
@@ -339,8 +347,21 @@ export class SigningApp implements TerrenoPlugin {
       : this.fileUploadsEnabled;
   }
 
-  private sessionFor(req: Request): Promise<GuestSession> {
-    return resolveSession(req, this.allowedOrigins);
+  /**
+   * Resolves the guest session. A tab that names the envelope and recipient it verified as must
+   * match the session claims, so a cookie replaced by another recipient's verification in the
+   * same browser is rejected and forces re-verification rather than acting as the other person.
+   */
+  private async sessionFor(req: Request): Promise<GuestSession> {
+    const session = await resolveSession(req, this.allowedOrigins);
+    const envelope = req.header("x-signing-envelope");
+    const participant = req.header("x-signing-participant");
+    const isEnvelopeStale = envelope !== undefined && envelope !== session.doc.id;
+    const isParticipantStale = participant !== undefined && participant !== session.participant.id;
+    if (isEnvelopeStale || isParticipantStale) {
+      throw new APIError({status: 401, title: "Verification required"});
+    }
+    return session;
   }
 
   /**
@@ -501,6 +522,21 @@ export class SigningApp implements TerrenoPlugin {
             throw new APIError({status: 502, title: "The code could not be sent. Try again."});
           }
           return {sent: true};
+        },
+        method: "POST",
+      },
+      decline: {
+        ...guest,
+        body: declineBody,
+        handler: async ({body, req, res}) => {
+          noStore(res);
+          const input = body as z.infer<typeof declineBody>;
+          const {doc, participant} = await this.sessionFor(req);
+          return decline({
+            envelopeId: doc.id,
+            participantId: participant.id,
+            requestId: input.requestId,
+          });
         },
         method: "POST",
       },

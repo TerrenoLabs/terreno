@@ -2702,6 +2702,15 @@ appears only for a feature the server has on. When the methods request fails, Tr
 `refetch()`; when the methods loaded but the cards' data failed, Try again calls `load` again. Leave `sessions` out on apps that don't want to
 show it.
 
+## Signing review
+
+`Review` (`ui/src/signing/Review.tsx`) is the guest signing screen. Pass the signer's own `assignments` only, `pages` (displayed size, optional `imageUrl`), `onFinish`, and optionally `onDecline`, `isSubmitting`, `errorText` and `disclosureText`.
+
+- Signature and initials spots use `SignatureCaptureField` (typed or drawn); date and text spots use a text field. Marks are `typed`, `drawn` (bare base64 PNG) or `value`.
+- `review-preview-mark-{id}` shows exactly what will be stamped at the spot. `review-spot-{id}-clear-button` returns a spot to unsigned.
+- `onFinish({acceptedDisclosure, fields, intent})` runs only when every spot has a mark and the disclosure is accepted; otherwise `review-unsigned-error` or `review-disclosure-error` shows. It is ignored while `isSubmitting`.
+- Decline is two steps: `review-decline-button`, then `review-decline-confirm-button`.
+
 ## Signing placement
 
 `Placement` (`ui/src/signing/Placement.tsx`) is the page canvas for preparing a PDF for signature. It is controlled: pass `pages` (displayed size and an optional `imageUrl`), `participants`, `spots`, `zoom`, `onChange` and `onZoomChange`.

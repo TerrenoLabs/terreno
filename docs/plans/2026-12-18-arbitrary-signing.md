@@ -142,7 +142,7 @@ Write failing cases first. Each row below is one task's test brief and acceptanc
   Design: #prepare
   Seam: web-only owner tab, hidden and unreachable via native route parameters. Interface: Signing → Upload PDF → Review and send. Cases: E2 plus keyboard, zoom, upload-disabled, error and loading states. Blast radius: section deep links and local viewer unchanged. Test skills: accessibility-testing.
 
-- [ ] **T10** — Collect signatures
+- [x] **T10** — Collect signatures
 
   Depends on: T8
   Files: example-frontend/app/sign/, app root guest routing, ui/src/signing/Review.tsx, E3, G2 and guide index

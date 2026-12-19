@@ -1,0 +1,133 @@
+import {describe, expect, it, mock} from "bun:test";
+import {fireEvent, within} from "@testing-library/react-native";
+
+import {renderWithTheme} from "../test-utils";
+import {Review, type ReviewFinishInput, type ReviewSpot} from "./Review";
+
+const PAGES = [{height: 792, imageUrl: "blob:page-0", width: 612}];
+const SPOTS: ReviewSpot[] = [
+  {h: 0.05, id: "s1", label: "Sign here", page: 0, type: "signature", w: 0.2, x: 0.1, y: 0.1},
+  {h: 0.05, id: "s2", label: "Title", page: 0, type: "text", w: 0.2, x: 0.5, y: 0.5},
+];
+const DRAWN_PNG = "data:image/png;base64,iVBORw0KGgo=";
+
+const setup = (overrides: Record<string, unknown> = {}) => {
+  const onFinish = mock((_input: ReviewFinishInput) => {});
+  const view = renderWithTheme(
+    <Review assignments={SPOTS} onFinish={onFinish} pages={PAGES} {...overrides} />
+  );
+  return {onFinish, ...view};
+};
+
+// Types into the first text input inside one spot's container.
+const typeInto = (view: ReturnType<typeof setup>, spotId: string, text: string): void => {
+  const inputs = within(view.getByTestId(`review-spot-${spotId}`))
+    .UNSAFE_getAllByProps({})
+    .filter((el) => typeof el.props?.onChangeText === "function");
+  expect(inputs.length).toBeGreaterThan(0);
+  inputs[0].props.onChangeText(text);
+};
+
+const fillAll = (view: ReturnType<typeof setup>): void => {
+  typeInto(view, "s1", "Ada Lovelace");
+  fireEvent.changeText(view.getByTestId("review-spot-s2-input"), "CEO");
+};
+
+describe("Review", () => {
+  it("renders the page and only the spots it was given", () => {
+    const view = setup();
+    expect(view.getByTestId("review-root")).toBeTruthy();
+    expect(view.getByTestId("review-spot-s1")).toBeTruthy();
+    expect(view.getByTestId("review-spot-s2")).toBeTruthy();
+    expect(view.queryByTestId("review-spot-s3")).toBeNull();
+  });
+
+  it("blocks Finish signing and names how many spots are unsigned", () => {
+    const {onFinish, ...view} = setup();
+    fireEvent.press(view.getByTestId("review-disclosure-checkbox"));
+    fireEvent.press(view.getByTestId("review-finish-button"));
+    expect(onFinish).not.toHaveBeenCalled();
+    expect(view.getByTestId("review-unsigned-error")).toBeTruthy();
+    expect(within(view.getByTestId("review-unsigned-error")).getByText(/2/)).toBeTruthy();
+  });
+
+  it("blocks Finish signing until the disclosure is accepted", () => {
+    const {onFinish, ...view} = setup();
+    fillAll({onFinish, ...view});
+    fireEvent.press(view.getByTestId("review-finish-button"));
+    expect(onFinish).not.toHaveBeenCalled();
+    expect(view.getByTestId("review-disclosure-error")).toBeTruthy();
+  });
+
+  it("finishes with typed and value marks, disclosure and intent", () => {
+    const {onFinish, ...view} = setup();
+    fillAll({onFinish, ...view});
+    fireEvent.press(view.getByTestId("review-disclosure-checkbox"));
+    fireEvent.press(view.getByTestId("review-finish-button"));
+    expect(onFinish).toHaveBeenCalledTimes(1);
+    expect(onFinish.mock.calls[0][0]).toEqual({
+      acceptedDisclosure: true,
+      fields: [
+        {id: "s1", mark: {kind: "typed", text: "Ada Lovelace"}},
+        {id: "s2", mark: {kind: "value", text: "CEO"}},
+      ],
+      intent: true,
+    });
+  });
+
+  it("sends a drawn signature as a bare base64 png", () => {
+    const {onFinish, ...view} = setup({assignments: [SPOTS[0]]});
+    fireEvent.press(within(view.getByTestId("review-spot-s1")).getByText("Draw"));
+    const pads = within(view.getByTestId("review-spot-s1"))
+      .UNSAFE_getAllByProps({})
+      .filter((el) => typeof el.props?.onChange === "function" && "fullWidth" in el.props);
+    pads[0].props.onChange(DRAWN_PNG);
+    fireEvent.press(view.getByTestId("review-disclosure-checkbox"));
+    fireEvent.press(view.getByTestId("review-finish-button"));
+    expect(onFinish.mock.calls[0][0].fields).toEqual([
+      {id: "s1", mark: {kind: "drawn", png: "iVBORw0KGgo="}},
+    ]);
+  });
+
+  it("previews the exact typed text at its spot", () => {
+    const view = setup();
+    fillAll(view);
+    expect(
+      within(view.getByTestId("review-preview-mark-s1")).getByText("Ada Lovelace")
+    ).toBeTruthy();
+    expect(within(view.getByTestId("review-preview-mark-s2")).getByText("CEO")).toBeTruthy();
+  });
+
+  it("clears a mark so the spot can be redrawn and blocks Finish again", () => {
+    const {onFinish, ...view} = setup();
+    fillAll({onFinish, ...view});
+    fireEvent.press(view.getByTestId("review-spot-s1-clear-button"));
+    expect(view.queryByTestId("review-preview-mark-s1")).toBeNull();
+    fireEvent.press(view.getByTestId("review-disclosure-checkbox"));
+    fireEvent.press(view.getByTestId("review-finish-button"));
+    expect(onFinish).not.toHaveBeenCalled();
+    typeInto(view, "s1", "Ada L");
+    fireEvent.press(view.getByTestId("review-finish-button"));
+    expect(onFinish.mock.calls[0][0].fields[0]).toEqual({
+      id: "s1",
+      mark: {kind: "typed", text: "Ada L"},
+    });
+  });
+
+  it("ignores Finish while a submission is in flight", () => {
+    const {onFinish, ...view} = setup({isSubmitting: true});
+    fillAll({onFinish, ...view});
+    fireEvent.press(view.getByTestId("review-disclosure-checkbox"));
+    fireEvent.press(view.getByTestId("review-finish-button"));
+    expect(onFinish).not.toHaveBeenCalled();
+  });
+
+  it("shows a server error without discarding the marks", () => {
+    const view = setup({errorText: "Your session expired"});
+    fillAll(view);
+    expect(view.getByText("Your session expired")).toBeTruthy();
+    expect(
+      within(view.getByTestId("review-preview-mark-s1")).getByText("Ada Lovelace")
+    ).toBeTruthy();
+  });
+});

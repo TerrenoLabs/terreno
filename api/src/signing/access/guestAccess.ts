@@ -18,7 +18,7 @@ export const MAX_CODE_ATTEMPTS = 5;
 
 const THROTTLE_WINDOW_MINUTES = 10;
 const MAX_PER_RECIPIENT = 5;
-export const DEFAULT_MAX_ATTEMPTS_PER_IP = 30;
+const DEFAULT_MAX_ATTEMPTS_PER_IP = 30;
 
 export const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
 

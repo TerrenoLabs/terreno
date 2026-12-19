@@ -70,7 +70,7 @@ const signingAuditEventSchema = new mongoose.Schema<SigningAuditEventDocument>(
     },
     seq: {description: "Position in the envelope's chain, from 1", type: Number},
   },
-  {strict: "throw"}
+  {strict: "throw", toJSON: {virtuals: true}, toObject: {virtuals: true}}
 );
 
 export const SigningAuditEvent =

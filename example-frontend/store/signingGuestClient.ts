@@ -60,7 +60,7 @@ const BASE64_CHUNK = 0x8000;
  * Turns a fetched page into an image source that works in a browser and on a phone. Anything
  * that is not a PNG (an error page, a proxy's HTML) is refused, so it is never shown as a page.
  */
-export const pngDataUrl = (bytes: Uint8Array): string => {
+const pngDataUrl = (bytes: Uint8Array): string => {
   if (bytes.length <= PNG_SIGNATURE.length || PNG_SIGNATURE.some((b, i) => bytes[i] !== b)) {
     throw new GuestApiError(502, "The document page could not be loaded");
   }

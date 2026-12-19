@@ -25,21 +25,13 @@ export interface ObservabilitySessionRouteOptions extends ObservabilityRouteAcce
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
-/** A date-only `to` means the end of that UTC day, so the picked day is included. */
-const parseInstant = (
-  value: unknown,
-  label: string,
-  {endOfDay = false}: {endOfDay?: boolean} = {}
-): DateTime | undefined => {
+const parseInstant = (value: unknown, label: string): DateTime | undefined => {
   if (value === undefined) {
     return undefined;
   }
   const parsed = typeof value === "string" ? DateTime.fromISO(value, {zone: "utc"}) : undefined;
   if (!parsed?.isValid) {
     throw new APIError({status: 400, title: `${label} must be an ISO datetime`});
-  }
-  if (endOfDay && typeof value === "string" && DATE_ONLY.test(value)) {
-    return parsed.endOf("day");
   }
   return parsed;
 };
@@ -105,13 +97,18 @@ export const addObservabilitySessionRoutes = (
     ),
     asyncHandler(async (req, res) => {
       const now = DateTime.utc();
-      const to = parseInstant(req.query.to, "to", {endOfDay: true});
+      // The range is checked on `to` as given; a date-only `to` then covers that whole UTC day.
+      const toBound = parseInstant(req.query.to, "to");
+      const to =
+        toBound && typeof req.query.to === "string" && DATE_ONLY.test(req.query.to)
+          ? toBound.endOf("day")
+          : toBound;
       const from =
-        parseInstant(req.query.from, "from") ?? (to ?? now).minus({days: DEFAULT_WINDOW_DAYS});
-      if (to && from > to) {
+        parseInstant(req.query.from, "from") ?? (toBound ?? now).minus({days: DEFAULT_WINDOW_DAYS});
+      if (toBound && from > toBound) {
         throw new APIError({status: 400, title: "from must not be after to"});
       }
-      if ((to ?? now).diff(from, "days").days > MAX_WINDOW_DAYS) {
+      if ((toBound ?? now).diff(from, "days").days > MAX_WINDOW_DAYS) {
         throw new APIError({
           status: 400,
           title: `The time range must not exceed ${MAX_WINDOW_DAYS} days`,

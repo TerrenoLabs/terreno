@@ -306,6 +306,13 @@ describe("GET /ai/observability/sessions", () => {
     expect(res.body.data.map((row) => row.id)).toEqual(["late"]);
   });
 
+  it("accepts a 90-day range given as dates", async () => {
+    const toDay = now.minus({days: 1}).startOf("day");
+    const fromDay = toDay.minus({days: 90});
+    const res = await list(`?from=${fromDay.toISODate()}&to=${toDay.toISODate()}`);
+    expect(res.status).toBe(200);
+  });
+
   it("matches q as an escaped id prefix", async () => {
     const t = now.minus({hours: 2});
     await addTrace({sessionId: "s1-abc", startedAt: t});

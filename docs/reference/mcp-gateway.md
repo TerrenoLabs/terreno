@@ -247,9 +247,11 @@ For a custom policy, `createMcpGateway` from the package root accepts either `au
 
 ## Transport and limits
 
-HTTPS is required outside loopback. The proxy validates inputs against a local Zod schema, sends a fresh service bearer and calls only the configured tool. It forwards text results up to 1 MiB after decoding. Upstream failures return a generic tool error. Bound vendor queries and response sizes at the private service too. The SDK requests share a 10-second deadline. Set deadlines in any external token supplier. MCP request logging records outcomes without arguments. Denials of unavailable names log the actor without the requested arguments.
+HTTPS is required outside loopback. The proxy validates inputs against a local Zod schema, sends a fresh service bearer and calls only the configured tool. It forwards text results up to 1 MiB after decoding. Upstream failures return a generic tool error. Bound vendor queries and response sizes at the private service too. The SDK requests share a 10-second deadline. Forward the supplied abort signal to any credential fetch (for example, `bearer: signal => loadToken({signal})`). A supplier that ignores cancellation can keep working after the gateway times out. MCP request logging records outcomes without arguments. Denials of unavailable names log the actor without the requested arguments.
 
 ## Run the example
+
+Gateway mode keeps the example's OAuth redirect allowlist, runtime OAuth switch and public service-token URL. It uses app-hosted consent for per-client scopes. The example's optional built-in CIMD consent flow is available only outside gateway mode.
 
 Set `MCP_GATEWAY_UPSTREAM` to the private MCP endpoint, `MCP_GATEWAY_BEARER` to its service token, `PUBLIC_API_URL` to the gateway origin and `MCP_OAUTH_CONSENT_URL` to the example web app's `/oauth/consent` URL. Start with `bun run dev`. With the upstream unset, the example keeps its ordinary MCP tools. At startup the example discovers all advertised tools. The seven known reads below retain their existing keys and bounded `query` input. Additional tools use the discovered schemas and require write access.
 

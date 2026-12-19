@@ -4,7 +4,7 @@ import {logger, type MCPToolDefinition, type MCPToolResult} from "@terreno/api";
 export interface Upstream {
   url: string;
   tool: string;
-  bearer: () => string | Promise<string>;
+  bearer: (signal: AbortSignal) => string | Promise<string>;
 }
 
 const unavailable = (): MCPToolResult => ({
@@ -47,7 +47,7 @@ export const withUpstream = async <T>(
   });
   expired.catch(() => undefined);
   const connect = async (): Promise<T> => {
-    const token = await bearer();
+    const token = await bearer(signal);
     if (!token.trim()) {
       throw new Error("Missing upstream credential");
     }

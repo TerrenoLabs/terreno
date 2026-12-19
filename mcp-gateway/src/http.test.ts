@@ -34,7 +34,7 @@ const serve = (register: (server: McpServer) => void, delayMs = 0): string => {
 };
 const forward = (
   url: string,
-  bearer: () => string | Promise<string> = () => "token",
+  bearer: (signal: AbortSignal) => string | Promise<string> = () => "token",
   ms?: number
 ) => createForwarder({bearer, tool: "probe", url}, ms);
 
@@ -243,8 +243,20 @@ describe("gateway forwarder", () => {
       }))
     );
     const started = Date.now();
-    const stalled = () => new Promise<string>(() => undefined);
+    let canceled = false;
+    const stalled = (signal: AbortSignal) =>
+      new Promise<string>((_resolve, reject) => {
+        signal.addEventListener(
+          "abort",
+          () => {
+            canceled = true;
+            reject(signal.reason);
+          },
+          {once: true}
+        );
+      });
     expect(await forward(url, stalled, 150)({})).toEqual(unavailable);
+    expect(canceled).toBe(true);
     expect(Date.now() - started).toBeLessThan(1500);
   });
 });

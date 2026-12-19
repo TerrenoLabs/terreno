@@ -54,6 +54,11 @@ test("gateway enforces separate app and owner policies through consent and revoc
   );
   const catalogLabel = (scope: string): string =>
     saved.catalog.find((grant) => grant.scope === scope)?.label ?? "";
+  const refused = await agent.post(`${OAUTH_API_URL}/oauth/register`, {
+    data: {client_name: "Untrusted", redirect_uris: ["https://unlisted.example/callback"]},
+  });
+  expect(refused.status()).toBe(400);
+  expect((await refused.json()).error).toBe("invalid_redirect_uri");
   const clients = [await startAuthorization(agent), await startAuthorization(agent)];
   let revision = saved.revision;
   const save = async (

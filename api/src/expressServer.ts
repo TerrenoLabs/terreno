@@ -219,7 +219,11 @@ export const logRequests = (
   }
 
   let body = "";
-  if (req.body && Object.keys(req.body).length > 0) {
+  // Signing fields can contain document contents under arbitrary keys, including plain text.
+  // Express strips the mount path from req.url before calling mounted middleware.
+  const [path] = (req.originalUrl ?? req.url ?? "").split("?", 1);
+  const isSigningRequest = /(?:^|\/)signing(?:\/|$)/i.test(path);
+  if (!isSigningRequest && req.body && Object.keys(req.body).length > 0) {
     body = ` Body: ${JSON.stringify(redactSensitiveRequestBody(req.body))}`;
   }
 

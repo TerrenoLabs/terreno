@@ -861,6 +861,9 @@ actor's own record and writes by legacy `admin: true` users are not checked. Cha
 user's identity fields also needs `user:updateIdentity`; see
 [RBAC user identity writes](#rbac-user-identity-writes).
 
+Request logs omit the entire request body on signing routes, including under an API mount.
+This keeps PDF data, typed field values, drawn signatures and recipient details out of debug logs.
+
 Request logs redact credential values at any depth in request bodies and in URL query strings:
 any key whose name contains `password`, `passwd`, `passphrase`, `passcode`, `token`, `secret`,
 `verifier`, `signature`, `apikey`, `authorization`, `credential`, or `privatekey` (case and `_`/`-`

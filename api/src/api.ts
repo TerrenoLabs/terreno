@@ -68,7 +68,12 @@ import {
   validateQueryParams,
 } from "./openApiValidator";
 import {applyOwnerListScope} from "./ownerListScope";
-import {checkPermissions, permissionMiddleware, type RESTPermissions} from "./permissions";
+import {
+  checkPermissions,
+  Permissions,
+  permissionMiddleware,
+  type RESTPermissions,
+} from "./permissions";
 import {findOneOrNoneFor} from "./plugins";
 import type {PopulatePath} from "./populate";
 import {resolveModelRouterAccess, validateAccessWriteBody} from "./rbac/modelRouterAccess";
@@ -950,7 +955,10 @@ export function modelRouter<T>(
     options = modelOrOptions as ModelRouterOptions<T>;
   }
 
-  options = applyOwnerListScope(model, options);
+  options = applyOwnerListScope(model, options, {
+    isOwner: Permissions.IsOwner,
+    isOwnerOrReadOnly: Permissions.IsOwnerOrReadOnly,
+  });
 
   // Pathless MCP only — when a route path is present, registerCollection below
   // owns the catalog entry and MCP shares that routePath key.

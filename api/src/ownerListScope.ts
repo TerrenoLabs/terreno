@@ -1,5 +1,4 @@
 import {logger} from "./logger";
-import {Permissions} from "./permissions";
 
 type OwnerScopeOptions = {
   access?: unknown;
@@ -42,9 +41,14 @@ const includesPermission = (list: unknown[] | undefined, permission: unknown): b
   return Boolean(list?.includes(permission));
 };
 
-const isOwnerPermission = (permission: unknown): boolean => {
-  return permission === Permissions.IsOwner || permission === Permissions.IsOwnerOrReadOnly;
-};
+/**
+ * The owner permission functions, passed in by modelRouter so this module does not import
+ * `permissions.ts` (which reaches back into `api.ts`).
+ */
+export interface OwnerPermissionRefs {
+  isOwner: unknown;
+  isOwnerOrReadOnly: unknown;
+}
 
 /**
  * Scopes `list` to the caller when it uses `Permissions.IsOwner` and nothing else filters it, so
@@ -53,8 +57,11 @@ const isOwnerPermission = (permission: unknown): boolean => {
  */
 export const applyOwnerListScope = <O extends OwnerScopeOptions>(
   model: OwnerScopeModel,
-  options: O
+  options: O,
+  {isOwner, isOwnerOrReadOnly}: OwnerPermissionRefs
 ): O => {
+  const isOwnerPermission = (permission: unknown): boolean =>
+    permission === isOwner || permission === isOwnerOrReadOnly;
   if (options.queryFilter || options.access || options.ownerScopedList === false) {
     return options;
   }
@@ -63,7 +70,7 @@ export const applyOwnerListScope = <O extends OwnerScopeOptions>(
     return options;
   }
 
-  if (includesPermission(permissions.list, Permissions.IsOwner)) {
+  if (includesPermission(permissions.list, isOwner)) {
     if (!model.schema.path("ownerId")) {
       logger.warn(
         `modelRouter for ${model.modelName}: list uses Permissions.IsOwner but the model has no ` +

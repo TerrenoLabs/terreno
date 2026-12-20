@@ -1,0 +1,140 @@
+{
+  "components": [
+    {
+      "categories": [
+        "Foundation"
+      ],
+      "description": "Box is a component primitive that can be used to build the foundation of pretty much any other component.",
+      "hidden": false,
+      "name": "Box",
+      "route": "/demo/Box",
+      "stories": [
+        {
+          "id": "Box / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Box / FlexBox",
+          "name": "FlexBox",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Box / Colors",
+          "name": "Colors",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Box} from \"@terreno/ui\";\n\n<Box />"
+    },
+    {
+      "categories": [
+        "Component"
+      ],
+      "description": "Buttons allow users to perform actions within a surface. They can be used alone for immediate action. Also known as CTA (call to action).",
+      "hidden": false,
+      "name": "Button",
+      "route": "/demo/Button",
+      "stories": [
+        {
+          "id": "Button / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Button / Variants",
+          "name": "Variants",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Button / States",
+          "name": "States",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {Button} from \"@terreno/ui\";\n\n<Button onClick={() => {}} text=\"Save\" />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "This form field allows the user to select a date and a time. Used in conjunction with the date & time modal in this pattern.",
+      "hidden": false,
+      "name": "Date & Time field",
+      "route": "/demo/Date%20%26%20Time%20field",
+      "stories": [
+        {
+          "id": "Date & Time field / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Date & Time field / DateTimeField",
+          "name": "DateTimeField",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {DateTimeField} from \"@terreno/ui\";\n\n<DateTimeField />"
+    },
+    {
+      "categories": [
+        "Component",
+        "Form"
+      ],
+      "description": "Use the email field to allow a user to input a valid email.",
+      "hidden": false,
+      "name": "Email field",
+      "route": "/demo/Email%20field",
+      "stories": [
+        {
+          "id": "Email field / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Email field / Email Field",
+          "name": "Email Field",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {EmailField} from \"@terreno/ui\";\n\n<EmailField />"
+    },
+    {
+      "categories": [
+        "Foundation"
+      ],
+      "description": "Lists the Terreno 58 native module baseline with the installed package versions and whether each native module is linked into the running binary. Use it on a fresh dev client to confirm the build carries every module.",
+      "hidden": true,
+      "name": "Native Modules",
+      "route": "/demo/Native%20Modules",
+      "stories": [
+        {
+          "id": "Native Modules / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "Native Modules / Native module versions",
+          "name": "Native module versions",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "Open /demo/Native%20Modules in the demo dev client."
+    }
+  ],
+  "schemaVersion": 1,
+  "versionsUrl": "https://terreno-demo.netlify.app/versions.json"
+}

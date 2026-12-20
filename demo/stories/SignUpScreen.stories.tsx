@@ -1,4 +1,4 @@
-import {Box, SignUpScreen} from "@terreno/ui";
+import {SignUpScreen} from "@terreno/ui";
 import type React from "react";
 import {useCallback} from "react";
 
@@ -9,23 +9,17 @@ const fields = [
 
 export const SignUpScreenDemo: React.FC = (): React.ReactElement => {
   const onSubmit = useCallback(async (): Promise<void> => {}, []);
-  return (
-    <Box>
-      <SignUpScreen fields={fields} onSubmit={onSubmit} />
-    </Box>
-  );
+  return <SignUpScreen fields={fields} onSubmit={onSubmit} />;
 };
 
 export const SignUpScreenWithOauth: React.FC = (): React.ReactElement => {
   const onSubmit = useCallback(async (): Promise<void> => {}, []);
   const onPress = useCallback(async (): Promise<void> => {}, []);
   return (
-    <Box>
-      <SignUpScreen
-        fields={fields}
-        oauthProviders={[{onPress, provider: "google"}]}
-        onSubmit={onSubmit}
-      />
-    </Box>
+    <SignUpScreen
+      fields={fields}
+      oauthProviders={[{onPress, provider: "google"}]}
+      onSubmit={onSubmit}
+    />
   );
 };

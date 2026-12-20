@@ -282,6 +282,8 @@ export interface AuthRecoveryMail {
 }
 
 export interface AuthOptions {
+  /** Mount public legacy /auth/signup. SIGNUP_DISABLED takes precedence when set. */
+  allowSignup?: boolean;
   generateJWTPayload?: (user: User) => Record<string, unknown>;
   generateTokenExpiration?: (user: User) => number | jwt.SignOptions["expiresIn"];
   generateRefreshTokenExpiration?: (user: User) => number | jwt.SignOptions["expiresIn"];

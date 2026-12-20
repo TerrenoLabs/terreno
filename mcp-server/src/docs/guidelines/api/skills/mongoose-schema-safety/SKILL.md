@@ -32,33 +32,43 @@ Every field in every schema **must** have a `description` (see the API rule `01-
 Every model has manually-maintained TypeScript types. **Types are NOT auto-generated** — every schema change must include a matching type update in the same commit/PR.
 
 ```typescript
-import type {DefaultDoc, DefaultModel, DefaultStatics} from "@terreno/api";
+import type {FindExactlyOnePlugin, FindOneOrNonePlugin} from "@terreno/api";
+import type mongoose from "mongoose";
 
 // 1. Instance methods (on the document)
-export type YourModelMethods = {
+type YourModelMethods = {
   customMethod: (this: YourModelDocument, param: string) => Promise<void>;
 };
 
-// 2. Static methods (on the model class) — extend DefaultStatics for findExactlyOne / findOneOrNone
-export type YourModelStatics = DefaultStatics<YourModelDocument> & {
+// 2. Static methods (on the model class) — extend the plugin interfaces for findExactlyOne / findOneOrNone
+interface YourModelStatics
+  extends FindExactlyOnePlugin<YourModelDocument>,
+    FindOneOrNonePlugin<YourModelDocument> {
   customStatic: (this: YourModelModel, param: string) => Promise<YourModelDocument>;
-};
+}
 
 // 3. Model type combining document + statics
-export type YourModelModel = DefaultModel<YourModelDocument> & YourModelStatics;
+export interface YourModelModel
+  extends mongoose.Model<YourModelDocument, object, YourModelMethods>,
+    YourModelStatics {}
 
 // 4. Schema type
 export type YourModelSchema = mongoose.Schema<YourModelDocument, YourModelModel, YourModelMethods>;
 
 // 5. Document type (the shape of a single record)
-export type YourModelDocument = DefaultDoc & YourModelMethods & {
+export interface YourModelDocument extends mongoose.Document, YourModelMethods {
   fieldName: string;
   optionalField?: number;
   enumField: "value1" | "value2";
-};
+  created: Date;
+  updated: Date;
+  deleted: boolean;
+}
 ```
 
-Follow existing type files in `example-backend/src/types/models/` and `ai/src/types/index.ts` for naming and structure.
+A synced model (one with `syncPlugin`) uses a string `_id` because offline clients mint their own ids: extend `mongoose.Document<string>` and declare `_id: string`, as `example-backend/src/types/models/todoTypes.ts` does.
+
+Follow `example-backend/src/types/models/todoTypes.ts` and `ai/src/types/index.ts` for naming and structure.
 
 ## Statics & Methods — Direct Assignment
 

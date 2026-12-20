@@ -34,11 +34,27 @@
  * low. A sharded run that misses the threshold is re-run unsplit before it
  * fails. See docs/explanation/test-sharding.md.
  *
+ * A package too slow for one machine splits across CI containers instead. Each container
+ * runs one node (`--node=<i>/<n> --out=<dir>`): main shard i of n plus every n-th isolated
+ * file, copying the raw LCOV reports into <dir>. A final job gates the union
+ * (`--merge=<dir> --nodes=<n>`) with the same merge rules. A merged run cannot fall back to
+ * an unsplit pass, so its function figure is the sharded estimate.
+ *
  * Usage:
  *   bun run ../scripts/check-coverage.ts [--threshold=95]
+ *   bun run ../scripts/check-coverage.ts --node=2/4 --out=coverage-nodes
+ *   bun run ../scripts/check-coverage.ts --merge=coverage-nodes --nodes=4 [--threshold=95]
  */
 import {spawn} from "node:child_process";
-import {existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import {availableParallelism} from "node:os";
 import {basename, isAbsolute, join, relative, resolve} from "node:path";
 
@@ -51,20 +67,87 @@ import {
   runShards,
 } from "./ci/testShards/lib";
 
+/** One CI container's slice of a split coverage run: main shard `index` of `total`. */
+export interface CoverageNode {
+  index: number;
+  total: number;
+}
+
 export interface ParsedArgs {
+  error?: string;
+  merge?: {dir: string; total: number};
+  node?: CoverageNode & {outDir: string};
   threshold: number;
 }
 
+const DEFAULT_NODE_OUT_DIR = "coverage-nodes";
+
 export const parseArgs = (argv: readonly string[]): ParsedArgs => {
   let threshold = 95;
+  let node: CoverageNode | undefined;
+  let outDir = DEFAULT_NODE_OUT_DIR;
+  let mergeDir: string | undefined;
+  let mergeTotal: number | undefined;
   for (const arg of argv) {
-    const match = arg.match(/^--threshold=(\d+(?:\.\d+)?)$/);
-    if (match) {
-      threshold = Number(match[1]);
+    const thresholdMatch = arg.match(/^--threshold=(\d+(?:\.\d+)?)$/);
+    if (thresholdMatch) {
+      threshold = Number(thresholdMatch[1]);
+      continue;
     }
+    const nodeMatch = arg.match(/^--node=(\d+)\/(\d+)$/);
+    if (nodeMatch) {
+      node = {index: Number(nodeMatch[1]), total: Number(nodeMatch[2])};
+      continue;
+    }
+    const outMatch = arg.match(/^--out=(.+)$/);
+    if (outMatch) {
+      outDir = outMatch[1];
+      continue;
+    }
+    const mergeMatch = arg.match(/^--merge=(.+)$/);
+    if (mergeMatch) {
+      mergeDir = mergeMatch[1];
+      continue;
+    }
+    const nodesMatch = arg.match(/^--nodes=(\d+)$/);
+    if (nodesMatch) {
+      mergeTotal = Number(nodesMatch[1]);
+    }
+  }
+  if (node && mergeDir !== undefined) {
+    return {error: "Pass --node or --merge, not both.", threshold};
+  }
+  if (node && (node.total < 1 || node.index < 1 || node.index > node.total)) {
+    return {error: `--node=${node.index}/${node.total} needs 1 <= index <= total.`, threshold};
+  }
+  if (mergeDir !== undefined) {
+    if (mergeTotal === undefined || mergeTotal < 1) {
+      return {error: "--merge needs --nodes=<n> with n >= 1.", threshold};
+    }
+    return {merge: {dir: mergeDir, total: mergeTotal}, threshold};
+  }
+  if (node) {
+    return {node: {...node, outDir}, threshold};
   }
   return {threshold};
 };
+
+/** The isolated files node `index` of `total` runs: every `total`-th file, starting at its index. */
+export const isolatedFilesForNode = (
+  isolated: readonly string[],
+  {index, total}: CoverageNode
+): {file: string; position: number}[] =>
+  isolated
+    .map((file, position) => ({file, position}))
+    .filter(({position}) => position % total === index - 1);
+
+const NODE_DONE_SUFFIX = ".done";
+const NODE_MAIN_SUFFIX = ".main.lcov";
+
+const nodeFilePrefix = (index: number): string => `node-${index}`;
+
+/** The isolated report a node wrote for the file at `position` in the sorted isolated list. */
+const isolatedReportName = (position: number): string => `isolated-${position}.lcov`;
 
 const ESC = String.fromCharCode(27);
 const ANSI_PATTERN = new RegExp(`${ESC}\\[[0-9;]*m`, "g");
@@ -516,8 +599,16 @@ export const writeMergedLcov = (cwd: string, coverage: Map<string, FileCoverage>
   return lcovPath;
 };
 
+/**
+ * Per-test timeouts for packages whose tests outlast Bun's 5s default on a busy runner.
+ * api: Better Auth hashes a password on every sign-up and sign-in. A bunfig key does not
+ * exist, and `setDefaultTimeout` in a preload reaches only the first test file, so the
+ * timeout is passed on the command line. Keep in step with the package's `test` scripts.
+ */
+export const PACKAGE_TEST_TIMEOUT_MS: Record<string, number> = {api: 30_000};
+
 /** `bun test` arguments every coverage pass in this package needs before its own. */
-const baseBunTestArgs = (args: readonly string[], workingDirectory: string): string[] => {
+export const baseBunTestArgs = (args: readonly string[], workingDirectory: string): string[] => {
   const srcRoot = join(workingDirectory, "src");
   const prependSrcRoot =
     existsSync(srcRoot) &&
@@ -534,7 +625,9 @@ const baseBunTestArgs = (args: readonly string[], workingDirectory: string): str
     basename(workingDirectory)
   );
   const mcpServerConcurrency = serialPackage ? (["--max-concurrency=1"] as const) : [];
-  return [...mcpServerConcurrency, ...srcRootArg, ...args];
+  const timeoutMs = PACKAGE_TEST_TIMEOUT_MS[basename(workingDirectory)];
+  const timeoutArg = timeoutMs ? [`--timeout=${timeoutMs}`] : [];
+  return [...mcpServerConcurrency, ...timeoutArg, ...srcRootArg, ...args];
 };
 
 const runBunTest = async (
@@ -813,9 +906,143 @@ const measureCoverage = async ({
   return summarizeLcov(mergedCoverage);
 };
 
+/**
+ * Runs one node of a split coverage run and copies its raw LCOV reports into `outDir`. Gating
+ * waits for `mergeCoverageNodes`, which needs every node's report.
+ */
+const runCoverageNode = async ({
+  cwd,
+  isolated,
+  node,
+  outDir,
+}: {
+  cwd: string;
+  isolated: readonly string[];
+  node: CoverageNode;
+  outDir: string;
+}): Promise<void> => {
+  const out = resolve(cwd, outDir);
+  mkdirSync(out, {recursive: true});
+  const shardLabel = `${node.index}/${node.total}`;
+  const mainDir = resolve(cwd, `coverage-node-${node.index}`);
+  rmSync(mainDir, {force: true, recursive: true});
+  const mainRun = await runBunTest([
+    `--shard=${shardLabel}`,
+    "--coverage",
+    "--coverage-reporter=text",
+    "--coverage-reporter=lcov",
+    `--coverage-dir=${mainDir}`,
+  ]);
+  failIfTestsFailed(mainRun.exitCode, mainRun.output, `bun test --shard=${shardLabel}`);
+  const mainLcov = join(mainDir, "lcov.info");
+  if (existsSync(mainLcov)) {
+    copyFileSync(mainLcov, join(out, `${nodeFilePrefix(node.index)}${NODE_MAIN_SUFFIX}`));
+  } else if (!isEmptyShardOutput(mainRun.output)) {
+    console.error(`\nShard ${shardLabel} wrote no LCOV report at ${mainDir}.`);
+    process.exit(1);
+  }
+
+  for (const {file, position} of isolatedFilesForNode(isolated, node)) {
+    const dir = resolve(cwd, `coverage-iso-${position}`);
+    rmSync(dir, {force: true, recursive: true});
+    console.info(`\n--- Isolated coverage pass for ${file} ---`);
+    const run = await runBunTest(
+      [file, "--coverage", "--coverage-reporter=lcov", `--coverage-dir=${dir}`],
+      {env: isolatedFileEnv({file}).env}
+    );
+    failIfTestsFailed(run.exitCode, run.output, `bun test ${file}`);
+    const lcov = join(dir, "lcov.info");
+    if (!existsSync(lcov)) {
+      console.error(`\n${file} wrote no LCOV report at ${dir}.`);
+      process.exit(1);
+    }
+    copyFileSync(lcov, join(out, isolatedReportName(position)));
+  }
+
+  // The merge refuses to gate until every node has written this marker, so a node that never
+  // ran cannot pass on the others' numbers.
+  writeFileSync(join(out, `${nodeFilePrefix(node.index)}${NODE_DONE_SUFFIX}`), `${shardLabel}\n`);
+  console.info(`\nCoverage node ${shardLabel} wrote its reports to ${out}.`);
+};
+
+/**
+ * Merges the reports every node of a split run wrote and returns the summary to gate. Main
+ * shards merge as in a sharded run; isolated reports keep only files they hit, as in one.
+ * Returns an error when a node or an isolated report is missing.
+ */
+export const mergeCoverageNodes = ({
+  cwd,
+  dir,
+  isolatedCount,
+  total,
+}: {
+  cwd: string;
+  dir: string;
+  isolatedCount: number;
+  total: number;
+}): {coverage: Map<string, FileCoverage>; error?: string; summary: CoverageSummary} => {
+  const empty = {coverage: new Map<string, FileCoverage>(), summary: {functions: 0, lines: 0}};
+  const source = resolve(cwd, dir);
+  const missing = Array.from({length: total}, (_, offset) => offset + 1).filter(
+    (index) => !existsSync(join(source, `${nodeFilePrefix(index)}${NODE_DONE_SUFFIX}`))
+  );
+  if (missing.length > 0) {
+    return {...empty, error: `No coverage from node(s) ${missing.join(", ")} of ${total}.`};
+  }
+  const coverage = new Map<string, FileCoverage>();
+  for (let index = 1; index <= total; index++) {
+    const mainPath = join(source, `${nodeFilePrefix(index)}${NODE_MAIN_SUFFIX}`);
+    if (existsSync(mainPath)) {
+      mergeLcov(coverage, parseLcov(readFileSync(mainPath, "utf8"), cwd));
+    }
+  }
+  const missingIsolated = Array.from({length: isolatedCount}, (_, position) => position).filter(
+    (position) => !existsSync(join(source, isolatedReportName(position)))
+  );
+  if (missingIsolated.length > 0) {
+    return {
+      ...empty,
+      error: `No coverage for isolated file(s) at position ${missingIsolated.join(", ")}.`,
+    };
+  }
+  for (let position = 0; position < isolatedCount; position++) {
+    const text = readFileSync(join(source, isolatedReportName(position)), "utf8");
+    mergeIsolatedLcov(coverage, onlyHitFiles(parseLcov(text, cwd)));
+  }
+  // The same metric measureCoverage gates on for this package's shape.
+  const summary = isolatedCount > 0 ? summarizeLcov(coverage) : summarizeLcovByFile(coverage);
+  return {coverage, summary};
+};
+
 const main = async (): Promise<void> => {
-  const {threshold} = parseArgs(process.argv.slice(2));
+  const parsed = parseArgs(process.argv.slice(2));
+  if (parsed.error) {
+    console.error(parsed.error);
+    process.exit(2);
+  }
+  const {threshold} = parsed;
   const cwd = process.cwd();
+  if (parsed.node) {
+    const {outDir, ...node} = parsed.node;
+    await runCoverageNode({cwd, isolated: findIsolatedFiles(cwd), node, outDir});
+    return;
+  }
+  if (parsed.merge) {
+    const merged = mergeCoverageNodes({
+      cwd,
+      dir: parsed.merge.dir,
+      isolatedCount: findIsolatedFiles(cwd).length,
+      total: parsed.merge.total,
+    });
+    if (merged.error) {
+      console.error(`\n${merged.error}`);
+      process.exit(1);
+    }
+    rmSync(resolve(cwd, "coverage"), {force: true, recursive: true});
+    writeMergedLcov(cwd, merged.coverage);
+    reportSummary(merged.summary, threshold);
+    return;
+  }
   const isolated = findIsolatedFiles(cwd);
   const {error: shardError, total: shardTotal} = resolveShardCount({
     cpuCount: availableParallelism(),

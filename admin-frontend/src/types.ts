@@ -89,6 +89,8 @@ export interface AdminModelConfig {
   filters?: {
     allowEmpty?: boolean;
     choices?: {label: string; value: string}[];
+    /** Initial value for a `kind: "boolean"` filter when the changelist opens. */
+    defaultValue?: boolean;
     field: string;
     kind: string;
     label?: string;
@@ -194,6 +196,16 @@ export interface AdminFieldWidgetProps extends AdminScreenProps {
 
 export type HomeWidgetComponent = React.FC<AdminHomeWidgetProps>;
 export type ScreenWidgetComponent = React.FC<AdminScreenWidgetProps>;
+
+/**
+ * A frontend-only admin screen: the component plus the sidebar metadata, registered in one place
+ * on `AdminProvider.screens`. It opens at `{routeBase}/{name}` and shows in the sidebar for every
+ * user who can open the admin (`admin:access`). Declare the screen on the backend
+ * (`AdminApp.customScreens` with `adminAccess`) instead when only some admins may see it.
+ */
+export interface AdminHostScreen extends AdminCustomScreen {
+  component: ScreenWidgetComponent;
+}
 export type FieldWidgetComponent = React.FC<AdminFieldWidgetProps>;
 
 export interface AdminWidgetRegistry {
@@ -258,6 +270,8 @@ export interface AdminProviderValue {
   routeBase: string;
   syncConflicts?: AdminSyncConflicts;
   syncDb?: AdminSyncDb;
+  /** Sidebar metadata for screens registered on `AdminProvider.screens`. */
+  hostScreens: AdminCustomScreen[];
   widgets: AdminWidgetRegistry;
 }
 

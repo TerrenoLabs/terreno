@@ -1,5 +1,6 @@
 import {beforeEach, describe, expect, it} from "bun:test";
 import {model, Schema} from "mongoose";
+import * as registry from "./collectionRegistry";
 import {
   clearCollectionRegistry,
   getCollection,
@@ -160,5 +161,86 @@ describe("CollectionRegistry", () => {
     clearCollectionRegistry();
     const {ensureSyncIndexes} = await import("./sync/registrationSideEffects.js");
     await expect(ensureSyncIndexes()).resolves.toBeUndefined();
+  });
+});
+
+describe("onCollectionRegistryChange", () => {
+  beforeEach(() => {
+    clearCollectionRegistry();
+  });
+
+  const subscribe = (): {calls: () => number; unsubscribe: () => void} => {
+    let count = 0;
+    const unsubscribe = registry.onCollectionRegistryChange(() => {
+      count += 1;
+    });
+    return {calls: () => count, unsubscribe};
+  };
+
+  it("fires once after registerCollection, and not after unsubscribe", () => {
+    const {calls, unsubscribe} = subscribe();
+
+    registerCollection({model: FoodModel, options: baseOptions, routePath: "/food"});
+    expect(calls()).toBe(1);
+
+    unsubscribe();
+    registerCollection({model: FoodModel, options: baseOptions, routePath: "/food2"});
+    expect(calls()).toBe(1);
+  });
+
+  it("fires after replaceCollectionOptions for a registered path", () => {
+    registerCollection({model: FoodModel, options: baseOptions, routePath: "/food"});
+    const {calls, unsubscribe} = subscribe();
+
+    replaceCollectionOptions("/food", {...baseOptions});
+
+    expect(calls()).toBe(1);
+    unsubscribe();
+  });
+
+  it("fires after clearCollectionRegistry", () => {
+    registerCollection({model: FoodModel, options: baseOptions, routePath: "/food"});
+    const {calls, unsubscribe} = subscribe();
+
+    clearCollectionRegistry();
+
+    expect(calls()).toBe(1);
+    unsubscribe();
+  });
+
+  it("notifies every listener and unsubscribing one leaves the others", () => {
+    const first = subscribe();
+    const second = subscribe();
+
+    first.unsubscribe();
+    registerCollection({model: FoodModel, options: baseOptions, routePath: "/food"});
+
+    expect(first.calls()).toBe(0);
+    expect(second.calls()).toBe(1);
+    second.unsubscribe();
+  });
+
+  it("calls the listener after the catalog holds the new record", () => {
+    let seen: string | undefined;
+    const unsubscribe = registry.onCollectionRegistryChange(() => {
+      seen = getCollection("/food")?.routePath;
+    });
+
+    registerCollection({model: FoodModel, options: baseOptions, routePath: "/food"});
+
+    expect(seen).toBe("/food");
+    unsubscribe();
+  });
+
+  it("does not let a throwing listener break registerCollection", () => {
+    const unsubscribe = registry.onCollectionRegistryChange(() => {
+      throw new Error("listener failed");
+    });
+
+    expect(() =>
+      registerCollection({model: FoodModel, options: baseOptions, routePath: "/food"})
+    ).not.toThrow();
+    expect(getCollection("/food")).toBeDefined();
+    unsubscribe();
   });
 });

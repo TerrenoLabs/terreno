@@ -72,6 +72,12 @@ const galleryPromptLines = (): string[] => [
   `A gallery image alt is at most ${BLOCK_LIMITS.galleryAltMaxLength} characters and its caption ${BLOCK_LIMITS.galleryCaptionMaxLength}.`,
 ];
 
+/** Vector drawing instructions, offered with rich blocks. */
+const svgPromptLines = (): string[] => [
+  `svg requires svg and alt. svg is one <svg> element with a viewBox, at most ${BLOCK_LIMITS.svgMaxBytes} bytes: shapes, paths, text, and gradients only. No script, event handlers, style, foreignObject, image, or links; href and url() may only point to an #id in the same svg.`,
+  "To draw a diagram, icon, logo, or illustration, use an svg block. Never put SVG markup in a text block.",
+];
+
 /** Card eyebrow instruction, offered with rich blocks. */
 const cardEyebrowPromptLines = (): string[] => [
   `A card may set eyebrow, a short label shown small above its title. An eyebrow is at most ${BLOCK_LIMITS.cardEyebrowMaxLength} characters.`,
@@ -111,6 +117,7 @@ export const blocksPromptSection = ({
   imageHosts = [],
   richBlocks = true,
   stepperActions = [],
+  svg = false,
 }: {
   allowHtml?: boolean;
   /** Host actions a checklist callback may name. Empty or omitted means ticks stay local. */
@@ -121,11 +128,17 @@ export const blocksPromptSection = ({
   richBlocks?: boolean;
   /** Host actions that handle a stepper. Without one, the prompt never mentions stepper. */
   stepperActions?: readonly string[];
+  /**
+   * Default `false`. `true` offers the `svg` block, for hosts whose clients render it. It is its
+   * own option so a host on rich blocks does not start sending `svg` to older clients.
+   */
+  svg?: boolean;
 } = {}): string => {
   const offersStepper = richBlocks && stepperActions.length > 0;
   const richTypes = richBlocks
     ? `${offersStepper ? ", stepper" : ""}, checklist, gallery, list`
     : "";
+  const svgType = svg ? ", svg" : "";
   const callbacks =
     hostActions.length === 0
       ? "No callback names are registered. Do not emit kind callback."
@@ -139,8 +152,8 @@ export const blocksPromptSection = ({
     "The document is YAML or JSON. Keys, when present, are in this order: v, datasets, blocks.",
     "v is 1.",
     allowHtml
-      ? `Block types: heading, text, metric, badge, divider, context, chart, table, actions, columns, card, html, callout, image, details${richTypes}.`
-      : `Block types: heading, text, metric, badge, divider, context, chart, table, actions, columns, card, callout, image, details${richTypes}. Do not emit type html.`,
+      ? `Block types: heading, text, metric, badge, divider, context, chart, table, actions, columns, card, html, callout, image, details${richTypes}${svgType}.`
+      : `Block types: heading, text, metric, badge, divider, context, chart, table, actions, columns, card, callout, image, details${richTypes}${svgType}. Do not emit type html.`,
     `An html field is at most ${BLOCK_LIMITS.htmlMaxBytes} bytes.`,
     ...(allowHtml
       ? [
@@ -155,6 +168,7 @@ export const blocksPromptSection = ({
     ...(richBlocks ? checklistPromptLines(checklistActions) : []),
     ...(richBlocks ? galleryPromptLines() : []),
     ...(richBlocks ? listPromptLines() : []),
+    ...(svg ? svgPromptLines() : []),
     ...(richBlocks ? cardEyebrowPromptLines() : []),
     "heading requires text. text requires markdown. metric requires label and value. badge requires text. context requires text.",
     "chart kind is line, bar, area, or donut. Bind it with data, x, and y, or with points of label and value.",

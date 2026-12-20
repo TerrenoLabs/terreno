@@ -1,20 +1,12 @@
-import {type AddRoutes, checkModelsStrict, logger, setupServer} from "@terreno/api";
-import {addUserRoutes} from "./api/users";
+import {checkModelsStrict, logger, TerrenoApp} from "@terreno/api";
+import type express from "express";
+import {usersRouter} from "./api/users";
 import {User} from "./models/user";
 import {connectToMongoDB} from "./utils/database";
 
 const isDeployed = process.env.NODE_ENV === "production";
 
-const addMiddleware: AddRoutes = (_router, _options) => {
-  // Add middleware here
-};
-
-const addRoutes: AddRoutes = (router, options): void => {
-  // Add API routes
-  addUserRoutes(router, options);
-};
-
-export async function start(skipListen = false): Promise<ReturnType<typeof setupServer>> {
+export const start = async (skipListen = false): Promise<express.Application> => {
   await connectToMongoDB();
 
   logger.info(`Starting {{appDisplayName}} server on port ${process.env.PORT || 4000}`);
@@ -23,21 +15,18 @@ export async function start(skipListen = false): Promise<ReturnType<typeof setup
     checkModelsStrict();
   }
 
-  const app = setupServer({
-    addMiddleware,
-    addRoutes,
+  return new TerrenoApp({
     loggingOptions: {
       disableConsoleColors: isDeployed,
       level: "debug",
       logRequests: !isDeployed,
     },
     skipListen,
-    // biome-ignore lint/suspicious/noExplicitAny: Typing User model
-    userModel: User as any,
-  });
-
-  return app;
-}
+    userModel: User,
+  })
+    .register(usersRouter)
+    .start();
+};
 
 start().catch((error) => {
   logger.error(`Fatal error starting server: ${error}`);

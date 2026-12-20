@@ -53,7 +53,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
 
 ## Phase 2: Web proof and health
 
-- [ ] **Task 2.1**: Web interaction and axe for Button
+- [x] **Task 2.1**: Web interaction and axe for Button
   - Delivers: Playwright runs Button's step list and axe against the Button stories.
   - Files: `scripts/demo/runWebStoryChecks.ts`, `demo/story-config/Button.config.tsx`, root `package.json` (axe dependency if needed), `.circleci/config.yml`, `.circleci/continue-config.yml`, `docs/how-to/run-tests-locally.md`, `docs/reference/test.md`
   - Blocked by: Task 1.1
@@ -62,7 +62,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
   - Docs: `docs/how-to/run-tests-locally.md`, `docs/reference/test.md`
   - Skills: `update-docs`, `verify-ui-changes`
 
-- [ ] **Task 2.2**: Web visual harness for Button
+- [x] **Task 2.2**: Web visual harness for Button
   - Delivers: one cropped web PNG baseline for each stable Button story, compared with the chart pixel matcher.
   - Files: `scripts/demo/compareDemoSnapshots.ts`, `demo/rendered-snapshots/web/`, `scripts/charts/compareChartImages.ts` (reuse only), `docs/how-to/compare-demo-snapshots.md`, `docs/reference/ui.md`
   - Blocked by: Task 1.1
@@ -71,7 +71,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
   - Docs: `docs/how-to/compare-demo-snapshots.md`, `docs/reference/ui.md`, `docs/how-to/compare-chart-rendered-snapshots.md` (pointer only)
   - Skills: `update-docs`, `review-chart-visuals`
 
-- [ ] **Task 2.3**: Web proof for every stable story
+- [x] **Task 2.3**: Web proof for every stable story
   - Delivers: every stable story has interaction steps or an exclusion reason, an axe run, and a web PNG baseline.
   - Files: `demo/story-config/*.config.tsx`, `demo/stories/*.stories.tsx`, `demo/rendered-snapshots/web/`, the web check and snapshot scripts
   - Blocked by: Task 2.1, Task 2.2
@@ -80,7 +80,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
   - Docs: `docs/how-to/compare-demo-snapshots.md`, `docs/reference/test.md`
   - Skills: `update-docs`, `review-chart-visuals`
 
-- [ ] **Task 2.4**: Story health and CI summary
+- [x] **Task 2.4**: Story health and CI summary
   - Delivers: the component page shows render, interaction, accessibility, and visual status from `demo/story-health.json`. CI stores that file and writes a check summary.
   - Files: `demo/app/demo/[component].tsx`, `scripts/demo/writeStoryHealth.ts`, `.circleci/continue-config.yml`, `docs/reference/test.md`
   - Blocked by: Task 2.3
@@ -91,7 +91,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
 
 ## Phase 3: Android
 
-- [ ] **Task 3.1**: Android proof for Button
+- [x] **Task 3.1**: Android proof for Button
   - Delivers: a CircleCI Android emulator job runs Button's steps, accessibility-tree assertions, and a cropped Android PNG.
   - Files: `.circleci/config.yml`, `.circleci/continue-config.yml`, `scripts/demo/generateMaestroFlows.ts`, `.maestro/flows/demo/generated/`, `demo/rendered-snapshots/android/`, `docs/how-to/circleci.md`, `docs/how-to/run-tests-locally.md`
   - Blocked by: Task 2.1
@@ -99,8 +99,9 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
   - Verification: the local Maestro command documented in the how-to, against an emulator, for the Button flow. Record the CircleCI job name.
   - Docs: `docs/how-to/circleci.md`, `docs/how-to/run-tests-locally.md`, `docs/reference/test.md`
   - Skills: `update-docs`, `verify-ui-changes`
+  - Note: Android goldens are seeded from the first CI run's artifact (`bun run demo:android-checks --seed-from=<dir>`); no device run was possible in the build sandbox.
 
-- [ ] **Task 3.2**: Android proof for every stable story
+- [x] **Task 3.2**: Android proof for every stable story
   - Delivers: every stable story has an Android flow, accessibility-tree check, and PNG, or an exclusion reason.
   - Files: generated Maestro flows, `demo/rendered-snapshots/android/`, `demo/story-health.json` writer
   - Blocked by: Task 3.1, Task 2.3
@@ -108,10 +109,11 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
   - Verification: the Android compare and Maestro commands across the stable catalog.
   - Docs: `docs/how-to/compare-demo-snapshots.md`, `docs/reference/test.md`
   - Skills: `update-docs`, `review-chart-visuals`
+  - Note: Android goldens for the stable catalog are seeded from the first CI run's artifact (`bun run demo:android-checks --seed-from=<dir>`); no device run was possible in the build sandbox.
 
 ## Phase 4: Major versions
 
-- [ ] **Task 4.1**: Version manifest and dropdown
+- [x] **Task 4.1**: Version manifest and dropdown
   - Delivers: production stays on the current major, `versions.json` lists released majors and a `preview/<major>` branch, and the top bar dropdown navigates there. The default is the highest released major.
   - Files: `scripts/demo/publishDemoVersions.ts`, `scripts/ci/netlify-deploy.sh`, `demo/components/DemoChrome.tsx`, `docs/how-to/demo-versions.md`, `.circleci/continue-config.yml`
   - Blocked by: Task 1.4
@@ -120,7 +122,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
   - Docs: `docs/how-to/demo-versions.md`, `demo/README.md`
   - Skills: `update-docs`, `verify-ui-changes`
 
-- [ ] **Task 4.2**: Freeze the previous major and backfill 56
+- [x] **Task 4.2**: Freeze the previous major and backfill 56
   - Delivers: moving master from 57 to a later major freezes 57 on alias `v57`. Alias `v56` serves the last master commit whose package major is 56.
   - Files: `scripts/demo/publishDemoVersions.ts`, `.circleci/continue-config.yml`, `docs/how-to/demo-versions.md`
   - Blocked by: Task 4.1
@@ -129,7 +131,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
   - Docs: `docs/how-to/demo-versions.md`
   - Skills: `update-docs`
 
-- [ ] **Task 4.3**: Docs embeds follow the demo major
+- [x] **Task 4.3**: Docs embeds follow the demo major
   - Delivers: a 57 docs page embeds the 57 demo. The next docs version embeds the 58 preview when the manifest lists it.
   - Files: `website/docusaurus.config.ts`, `website/src/components/ComponentDemo/index.tsx`, `docs/how-to/demo-versions.md`, the docs reference page that describes component embeds
   - Blocked by: Task 4.1
@@ -140,7 +142,7 @@ See: [`docs/implementationPlans/demo-workshop.md`](../implementationPlans/demo-w
 
 ## Phase 5: MCP catalog
 
-- [ ] **Task 5.1**: Public demo catalog tools
+- [x] **Task 5.1**: Public demo catalog tools
   - Delivers: `terreno_list_demo_stories` and `terreno_get_demo_story` return Button's snippet, route, story ids, and the version manifest URL.
   - Files: `demo/demo-catalog.json`, `demo/package.json`, `mcp-server/src/tools.ts`, MCP tests, `docs/reference/mcp-server.md`
   - Blocked by: Task 1.3, Task 4.1

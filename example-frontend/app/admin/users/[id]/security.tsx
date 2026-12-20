@@ -49,9 +49,6 @@ const AdminUserSecurityRoute: React.FC<AdminUserSecurityRouteProps> = ({
     return (
       <AdminScreenPage
         backHref={`${ADMIN_ROUTE}/User/${id}`}
-        color="transparent"
-        maxWidth="100%"
-        padding={0}
         testID="admin-user-security-forbidden"
         title="User security"
       >

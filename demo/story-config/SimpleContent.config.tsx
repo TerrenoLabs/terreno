@@ -24,7 +24,12 @@ export const SimpleContentConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Copy: {render: () => <SimpleContentCopy />},
+    Copy: {
+      interactions: [
+        {action: "expectText", value: "Use the default demo to open and dismiss the"},
+      ],
+      render: () => <SimpleContentCopy />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

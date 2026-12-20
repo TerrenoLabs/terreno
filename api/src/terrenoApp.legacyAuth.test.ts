@@ -76,7 +76,9 @@ const buildTodoRouter = () =>
   });
 
 const betterAuthApp = (): BetterAuthApp =>
-  new BetterAuthApp({config: {baseURL: API_ORIGIN, enabled: true, secret: SECRET}});
+  new BetterAuthApp({
+    config: {baseURL: API_ORIGIN, enabled: true, secret: SECRET, signUp: {mode: "open"}},
+  });
 
 const buildBetterAuthOnly = (extra: Record<string, unknown> = {}): express.Application =>
   new TerrenoApp({
@@ -128,6 +130,13 @@ describe("TerrenoApp legacyAuth", () => {
   });
 
   describe("legacyAuth: false", () => {
+    it("allows a Better Auth session to read OpenAPI without Passport", async () => {
+      const app = buildBetterAuthOnly();
+      await supertest(app).get("/openapi.json").expect(401);
+      const {token} = await signUp(app);
+      await supertest(app).get("/openapi.json").set("authorization", `Bearer ${token}`).expect(200);
+    });
+
     it("builds with a user model that has no Passport plugin", () => {
       expect(() => buildBetterAuthOnly()).not.toThrow();
     });

@@ -32,10 +32,11 @@ export interface GptHistory {
       type: "text" | "image" | "file";
       url?: string;
     }[];
+    interruptRequested?: boolean;
     model?: string;
     rating?: "up" | "down";
     result?: unknown;
-    status?: "streaming" | "complete" | "error";
+    status?: "streaming" | "complete" | "error" | "interrupted";
     streamId?: string;
     text?: string;
     toolCallId?: string;
@@ -81,10 +82,11 @@ export interface CreateGptHistoryBody {
       type: "text" | "image" | "file";
       url?: string;
     }[];
+    interruptRequested?: boolean;
     model?: string;
     rating?: "up" | "down";
     result?: unknown;
-    status?: "streaming" | "complete" | "error";
+    status?: "streaming" | "complete" | "error" | "interrupted";
     streamId?: string;
     text?: string;
     toolCallId?: string;
@@ -130,10 +132,11 @@ export interface UpdateGptHistoryBody {
       type: "text" | "image" | "file";
       url?: string;
     }[];
+    interruptRequested?: boolean;
     model?: string;
     rating?: "up" | "down";
     result?: unknown;
-    status?: "streaming" | "complete" | "error";
+    status?: "streaming" | "complete" | "error" | "interrupted";
     streamId?: string;
     text?: string;
     toolCallId?: string;

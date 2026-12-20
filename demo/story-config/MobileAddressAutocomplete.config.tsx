@@ -26,7 +26,12 @@ export const MobileAddressAutocompleteConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Disabled: {render: () => <MobileAddressAutocompleteDisabled />},
+    Disabled: {
+      interactions: [
+        {action: "expectRole", name: "Text input field", role: "textbox"},
+      ],
+      render: () => <MobileAddressAutocompleteDisabled />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

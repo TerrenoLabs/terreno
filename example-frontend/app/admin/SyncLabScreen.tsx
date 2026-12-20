@@ -183,7 +183,7 @@ const SyncLabContent: React.FC = () => {
   const debugEnabled = Boolean(client.debug);
 
   return (
-    <AdminScreenPage maxWidth="100%" scroll title="SyncDB Load Lab">
+    <AdminScreenPage color="base" padding={2} scroll title="SyncDB Load Lab">
       <Box gap={4} padding={4}>
         <Box alignItems="center" direction="row" gap={2} justifyContent="between" wrap>
           <Box gap={1}>

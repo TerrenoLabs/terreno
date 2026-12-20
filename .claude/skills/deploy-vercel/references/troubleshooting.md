@@ -29,7 +29,7 @@ Find the symptom the user sees, apply the fix, redeploy, and rerun the four veri
 
 **Symptom:** Login fails. DevTools shows requests such as `GET http://localhost:4000/api/auth/get-session net::ERR_CONNECTION_REFUSED` from the deployed site.
 
-**Cause:** The bundle was built without a backend URL. `EXPO_PUBLIC_API_URL` was unset for that Vercel environment at build time, or the build did not write `extra.BASE_URL`. `@terreno/rtk` reads `extra.BASE_URL` in production because `EXPO_PUBLIC_*` values are not inlined into `node_modules`.
+**Cause:** The bundle was built without a backend URL. `EXPO_PUBLIC_API_URL` was unset for that Vercel environment at build time, or the build did not write `extra.BASE_URL`. `baseUrl` from `@terreno/syncdb/config` reads `extra.BASE_URL` in production because `EXPO_PUBLIC_*` values are not inlined into `node_modules`.
 
 **Fix:** Set `EXPO_PUBLIC_API_URL` for the environment (`bunx vercel env add EXPO_PUBLIC_API_URL preview` or `production`), make `buildCommand` run a script that writes `extra.BASE_URL` (`example-frontend/scripts/vercelBuild.ts`), and rebuild. Changing the variable without rebuilding does nothing.
 
@@ -68,15 +68,15 @@ Or the request reaches the backend and Better Auth answers `403` with `"Invalid 
 3. The socket closed at the Function max duration (300s by default) and the client did not reconnect.
 4. The backend exports the Express app instead of the `http.Server`, so `/socket.io/` returns 404.
 
-**Fix:** (1) Pass `transports: ["websocket"]` to `useSocketConnection` and `socketTransports: ["websocket"]` to `createSyncDb`, then rebuild the web app. (2) Ask the user to turn on **Settings → Functions → Fluid Compute** and redeploy the backend. (3) Confirm a new `101` appears after a close; raise **Function Max Duration**. (4) `export default server` from the Vercel entry. Details: `docs/how-to/vercel-function-websockets.md`.
+**Fix:** (1) Pass `socketTransports: ["websocket"]` to `createSyncDb`, then rebuild the web app. (2) Ask the user to turn on **Settings → Functions → Fluid Compute** and redeploy the backend. (3) Confirm a new `101` appears after a close; raise **Function Max Duration**. (4) `export default server` from the Vercel entry. Details: `docs/how-to/vercel-function-websockets.md`.
 
 ### Socket connects to a `ws.` host that does not exist
 
 **Symptom:** The WS request goes to `wss://ws.example.com/socket.io/...` and fails DNS, while the API is `https://api.example.com`.
 
-**Cause:** The app passes `baseWebsocketsUrl` from `@terreno/rtk`, which rewrites `api.` to `ws.` for split socket hosts. On Vercel the API host serves the sockets.
+**Cause:** The app passes `baseWebsocketsUrl` from `@terreno/syncdb/config` as the socket URL, which rewrites `api.` to `ws.` for split socket hosts. On Vercel the API host serves the sockets.
 
-**Fix:** Pass `baseUrl` to `useSocketConnection` instead of `baseWebsocketsUrl`.
+**Fix:** Pass `baseUrl` from `@terreno/syncdb/config` to `createSyncDb` instead of `baseWebsocketsUrl`.
 
 ## Backend on Vercel Functions
 

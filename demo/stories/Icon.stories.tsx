@@ -18,9 +18,9 @@ export const SolidIcons = (
       maxWidth={300}
       width="100%"
     >
-      <Icon iconName="heart" />
-      <Icon iconName="plus" />
-      <Icon iconName="pencil" />
+      <Icon iconName="heart" testID="solid-icons-heart" />
+      <Icon iconName="plus" testID="solid-icons-plus" />
+      <Icon iconName="pencil" testID="solid-icons-pencil" />
       <Icon iconName="heart" />
     </Box>
   </StorybookContainer>
@@ -71,7 +71,7 @@ export const IconSizes = (
       maxWidth={300}
       width="100%"
     >
-      <Icon iconName="heart" size="xs" type="solid" />
+      <Icon iconName="heart" size="xs" testID="icon-sizes-xs-solid" type="solid" />
       <Icon iconName="heart" size="xs" type="regular" />
 
       <Icon iconName="heart" size="sm" type="solid" />
@@ -81,7 +81,7 @@ export const IconSizes = (
       <Icon iconName="heart" size="md" type="regular" />
 
       <Icon iconName="heart" size="lg" type="solid" />
-      <Icon iconName="heart" size="lg" type="regular" />
+      <Icon iconName="heart" size="lg" testID="icon-sizes-lg-regular" type="regular" />
 
       <Icon iconName="heart" size="xl" type="solid" />
       <Icon iconName="heart" size="xl" type="regular" />

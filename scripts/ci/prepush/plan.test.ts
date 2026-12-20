@@ -51,6 +51,58 @@ describe("planPrepush", () => {
     );
   });
 
+  it("runs the website unit tests when a website file changes", () => {
+    expect(stepNames(["website/src/demoEmbedUrl.ts"])).toContain(
+      "repo-policies: website unit tests"
+    );
+  });
+
+  it("runs the docs-code check when a doc, rule, manifest or package source changes", () => {
+    const step = "docs-code-check: doc imports name real exports";
+    for (const path of [
+      "docs/how-to/create-a-model.md",
+      ".rulesync/rules/00-root.md",
+      "scripts/check-docs-code/lib.ts",
+      "api/package.json",
+      "ui/src/Button.tsx",
+    ]) {
+      expect(stepNames([path]), path).toContain(step);
+    }
+    expect(stepNames(["example-backend/Dockerfile"])).not.toContain(step);
+  });
+
+  it("checks the generated package lists when a manifest, doc, or the generator changes", () => {
+    const step = "docs-code-check: package lists match workspace manifests";
+    for (const path of [
+      "package.json",
+      "api/package.json",
+      "README.md",
+      "scripts/package-list/lib.ts",
+    ]) {
+      expect(stepNames([path]), path).toContain(step);
+    }
+    expect(stepNames(["example-backend/Dockerfile"])).not.toContain(step);
+  });
+
+  it("runs create-terreno-app tests when a page with compiled doc snippets may change", () => {
+    const step = "create-terreno-app-ci: test:coverage";
+    for (const path of [
+      "docs/how-to/create-a-model.md",
+      "docs/tutorials/build-a-todo-app.md",
+      "docs/reference/syncdb.md",
+      "api/README.md",
+    ]) {
+      expect(stepNames([path]), path).toContain(step);
+    }
+    expect(stepNames(["docs/explanation/local-first-data.md"])).not.toContain(step);
+  });
+
+  it("does not run the full repo-policies job for a docs-only change", () => {
+    expect(stepNames(["docs/how-to/create-a-model.md"])).not.toContain(
+      "repo-policies: barrels, explicit-any, source rules"
+    );
+  });
+
   it("runs example-backend tests when api changes (OpenAPI snapshot regression)", () => {
     const names = stepNames(["api/src/api.ts"]);
     expect(names).toContain("api-ci: test:coverage");
@@ -83,6 +135,24 @@ describe("planPrepush", () => {
     expect(demo?.command).toContain("check:demo-coverage");
   });
 
+  it("mirrors demo-web-checks for demo, web check, and snapshot changes", () => {
+    for (const file of [
+      "demo/story-config/Button.config.tsx",
+      "scripts/demo/webStoryChecks.ts",
+      "scripts/demo/compareDemoSnapshots.ts",
+      "demo/rendered-snapshots/web/Button/variants.png",
+    ]) {
+      const plan = planPrepush({baseSha: BASE, changedFiles: [file], mappings: MAPPINGS});
+      const webChecks = plan.steps.find((step) => step.name.startsWith("demo-web-checks"));
+      expect(webChecks?.command).toContain("bun test scripts/demo/");
+      expect(webChecks?.command).toContain("bun run export");
+      // The whole stable catalog, not one component.
+      expect(webChecks?.command).toContain("bun run demo:web-checks");
+      expect(webChecks?.command).toContain("bun run demo:snapshots:compare");
+      expect(webChecks?.command).not.toContain("--only");
+    }
+  });
+
   it("fingerprints untracked file contents for the rulesync drift check", () => {
     const plan = planPrepush({
       baseSha: BASE,
@@ -102,7 +172,8 @@ describe("planPrepush", () => {
   });
 
   it("does not run package tests for a docs-only change", () => {
-    const names = stepNames(["docs/how-to/circleci.md"]);
+    // An explanation page: how-to, tutorial, and reference pages now run create-terreno-app's doc-snippet compile test.
+    const names = stepNames(["docs/explanation/local-first-data.md"]);
     expect(names.some((name) => name.includes("test:coverage"))).toBe(false);
   });
 

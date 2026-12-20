@@ -18,6 +18,8 @@ export const DATA_TABLE_SORT_BUTTON_SIZE = 16;
 export const DATA_TABLE_SORT_BUTTON_MARGIN = 8;
 /** Width of the fixed "more" column drawn when `moreContentComponent` is set. */
 export const DATA_TABLE_MORE_COLUMN_WIDTH = 48;
+/** Body row height when `rowHeight` is not set; fits two lines of wrapped cell text. */
+export const DATA_TABLE_DEFAULT_ROW_HEIGHT = 54;
 /** Border around the table body. */
 export const DATA_TABLE_BORDER_WIDTH = 1;
 
@@ -152,11 +154,34 @@ const cellText = (
   if (typeof value === "string" || typeof value === "number") {
     return String(value);
   }
-  return undefined;
+  return cell.text;
 };
 
 const clampWidth = (width: number): number =>
   Math.min(DATA_TABLE_AUTO_MAX_COLUMN_WIDTH, Math.max(DATA_TABLE_AUTO_MIN_COLUMN_WIDTH, width));
+
+interface MeasureHeaderWidthArgs {
+  column: DataTableColumn;
+  hasFilters: boolean;
+  measureText: MeasureDataTableText;
+}
+
+/** Width of a column's header: its title plus the sort, info, and filter controls it shows. */
+const measureHeaderWidth = ({column, hasFilters, measureText}: MeasureHeaderWidthArgs): number => {
+  let headerWidth = column.title
+    ? measureText({fontSize: DATA_TABLE_HEADER_FONT_SIZE, isHeader: true, text: column.title})
+    : 0;
+  if (column.sortable) {
+    headerWidth += HEADER_SORT_ICON_WIDTH;
+  }
+  if (column.infoModalText) {
+    headerWidth += HEADER_INFO_ICON_WIDTH;
+  }
+  if (column.filter && hasFilters && Platform.OS === "web") {
+    headerWidth += HEADER_FILTER_ICON_WIDTH;
+  }
+  return headerWidth;
+};
 
 export interface GetDataTableNaturalWidthsArgs {
   columns: DataTableColumn[];
@@ -189,18 +214,7 @@ export const getDataTableNaturalWidths = ({
       return column.width;
     }
 
-    let headerWidth = column.title
-      ? measureText({fontSize: DATA_TABLE_HEADER_FONT_SIZE, isHeader: true, text: column.title})
-      : 0;
-    if (column.sortable) {
-      headerWidth += HEADER_SORT_ICON_WIDTH;
-    }
-    if (column.infoModalText) {
-      headerWidth += HEADER_INFO_ICON_WIDTH;
-    }
-    if (column.filter && hasFilters && Platform.OS === "web") {
-      headerWidth += HEADER_FILTER_ICON_WIDTH;
-    }
+    const headerWidth = measureHeaderWidth({column, hasFilters, measureText});
 
     let contentWidth = 0;
     const isCustom = customColumnTypes?.has(column.columnType) ?? false;
@@ -215,7 +229,10 @@ export const getDataTableNaturalWidths = ({
         const text = cellText(column, cell, formatDate);
         if (text === undefined) {
           if (isCustom) {
-            contentWidth = Math.max(contentWidth, DATA_TABLE_AUTO_CUSTOM_CONTENT_WIDTH);
+            contentWidth = Math.max(
+              contentWidth,
+              column.contentWidth ?? DATA_TABLE_AUTO_CUSTOM_CONTENT_WIDTH
+            );
           }
           continue;
         }
@@ -232,30 +249,172 @@ export const getDataTableNaturalWidths = ({
   });
 };
 
+/**
+ * Narrowest `text` can be drawn on at most two lines, breaking only between words: the widest
+ * line of the best two-line split, or the whole text when it is one word.
+ */
+const twoLineWidth = (text: string, measure: (segment: string) => number): number => {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length <= 1) {
+    return measure(text);
+  }
+  let best = Number.POSITIVE_INFINITY;
+  for (let split = 1; split < words.length; split += 1) {
+    const widest = Math.max(
+      measure(words.slice(0, split).join(" ")),
+      measure(words.slice(split).join(" "))
+    );
+    best = Math.min(best, widest);
+  }
+  return best;
+};
+
+export interface GetDataTableMinWidthsArgs extends GetDataTableNaturalWidthsArgs {
+  /** The columns' natural widths (`getDataTableNaturalWidths`), which cap each floor. */
+  naturalWidths: number[];
+}
+
+/**
+ * Narrowest each column may shrink to when the table is too wide for its container: wide enough
+ * for the full header (title and controls) and for each sampled cell on at most two lines (what a
+ * body row fits), wrapped between words and never inside one. Never below the auto-size minimum
+ * or above the column's natural width. Columns with an explicit `width` keep it.
+ */
+export const getDataTableMinWidths = ({
+  columns,
+  data,
+  defaultTextSize,
+  formatDate,
+  customColumnTypes,
+  hasFilters = false,
+  measureText = measureDataTableTextWidth,
+  naturalWidths,
+}: GetDataTableMinWidthsArgs): number[] => {
+  const rowIndexes = sampleRowIndexes(data.length);
+
+  return columns.map((column, columnIndex) => {
+    if (column.width !== undefined) {
+      return column.width;
+    }
+    let floor = measureHeaderWidth({column, hasFilters, measureText});
+    const isCustom = customColumnTypes?.has(column.columnType) ?? false;
+    if (column.columnType === "boolean" && !isCustom) {
+      floor = Math.max(floor, BOOLEAN_ICON_WIDTH);
+    } else {
+      for (const rowIndex of rowIndexes) {
+        const cell = data[rowIndex]?.[columnIndex];
+        if (!cell) {
+          continue;
+        }
+        const text = cellText(column, cell, formatDate);
+        if (text === undefined) {
+          if (isCustom) {
+            floor = Math.max(floor, column.contentWidth ?? DATA_TABLE_AUTO_CUSTOM_CONTENT_WIDTH);
+          }
+          continue;
+        }
+        const fontSize = textFontSizes[cell.textSize ?? defaultTextSize].size;
+        floor = Math.max(
+          floor,
+          twoLineWidth(text, (segment) => measureText({fontSize, isHeader: false, text: segment}))
+        );
+        if (floor + DATA_TABLE_CELL_HORIZONTAL_PADDING >= naturalWidths[columnIndex]) {
+          // Already at the natural width, which caps the floor; the rest cannot change it.
+          break;
+        }
+      }
+    }
+    return Math.min(
+      naturalWidths[columnIndex],
+      clampWidth(floor + DATA_TABLE_CELL_HORIZONTAL_PADDING)
+    );
+  });
+};
+
 export interface FitDataTableColumnWidthsArgs {
   columns: DataTableColumn[];
   naturalWidths: number[];
   /** Width the columns can fill. 0 (not measured yet) keeps the natural widths. */
   availableWidth: number;
+  /**
+   * Narrowest each column may shrink to when the natural widths overflow (see
+   * `getDataTableMinWidths`). Omit it and overflowing columns keep their natural widths.
+   */
+  minWidths?: number[];
 }
 
+const shrinkToFit = ({
+  autoIndexes,
+  availableWidth,
+  minWidths,
+  naturalWidths,
+}: {
+  autoIndexes: number[];
+  availableWidth: number;
+  minWidths: number[];
+  naturalWidths: number[];
+}): number[] => {
+  const totalNatural = naturalWidths.reduce((sum, width) => sum + width, 0);
+  const overflow = totalNatural - availableWidth;
+  const slackOf = (index: number): number =>
+    Math.max(0, naturalWidths[index] - Math.min(minWidths[index] ?? 0, naturalWidths[index]));
+  const totalSlack = autoIndexes.reduce((sum, index) => sum + slackOf(index), 0);
+  if (totalSlack <= 0) {
+    return naturalWidths;
+  }
+  // Too wide even at the floor: take every column to its floor and let the table scroll.
+  const cut = Math.min(overflow, totalSlack);
+  const widths = [...naturalWidths];
+  let removed = 0;
+  for (const index of autoIndexes) {
+    const share = Math.min(slackOf(index), Math.floor((cut * slackOf(index)) / totalSlack));
+    widths[index] -= share;
+    removed += share;
+  }
+  // Rounding leftovers (under one pixel per column) come off columns still above their floor.
+  let leftover = cut - removed;
+  for (const index of autoIndexes) {
+    if (leftover <= 0) {
+      break;
+    }
+    const floor = naturalWidths[index] - slackOf(index);
+    const take = Math.min(leftover, widths[index] - floor);
+    widths[index] -= take;
+    leftover -= take;
+  }
+  return widths;
+};
+
 /**
- * Grows auto-sized columns to fill the container, in proportion to their natural widths. When
- * the columns already overflow, they keep their natural widths and the table scrolls
- * horizontally. Columns with an explicit `width` never change.
+ * Fits auto-sized columns to the container. With room to spare they grow in proportion to their
+ * natural widths. When they overflow and `minWidths` is given, they shrink in proportion to how
+ * far each sits above its floor, so long text wraps instead of the table scrolling; only a table
+ * that is too wide even at its floors scrolls horizontally. Columns with an explicit `width`
+ * never change.
  */
 export const fitDataTableColumnWidths = ({
   columns,
   naturalWidths,
   availableWidth,
+  minWidths,
 }: FitDataTableColumnWidthsArgs): number[] => {
   const autoIndexes = columns.flatMap((column, index) =>
     column.width === undefined ? [index] : []
   );
   const totalNatural = naturalWidths.reduce((sum, width) => sum + width, 0);
   const extra = Math.floor(availableWidth - totalNatural);
-  if (autoIndexes.length === 0 || availableWidth <= 0 || extra <= 0) {
+  if (autoIndexes.length === 0 || availableWidth <= 0 || extra === 0) {
     return naturalWidths;
+  }
+  if (extra < 0) {
+    return minWidths
+      ? shrinkToFit({
+          autoIndexes,
+          availableWidth: Math.floor(availableWidth),
+          minWidths,
+          naturalWidths,
+        })
+      : naturalWidths;
   }
 
   const autoNatural = autoIndexes.reduce((sum, index) => sum + naturalWidths[index], 0);

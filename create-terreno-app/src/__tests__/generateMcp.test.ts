@@ -204,6 +204,14 @@ describe("module layout", () => {
     assert.include(seed, 'process.env.NODE_ENV === "production" && (!email || !password)');
   });
 
+  test("new users get Terreno's member role, not the full scaffold's todo role", () => {
+    const userModel = read("backend/src/models/user.ts");
+    assert.include(userModel, 'userSchema.plugin(rbacUserPlugin, {defaultRoles: ["member"]});');
+    assert.notInclude(userModel, "rbacRoles");
+    assert.notInclude(userModel, "todoUser");
+    assert.isFalse(byPath.has("backend/src/rbacRoles.ts"));
+  });
+
   test("server.ts refuses to run in production without explicit secrets", () => {
     const server = read("backend/src/server.ts");
     for (const name of [

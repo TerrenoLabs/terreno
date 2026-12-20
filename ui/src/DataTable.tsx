@@ -38,10 +38,12 @@ import {DataTableHeaderInfoMarkdown} from "./DataTableHeaderInfoMarkdown";
 import {
   DATA_TABLE_BORDER_WIDTH,
   DATA_TABLE_CELL_PADDING,
+  DATA_TABLE_DEFAULT_ROW_HEIGHT,
   DATA_TABLE_MORE_COLUMN_WIDTH,
   DATA_TABLE_SORT_BUTTON_MARGIN,
   DATA_TABLE_SORT_BUTTON_SIZE,
   fitDataTableColumnWidths,
+  getDataTableMinWidths,
   getDataTableNaturalWidths,
 } from "./dataTableColumnWidths";
 import {
@@ -64,6 +66,7 @@ import {
   resolveDataTableTestIDsFromProps,
   toTestProps,
 } from "./testing/resolveTestId";
+import {useStableCallback} from "./useStableCallback";
 
 // TODO: Add permanent horizontal scroll bar so users with only a mouse can scroll left/right
 // easily.
@@ -487,7 +490,7 @@ interface DataTableHeaderProps {
   onFilterValuesChange?: (next: Record<string, unknown>) => void;
 }
 
-const DataTableHeader: FC<DataTableHeaderProps> = ({
+const DataTableHeaderComponent: FC<DataTableHeaderProps> = ({
   columns,
   filterValues,
   hasMoreContent,
@@ -581,6 +584,11 @@ const DataTableHeader: FC<DataTableHeaderProps> = ({
     </View>
   );
 };
+
+DataTableHeaderComponent.displayName = "DataTableHeader";
+
+// Memoized so typing in the search box or paging does not re-render every header cell.
+const DataTableHeader = memo(DataTableHeaderComponent);
 
 interface DataTableContentProps {
   data: DataTableCellData[][];
@@ -981,7 +989,7 @@ const DataTableComponent: FC<DataTableProps> = ({
   moreContentComponent,
   moreContentExtraData,
   customColumnComponentMap,
-  rowHeight = 54,
+  rowHeight = DATA_TABLE_DEFAULT_ROW_HEIGHT,
   headerHeight,
   defaultTextSize = "md",
   testID,
@@ -995,7 +1003,7 @@ const DataTableComponent: FC<DataTableProps> = ({
   filterValues,
   onFilterValuesChange,
   onQueryChange,
-  toolbarAlign = "center",
+  toolbarAlign = "end",
 }) => {
   const {theme} = useTheme();
   const tableTestIDs = resolveDataTableTestIDsFromProps({testID, testIDs});
@@ -1094,15 +1102,48 @@ const DataTableComponent: FC<DataTableProps> = ({
       }),
     [columns, customColumnComponentMap, data, defaultTextSize, onFilterValuesChange]
   );
-  const columnWidths = useMemo(
+  // Shrinking wraps cells onto two lines, which only the default row height fits, and only web
+  // measures text exactly; elsewhere overflowing columns keep their natural widths and scroll.
+  const canShrinkColumns = Platform.OS === "web" && rowHeight === DATA_TABLE_DEFAULT_ROW_HEIGHT;
+  const minWidths = useMemo(
+    () =>
+      canShrinkColumns
+        ? getDataTableMinWidths({
+            columns,
+            customColumnTypes: customColumnComponentMap
+              ? new Set(Object.keys(customColumnComponentMap))
+              : undefined,
+            data,
+            defaultTextSize,
+            formatDate: formatDataTableDate,
+            hasFilters: Boolean(onFilterValuesChange),
+            naturalWidths,
+          })
+        : undefined,
+    [
+      canShrinkColumns,
+      columns,
+      customColumnComponentMap,
+      data,
+      defaultTextSize,
+      naturalWidths,
+      onFilterValuesChange,
+    ]
+  );
+  const fittedColumnWidths = useMemo(
     () =>
       fitDataTableColumnWidths({
         availableWidth: availableWidth > 0 ? availableWidth - moreColumnWidth : 0,
         columns,
+        minWidths,
         naturalWidths,
       }),
-    [availableWidth, columns, moreColumnWidth, naturalWidths]
+    [availableWidth, columns, minWidths, moreColumnWidth, naturalWidths]
   );
+  // New data re-measures the columns but usually lands on the same widths. Keying the array on
+  // its values keeps the sized columns and pinned offsets stable, so only changed rows re-render.
+  const columnWidthsKey = JSON.stringify(fittedColumnWidths);
+  const columnWidths = useMemo((): number[] => JSON.parse(columnWidthsKey), [columnWidthsKey]);
   const sizedColumns = useMemo(
     (): SizedDataTableColumn[] =>
       columns.map((column, index) =>
@@ -1141,30 +1182,28 @@ const DataTableComponent: FC<DataTableProps> = ({
     []
   );
 
-  const handleSort = useCallback(
-    (columnIndex: number) => {
-      if (!setSortColumn || !columns[columnIndex].sortable) {
-        return;
-      }
+  // Stable identity so the memoized header ignores an inline `setSortColumn` from the caller.
+  const handleSort = useStableCallback((columnIndex: number): void => {
+    if (!setSortColumn || !columns[columnIndex].sortable) {
+      return;
+    }
 
-      if (sortColumn?.column === columnIndex) {
-        if (sortColumn.direction === "asc") {
-          setSortColumn({
-            column: columnIndex,
-            direction: "desc",
-          });
-        } else {
-          setSortColumn(undefined);
-        }
-      } else {
+    if (sortColumn?.column === columnIndex) {
+      if (sortColumn.direction === "asc") {
         setSortColumn({
           column: columnIndex,
-          direction: "asc",
+          direction: "desc",
         });
+      } else {
+        setSortColumn(undefined);
       }
-    },
-    [sortColumn, setSortColumn, columns]
-  );
+    } else {
+      setSortColumn({
+        column: columnIndex,
+        direction: "asc",
+      });
+    }
+  });
 
   return (
     <View
@@ -1179,6 +1218,7 @@ const DataTableComponent: FC<DataTableProps> = ({
           marginBottom={2}
           paddingX={2}
           paddingY={2}
+          testID="data-table-toolbar"
           wrap
         >
           {showSearch ? (

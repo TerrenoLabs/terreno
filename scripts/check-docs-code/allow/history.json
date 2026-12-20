@@ -1,0 +1,32 @@
+[
+  {
+    "path": "docs/reference/legacy/**",
+    "names": ["@terreno/rtk"],
+    "reason": "Reference for the removed @terreno/rtk package, kept for apps still upgrading"
+  },
+  {
+    "path": "docs/how-to/migrate-rtk-to-syncdb.md",
+    "names": ["@terreno/rtk"],
+    "reason": "Migration guide that shows the old @terreno/rtk code being replaced"
+  },
+  {
+    "path": "docs/how-to/upgrade-terreno.md",
+    "names": ["@terreno/rtk"],
+    "reason": "Upgrade guide that names removed APIs to explain what replaced them"
+  },
+  {
+    "path": "docs/explanation/announcements/**",
+    "names": ["@terreno/rtk"],
+    "reason": "Dated announcements describe APIs as they were at the time"
+  },
+  {
+    "path": "docs/explanation/versioning-policy.md",
+    "names": ["@terreno/rtk"],
+    "reason": "Names the removed package as an example of a breaking removal"
+  },
+  {
+    "path": "mcp-server/src/docs/prompts/migrate-to-terreno-app.md",
+    "names": ["setupServer"],
+    "reason": "Migration prompt that shows the old setupServer code being replaced by TerrenoApp"
+  }
+]

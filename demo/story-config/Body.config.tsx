@@ -23,7 +23,12 @@ export const BodyConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Loading: {render: () => <BodyLoading />},
+    Loading: {
+      interactions: [
+        {action: "expectText", value: "Hidden behind spinner"},
+      ],
+      render: () => <BodyLoading />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

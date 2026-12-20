@@ -29,7 +29,8 @@ if `prepush` did not.
 
 | CircleCI job | Local command |
 | --- | --- |
-| `api-ci` | `bun run api:test` |
+| `api-tests`, `api-ci` | `bun run api:test` |
+| `api-lint` | `cd api && bun run lint` |
 | `ai-ci` | `cd ai && bun run test:ci` |
 | `ui-ci` | `bun run ui:test` |
 | `syncdb-ci` | `bun run syncdb:test` |

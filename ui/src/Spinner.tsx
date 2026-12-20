@@ -32,5 +32,12 @@ export const Spinner: FC<SpinnerProps> = ({size = "md", color = "light", testID}
   }
 
   const spinnerSize: "small" | "large" = size === "sm" ? "small" : "large";
-  return <ActivityIndicator color={computedColor} size={spinnerSize} {...toTestProps(testID)} />;
+  return (
+    <ActivityIndicator
+      accessibilityLabel="Loading"
+      color={computedColor}
+      size={spinnerSize}
+      {...toTestProps(testID)}
+    />
+  );
 };

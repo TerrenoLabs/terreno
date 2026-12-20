@@ -23,7 +23,13 @@ export const SwiperConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Empty: {render: () => <SwiperEmpty />},
+    Empty: {
+      interactions: [
+        {action: "expectText", value: "Empty pages"},
+        {action: "expectText", value: "Renders nothing."},
+      ],
+      render: () => <SwiperEmpty />,
+    },
   },
   usage: {
     do: ["Pass at least one page with a title for a visible carousel."],

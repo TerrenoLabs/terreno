@@ -22,6 +22,7 @@ import mongoose from "mongoose";
 
 import {AIRequest} from "../models/aiRequest";
 import {getObservabilityApp} from "../observability/observabilityAppRegistry";
+import {normalizeSessionId} from "../observability/sessionId";
 import type {ModelPrice, PromptVersionRef, SpanRecord, TraceRecord} from "../observability/types";
 import type {
   AIRequestType,
@@ -304,7 +305,7 @@ export class AIService {
       priceMap: options.priceMap,
       promptRef,
       sensitive,
-      sessionId: options.sessionId,
+      sessionId: normalizeSessionId(options.sessionId),
       skipTrace: options.skipTrace === true,
       systemPrompt,
       traceId: options.traceId,
@@ -976,10 +977,12 @@ export class AIService {
       if (prompt.type === "tool-call" || prompt.type === "tool-result") {
         continue;
       }
-      // A reply still streaming (or one that failed before any output) is not a real turn yet
+      // A reply still streaming (or one that failed or was stopped before any output) is not a real turn yet
       if (
         prompt.status === "streaming" ||
-        (prompt.status === "error" && !prompt.text && !prompt.content?.length)
+        ((prompt.status === "error" || prompt.status === "interrupted") &&
+          !prompt.text &&
+          !prompt.content?.length)
       ) {
         continue;
       }
@@ -1019,8 +1022,14 @@ export class AIService {
           }
         }
         messages.push({content: parts, role: "user"} as ModelMessage);
+      } else if (role === "assistant" && prompt.content?.some((part) => part.type === "image")) {
+        // The model sees a placeholder per generated image, never its bytes; providers also
+        // reject empty assistant turns, so an image-only reply still has content.
+        const placeholders = prompt.content
+          .filter((part) => part.type === "image")
+          .map(() => "[Generated image]");
+        messages.push({content: [prompt.text, ...placeholders].filter(Boolean).join("\n\n"), role});
       } else if (!prompt.text && prompt.content?.length) {
-        // Providers reject empty assistant turns; stand in for an image-only response
         messages.push({content: "[Generated image]", role});
       } else {
         messages.push({content: prompt.text, role});

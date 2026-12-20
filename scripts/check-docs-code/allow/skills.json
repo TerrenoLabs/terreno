@@ -1,0 +1,12 @@
+[
+  {
+    "path": ".rulesync/skills/build-terreno-app/SKILL.md",
+    "names": ["@terreno/rtk"],
+    "reason": "Says the package was removed in 58 and limits the legacy stack mode to 57.x or older"
+  },
+  {
+    "path": ".rulesync/skills/test-expo-release-locally/SKILL.md",
+    "names": ["@terreno/rtk"],
+    "reason": "Names a package a past release deleted, as an example of work to port when merging master"
+  }
+]

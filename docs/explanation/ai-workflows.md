@@ -44,15 +44,13 @@ Maintains centralized agent guidance and generates the matching configuration fo
 ### Code Quality Workflows
 
 #### Agent quality and static-analysis hooks
-**Trigger:** Agent file edit, agent stop, Git pre-commit, and pull request  
+**Trigger:** Agent file edit, agent PR creation, Git pre-commit, and pull request  
 **Purpose:** Prevents lint, typecheck, unused-code, and dependency-graph regressions
 
 Rulesync generates native hooks from `.rulesync/hooks.json`. Biome checks changed files
-after edits and staged files before commits. At agent stop,
-`.rulesync/hooks/quality-check.sh` runs `bun install --frozen-lockfile` when
-`node_modules/typescript` or any workspace package link is missing, then runs lint,
-TypeScript compilation, Knip, and dependency-cruiser. It keeps stdout machine-readable
-for each host and prevents retry-triggered Stop hooks from rerunning the commands.
+after edits and staged files before commits. Nothing runs when an agent stops. Before an
+agent runs `gh pr create` or `brewery forge pr create`, `.rulesync/hooks/quality-check.sh` installs workspace
+dependencies if any are missing, runs `bun run prepush`, and blocks the command if it fails.
 
 Existing findings are ratcheted so the checks reject new debt without requiring unrelated
 cleanup. See [Static analysis](static-analysis.md).

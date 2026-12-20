@@ -1,0 +1,29 @@
+# Pier manifest (https://github.com/joshgachnang/pier). Replace the example hostnames with
+# domains in your Pier's Cloudflare account, then deploy with Pier's deploy tool.
+app = "terreno-template-app"
+domains = { production = ["terreno-template-app.example.com"], staging = ["staging.terreno-template-app.example.com"] }
+
+[services.api]
+root = "backend"
+kind = "bundle"
+build = "bun build src/index.ts --target bun --outdir dist"
+run = "dist/index.js"
+health = "/health"
+memory = "512M"
+# SENTRY_DSN is a backend secret: set it with Pier's env_set, not here.
+# This is one bundled file, so Sentry's automatic Express and Mongoose patching may not apply;
+# captured exceptions and the API error middleware still report. See docs/how-to/error-tracking.md.
+
+[static.web]
+root = "frontend"
+# @terreno/syncdb reads the API URL at build time, so it is set here. Use your API hostname.
+build = "EXPO_PUBLIC_API_URL=https://api.terreno-template-app.example.com bunx expo export --platform web"
+output = "dist"
+clean_urls = true
+rewrites = [{ source = "/(.*)", destination = "/+not-found.html" }]
+# Public values the web app reads at runtime from /pier-config.js. A web DSN is public by design.
+# Fill in each environment's DSN; blank means error tracking is off for that environment.
+public_env = { staging = { EXPO_PUBLIC_SENTRY_DSN = "" }, production = { EXPO_PUBLIC_SENTRY_DSN = "" } }
+
+[database]
+mongo = true

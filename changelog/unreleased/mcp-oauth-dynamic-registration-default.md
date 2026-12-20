@@ -1,5 +1,0 @@
----
-category: Breaking
----
-
-MCP OAuth dynamic client registration is now on by default, so Cursor, Shade and other clients that register themselves can sign in without a pre-made `client_id`. **Upgrade note:** an app with `mcpOAuth.enabled` that never set `dynamicClientRegistration` now exposes an unauthenticated `POST /oauth/register`. Set `dynamicClientRegistration: false` to keep serving only clients you create. Registration makes public PKCE clients only, accepts app-scheme redirects such as `cursor://`, refuses redirects that run code, caps new clients at 20 an hour and 500 held (`maxRegistrationsPerHour`, `maxRegisteredClients`; unused clients over a day old are pruned), and the discovery, register, token and revoke endpoints answer CORS preflight. The consent page and `GET /oauth/authorize/:request` `redirectHost` name where the user is sent back to. `allowedRedirectHosts` is no longer required; when set it still limits every redirect, and app schemes then need `allowedRedirectSchemes`.

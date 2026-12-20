@@ -47,6 +47,7 @@ const waitUntil = async (
 const buildTerrenoJobsApp = (jobsApp: JobsApp): Application =>
   new TerrenoApp({
     logRequests: false,
+    openApiAccess: "public",
     skipListen: true,
     userModel: typedUserModel,
   })

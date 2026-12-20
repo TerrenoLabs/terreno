@@ -26,7 +26,12 @@ export const NumberPickerActionSheetConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Closed: {render: () => <NumberPickerActionSheetClosed />},
+    Closed: {
+      interactions: [
+        {action: "expectText", value: "Starts closed."},
+      ],
+      render: () => <NumberPickerActionSheetClosed />,
+    },
   },
   usage: {
     do: ["Pass min, max, value, and a ref to show the sheet."],

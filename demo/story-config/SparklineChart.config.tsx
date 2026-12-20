@@ -37,7 +37,17 @@ export const SparklineChartConfiguration: DemoConfiguration = {
   demo: SparklineChartDemo,
   demoOptions: {size: "md"},
   stories: {
-    Comparison: {render: SparklineChartComparisonStory},
-    Empty: {render: SparklineChartEmptyStory},
+    Comparison: {
+      excludeReason:
+        "axe serious aria-prohibited-attr: SparklineChart puts its accessibilityLabel (\"Sparkline chart\") on a Box with no role, so the aria-label is prohibited",
+      stability: "exclude",
+      render: SparklineChartComparisonStory,
+    },
+    Empty: {
+      excludeReason:
+        "axe serious aria-prohibited-attr: SparklineChart puts its accessibilityLabel (\"Sparkline chart\") on a Box with no role, so the aria-label is prohibited",
+      stability: "exclude",
+      render: SparklineChartEmptyStory,
+    },
   },
 };

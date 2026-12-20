@@ -35,6 +35,7 @@ const printSpy = spyOn(terrenoUi, "printConsentHtml").mockImplementation(
   }
 );
 
+import {AdminScreenPage} from "./AdminScreenPage";
 import {ConsentResponseViewer} from "./ConsentResponseViewer";
 
 describe("ConsentResponseViewer", () => {
@@ -77,6 +78,32 @@ describe("ConsentResponseViewer", () => {
       rerender(<ConsentResponseViewer baseUrl="/admin" id="r1" />);
     });
     expect(getByText("Download PDF")).toBeDefined();
+  });
+
+  it("points the back arrow at {routeBase}/consent-responses by default", () => {
+    const {UNSAFE_root} = renderWithTheme(<ConsentResponseViewer baseUrl="/admin" id="r1" />);
+    expect(UNSAFE_root.findByType(AdminScreenPage).props.backHref).toBe("/admin/consent-responses");
+  });
+
+  // Regression: hosts that mount the list elsewhere (Flourish lists responses at
+  // /admin/ConsentResponse) got a back arrow to a route that does not exist, which left admin.
+  it("points the back arrow at backHref in every state", () => {
+    const render = (): ReturnType<typeof renderWithTheme> =>
+      renderWithTheme(
+        <ConsentResponseViewer backHref="/admin/ConsentResponse" baseUrl="" id="r1" />
+      );
+    readState.isLoading = true;
+    expect(render().UNSAFE_root.findByType(AdminScreenPage).props.backHref).toBe(
+      "/admin/ConsentResponse"
+    );
+    readState.isLoading = false;
+    expect(render().UNSAFE_root.findByType(AdminScreenPage).props.backHref).toBe(
+      "/admin/ConsentResponse"
+    );
+    readState.data = {agreed: true, consentFormId: "raw-id", userId: "u1"};
+    expect(render().UNSAFE_root.findByType(AdminScreenPage).props.backHref).toBe(
+      "/admin/ConsentResponse"
+    );
   });
 
   it("shows not-found state when there is no id / data", () => {

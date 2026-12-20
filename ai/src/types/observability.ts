@@ -87,9 +87,11 @@ export interface ObsTraceDocument extends mongoose.Document<mongoose.Types.Objec
   created: Date;
   deleted: boolean;
   endedAt?: Date;
+  environment?: string;
   errorSummary?: string;
   flaggedForDataset: boolean;
   input?: unknown;
+  metadata?: Record<string, unknown>;
   name: string;
   output?: unknown;
   prompts: ObsPromptRef[];
@@ -105,6 +107,50 @@ export interface ObsTraceDocument extends mongoose.Document<mongoose.Types.Objec
   userId?: mongoose.Types.ObjectId;
 }
 
+/** One row of the Sessions list: totals for every trace that shares a `sessionId`. */
+export interface SessionListItem {
+  durationMs: number;
+  errorCount: number;
+  firstTraceAt: string;
+  id: string;
+  lastTraceAt: string;
+  scoreCount: number;
+  traceCount: number;
+  usage: {
+    /** Null when any trace in the session has no priced cost, never a misleading `0`. */
+    costUsd: number | null;
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+  };
+  userIds: string[];
+}
+
+/** One trace in the session timeline. Carries no `input` or `output`. */
+export interface SessionTraceRow {
+  endedAt: string | null;
+  errorSummary: string | null;
+  /** Null on a `sensitive` trace, because the comment is user-typed text. */
+  feedbackComment: string | null;
+  hasFeedbackComment: boolean;
+  id: string;
+  latencyMs: number | null;
+  name: string;
+  prompts: ObsPromptRef[];
+  scoreCount: number;
+  sensitive: boolean;
+  startedAt: string;
+  status: "error" | "ok";
+  usage: ObsPromptUsage | null;
+  userId: string | null;
+}
+
+export interface SessionDetail {
+  session: SessionListItem;
+  traces: SessionTraceRow[];
+  truncated: boolean;
+}
+
 export interface ObsTraceStatics
   extends FindExactlyOnePlugin<ObsTraceDocument>,
     FindOneOrNonePlugin<ObsTraceDocument> {}
@@ -116,9 +162,12 @@ export interface ObsSpanDocument extends mongoose.Document<mongoose.Types.Object
   deleted: boolean;
   durationMs?: number;
   endedAt?: Date;
+  environment?: string;
   error?: string;
   input?: unknown;
   kind: "AGENT" | "CHAIN" | "EVALUATOR" | "LLM" | "RETRIEVER" | "TOOL";
+  metadata?: Record<string, unknown>;
+  modelParameters?: Record<string, unknown>;
   name: string;
   output?: unknown;
   parentSpanId?: mongoose.Types.ObjectId;

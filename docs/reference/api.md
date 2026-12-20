@@ -24,7 +24,7 @@ REST API framework built on Express and Mongoose. Provides modelRouter (CRUD end
 
 ## Key exports
 
-- `TerrenoApp`, `setupServer`, `modelRouter`, `Permissions`, `OwnerQueryFilter`
+- `TerrenoApp`, `modelRouter`, `Permissions`, `OwnerQueryFilter`
 - User typing: `TerrenoRegister`, `RegisteredUser`, `TerrenoUserModel`, `PassportUserModel` (and the `@terreno/api/expressUser` entry)
 - Organizations: `Organization`, `Membership`, `OrgsApp`, `orgScopedPlugin`,
   `orgContextMiddleware`, `getOrgContext`, `OrgQueryFilter`,
@@ -33,6 +33,7 @@ REST API framework built on Express and Mongoose. Provides modelRouter (CRUD end
 - `registerMCPTool`, `getMCPRegistry`
 - MCP OAuth grants: `McpOAuthGrant`, `McpOAuthGrantAccess`, `McpOAuthGrantPreset`, `MCP_OAUTH_GRANT_PRESETS`, `canUseMcpTool`
 - `APIError`, `logger`, `asyncHandler`, `authenticateMiddleware`
+- Mongo diagnosis: `describeMongoConnectionFailure({uri, error})` returns `{kind: "standalone" | "wrongSetName" | "unreachable" | "unknown", message}` (probes the server, never throws, masks `user:pass@`); `checkMongoDeployment()` returns `{isReplicaSet, setName?}` for the current mongoose connection. `TerrenoApp.start()` logs one `error` when `SyncApp` or `RealtimeApp` is registered on a standalone server (not when `skipListen` is true) and keeps starting.
 - Logging: `logger`, `createScopedLogger`, `createFeatureFlaggedLogger`, `setupLogging`, `formatLogContextSuffix`
 - Error tracking: `initErrorTracking`, `redactSensitiveEvent`, also on `@terreno/api/sentry` (see [Track errors with Sentry or GlitchTip](../how-to/error-tracking.md))
 - Correlation: `runWithRequestContext`, `getCurrentLogContext`, `requestContextMiddleware`, `REQUEST_CONTEXT_ATTRIBUTE_NAMES`
@@ -107,11 +108,11 @@ All stay exported and behave as before until removal.
 
 ## Server Setup
 
-Two patterns for building Terreno APIs:
+Build a Terreno API with `TerrenoApp`.
 
 ### Removed: modelRouter `realtime`
 
-Terreno 58 removed `modelRouter({ realtime })` and the legacy RTK `sync` websocket event. Passing `realtime` is now a TypeScript error. Use `sync` with [`@terreno/syncdb`](syncdb.md). See [Upgrade from @terreno/rtk to @terreno/syncdb](../how-to/migrate-rtk-to-syncdb.md).
+Terreno 58 removed `modelRouter({ realtime })` and the legacy RTK `sync` websocket event. Passing `realtime` is now a TypeScript error. Use `sync` with [`@terreno/syncdb`](syncdb.md). See [Upgrade from RTK to SyncDB](../how-to/migrate-rtk-to-syncdb.md).
 
 Also removed: `RealtimeConfig`, `RealtimeEvent`, `DocumentSubscription`, `QuerySubscription`, the realtime registry (`registerRealtime`, `getRealtimeRegistry`, `findRegistryEntryByCollection`, `findRegistryEntryByRoutePath`, `updateRealtimeRegistryOptions`, `clearRealtimeRegistry`, `RealtimeRegistryEntry`), the query-subscription store (`addQuerySubscription`, `removeQuerySubscription`, `removeAllSocketQueries`, `getQuerySubscriptionsForCollection`, `computeQueryId`, `clearQueryStore`), and `MAX_MODEL_SUBSCRIPTIONS` / `MAX_DOCUMENT_SUBSCRIPTIONS` / `MAX_QUERY_SUBSCRIPTIONS`. The server no longer handles `subscribe:model`, `subscribe:document`, or `subscribe:query`.
 
@@ -122,30 +123,48 @@ virtual owner field works: `GptHistory`'s `ownerId` alias of `userId` passes `Pe
 
 Keep `admin.realtime` when you want admin `admin:model.changed` events.
 
-### TerrenoApp (Recommended)
+### TerrenoApp
 
-Fluent API with a register pattern:
+Fluent API with a register pattern. This is a complete `backend/src/server.ts` for an app made
+by `create-terreno-app`: `TerrenoApp` takes the options, and each `.register(...)` adds a
+`modelRouter` result or a `TerrenoPlugin`.
 
-``````typescript
-import {TerrenoApp, modelRouter} from "@terreno/api";
-import {User, Todo} from "./models";
+``````typescript title="backend/src/server.ts"
+import {BetterAuthApp, logger, TerrenoApp} from "@terreno/api";
+import type express from "express";
+import {userRouter} from "./api/users";
+import {User} from "./models/user";
+import {buildBetterAuthConfig, getWebOrigins} from "./utils/betterAuthConfig";
+import {connectToMongoDB} from "./utils/database";
 
-const todoRouter = modelRouter("/todos", Todo, {
-  permissions: {
-    list: [Permissions.IsAuthenticated],
-    create: [Permissions.IsAuthenticated],
-    read: [Permissions.IsOwner],
-    update: [Permissions.IsOwner],
-    delete: [Permissions.IsOwner],
-  },
-  queryFilter: OwnerQueryFilter,
+const isDeployed = process.env.NODE_ENV === "production";
+
+export const start = async (skipListen = false): Promise<express.Application> => {
+  await connectToMongoDB();
+
+  const app = new TerrenoApp({
+    corsOrigin: getWebOrigins(),
+    legacyAuth: false,
+    rateLimit: isDeployed ? {trustProxy: 1} : false,
+    skipListen,
+    userModel: User,
+  });
+
+  const betterAuthConfig = buildBetterAuthConfig();
+  if (betterAuthConfig) {
+    app.register(new BetterAuthApp({config: betterAuthConfig, userModel: User}));
+  }
+
+  return app.register(userRouter).start();
+};
+
+start().catch((error) => {
+  logger.error(`Fatal error starting server: ${error}`);
 });
-
-const app = new TerrenoApp({userModel: User})
-  .register(todoRouter)
-  .register(userRouter)
-  .start();
 ``````
+
+The server `create-terreno-app` generates also registers `AuditApp`, `AccountSecurityApp`,
+`HealthApp`, `AdminApp`, `SyncApp`, and `RealtimeApp`.
 
 **Methods:**
 - `register(registration)` — Register `ModelRouterRegistration` or `TerrenoPlugin`
@@ -225,7 +244,7 @@ new TerrenoApp({
 
 The limiter runs before the JSON and urlencoded body parsers, so oversized or malformed bodies count against the limit and `rateLimit.skip` functions see no parsed `req.body`. When `trustProxy` is unset, Express `trust proxy` is `1` on Cloud Run (`K_SERVICE`) and Vercel (`VERCEL`); elsewhere an `X-Forwarded-For` header with trust proxy off logs one error naming `rateLimit.trustProxy`. In production an unset `store` reports `rate-limit-memory-store` (`enforce` uses `"mongo"`).
 
-Skip: `GET /health`, `/healthz`, `/openapi.json`, `/swagger` (trailing slashes and letter case ignored). 429 is `APIError` `code: "rate-limit-exceeded"` with `Retry-After` and `RateLimit` / `RateLimit-Policy`. JWT login/signup/refresh ignore a stale access token. Operator guide: [Rate limiting](../how-to/rate-limiting.md).
+Skip: `GET /health`, `/healthz` (trailing slashes and letter case ignored). 429 is `APIError` `code: "rate-limit-exceeded"` with `Retry-After` and `RateLimit` / `RateLimit-Policy`. JWT login/signup/refresh ignore a stale access token. Operator guide: [Rate limiting](../how-to/rate-limiting.md).
 
 #### Per-route limits
 
@@ -247,6 +266,17 @@ new TerrenoApp({
 
 `mcpServiceTokens: true` is `{enabled: true}`. When enabled, TerrenoApp mounts the self-serve routes (passing its OpenAPI bundle) and sets `mcpServiceTokens` on MCP auth. Operator steps: [Connect an MCP client with a service token](../how-to/connect-mcp-service-token.md).
 
+### MCP server name
+
+```typescript
+new TerrenoApp({
+  userModel: User,
+  mcpServer: {name: "notes", title: "Notes"}, // title optional
+});
+```
+
+`mcpServer.name` and `mcpServer.title` are sent as `serverInfo` in the MCP `initialize` result. With `mcpOAuth` on, `title ?? name` is also served as RFC 9728 `resource_name` in the protected-resource metadata, so clients such as Claude.ai show it instead of a name guessed from the domain. Unset, `serverInfo.name` is `terreno-api-mcp` (`DEFAULT_MCP_SERVER_NAME`), there is no `title`, and the metadata has no `resource_name`. An empty `name` or `title` throws at boot.
+
 ### MCP request log and tool settings
 
 Both are opt-in and off by default.
@@ -256,12 +286,12 @@ new TerrenoApp({
   userModel: User,
   mcpRequestLog: {enabled: true, retentionDays: 30}, // `true` is {enabled: true, retentionDays: 30}
   mcpToolSettings: true,
-  mcpRequireAuth: true, // default false
+  mcpRequireAuth: true, // default
 });
 ```
 
 - `mcpRequestLog` writes one `McpRequestLog` row per `tools/call`: `toolName`, `userId`, `credential`, `serviceTokenId` or `oauthClientId` + `oauthFamilyId`, `durationMs`, `outcome` (`ok`, `tool_error`, `exception`), `errorName` (the error class only), and `expiresAt` (TTL index). Tool arguments, results, and error messages are never stored. Writes are fire-and-forget: a failed write is logged at debug level and never fails or delays the tool call. `retentionDays` must be positive; it applies to rows written after a change.
-- `mcpRequireAuth` makes `/mcp` answer `401` to any request without a valid credential, including `initialize` and `tools/list`. With `mcpOAuth` active the 401 is the OAuth challenge; otherwise it is JSON `{title: "Authentication required"}` with no `WWW-Authenticate` header. Unset or `false` keeps anonymous catalog access.
+- `mcpRequireAuth` makes `/mcp` answer `401` to any request without a valid credential, including `initialize` and `tools/list`. With `mcpOAuth` active the 401 is the OAuth challenge; otherwise it is JSON `{title: "Authentication required"}` with no `WWW-Authenticate` header. Set `false` to allow anonymous requests when OAuth is inactive.
 - `mcpToolSettings` upserts one `McpToolSetting` row per tool when `/mcp` mounts (`name`, `description`, `source`: `model` or `custom`, `registered`, `lastRegisteredAt`). `enabled` is set to `true` only on insert, so a restart never undoes an admin's switch. Tools no longer registered get `registered: false`; rows are never deleted. Each `/mcp` request leaves out tools with `enabled: false`, so they are missing from `tools/list` and `tools/call` answers with an unknown-tool error. A tool without a row is served. `McpToolSetting.disabledNames()` caches the disabled set per process for 5 seconds; any write through the model clears it, so other instances see a switch within 5 seconds. A failed read reuses the last known set, or fails the request when there is none.
 - `MCPAuthResult` carries `serviceTokenId`, `oauthClientId`, and `oauthFamilyId` (identifiers, never secrets) for these rows.
 
@@ -302,23 +332,6 @@ HTTP is list+read only: `GET /audit-events` with `Permissions.IsAdmin`. Empty cr
 `createAuditEventModel(connection, {retentionDays?})` is the factory for tests and scripts. Never audit `AuditEvent` itself. Diffs run on the request; persist is fire-and-forget (the HTTP handler does not await Mongo). Recorder failures (including serialization) log and leave the mutation 2xx. Secret field names (`password`, `hash`, `salt`, `token`, `secret`, `refreshToken`) are stripped at every object and array depth, including compound keys such as `tokenHash`. AdminApp diffs also omit `hiddenFields` and `excludeFields`.
 
 When `GCP_TASKS_AUDIT_QUEUE`, `AUDIT_TASKS_URL`, `GCP_PROJECT`, `GCP_LOCATION`, and `AUDIT_TASKS_SECRET` are set, `AuditApp` enqueues the write with Cloud Tasks (`@google-cloud/tasks` optional install) instead of writing Mongo in-process, and mounts `POST /internal/audit-events` (header `X-Terreno-Audit-Secret`) so the worker persists. Pass `enqueue` yourself to use any other queue. Default retention is forever (no TTL index). `new AuditApp({retentionDays: n})` for `n > 0` replaces the plugin `{created: 1}` index with `{created: 1, expireAfterSeconds: n * 86400}`. Drop that index yourself if you later remove TTL. Operator steps: [Enable the framework audit log](../how-to/audit-log.md).
-
-### setupServer (Legacy)
-
-Callback-based pattern:
-
-``````typescript
-import {setupServer, modelRouter} from "@terreno/api";
-
-setupServer({
-  userModel: User,
-  addRoutes: (router) => {
-    router.use("/todos", modelRouter(Todo, options));
-  },
-});
-``````
-
-Both patterns create the same middleware stack (CORS, auth, logging, OpenAPI). HTTP rate limiting is a `TerrenoApp` option only — migrate from `setupServer` to `TerrenoApp` to enable it.
 
 ## Collection catalog
 
@@ -378,6 +391,12 @@ Action config supports `allowAnonymous: true` as a per-action override; it does 
 
 An action with `mcp` runs the same permission chain (including RBAC `access`) over `/mcp`. Its input is `{id, ...body}` for an instance POST, `{id, ...query}` for an instance GET, and the body or query alone for a collection action, so `body` / `query` must be a `z.object()`, and an instance action's schema cannot define `id`. A collection action's `id` field passes through to its body or query. The handler receives `req.isMCPRequest === true` and a `res` that throws if touched. See [modelRouter actions → MCP tools](../explanation/model-router-actions.md#mcp-tools).
 
+## Account routes
+
+Use `Permissions.IsSelfOrAdmin` on user detail reads and updates to compare the requested account ID with the signed-in user. It denies list and create requests. Keep directory access separate. `IsAuthenticated` alone allows any signed-in user to reach every record.
+
+Account writes through REST, sync and MCP drop `admin`, `isAdmin`, roles, organization IDs, verification and token state, password hashes, salts and lockout fields even without RBAC. Bulk edits exclude protected fields even when listed explicitly. An authorized admin can still change the legacy admin flag on a single account. Use dedicated actions for password changes and identity linking. Restrict profile updates to the editable fields your app supports. For records owned by users, set `ownerId` on the server in `preCreate` and scope lists with `OwnerQueryFilter`.
+
 ## modelRouter write scope
 
 Create and update check the document as it will be written, not only as it was loaded. REST,
@@ -402,9 +421,67 @@ check, as they skip the other modelRouter permissions.
 When `permissions.list` contains `Permissions.IsOwner` and the router has no `queryFilter` and no `access`, the list is scoped to the caller: `{ownerId: user.id}` for a signed-in user, every row for an admin, an empty list with no user. Sync snapshots and MCP list tools read the same scope. Registration logs one `info` line naming the model. Set `ownerScopedList: false` to keep every row visible, or pass your own `queryFilter`. A model with no `ownerId` path stays unscoped with a warning. A router whose `read`, `update` or `delete` is owner-gated but whose `list` has no owner permission, `queryFilter` or `access` logs a warning that list returns every owner's rows; its behaviour does not change. `Permissions.IsOwnerOrReadOnly` on `list` is read-for-everyone and is not scoped.
 
 `GET /{path}` accepts filters on fields listed in `queryFields` (qs syntax, so operators work:
-`?status[$in][0]=open&created[$gte]=2026-01-01`), plus the reserved `limit`, `page`, and `sort`.
-`limit` is clamped to `maxLimit` (default 500); the response echoes the applied `limit` with
-`{data, limit, more, page, total}`.
+`?status[$in][0]=open&created[$gte]=2026-01-01`), plus the reserved `limit`, `page`, `sort`
+and `totalMode`. `limit` is clamped to `maxLimit` (default 500); the response echoes the
+applied `limit` with `{data, limit, more, page, total}`. Both `limit` and `page` must be positive integers. Offsets over 1,000,000 return 400. Use cursor pagination for deep lists.
+
+Even with schema validation off, field filters accept scalars, scalar arrays, `$in` on scalars, range comparisons and escaped literal `$regex` searches with optional `$options: "i"`. Each clause in `$and` and `$or` follows the same rules. Apply additional trusted constraints in `queryFilter`.
+
+### List totals
+
+`total` costs a `countDocuments` over the whole filter. The router's `total` option and the
+request's `totalMode` choose how much of that cost to pay:
+
+| Mode | `total` in the response | Count run |
+| --- | --- | --- |
+| `"exact"` (default) | The exact count | None when the first page holds the whole result; otherwise `countDocuments(filter)` (beside the find on later pages) |
+| `"capped"` | The count, or `totalCap` with `totalCapped: true` when the result is larger | The same free path; otherwise `countDocuments(filter, {limit: totalCap + 1})` |
+| `"none"` | No `total` key | None |
+
+- **Free path.** A request with no `page` (or `page=1`) whose find returns at most `limit`
+  rows already holds the whole result, so `total` is that row count and no count runs.
+- **Router options.** `total: "exact" | "capped" | "none"` (default `"exact"`) and
+  `totalCap` (default `10000`).
+- **Request parameter.** `?totalMode=exact|capped|none` can lower the router's mode, never
+  raise it (`none` < `capped` < `exact`). Any other value is a 400 with
+  `code: "invalid-total-mode"`. `totalMode` is never treated as a filter.
+- `totalCapped` appears only when the cap was hit. `data`, `limit`, `more` and `page` do not
+  change with the mode.
+
+```typescript
+modelRouter("/events", Event, {
+  permissions: {list: [Permissions.IsAuthenticated] /* ... */},
+  total: "capped",
+  totalCap: 5000,
+});
+```
+
+### Cursor pagination
+
+`?pagination=cursor` (or any non-empty `after`) pages by position instead of by `page`, so a
+long walk never pays for `skip`. See [Paginate large lists](../how-to/paginate-large-lists.md).
+
+| Parameter or field | Meaning |
+| --- | --- |
+| `pagination=cursor` | Turns cursor mode on for the first page |
+| `after=<cursor>` | Resumes strictly after the row the cursor names; also turns cursor mode on |
+| `nextCursor` (response) | `string` when `more` is true, otherwise `null`; present only in cursor mode |
+| `totalMode` | Cursor mode defaults to `none`; send `totalMode=exact` or `capped` to get `total` |
+
+- **Sort.** One field: the request's `sort`, else the router's `sort`, else `_id` ascending.
+  `_id` breaks ties in the same direction. The sort allowlist runs first, unchanged.
+- **Cursor.** base64url JSON `{v: 1, id}`. It never holds a sort value: the server reads the
+  anchor row under the request's own permissions, query filter and filter parameters, and pages
+  after its current value. Inserts during a walk are safe; a row whose sort value changes can
+  repeat or be skipped, and an anchor that no longer matches is `invalid-cursor`.
+  Supported sort value types are string, number, boolean, Date, ObjectId, Decimal128, and null
+  or missing.
+- **Errors (400).** `cursor-with-page` (`page` with cursor mode); `cursor-sort-unsupported`
+  (more than one sort field, or an anchor value that is an object or array);
+  `invalid-cursor` (undecodable, unknown `v`, a non-string `id`, extra keys, `after` sent
+  twice, or an anchor the caller's filter does not return).
+- Requests without `pagination=cursor` or `after` are unchanged. `pagination` and `after` are
+  reserved, so a model field with either name cannot be used as a filter.
 
 A filter on a field missing from `queryFields` is rejected before query validation runs, so
 it can never be stripped and silently ignored:
@@ -666,7 +743,7 @@ Misconfiguration throws at boot: an issuer with a path, a non-URL `consentUrl`, 
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| GET | `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` | none | RFC 9728 metadata: `resource`, `authorization_servers`, `bearer_methods_supported`, `scopes_supported` |
+| GET | `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` | none | RFC 9728 metadata: `resource`, `authorization_servers`, `bearer_methods_supported`, `scopes_supported`, and `resource_name` when [`mcpServer`](#mcp-server-name) is set |
 | GET | `/.well-known/oauth-authorization-server` | none | RFC 8414 metadata: `issuer`, endpoints, `response_types_supported: ["code"]`, `grant_types_supported` (`authorization_code`, `refresh_token`, `client_credentials`), `code_challenge_methods_supported: ["S256"]`, `token_endpoint_auth_methods_supported` (`none`, `client_secret_basic`, `client_secret_post`) |
 | POST | `/oauth/register` | none | Unless `dynamicClientRegistration` is `false`. RFC 7591 dynamic client registration. Public clients only. 201 with `client_id`; `invalid_redirect_uri` for a redirect outside `allowedRedirectHosts`, plain http (except loopback), a blocked scheme, credentials or a fragment; 429 past the registration caps |
 | GET | `/oauth/authorize` | none | Validates `client_id`, `redirect_uri`, `response_type=code`, PKCE (`S256` only), `scope`, and `resource`, stores a pending request, and redirects to `consentUrl?request=<id>` (in builtin mode, to `${issuer}/oauth/consent/<id>`). An unknown or revoked client, or an unregistered redirect, is a 400 in place; other errors redirect with `error` and `state`. An allowlisted metadata-document `client_id` is fetched (no redirects, 5 s timeout, 16 KiB cap, cached 10 minutes after a success) and upserted as a public client (`tokenEndpointAuthMethod: "none"`, `McpOAuthClient.upsertFromMetadataDocument`); a document that can't be fetched or fails validation is a 400 in place, and a revoked one stays revoked. A loopback redirect (`localhost`, `127.0.0.1`, `[::1]`) matches a registered URI with the same scheme, host, path, and query on any port (RFC 8252 §7.3). PKCE `S256` is what stops another process on that host from exchanging a code delivered to a different port. The pending request stores the redirect the client sent, so the code returns to that port. Those three hosts do not match each other. Every other redirect must match the registered string exactly |
@@ -733,10 +810,11 @@ Token scopes that match no grant, such as a legacy `mcp` token after an app swit
 JWT-based authentication using `passport-local-mongoose`:
 
 ``````typescript
-import {setupServer} from "@terreno/api";
+import {TerrenoApp} from "@terreno/api";
 
-setupServer({
+new TerrenoApp({
   userModel: User,
+  legacyAuth: true,
   authOptions: {
     generateJWTPayload: (user) => ({
       sub: user._id,
@@ -877,20 +955,21 @@ and sends `${publicAppUrl}/verifyEmail?token=...` so the user can complete verif
 - `SESSION_SECRET` — Express session secret (required)
 - `TOKEN_EXPIRES_IN` — Token expiration (default: `15m`)
 - `REFRESH_TOKEN_EXPIRES_IN` — Refresh token expiration (default: `30d`)
-- `SIGNUP_DISABLED` — Set to `"true"` to disable user signup endpoint
+- `SIGNUP_DISABLED` — Legacy signup is closed by default. Set `authOptions.allowSignup: true` to enable it. An explicit `SIGNUP_DISABLED` takes precedence and only `"false"` opens registration.
 
 ### GitHub OAuth Authentication
 
 Add GitHub OAuth login to your API:
 
 ``````typescript
-import {githubUserPlugin, setupServer} from "@terreno/api";
+import {githubUserPlugin, TerrenoApp} from "@terreno/api";
 
 // Add GitHub fields to user schema
 userSchema.plugin(githubUserPlugin);
 
-setupServer({
+new TerrenoApp({
   userModel: User,
+  legacyAuth: true,
   githubAuth: {
     clientId: process.env.GITHUB_CLIENT_ID!,
     clientSecret: process.env.GITHUB_CLIENT_SECRET!,
@@ -1178,7 +1257,7 @@ the same name is present; other names, including session cookies, are ignored. T
 **Endpoints (when enabled):**
 - `GET /api/auth/terreno/methods` — Enabled sign-in methods (public)
 - `POST /api/auth/terreno/set-password` — Add a first password for the signed-in user
-- `POST /api/auth/signup/email` — Email/password signup
+- `POST /api/auth/sign-up/email` — Email/password signup when registration is enabled
 - `POST /api/auth/signin/email` — Email/password signin
 - `GET /api/auth/signin/{provider}` — Initiate OAuth (google, github, apple)
 - `GET /api/auth/callback/{provider}` — OAuth callback
@@ -1233,10 +1312,29 @@ const schema = new mongoose.Schema<Document, Model>({
 ### Benefits
 
 Field descriptions appear in:
-- OpenAPI spec at `/openapi.json`
+- [OpenAPI documents](#openapi-access)
 - Generated SDK type definitions
 - API documentation (Swagger UI if enabled)
 - IDE autocomplete hints when using the SDK
+
+## OpenAPI access
+
+`TerrenoApp` requires a signed-in user in every environment. A valid JWT or Better Auth session grants access to `/openapi.json`, `/openapi.yaml`, `/openapi.yml`, component schemas, and validation. Swagger UI follows the same policy when enabled with `ENABLE_SWAGGER=true`.
+
+To restrict the entire schema to administrators, configure the app at startup.
+
+```ts
+const app = new TerrenoApp({userModel: User, openApiAccess: "admin"});
+```
+
+| `openApiAccess` | Who can read the schema |
+| --- | --- |
+| `"authenticated"` (default) | Signed-in users. Missing credentials and anonymous accounts receive 401. |
+| `"admin"` | Signed-in users with `admin === true`. Other signed-in users receive 403. |
+| `"disabled"` | Nobody. The document routes and Swagger UI are unmounted. |
+| `"public"` | Anyone, including anonymous callers. |
+
+The policy controls the whole document. Endpoint permissions still apply to each API call. For SDK generation without a browser session, download the document with an authorized request and pass the saved JSON file to `terreno-syncdb-codegen --schema`.
 
 ## Mongoose Plugins
 
@@ -1721,9 +1819,9 @@ source's deny posture for the user. Under every policy:
 Call `configureOpenApiValidator()` at server startup to enable validation:
 
 ``````typescript
-import {configureOpenApiValidator, setupServer} from "@terreno/api";
+import {configureOpenApiValidator, TerrenoApp} from "@terreno/api";
 
-// Enable validation before setting up the server
+// Enable validation before building the app
 configureOpenApiValidator({
   removeAdditional: true,
   coerceTypes: true,
@@ -1733,12 +1831,8 @@ configureOpenApiValidator({
   },
 });
 
-setupServer({
-  userModel: User,
-  addRoutes: (router) => {
-    // Routes will automatically validate when enabled
-  },
-});
+// Routes registered on the app validate automatically when enabled
+new TerrenoApp({userModel: User}).register(todoRouter).start();
 ``````
 
 **Configuration options:**
@@ -1962,7 +2056,8 @@ Adds ETag support to the `/openapi.json` endpoint for efficient caching.
 ``````typescript
 import {openApiEtagMiddleware} from "@terreno/api";
 
-// Add before OpenAPI middleware in setupServer
+// TerrenoApp mounts it for you; add it yourself only on a plain Express app,
+// before the OpenAPI middleware
 app.use(openApiEtagMiddleware);
 ``````
 
@@ -1970,7 +2065,7 @@ app.use(openApiEtagMiddleware);
 - Generates SHA-256 ETag from OpenAPI spec content
 - Returns `304 Not Modified` when spec hasn't changed
 - Reduces bandwidth for clients polling OpenAPI spec
-- Automatically included in `setupServer()`
+- Automatically included by `TerrenoApp`
 
 **Benefits:**
 - SDK code generation tools can skip regeneration if spec unchanged
@@ -2144,7 +2239,7 @@ through function arguments. This is built on Node's `AsyncLocalStorage` (see `re
 
 What you get:
 
-- **HTTP requests**: `requestContextMiddleware` (mounted early by `TerrenoApp` / `setupServer`)
+- **HTTP requests**: `requestContextMiddleware` (mounted early by `TerrenoApp`)
   resolves a `requestId` from incoming headers (`x-request-id`, `x-correlation-id`,
   `x-cloud-trace-context`, W3C `traceparent`, …) or generates one, echoes it back as the
   `X-Request-ID` response header, and runs the request inside the scope. After auth runs, `userId`
@@ -2235,7 +2330,7 @@ Request logging (one debug line per request with method, URL, user, and body siz
 default. Bodies are off by default; set `loggingOptions: {logRequestBodies: true}` to log the redacted JSON body. Turn it off with `logRequests: false` on `TerrenoApp` or `loggingOptions: {logRequests: false}`;
 either one disables it.
 
-`setupLogging` is called for you by `TerrenoApp` / `setupServer` (pass `loggingOptions`). Console
+`setupLogging` is called for you by `TerrenoApp` (pass `loggingOptions`). Console
 and file transports are enabled by default; add custom transports (such as Google Cloud Logging) to
 forward the structured metadata above:
 
@@ -2264,8 +2359,8 @@ Terreno dev console logger (`installTerrenoDevConsoleLogger`) is the client that
 route lives in `api/src/browserLogsRoute.ts`.
 
 **When the route exists.** `TerrenoApp` calls `addTerrenoDevBrowserLogsRoute(app)` while it builds
-the app. `setupServer` does not register the route. An app built on `setupServer` can call the
-exported `addTerrenoDevBrowserLogsRoute(app)` itself. The check runs once, when the route is added:
+the app. An Express app that does not use `TerrenoApp` can call the exported
+`addTerrenoDevBrowserLogsRoute(app)` itself. The check runs once, when the route is added:
 
 | `NODE_ENV` | `TERRENO_BROWSER_LOGS` | Route |
 |------------|------------------------|-------|
@@ -2349,7 +2444,7 @@ web `import()` does while it loads a split bundle. If nothing catches it, the wi
 `unhandledrejection` listener logs it.
 
 On the client, `installTerrenoDevConsoleLogger({baseUrl})` from `@terreno/syncdb` posts to this
-route in `__DEV__` builds. The `@terreno/rtk` export of the same name is a deprecated re-export.
+route in `__DEV__` builds.
 
 ### Message style
 
@@ -2399,18 +2494,12 @@ export class MyPlugin implements TerrenoPlugin {
 **Using a plugin:**
 
 ``````typescript
-import {setupServer} from "@terreno/api";
+import {TerrenoApp} from "@terreno/api";
 import {MyPlugin} from "./plugins/myPlugin";
 
 const myPlugin = new MyPlugin({enabled: true});
 
-setupServer({
-  userModel: User,
-  addRoutes: (router) => {
-    // Register the plugin
-    myPlugin.register(router as any);
-  },
-});
+new TerrenoApp({userModel: User}).register(myPlugin).start();
 ``````
 
 **Example: Health Check Plugin**
@@ -2418,6 +2507,7 @@ setupServer({
 See `@terreno/api-health` for a complete plugin implementation:
 
 ``````typescript
+import {TerrenoApp} from "@terreno/api";
 import {HealthApp} from "@terreno/api-health";
 
 const healthCheck = new HealthApp({
@@ -2432,12 +2522,7 @@ const healthCheck = new HealthApp({
   },
 });
 
-setupServer({
-  userModel: User,
-  addRoutes: (router) => {
-    healthCheck.register(router as any);
-  },
-});
+new TerrenoApp({userModel: User}).register(healthCheck).start();
 ``````
 
 **Plugin patterns:**
@@ -2790,31 +2875,33 @@ public channel, or a private channel the bot is already in. It returns
 
 ### Google Chat Notifications
 
-``````typescript
-import {sendGoogleChatMessage} from "@terreno/api";
+`sendToGoogleChat(messageText, {channel?, shouldThrow?, env?})` posts a text message to a Google
+Chat webhook. `GOOGLE_CHAT_WEBHOOKS` holds a JSON map of channel name to webhook URL; an unknown
+`channel` falls back to `default`. `env` prefixes the message (`[STG] ...`).
 
-await sendGoogleChatMessage({
-  webhookUrl: process.env.GOOGLE_CHAT_WEBHOOK_URL,
-  message: "Build failed",
-  sections: [
-    {
-      header: "Build Status",
-      widgets: [{textParagraph: {text: "Branch: main\nStatus: Failed"}}],
-    },
-  ],
-});
+``````typescript
+import {sendToGoogleChat} from "@terreno/api";
+
+// GOOGLE_CHAT_WEBHOOKS='{"default": "https://chat.googleapis.com/v1/spaces/..."}'
+await sendToGoogleChat("Build failed on master", {channel: "builds", env: "stg"});
 ``````
 
 ### Zoom Notifications
 
-``````typescript
-import {sendZoomMessage} from "@terreno/api";
+`sendToZoom({header, body, subheader?}, {channel, shouldThrow?, env?})` posts a formatted message
+to a Zoom chat webhook. `ZOOM_CHAT_WEBHOOKS` holds a JSON map of channel name to
+`{channel: webhookUrl, verificationToken}`; an unknown `channel` falls back to `default`.
 
-await sendZoomMessage({
-  webhookUrl: process.env.ZOOM_WEBHOOK_URL,
-  message: "Server health alert",
-});
+``````typescript
+import {sendToZoom} from "@terreno/api";
+
+await sendToZoom(
+  {header: "Server health alert", body: "Database disconnected", subheader: "api-prod"},
+  {channel: "ops"}
+);
 ``````
+
+Both log and report a failure to Sentry instead of throwing unless `shouldThrow` is `true`.
 
 **Common use cases:**
 - CI/CD pipeline notifications
@@ -3090,7 +3177,7 @@ Complete reference of environment variables used by @terreno/api:
 | `SESSION_SECRET` | Yes | — | Express session secret |
 | `TOKEN_EXPIRES_IN` | No | `15m` | Access token expiration (e.g., "15m", "1h") |
 | `REFRESH_TOKEN_EXPIRES_IN` | No | `30d` | Refresh token expiration (e.g., "7d", "30d") |
-| `SIGNUP_DISABLED` | No | — | Set to `"true"` to disable POST /auth/signup endpoint |
+| `SIGNUP_DISABLED` | No | — | Overrides `authOptions.allowSignup`. Only `"false"` opens legacy signup. |
 
 ### Server Configuration
 

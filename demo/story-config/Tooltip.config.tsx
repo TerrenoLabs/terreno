@@ -57,9 +57,23 @@ export const TooltipConfiguration: DemoConfiguration = {
   },
   stories: {
     Positions: {
+      interactions: [
+        {action: "expectText", value: "Different Positions - Web Demo"},
+        {action: "expectText", value: "Different Positions With Overflow"},
+      ],
       render: () => ToolTipPositions(),
     },
-    IncludeArrows: {render: () => IncludesArrow()},
-    AroundText: {render: () => TooltipOverText()},
+    IncludeArrows: {
+      interactions: [
+        {action: "expectText", value: "Includes an Arrow - to be used when tooltip"},
+      ],
+      render: () => IncludesArrow(),
+    },
+    AroundText: {
+      interactions: [
+        {action: "expectText", value: "This text has a tooltip. Works on Mobile"},
+      ],
+      render: () => TooltipOverText(),
+    },
   },
 };

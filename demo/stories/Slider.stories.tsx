@@ -32,7 +32,14 @@ export const SliderDemo = (): ReactElement => {
   const [value, setValue] = useState<number>(0.5);
   return (
     <Box width="100%">
-      <Slider maximumValue={1} minimumValue={0} onChange={setValue} step={0.1} value={value} />
+      <Slider
+        maximumValue={1}
+        minimumValue={0}
+        onChange={setValue}
+        step={0.1}
+        title="Brightness"
+        value={value}
+      />
     </Box>
   );
 };

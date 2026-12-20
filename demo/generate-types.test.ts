@@ -57,7 +57,9 @@ describe("generate-types", () => {
         await restoreTypesBackup();
       }
     },
-    30000
+    // The generator runs TypeScript over all of @terreno/ui: about 20s alone, past 30s when
+    // prepush runs other suites at the same time.
+    120000
   );
 
   it("should generate valid JSON", async () => {

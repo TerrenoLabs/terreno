@@ -25,7 +25,13 @@ export const NativeModulesConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    "Native module versions": {render: NativeModuleVersions},
+    "Native module versions": {
+      interactions: [
+        {action: "expectText", value: "Terreno 58 native module baseline"},
+        {action: "expectText", value: "Platform:"},
+      ],
+      render: NativeModuleVersions,
+    },
   },
   usage: {
     do: ["Open this page on a new dev client before testing a feature that needs a native module."],

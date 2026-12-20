@@ -1,0 +1,21 @@
+{
+  "files": [
+    "backend/src/api/todos.test.ts",
+    "backend/src/api/todos.ts",
+    "backend/src/models/todo.ts",
+    "backend/src/types/models/todoTypes.ts",
+    "frontend/tests/todosScreen.test.tsx",
+    "frontend/e2e/todos.spec.ts",
+    "frontend/store/syncDbSdk.ts"
+  ],
+  "packageJson": {
+    "frontend/package.json": {
+      "removeScripts": ["sync-sdk"],
+      "setScripts": {"sdk": "bun run api-sdk"}
+    }
+  },
+  "replace": {
+    "frontend/app/(tabs)/index.tsx": "frontend/minimal/homeScreen.tsx",
+    "frontend/store/apiSdk.ts": "frontend/minimal/apiSdk.ts"
+  }
+}

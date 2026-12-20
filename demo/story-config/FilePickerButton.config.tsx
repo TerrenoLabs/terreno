@@ -23,7 +23,12 @@ export const FilePickerButtonConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Disabled: {render: () => <FilePickerButtonDisabled />},
+    Disabled: {
+      interactions: [
+        {action: "expectText", value: "Disabled — the attach control does not open."},
+      ],
+      render: () => <FilePickerButtonDisabled />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

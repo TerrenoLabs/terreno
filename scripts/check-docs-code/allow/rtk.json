@@ -1,0 +1,12 @@
+[
+  {
+    "path": "docs/explanation/local-first-data.md",
+    "names": ["@terreno/rtk"],
+    "reason": "Says Terreno 58 removed @terreno/rtk, names @terreno/syncdb as its replacement, and links the migration guide"
+  },
+  {
+    "path": "docs/how-to/debug-with-mcp.md",
+    "names": ["@terreno/rtk"],
+    "reason": "Says the Redux state tools were removed with @terreno/rtk in Terreno 58 and points to the @terreno/syncdb tools that replace them"
+  }
+]

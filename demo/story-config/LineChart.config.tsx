@@ -55,9 +55,29 @@ export const LineChartConfiguration: DemoConfiguration = {
     },
   },
   stories: {
-    Default: {render: LineChartDefaultStory},
-    Empty: {render: LineChartEmptyStory},
-    Loading: {render: LineChartLoadingStory},
-    Tooltip: {render: LineChartTooltipStory},
+    Default: {
+      excludeReason:
+        "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div",
+      stability: "exclude",
+      render: LineChartDefaultStory,
+    },
+    Empty: {
+      interactions: [
+        {action: "expectText", value: "No signups yet"},
+      ],
+      render: LineChartEmptyStory,
+    },
+    Loading: {
+      excludeReason:
+        "axe serious aria-prohibited-attr: the loading container's label from getLoadingAccessibilityProps (\"Loading\") lands on a div with no role, so its aria-label is prohibited",
+      stability: "exclude",
+      render: LineChartLoadingStory,
+    },
+    Tooltip: {
+      excludeReason:
+        "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div",
+      stability: "exclude",
+      render: LineChartTooltipStory,
+    },
   },
 };

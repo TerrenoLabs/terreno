@@ -22,6 +22,8 @@ export interface AiObservabilityChromeProps extends AdminScreenWidgetProps {
   /** Hide the page header when a screen renders its own loading or missing-id state. */
   hideHeader?: boolean;
   isLoading?: boolean;
+  /** Last breadcrumb, e.g. the id of the record on a detail screen. */
+  leafLabel?: string;
   /** Badges and timestamps under the title on detail screens. */
   meta?: React.ReactNode;
   status?: ObservabilityStatusPayload;
@@ -37,6 +39,7 @@ export const AiObservabilityChrome: React.FC<AiObservabilityChromeProps> = ({
   error,
   hideHeader,
   isLoading,
+  leafLabel,
   meta: headerMeta,
   routeBase,
   screenName,
@@ -46,6 +49,7 @@ export const AiObservabilityChrome: React.FC<AiObservabilityChromeProps> = ({
   const screenMeta = AI_OBSERVABILITY_SCREENS[screenName];
   const resolvedRouteBase = routeBase ?? "";
   const breadcrumbs = buildAiObservabilityBreadcrumbs({
+    leafLabel,
     routeBase: resolvedRouteBase,
     screenName,
   });
@@ -57,7 +61,8 @@ export const AiObservabilityChrome: React.FC<AiObservabilityChromeProps> = ({
     <AdminScreenPage
       backButton={false}
       backHref={backHref ?? resolvedRouteBase}
-      maxWidth="100%"
+      color="base"
+      padding={2}
       scroll
     >
       <Box gap={5} maxWidth={1240} width="100%">

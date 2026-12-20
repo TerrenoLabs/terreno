@@ -23,7 +23,12 @@ export const ImageBackgroundConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Caption: {render: () => <ImageBackgroundPlain />},
+    Caption: {
+      excludeReason:
+        "live network image: the background loads from picsum.photos at runtime, so the snapshot depends on network timing (it captured with and without the photo in two runs) and on CI network access",
+      stability: "exclude",
+      render: () => <ImageBackgroundPlain />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

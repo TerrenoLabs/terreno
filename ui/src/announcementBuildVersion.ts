@@ -19,3 +19,15 @@ const coerceBuildNumber = (value: unknown): number | undefined => {
 export const getAnnouncementBuildVersion = (): number | undefined => {
   return coerceBuildNumber(Constants.expoConfig?.extra?.buildNumber);
 };
+
+/**
+ * Returns the running app's user-facing version (`expo.version`, e.g. `2.4.0`). Announcements
+ * tied to a release semver (`minAppVersion`) stay hidden until the app reports that version.
+ */
+export const getAnnouncementAppVersion = (): string | undefined => {
+  const version = Constants.expoConfig?.version;
+  if (typeof version !== "string" || !version.trim()) {
+    return undefined;
+  }
+  return version.trim();
+};

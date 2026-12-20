@@ -48,10 +48,17 @@ export const PageConfiguration: DemoConfiguration = {
   },
   stories: {
     LoadingBoolean: {
+      excludeReason:
+        "axe serious aria-prohibited-attr: the loading container's label from getLoadingAccessibilityProps (\"Loading\") lands on a div with no role, so its aria-label is prohibited",
+      stability: "exclude",
       description: "Shows a centered spinner when loading is true.",
       render: PageLoadingBoolean,
     },
     LoadingText: {
+      interactions: [
+        {action: "expectText", value: "Loading with Text"},
+        {action: "expectText", value: "Fetching your data..."},
+      ],
       description: "Shows a centered spinner with a message beneath it when loadingText is provided.",
       render: PageLoadingText,
     },

@@ -47,6 +47,7 @@
     "react-native-webview": "catalog:",
     "react-native-worklets": "catalog:"
   },
+  "description": "Example Expo app demonstrating full stack usage",
   "devDependencies": {
     "@biomejs/biome": "catalog:",
     "@playwright/test": "catalog:",

@@ -4,7 +4,7 @@ Technical reference for Terreno packages and APIs. Information-oriented, precise
 
 ## Packages
 
-- [@terreno/api](api.md) — modelRouter, auth, permissions, setupServer
+- [@terreno/api](api.md) — modelRouter, auth, permissions, TerrenoApp
 - [Account security](account-security.md) — `AccountSecurityApp`: per-user security summary, recovery actions (2FA reset, passkeys, providers, sessions, password reset, disable, sign-in links), security audit events
 - [@terreno/ui](ui.md) — Components, theming, layout
 - [@terreno/syncdb](syncdb.md) — Local-first data layer (reads, writes, offline sync)
@@ -28,7 +28,7 @@ Technical reference for Terreno packages and APIs. Information-oriented, precise
 
 ## Legacy
 
-`@terreno/rtk` and Redux were removed in Terreno 58; [`@terreno/syncdb`](syncdb.md) replaces them. Upgrading: [How to upgrade from @terreno/rtk to @terreno/syncdb (Terreno 58)](../how-to/migrate-rtk-to-syncdb.md) maps every removed export. Stub: [legacy/rtk.md](legacy/rtk.md).
+[`@terreno/syncdb`](syncdb.md) is the frontend data layer. Apps on an older Terreno frontend: [How to upgrade to @terreno/syncdb (Terreno 58)](../how-to/migrate-rtk-to-syncdb.md) maps every removed export. Stub: [legacy/rtk.md](legacy/rtk.md).
 
 ## Configuration
 

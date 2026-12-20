@@ -117,12 +117,6 @@ Configuration.register("PR_SERVICE_URL", {
   type: "string",
 });
 
-export const isProduction =
-  Configuration.get<string>("NODE_ENV") === "production" &&
-  Configuration.get<string>("APP_ENV") === "production";
-
-export const isStaging = Configuration.get<string>("APP_ENV") === "staging";
-
 // This is used to determine if the app is deployed to Cloud Run in production or staging or
 // running locally.
 export const isDeployed = Configuration.get<string>("NODE_ENV") === "production";
@@ -130,8 +124,5 @@ export const isDeployed = Configuration.get<string>("NODE_ENV") === "production"
 export const isWebsocketService =
   Configuration.get<string>("BACKEND_SERVICE") === "websockets" ||
   Configuration.get<string>("BACKEND_SERVICE") === "all";
-
-export const isPullRequest =
-  Configuration.get<string>("PR_NUMBER") && Configuration.get<string>("PR_NUMBER") !== "staging";
 
 export const WEBSOCKETS_DEBUG = Configuration.get<boolean>("WEBSOCKETS_DEBUG");

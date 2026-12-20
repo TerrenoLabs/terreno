@@ -45,7 +45,7 @@ const CIRCLECI_PREFIX = "ci/circleci: ";
 export const toMillis = (timestamp: string): number => DateTime.fromISO(timestamp).toMillis();
 
 /** Jobs that never end the clock: review bots and preview deploys. */
-const NON_TEST_JOBS = new Set(["approve", "architectural-pr-review", "dco"]);
+const NON_TEST_JOBS = new Set(["approve", "architectural-pr-review", "dco", "docs-check"]);
 
 const isTestJob = (job: string): boolean => {
   if (NON_TEST_JOBS.has(job)) {

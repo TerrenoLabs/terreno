@@ -254,6 +254,9 @@ describe("collectParityGaps", () => {
       {parameter: "run-e2e", sample: "jobs/src/jobsApp.ts"},
       {parameter: "run-admin-spa-integration", sample: "jobs/src/routes/jobsAdmin.ts"},
       {parameter: "run-cd-mcp", sample: "mcp-server/src/index.ts"},
+      // The hosted MCP image bundles the committed demo catalog for the demo story tools.
+      {parameter: "run-cd-mcp", sample: "demo/demo-catalog.json"},
+      {parameter: "run-mcp-server", sample: "demo/demo-catalog.json"},
     ];
     for (const {parameter, sample} of cases) {
       assert.isTrue(

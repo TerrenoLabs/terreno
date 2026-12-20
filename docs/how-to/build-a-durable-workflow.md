@@ -231,6 +231,34 @@ The Playwright spec `example-frontend/e2e/harness-intake.spec.ts` covers approve
 `filed` → span tree in the Traces screen, and `harness-runs.spec.ts` covers resolving an
 interrupted `write` with **Retry** on the Runs screen.
 
+## Keep a long-running agent inside its context window
+
+1. Set the window on the agent:
+
+   ```typescript
+   const agent = defineAgent({
+     name: "clinic.summarizer",
+     context: {contextWindow: 200_000, reserveTokens: 16_384},
+     extensions: [historySearch],
+     // ...
+   });
+   ```
+
+   The harness starts a background compaction before the window fills, and a request that
+   would overflow waits for it.
+2. Optional: set `context.compactionModel` to use another model for summaries. It must be a
+   provider already approved for the agent's data. A summary carries conversation content, so
+   a model from a new vendor sends that content to the new vendor. The default is the agent's own model.
+3. List `historySearch` in `extensions` so the agent can call `search_history` for details a
+   summary dropped.
+4. Compact on demand with `await (await handle.compact({instructions: "Keep dosages"})).id`,
+   then `harness.waitForTask`.
+5. Let a tool hand off to a fresh context: `return toolControl(result, {handoff: "Plan so far: ..."})`.
+6. Branch a conversation with `handle.fork({atSeq})`; keep structured state in a `defineDoc`
+   document (`history: "rewindable"`, `fork: "asOf"`) so a fork and `harness.rewindDoc` see the right value.
+
+Reference: [Long context](../reference/ai-harness.md#long-context).
+
 ## Configuration
 
 | Variable | Default | Effect |

@@ -23,7 +23,14 @@ export const ErrorPageConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Network: {render: () => <ErrorPageNetwork />},
+    Network: {
+      interactions: [
+        {action: "expectText", value: "Oops!"},
+        {action: "expectText", value: "There's an error. Sorry! Our team just got a"},
+        {action: "expectRole", name: "Try again", role: "button"},
+      ],
+      render: () => <ErrorPageNetwork />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

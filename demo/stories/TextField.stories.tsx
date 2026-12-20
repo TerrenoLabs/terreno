@@ -7,6 +7,7 @@ export const TextFieldDemo = (): ReactElement => {
     <TextField
       onChange={(v) => setValue(v)}
       placeholder="This is placeholder text."
+      testID="text-field-basic"
       value={value}
     />
   );
@@ -18,6 +19,7 @@ export const TextFieldWithLabelDemo = (): ReactElement => {
     <TextField
       onChange={(v) => setValue(v)}
       placeholder="This is placeholder text."
+      testID="text-field-label"
       title="Form field title"
       value={value}
     />

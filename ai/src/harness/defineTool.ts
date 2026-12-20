@@ -43,3 +43,24 @@ export const defineTool = <Args, Result>(
     replay: definition.replay ?? "never",
   });
 };
+
+/** A tool result carrying instructions for the harness; build one with `toolControl`. */
+export class ToolControl<Result = unknown> {
+  readonly handoff?: string;
+  readonly result: Result;
+
+  constructor(result: Result, options: {handoff?: string}) {
+    this.result = result;
+    this.handoff = options.handoff;
+  }
+}
+
+/**
+ * Return from a tool's `execute` to control the turn. `handoff` ends the turn after the
+ * step's tool results, replaces the context with a reset boundary holding the note, and
+ * continues in a fresh turn. `result` is still recorded for the model's history.
+ */
+export const toolControl = <Result>(
+  result: Result,
+  options: {handoff?: string}
+): ToolControl<Result> => new ToolControl(result, options);

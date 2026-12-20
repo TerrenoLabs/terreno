@@ -23,7 +23,12 @@ export const ImageConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Contain: {render: () => <ImageContain />},
+    Contain: {
+      excludeReason:
+        "live network image: the photo loads from picsum.photos at runtime, so the snapshot depends on network timing and on CI network access",
+      stability: "exclude",
+      render: () => <ImageContain />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

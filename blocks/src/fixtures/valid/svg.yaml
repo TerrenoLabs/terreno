@@ -1,0 +1,24 @@
+v: 1
+blocks:
+  - type: svg
+    id: mountain_logo
+    alt: A teal mountain under a gold sun
+    svg: |
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80">
+        <defs>
+          <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#fdf6e3"/>
+            <stop offset="1" stop-color="#e6f2f0"/>
+          </linearGradient>
+        </defs>
+        <rect width="120" height="80" fill="url(#sky)"/>
+        <circle cx="90" cy="22" r="10" fill="#e0a526"/>
+        <path d="M10 70 L50 20 L90 70 Z" fill="#2b6072"/>
+        <text x="60" y="78" text-anchor="middle" font-size="6">Terreno</text>
+      </svg>
+  - type: card
+    title: Icons
+    children:
+      - type: svg
+        alt: A check mark
+        svg: '<svg viewBox="0 0 24 24"><path id="tick" d="M4 12l5 5L20 6" fill="none" stroke="#2b6072" stroke-width="3"/><use href="#tick" x="0" y="0"/></svg>'

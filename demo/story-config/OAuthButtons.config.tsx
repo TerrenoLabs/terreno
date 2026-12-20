@@ -23,7 +23,13 @@ export const OAuthButtonsConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Disabled: {render: () => <OAuthButtonsDisabled />},
+    Disabled: {
+      interactions: [
+        {action: "expectText", value: "Disabled"},
+        {action: "expectText", value: "Or continue with"},
+      ],
+      render: () => <OAuthButtonsDisabled />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

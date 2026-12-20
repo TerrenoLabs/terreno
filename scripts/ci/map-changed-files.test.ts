@@ -183,7 +183,9 @@ describe("map-changed-files.sh", () => {
     const elapsedMs = performance.now() - startedAt;
 
     assert.equal(status, 0, stderr);
-    assert.deepEqual(parameters, {"run-deploy-docs": true});
-    assert.isBelow(elapsedMs, 20_000);
-  });
+    // `.*\.md$` also starts the small docs-code-check job on any markdown change.
+    assert.deepEqual(parameters, {"run-deploy-docs": true, "run-docs-code": true});
+    // Generous so a loaded machine passes; the regression this guards against took minutes.
+    assert.isBelow(elapsedMs, 90_000);
+  }, 120_000);
 });

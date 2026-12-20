@@ -46,7 +46,9 @@ MONGOD_DIR="$HOME/.local/mongod-bin"
 MONGOD_BIN="$MONGOD_DIR/mongod"
 mkdir -p "$MONGOD_DIR"
 if [ ! -x "$MONGOD_BIN" ]; then
-  RESOLVED="$(node -e 'import("mongodb-memory-server-core").then(async (m)=>{const p=await m.MongoBinary.getPath({});process.stdout.write(p);}).catch((e)=>{console.error(e);process.exit(1);})')"
+  # mongodb-memory-server prints download progress to stdout on a first download,
+  # so the binary path is the last line of output, not the whole output.
+  RESOLVED="$(node -e 'import("mongodb-memory-server-core").then(async (m)=>{const p=await m.MongoBinary.getPath({});process.stdout.write("\n"+p);}).catch((e)=>{console.error(e);process.exit(1);})' | tail -n 1)"
   if [ -z "$RESOLVED" ] || [ ! -x "$RESOLVED" ]; then
     echo "ERROR: could not resolve a mongod binary via mongodb-memory-server" >&2
     exit 1

@@ -21,6 +21,7 @@ export const observabilityAdminScreens = ({localOn}: {localOn: boolean}): AdminC
   const screens: AdminCustomScreen[] = [
     observabilityScreen({displayName: "Prompts", name: "ai-prompts", resource: "aiPrompt"}),
     observabilityScreen({displayName: "Traces", name: "ai-traces", resource: "aiTrace"}),
+    observabilityScreen({displayName: "Sessions", name: "ai-sessions", resource: "aiTrace"}),
     observabilityScreen({
       displayName: "Evaluators",
       name: "ai-evaluators",

@@ -1,7 +1,7 @@
 import {describe, expect, it, mock, spyOn} from "bun:test";
 import {act, fireEvent, render, waitFor} from "@testing-library/react-native";
 import {assert} from "chai";
-import {type FC, type ReactNode, useEffect} from "react";
+import {type FC, Profiler, type ReactNode, useEffect} from "react";
 import type {ReactTestInstance} from "react-test-renderer";
 
 import {Button} from "./Button";
@@ -327,6 +327,52 @@ describe("Button", () => {
     expect(getByTestId("disabled-active")).toHaveStyle({backgroundColor: "#949494"});
   });
 
+  it("exposes no pressed state unless pressed is set", () => {
+    const {getByTestId} = renderWithTheme(
+      <Button onClick={() => {}} testID="plain" text="Plain" />
+    );
+
+    expect("aria-pressed" in getByTestId("plain").props).toBe(false);
+  });
+
+  for (const pressed of [true, false]) {
+    it(`exposes aria-pressed=${pressed} when pressed is ${pressed}`, () => {
+      const {getByTestId} = renderWithTheme(
+        <Button onClick={() => {}} pressed={pressed} testID="toggle" text="Toggle" />
+      );
+
+      expect(getByTestId("toggle").props["aria-pressed"]).toBe(pressed);
+    });
+  }
+
+  for (const pressed of [true, false]) {
+    it(`reports selected=${pressed} in accessibilityState on native when pressed is ${pressed}`, () => {
+      const nativeSpy = spyOn(Utilities, "isNative").mockReturnValue(true);
+      const {getByTestId} = renderWithTheme(
+        <Button onClick={() => {}} pressed={pressed} testID="toggle" text="Toggle" />
+      );
+
+      expect(getByTestId("toggle").props.accessibilityState).toEqual({
+        disabled: false,
+        selected: pressed,
+      });
+      nativeSpy.mockRestore();
+    });
+  }
+
+  it("leaves accessibilityState without selected on web and when pressed is unset", () => {
+    const nativeSpy = spyOn(Utilities, "isNative").mockReturnValue(false);
+    const web = renderWithTheme(
+      <Button onClick={() => {}} pressed testID="web-toggle" text="Toggle" />
+    );
+    expect(web.getByTestId("web-toggle").props.accessibilityState).toEqual({disabled: false});
+
+    nativeSpy.mockReturnValue(true);
+    const plain = renderWithTheme(<Button onClick={() => {}} testID="plain" text="Plain" />);
+    expect(plain.getByTestId("plain").props.accessibilityState).toEqual({disabled: false});
+    nativeSpy.mockRestore();
+  });
+
   it("defaults to scale press animation", () => {
     const tree = renderWithTheme(<Button onClick={() => {}} text="Default animation" />).toJSON();
     expect(Array.isArray(tree)).toBe(false);
@@ -402,6 +448,25 @@ describe("Button", () => {
     await waitFor(() => {
       expect(handleClick).toHaveBeenCalled();
     });
+  });
+
+  it("does not re-render the button while a synchronous onClick handles a press", async () => {
+    const handleClick = mock(() => {});
+    const onRender = mock(() => {});
+    const {getByText} = renderWithTheme(
+      <Profiler id="button" onRender={onRender}>
+        <Button onClick={handleClick} text="Sync" />
+      </Profiler>
+    );
+    const rendersBeforePress = onRender.mock.calls.length;
+
+    await act(async () => {
+      fireEvent.press(getByText("Sync"));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+
+    expect(handleClick).toHaveBeenCalledTimes(1);
+    expect(onRender.mock.calls.length).toBe(rendersBeforePress);
   });
 
   it("does not call onClick again on the trailing debounce edge after rapid presses", async () => {
@@ -794,6 +859,11 @@ describe("Button", () => {
   it("shows loading indicator when loading prop is true", () => {
     const {toJSON} = renderWithTheme(<Button loading onClick={() => {}} text="Loading" />);
     expect(toJSON()).toMatchSnapshot();
+  });
+
+  it("names the loading indicator so screen readers announce it", () => {
+    const {getByLabelText} = renderWithTheme(<Button loading onClick={() => {}} text="Save" />);
+    expect(getByLabelText("Loading")).toBeTruthy();
   });
 
   it("renders ghost variant with correct styles", () => {

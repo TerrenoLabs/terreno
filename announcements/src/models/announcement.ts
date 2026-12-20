@@ -7,6 +7,7 @@ import {
   isDeletedPlugin,
 } from "@terreno/api";
 import mongoose from "mongoose";
+import {isValidAppVersion} from "../appVersion";
 import {requiresAcknowledgementForAnnouncement, resolveDisplayMode} from "../pending";
 import type {
   AcknowledgementPolicy,
@@ -59,6 +60,17 @@ const announcementSchema = new mongoose.Schema<AnnouncementDocument, Announcemen
     expiresAt: {
       description: "Optional expiry — hidden from pending/feed after this time",
       type: Date,
+    },
+    minAppVersion: {
+      description:
+        "Optional minimum client app version (semver, e.g. 2.4.0). Hidden from pending, feed, and help until the client reports this appVersion or later; clients that report no appVersion never see it",
+      trim: true,
+      type: String,
+      validate: {
+        message: "minAppVersion must be a semver version such as 2.4.0",
+        validator: (value: unknown): boolean =>
+          value === undefined || value === null || value === "" || isValidAppVersion(value),
+      },
     },
     minBuildNumber: {
       description:

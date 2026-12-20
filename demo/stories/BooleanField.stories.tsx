@@ -11,6 +11,7 @@ export const BooleanFieldDemo = (): React.ReactElement => {
       <BooleanField
         disabledHelperText="Here's some help text"
         onChange={setValue}
+        testID="boolean-field-demo"
         title="Boolean field"
         value={value}
         variant="simple"
@@ -69,7 +70,12 @@ export const BooleanFieldNoLabelDemo = (): React.ReactElement => {
   const [value, setValue] = useState(true);
   return (
     <StorybookContainer>
-      <BooleanField onChange={setValue} value={value} variant="simple" />
+      <BooleanField
+        onChange={setValue}
+        testID="boolean-field-no-label"
+        value={value}
+        variant="simple"
+      />
     </StorybookContainer>
   );
 };

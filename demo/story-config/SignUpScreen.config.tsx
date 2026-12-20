@@ -24,7 +24,13 @@ export const SignUpScreenConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    WithOauth: {render: () => <SignUpScreenWithOauth />},
+    WithOauth: {
+      interactions: [
+        {action: "expectText", value: "Create Account"},
+        {action: "type", targetTestID: "signup-screen-email-input", value: "ada@example.com"},
+      ],
+      render: () => <SignUpScreenWithOauth />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

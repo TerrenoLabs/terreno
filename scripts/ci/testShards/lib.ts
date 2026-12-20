@@ -106,7 +106,7 @@ export const parseRunnerArgs = ({
   return {bunArgs, isIsolatedIncluded: own.includes("--isolated")};
 };
 
-const spawnBun: RunShardProcess = ({args, cwd, env, onOutput}) =>
+export const spawnBun: RunShardProcess = ({args, cwd, env, onOutput}) =>
   new Promise((resolvePromise, rejectPromise) => {
     const child = spawn("bun", args, {cwd, env, stdio: ["ignore", "pipe", "pipe"]});
     let output = "";

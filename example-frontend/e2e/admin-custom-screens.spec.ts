@@ -22,6 +22,6 @@ test.describe("Admin contributed custom screens", () => {
   }) => {
     consoleGuard.allow("UTC is not a valid timezone");
     await page.goto("/admin/ai-requests");
-    await expect(page.getByText("AI Request Explorer").first()).toBeVisible();
+    await expect(page.getByText("AI Requests").first()).toBeVisible();
   });
 });

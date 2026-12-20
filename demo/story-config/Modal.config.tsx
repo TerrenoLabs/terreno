@@ -59,6 +59,13 @@ export const ModalConfiguration: DemoConfiguration = {
   demo: ModalDemo,
   demoOptions: {},
   stories: {
-    Modals: {render: Modals},
+    Modals: {
+      interactions: [
+        {action: "press", targetTestID: "modal-demo-open-default"},
+        {action: "expectText", value: "This is the text of the modal."},
+        {action: "expectText", value: "Children inside the modal."},
+      ],
+      render: Modals,
+    },
   },
 };

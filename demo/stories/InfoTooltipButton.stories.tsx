@@ -11,5 +11,9 @@ export const InfoTooltipButtonDemo: React.FC = (): React.ReactElement => {
 };
 
 export const InfoTooltipButtonLong: React.FC = (): React.ReactElement => {
-  return <InfoTooltipButton text="Longer helper copy for a denser form." />;
+  return (
+    <Box alignSelf="start" testID="info-tooltip-button-long">
+      <InfoTooltipButton text="Longer helper copy for a denser form." />
+    </Box>
+  );
 };

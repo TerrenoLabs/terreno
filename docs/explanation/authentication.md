@@ -94,7 +94,7 @@ a strict Content-Security-Policy. See
 - `sync:auth-expired` socket event when the session is no longer valid
 
 **Endpoints (when enabled):**
-- `POST /api/auth/signup/email` — Email/password signup
+- `POST /api/auth/sign-up/email` — Requires `signUp: {mode: "open"}` or an open runtime policy
 - `POST /api/auth/signin/email` — Email/password signin
 - `GET /api/auth/signin/{provider}` — Initiate OAuth flow (google, github, apple)
 - `GET /api/auth/callback/{provider}` — OAuth callback handler
@@ -119,7 +119,7 @@ Traditional username/password authentication using `passport-local-mongoose`.
 5. Frontend includes JWT in `Authorization` header for subsequent requests
 
 **Endpoints:**
-- `POST /auth/signup` — Create new user account
+- `POST /auth/signup` — Requires `authOptions.allowSignup: true` or `SIGNUP_DISABLED=false`
 - `POST /auth/login` — Authenticate and receive tokens
 
 ### Turning legacy auth off (`legacyAuth: false`)
@@ -264,7 +264,9 @@ Add claims with `authOptions.generateJWTPayload`. `id`, `sid`, and `te` always w
 custom claims:
 
 ``````typescript
-setupServer({
+new TerrenoApp({
+  legacyAuth: true,
+  userModel: User,
   authOptions: {
     generateJWTPayload: (user) => ({
       sub: user._id,
@@ -539,7 +541,9 @@ router.get("/public", [
 Add custom fields to JWT payload:
 
 ``````typescript
-setupServer({
+new TerrenoApp({
+  legacyAuth: true,
+  userModel: User,
   authOptions: {
     generateJWTPayload: (user) => ({
       sub: user._id,

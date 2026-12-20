@@ -1,6 +1,6 @@
 # Implementation Plan: AI observability (Langfuse replacement, pluggable)
 
-**Status:** In progress — Phases 1, 2 (except live-sampling execution) and 4 shipped incl. feedback (#1726); Phase 3 analytics screens, Langfuse adapter and OTel sink not started (verified 2026-11-30)  
+**Status:** In progress — Phases 1, 2 (except live-sampling execution) and 4 shipped incl. feedback (#1726); Phase 3 Sessions shipped (Task 3.1a); Users and Costs (Task 3.1b), the Langfuse adapter and OTel sink not started (verified 2026-12-18)  
 **Roadmap:** Area=`ai`, Target=`Future`, Impact=`Feature`  
 **Created:** 2026-08-24  
 **Updated:** 2026-10-17 (review batches and judge agreement shipped)
@@ -661,7 +661,8 @@ the traces and experiments that use it.
 
 - [ ] With both plugins registered, one generate dual-writes traces and scores; prompts stay on the configured primary; boot fails if `experiments.primary !== datasets.primary` or the review queue is `langfuse`.
 - [ ] The OTel sink's mock exporter receives an OpenInference `LLM` span carrying model and token attributes.
-- [ ] Costs shows `tokens only` for unpriced models; Users shows masked identifiers and no prompt content; Sessions renders a timeline.
+- [ ] Costs shows `tokens only` for unpriced models; Users shows masked identifiers and no prompt content.
+- [x] Sessions renders a timeline (Task 3.1a).
 - [ ] The status chip reflects local state, Langfuse sink health, and active primaries, and **Open in Langfuse** appears only when the Langfuse plugin is registered.
 
 ### Phase 4

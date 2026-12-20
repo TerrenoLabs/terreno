@@ -57,7 +57,7 @@ describe("GET {basePath}/terreno/methods", () => {
       multiSession: false,
       passkey: false,
       providers: [],
-      signUp: true,
+      signUp: false,
       twoFactor: false,
     });
   });

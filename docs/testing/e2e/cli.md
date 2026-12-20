@@ -12,6 +12,7 @@ bun run compile && bun run --cwd cli smoke   # or, from the root: bun run smoke 
 | --- | --- | --- |
 | Unit and integration | Argument parsing, help text, every command's handler through `runCli` with an injected `CliIo`, the generators, and the OpenAPI REST client (`src/**/*.test.ts`) | `bun run --cwd cli test` |
 | Smoke | The compiled `terreno` binary run as a child process: `--version` and one offline generator | `bun run --cwd cli smoke` |
+| Dev smoke | `terreno dev --backend example-backend --no-web` twice against a free API port, a free loopback Mongo port and a temp `--data-dir`; downloads `mongod` on first run | `bun run --cwd cli dev:smoke` |
 | E2E | Commands that need a running app (`api`, `logs`, `state`, `eval`, `navigate`, `web`, `db`) are exercised by hand against example-backend and example-frontend | none |
 | Manual regression | Cases in `docs/regression/` | none |
 

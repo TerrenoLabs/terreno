@@ -1,18 +1,31 @@
 /** Verifies generated `/openapi.json` includes registered example-backend routes. */
-import {describe, expect, it} from "bun:test";
+import {beforeAll, beforeEach, describe, expect, it} from "bun:test";
 import {getObservabilityApp} from "@terreno/ai";
 import {assert} from "chai";
 import type express from "express";
 import supertest from "supertest";
 
 import {start} from "./server";
+import {seedBetterAuthUserInProcess} from "./utils/betterAuthUserSeed";
 
 describe("OpenAPI spec generation", () => {
   let app: express.Application;
 
-  it("generates a valid openapi.json", async () => {
+  let server: ReturnType<typeof supertest.agent>;
+
+  beforeAll(async () => {
     app = await start(true);
-    const server = supertest(app);
+  });
+
+  beforeEach(async () => {
+    const email = "schema-reader@example.com";
+    const password = "SchemaReaderTest123";
+    await seedBetterAuthUserInProcess({email, name: "Schema reader", password});
+    server = supertest.agent(app);
+    await server.post("/api/auth/sign-in/email").send({email, password}).expect(200);
+  });
+
+  it("generates a valid openapi.json", async () => {
     const res = await server.get("/openapi.json").expect(200);
 
     expect(res.body.openapi).toBe("3.0.0");
@@ -21,7 +34,6 @@ describe("OpenAPI spec generation", () => {
   });
 
   it("documents every non-synced route the frontends call", async (): Promise<void> => {
-    const server = supertest(app);
     const res = await server.get("/openapi.json").expect(200);
     const paths = res.body.paths;
     const expected: [string, string][] = [
@@ -63,7 +75,6 @@ describe("OpenAPI spec generation", () => {
   });
 
   it("includes admin todo routes", async () => {
-    const server = supertest(app);
     const res = await server.get("/openapi.json").expect(200);
 
     expect(res.body.paths["/admin/todos/"]).toBeDefined();
@@ -76,7 +87,6 @@ describe("OpenAPI spec generation", () => {
   });
 
   it("omits admin AuditEvent create, update, and delete", async () => {
-    const server = supertest(app);
     const res = await server.get("/openapi.json").expect(200);
 
     expect(res.body.paths["/admin/audit-events/"].get).toBeDefined();
@@ -87,7 +97,6 @@ describe("OpenAPI spec generation", () => {
   });
 
   it("includes admin user routes", async () => {
-    const server = supertest(app);
     const res = await server.get("/openapi.json").expect(200);
 
     expect(res.body.paths["/admin/users/"]).toBeDefined();
@@ -95,7 +104,6 @@ describe("OpenAPI spec generation", () => {
   });
 
   it("includes feature flag routes", async () => {
-    const server = supertest(app);
     const res = await server.get("/openapi.json").expect(200);
 
     expect(res.body.paths["/feature-flags/flags/"]).toBeDefined();
@@ -105,7 +113,6 @@ describe("OpenAPI spec generation", () => {
   });
 
   it("includes communications routes", async (): Promise<void> => {
-    const server = supertest(app);
     const res = await server.get("/openapi.json").expect(200);
 
     assert.property(res.body.paths, "/comms/pushTokens");
@@ -134,7 +141,6 @@ describe("OpenAPI spec generation", () => {
   });
 
   it("includes GPT routes", async () => {
-    const server = supertest(app);
     const res = await server.get("/openapi.json").expect(200);
 
     expect(res.body.paths["/gpt/prompt"]).toBeDefined();
@@ -161,7 +167,6 @@ describe("OpenAPI spec generation", () => {
       reviewQueue: "local",
     });
 
-    const server = supertest(app);
     const res = await server.get("/openapi.json").expect(200);
     expect(res.body.paths["/ai/example-summarize"]?.post).toBeDefined();
     expect(res.body.paths["/ai/observability/status"]?.get).toBeDefined();
@@ -181,7 +186,6 @@ describe("OpenAPI spec generation", () => {
       reviewQueue: "local",
     });
 
-    const server = supertest(app);
     const res = await server.get("/openapi.json").expect(200);
     expect(res.body.paths["/ai/example-summarize"]?.post).toBeDefined();
     expect(res.body.paths["/ai/observability/status"]?.get).toBeDefined();
@@ -192,7 +196,6 @@ describe("OpenAPI spec generation", () => {
   });
 
   it("includes settings routes", async () => {
-    const server = supertest(app);
     const res = await server.get("/openapi.json").expect(200);
 
     expect(res.body.paths["/settings/gcs"]).toBeDefined();
@@ -203,7 +206,6 @@ describe("OpenAPI spec generation", () => {
   });
 
   it("includes jobs admin routes", async (): Promise<void> => {
-    const server = supertest(app);
     const res = await server.get("/openapi.json").expect(200);
 
     assert.property(res.body.paths, "/jobs");
@@ -216,7 +218,6 @@ describe("OpenAPI spec generation", () => {
   });
 
   it("has list/create/read/patch operations on admin todo routes", async () => {
-    const server = supertest(app);
     const res = await server.get("/openapi.json").expect(200);
     const todoList = res.body.paths["/admin/todos/"];
     const todoDetail = res.body.paths["/admin/todos/{id}"];
@@ -237,7 +238,6 @@ describe("OpenAPI spec generation", () => {
   });
 
   it("has ETag caching on openapi.json", async () => {
-    const server = supertest(app);
     const res = await server.get("/openapi.json").expect(200);
     expect(res.headers.etag).toBeDefined();
 
@@ -250,14 +250,12 @@ describe("OpenAPI spec generation", () => {
   });
 
   it("includes APIError schema in components", async () => {
-    const server = supertest(app);
     const res = await server.get("/openapi.json").expect(200);
 
     expect(res.body.components?.schemas?.APIError).toBeDefined();
   });
 
   it("matches snapshot", async () => {
-    const server = supertest(app);
     const res = await server.get("/openapi.json").expect(200);
 
     expect(res.body).toMatchSnapshot();

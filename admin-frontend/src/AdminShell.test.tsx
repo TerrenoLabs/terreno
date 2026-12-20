@@ -12,9 +12,11 @@ import {renderWithTheme} from "../../ui/src/test-utils";
 import type {AdminConfigResponse, AdminModelConfig} from "./types";
 
 const mockRouterPush = mock((_href: string) => {});
+const pathnameState = {value: "/admin"};
 
 mock.module("expo-router", () => ({
   router: {push: mockRouterPush},
+  usePathname: () => pathnameState.value,
 }));
 
 const configState: {
@@ -35,7 +37,9 @@ mock.module("./useAdminConfig", () => ({
   }),
 }));
 
-import {AdminShell} from "./AdminShell";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import {AdminProvider} from "./AdminProvider";
+import {ADMIN_SIDEBAR_COLLAPSED_KEY, AdminShell} from "./AdminShell";
 
 type WindowDimensionsImpl = () => ScaledSize;
 type MockableUseWindowDimensions = WindowDimensionsImpl & {
@@ -103,6 +107,7 @@ describe("AdminShell", () => {
     configState.error = null;
     configState.isLoading = false;
     mockRouterPush.mockClear();
+    pathnameState.value = "/admin";
     restoreWindowWidth = setWindowWidth(375);
   });
 
@@ -326,6 +331,7 @@ describe("AdminShell", () => {
       });
     expect(platformLinkTestIDs).toEqual([
       "admin-shell-nav-platform",
+      "admin-shell-nav-platform-toggle",
       "admin-shell-nav-scripts",
       "admin-shell-nav-roles",
       "admin-shell-nav-version",
@@ -537,7 +543,7 @@ describe("AdminShell", () => {
     assert.isNull(queryByTestId("admin-shell-nav-configuration"));
   });
 
-  it("hides empty Models and Screens headings", () => {
+  it("shows gray empty lines under Models and Screens when there is nothing to list", () => {
     restoreWindowWidth?.();
     restoreWindowWidth = setWindowWidth(1024);
     configState.config = {
@@ -557,16 +563,19 @@ describe("AdminShell", () => {
       scripts: [],
     };
 
-    const {getByText, queryByText} = renderWithTheme(
+    const {getByTestId, getByText, queryByText} = renderWithTheme(
       <AdminShell apiBase="/admin" routeBase="/admin">
         <React.Fragment />
       </AdminShell>
     );
 
-    expect(queryByText("Models")).toBeNull();
-    expect(queryByText("Screens")).toBeNull();
-    expect(queryByText("Tools")).toBeNull();
-    expect(getByText("Platform")).toBeTruthy();
+    expect(getByText("MODELS")).toBeTruthy();
+    expect(getByTestId("admin-shell-nav-group-models-empty")).toBeTruthy();
+    expect(getByText("No models")).toBeTruthy();
+    expect(getByText("SCREENS")).toBeTruthy();
+    expect(getByText("No screens")).toBeTruthy();
+    expect(queryByText("TOOLS")).toBeNull();
+    expect(getByText("PLATFORM")).toBeTruthy();
   });
 
   it("lifts the jobs custom screen into Platform and keeps other screens", async () => {
@@ -590,7 +599,7 @@ describe("AdminShell", () => {
     assert.isNotNull(getByTestId("admin-shell-nav-jobs-clickable"));
     assert.isNotNull(getByTestId("admin-shell-nav-screen-comms-clickable"));
     assert.isNull(queryByTestId("admin-shell-nav-screen-jobs"));
-    assert.isNotNull(queryByText("Screens"));
+    assert.isNotNull(queryByText("SCREENS"));
 
     await act(async () => {
       fireEvent.press(getByTestId("admin-shell-nav-jobs-clickable"));
@@ -956,8 +965,8 @@ describe("AdminShell", () => {
       </AdminShell>
     );
 
-    assert.isNotNull(getByText("Accounts"));
-    assert.isNotNull(getByText("Work"));
+    assert.isNotNull(getByText("ACCOUNTS"));
+    assert.isNotNull(getByText("WORK"));
     assert.isNotNull(getByTestId("admin-shell-nav-model-User-clickable"));
     assert.isNotNull(getByTestId("admin-shell-nav-model-Todo-clickable"));
   });
@@ -982,11 +991,197 @@ describe("AdminShell", () => {
     );
 
     expect(getByTestId("admin-shell-nav-group-ai-observability")).toBeTruthy();
-    expect(getByText("AI Observability")).toBeTruthy();
+    expect(getByText("AI OBSERVABILITY")).toBeTruthy();
     expect(getByTestId("admin-shell-nav-screen-ai-prompts-clickable")).toBeTruthy();
     expect(getByTestId("admin-shell-nav-screen-ai-review-clickable")).toBeTruthy();
     expect(getByTestId("admin-shell-nav-screens")).toBeTruthy();
     expect(getByTestId("admin-shell-nav-screen-ai-requests-clickable")).toBeTruthy();
+  });
+
+  it("collapses a section on toggle and remembers it on this device", async () => {
+    restoreWindowWidth?.();
+    restoreWindowWidth = setWindowWidth(1024);
+    const setItem = AsyncStorage.setItem as unknown as ReturnType<typeof mock>;
+    const getItem = AsyncStorage.getItem as unknown as ReturnType<typeof mock>;
+    const stored = new Map<string, string>();
+    setItem.mockClear();
+    setItem.mockImplementation((key: string, value: string) => {
+      stored.set(key, value);
+      return Promise.resolve();
+    });
+    getItem.mockImplementation((key: string) => Promise.resolve(stored.get(key) ?? null));
+    configState.config = {
+      ...buildConfig(),
+      models: [{...buildConfig().models[0], group: "Work"}],
+    };
+
+    const {getByTestId, queryByTestId} = renderWithTheme(
+      <AdminShell apiBase="/admin" routeBase="/admin">
+        <React.Fragment />
+      </AdminShell>
+    );
+
+    // Let the stored-state read settle so the toggle's write is not overwritten by it.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // Every section starts open.
+    assert.isNotNull(getByTestId("admin-shell-nav-model-Todo-clickable"));
+    expect(getByTestId("admin-shell-nav-group-work-toggle").props.accessibilityState).toEqual({
+      expanded: true,
+    });
+
+    await act(async () => {
+      fireEvent.press(getByTestId("admin-shell-nav-group-work-toggle"));
+    });
+
+    assert.isNull(queryByTestId("admin-shell-nav-model-Todo-clickable"));
+    expect(setItem).toHaveBeenCalledWith(
+      ADMIN_SIDEBAR_COLLAPSED_KEY,
+      JSON.stringify(["group:work"])
+    );
+
+    await act(async () => {
+      fireEvent.press(getByTestId("admin-shell-nav-group-work-toggle"));
+    });
+
+    assert.isNotNull(getByTestId("admin-shell-nav-model-Todo-clickable"));
+    expect(setItem).toHaveBeenLastCalledWith(ADMIN_SIDEBAR_COLLAPSED_KEY, JSON.stringify([]));
+    setItem.mockImplementation(() => Promise.resolve());
+    getItem.mockImplementation(() => Promise.resolve(null));
+  });
+
+  it("keeps a toggle made before the stored state finishes loading", async () => {
+    restoreWindowWidth?.();
+    restoreWindowWidth = setWindowWidth(1024);
+    const getItem = AsyncStorage.getItem as unknown as ReturnType<typeof mock>;
+    let resolveRead: (value: string | null) => void = () => {};
+    getItem.mockImplementationOnce(
+      () =>
+        new Promise<string | null>((resolve) => {
+          resolveRead = resolve;
+        })
+    );
+    configState.config = {
+      ...buildConfig(),
+      models: [{...buildConfig().models[0], group: "Work"}],
+    };
+
+    const {getByTestId, queryByTestId} = renderWithTheme(
+      <AdminShell apiBase="/admin" routeBase="/admin">
+        <React.Fragment />
+      </AdminShell>
+    );
+
+    await act(async () => {
+      fireEvent.press(getByTestId("admin-shell-nav-group-work-toggle"));
+    });
+    await act(async () => {
+      resolveRead(JSON.stringify([]));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    assert.isNull(queryByTestId("admin-shell-nav-model-Todo-clickable"));
+    expect(getByTestId("admin-shell-nav-group-work-toggle").props.accessibilityState).toEqual({
+      expanded: false,
+    });
+  });
+
+  it("shares collapse state between the empty Models placeholder and the Models group", async () => {
+    restoreWindowWidth?.();
+    restoreWindowWidth = setWindowWidth(1024);
+    const getItem = AsyncStorage.getItem as unknown as ReturnType<typeof mock>;
+    getItem.mockImplementationOnce(() => Promise.resolve(JSON.stringify(["group:models"])));
+    configState.config = {...buildConfig(), models: []};
+
+    const {findByTestId, queryByTestId} = renderWithTheme(
+      <AdminShell apiBase="/admin" routeBase="/admin">
+        <React.Fragment />
+      </AdminShell>
+    );
+
+    const toggle = await findByTestId("admin-shell-nav-group-models-toggle");
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(toggle.props.accessibilityState).toEqual({expanded: false});
+    assert.isNull(queryByTestId("admin-shell-nav-group-models-empty"));
+  });
+
+  it("starts a section collapsed when this device stored it collapsed", async () => {
+    restoreWindowWidth?.();
+    restoreWindowWidth = setWindowWidth(1024);
+    const getItem = AsyncStorage.getItem as unknown as ReturnType<typeof mock>;
+    getItem.mockImplementationOnce(() => Promise.resolve(JSON.stringify(["platform"])));
+
+    const {findByTestId, queryByTestId} = renderWithTheme(
+      <AdminShell apiBase="/admin" routeBase="/admin">
+        <React.Fragment />
+      </AdminShell>
+    );
+
+    const toggle = await findByTestId("admin-shell-nav-platform-toggle");
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(toggle.props.accessibilityState).toEqual({expanded: false});
+    assert.isNull(queryByTestId("admin-shell-nav-scripts-clickable"));
+  });
+
+  it("lists frontend-only screens registered on AdminProvider.screens", async () => {
+    restoreWindowWidth?.();
+    restoreWindowWidth = setWindowWidth(1024);
+    configState.config = {
+      ...buildConfig(),
+      customScreens: [{displayName: "Server reports", name: "reports"}],
+      platformTools: {configuration: false, roles: false, scripts: false, version: false},
+    };
+    const DemoScreen: React.FC = () => <Text>demo</Text>;
+
+    const {getByTestId, getByText, queryByText} = renderWithTheme(
+      <AdminProvider
+        apiBase="/admin"
+        routeBase="/admin"
+        screens={[
+          {component: DemoScreen, displayName: "Feature demo", group: "Demos", name: "demo"},
+          {component: DemoScreen, displayName: "Host reports", name: "reports"},
+        ]}
+      >
+        <AdminShell apiBase="/admin" routeBase="/admin">
+          <React.Fragment />
+        </AdminShell>
+      </AdminProvider>
+    );
+
+    assert.isNotNull(getByTestId("admin-shell-nav-group-demos"));
+    assert.isNotNull(getByTestId("admin-shell-nav-screen-demo-clickable"));
+    // The backend's entry for a shared name wins, so server-owned labels stay put.
+    assert.isNotNull(getByText("Server reports"));
+    assert.isNull(queryByText("Host reports"));
+
+    await act(async () => {
+      fireEvent.press(getByTestId("admin-shell-nav-screen-demo-clickable"));
+    });
+    expect(mockRouterPush).toHaveBeenLastCalledWith("/admin/demo");
+  });
+
+  it("marks the link for the current route as selected", () => {
+    restoreWindowWidth?.();
+    restoreWindowWidth = setWindowWidth(1024);
+    pathnameState.value = "/admin/Todo/abc123";
+
+    const {getByTestId} = renderWithTheme(
+      <AdminShell apiBase="/admin" routeBase="/admin">
+        <React.Fragment />
+      </AdminShell>
+    );
+
+    const isSelected = (testID: string): boolean => {
+      return Boolean(getByTestId(`${testID}-clickable`).props.accessibilityState?.selected);
+    };
+    expect(isSelected("admin-shell-nav-model-Todo")).toBe(true);
+    expect(isSelected("admin-shell-nav-home")).toBe(false);
   });
 
   it("closes the mobile drawer when the viewport expands to desktop width", async () => {

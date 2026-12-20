@@ -6,6 +6,8 @@ declare module "sanitize-html" {
     allowedSchemesByTag?: Record<string, string[]>;
     allowedTags?: string[];
     disallowedTagsMode?: "discard" | "completelyDiscard" | "escape" | "recursiveEscape";
+    nonTextTags?: string[];
+    parser?: {lowerCaseAttributeNames?: boolean; lowerCaseTags?: boolean};
     transformTags?: Record<
       string,
       (

@@ -43,9 +43,33 @@ export const MarkdownEditorFieldConfiguration: DemoConfiguration = {
     size: "lg",
   },
   stories: {
-    Default: {description: "Side-by-side editor with preview.", render: () => <MarkdownEditorFieldDemo />},
-    WithHelperText: {description: "With helper text.", render: MarkdownEditorFieldWithHelper},
-    WithError: {description: "With error state.", render: MarkdownEditorFieldWithError},
-    Disabled: {description: "Disabled state.", render: MarkdownEditorFieldDisabled},
+    Default: {
+      interactions: [
+        {action: "expectText", value: "Content"},
+        {action: "expectText", value: "Hello World"},
+      ],
+      description: "Side-by-side editor with preview.", render: () => <MarkdownEditorFieldDemo />,
+    },
+    WithHelperText: {
+      interactions: [
+        {action: "expectText", value: "Description"},
+        {action: "expectText", value: "Preview"},
+      ],
+      description: "With helper text.", render: MarkdownEditorFieldWithHelper,
+    },
+    WithError: {
+      interactions: [
+        {action: "expectText", value: "Body"},
+        {action: "expectText", value: "Preview"},
+      ],
+      description: "With error state.", render: MarkdownEditorFieldWithError,
+    },
+    Disabled: {
+      interactions: [
+        {action: "expectText", value: "Read Only"},
+        {action: "expectText", value: "This content **cannot** be edited."},
+      ],
+      description: "Disabled state.", render: MarkdownEditorFieldDisabled,
+    },
   },
 };

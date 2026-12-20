@@ -98,3 +98,23 @@ test("checkLicenseCoverage fails when files array omits LICENSE", () => {
     rmSync(repoRoot, {force: true, recursive: true});
   }
 });
+
+test("checkLicenseCoverage accepts a package whose license and LICENSE text are Apache-2.0", () => {
+  const repoRoot = createRepoFixture();
+
+  try {
+    mkdirSync(join(repoRoot, "syncdb"), {recursive: true});
+    writeFileSync(join(repoRoot, "syncdb", "LICENSE"), "Apache License\nVersion 2.0");
+    writeFileSync(
+      join(repoRoot, "syncdb", "package.json"),
+      JSON.stringify({license: "Apache-2.0"}, null, 2),
+    );
+
+    expect(checkLicenseCoverage({repoRoot, publishedPackages: ["syncdb"]})).toEqual([]);
+
+    writeFileSync(join(repoRoot, "syncdb", "LICENSE"), "MIT License");
+    expect(checkLicenseCoverage({repoRoot, publishedPackages: ["syncdb"]})).toHaveLength(1);
+  } finally {
+    rmSync(repoRoot, {force: true, recursive: true});
+  }
+});

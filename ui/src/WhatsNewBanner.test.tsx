@@ -4,7 +4,12 @@ import {type ScaledSize, StyleSheet, useWindowDimensions} from "react-native";
 
 import {renderWithTheme} from "./test-utils";
 import {Unifier} from "./Unifier";
-import {getUnseenWhatsNewReleases, WhatsNewBanner, type WhatsNewRelease} from "./WhatsNewBanner";
+import {
+  getLiveWhatsNewReleases,
+  getUnseenWhatsNewReleases,
+  WhatsNewBanner,
+  type WhatsNewRelease,
+} from "./WhatsNewBanner";
 
 const RELEASES: WhatsNewRelease[] = [
   {body: "### Fixed\n\n- Third fix.", date: "2026-10-13", version: "3.0.0"},
@@ -51,6 +56,34 @@ describe("getUnseenWhatsNewReleases", () => {
   });
 });
 
+describe("getLiveWhatsNewReleases", () => {
+  const versions = (currentVersion?: string, releases = RELEASES): string[] =>
+    getLiveWhatsNewReleases({currentVersion, releases}).map((release) => release.version);
+
+  it("returns every release without a current version", () => {
+    expect(versions()).toEqual(["3.0.0", "2.0.0", "1.0.0"]);
+  });
+
+  it("hides releases newer than the current version and keeps an equal one", () => {
+    expect(versions("2.0.0")).toEqual(["2.0.0", "1.0.0"]);
+    expect(versions("2.9.9")).toEqual(["2.0.0", "1.0.0"]);
+    expect(versions("10.0.0")).toEqual(["3.0.0", "2.0.0", "1.0.0"]);
+  });
+
+  it("treats a prerelease app as below its release", () => {
+    expect(versions("3.0.0-rc.1")).toEqual(["2.0.0", "1.0.0"]);
+  });
+
+  it("ignores a current version that is not semver", () => {
+    expect(versions("latest")).toEqual(["3.0.0", "2.0.0", "1.0.0"]);
+  });
+
+  it("keeps releases whose version is not semver", () => {
+    const releases = [{body: "Notes", version: "Winter 2026"}, ...RELEASES];
+    expect(versions("1.0.0", releases)).toEqual(["Winter 2026", "1.0.0"]);
+  });
+});
+
 describe("WhatsNewBanner", () => {
   beforeEach(() => {
     mockStoredVersion(null);
@@ -63,6 +96,14 @@ describe("WhatsNewBanner", () => {
     );
     const text = await findByTestId("whats-new-banner-text");
     expect(text.props.children).toBe("What's new in 3.0.0 and 2 earlier releases");
+  });
+
+  it("announces only releases live in currentVersion", async () => {
+    const {findByTestId} = renderWithTheme(
+      <WhatsNewBanner currentVersion="2.0.0" releases={RELEASES} storageKey={STORAGE_KEY} />
+    );
+    const text = await findByTestId("whats-new-banner-text");
+    expect(text.props.children).toBe("What's new in 2.0.0 and 1 earlier release");
   });
 
   it("names a single unseen release without an earlier count", async () => {

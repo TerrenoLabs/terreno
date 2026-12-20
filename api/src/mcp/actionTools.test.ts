@@ -258,10 +258,12 @@ describe("modelRouter actions as MCP tools", () => {
   });
 
   it("rejects an MCP call without credentials", async () => {
-    const result = await callTool(supertest(app), "widgets_count_mine", {});
-
-    expect(result.isError).toBe(true);
-    expect(toolJson(result).error).toBe("Permission denied: authentication required");
+    await mcpPost(supertest(app), {
+      id: 1,
+      jsonrpc: "2.0",
+      method: "tools/call",
+      params: {arguments: {}, name: "widgets_count_mine"},
+    }).expect(401);
   });
 
   it("fails explicitly when the handler touches res during an MCP call", async () => {

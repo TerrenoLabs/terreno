@@ -18,7 +18,7 @@ const DEFAULT_THRESHOLD = 90;
 const normalizePath = (path: string): string => path.split(sep).join("/");
 const SOURCE_FILE_PATTERN = /\.(?:ts|tsx)$/;
 const EXCLUDED_SOURCE_PATTERN =
-  /(?:^|\/)(?:dist|coverage|e2e|node_modules|isolated|tests|testing|fixtures)(?:\/|$)|(?:^|\/)types\/.+\.ts$|(?:^|\/)types\.ts$|(?:^|\/)jobsWorker\.ts$|(?:^|\/)story-config\/.+\.config\.tsx$|\.(?:test|spec|stories)\.(?:ts|tsx)$|\.isolated\.(?:ts|tsx)$|(?:^|\/)(?:apiSdk|syncDbSdk|openApiSdk)\.ts$/;
+  /(?:^|\/)(?:dist|coverage|e2e|node_modules|isolated|tests|testing|fixtures)(?:\/|$)|(?:^|\/)types\/.+\.ts$|(?:^|\/)types\.ts$|(?:^|\/)jobsWorker\.ts$|(?:^|\/)story-config\/.+\.config\.tsx$|\.(?:test|spec|stories)\.(?:ts|tsx)$|\.isolated\.(?:ts|tsx)$|(?:^|\/)(?:apiSdk|syncDbSdk|openApiSdk)\.ts$|^[^/]+\/benchmarks\//;
 /**
  * Expo Router route files under `app/`: `index`, `_layout`, `+not-found`, dynamic
  * segments such as `[id]`, thin `create` wrappers, and named recovery routes
@@ -26,8 +26,11 @@ const EXCLUDED_SOURCE_PATTERN =
  * Playwright e2e; submit logic lives in `lib/authRecoveryActions.ts`. Ordinary
  * modules under `app/` stay gated.
  */
-/** Scaffold templates are copied into generated apps as text, never executed here. */
-const TEMPLATE_FILE_PATTERN = /\.template\.(?:ts|tsx)$/;
+/**
+ * Scaffold templates are copied into generated apps as text, never executed here. Their
+ * tests run inside a generated app (scripts/ci/check-bootstrap-app.sh), not in package LCOV.
+ */
+const TEMPLATE_FILE_PATTERN = /\.template\.(?:ts|tsx)$|^create-terreno-app\/template\//;
 
 const EXPO_ROUTER_ENTRY_PATTERN =
   /(?:^|\/)app\/(?:.*\/)?(?:index|_layout|create|\+[^/]+|\[[^/]+\]|forgotPassword|resetPassword|verifyEmail)\.tsx$/;

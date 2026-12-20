@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 /**
  * Fails when published-package CI does not run `bun run test:coverage`.
+ * A job that merges per-node reports with `check-coverage.ts --merge=` (api-ci) counts:
+ * the merge applies the same coverage gate.
  *
  * Dedicated jobs and the packages-ci matrix are both required. CircleCI is the
  * live gate; retained GHA workflows must match.
@@ -20,6 +22,7 @@ export const DEDICATED_PACKAGE_CI_JOBS: {circleJob: string; ghaWorkflow: string}
 ];
 
 export const COVERAGE_COMMAND = "bun run test:coverage";
+export const COVERAGE_MERGE_COMMAND = "scripts/check-coverage.ts --merge=";
 export const NEW_FILE_LCOV_SCRIPT = "scripts/ci/check-new-file-coverage-lcov.sh";
 export const NEW_FILE_LCOV_CIRCLE_COMMAND = "check_new_file_lcov";
 
@@ -57,7 +60,7 @@ export const jobCommandBlock = (source: string, jobName: string): string | null 
 };
 
 export const sourceRunsCoverage = (source: string): boolean => {
-  return source.includes(COVERAGE_COMMAND);
+  return source.includes(COVERAGE_COMMAND) || source.includes(COVERAGE_MERGE_COMMAND);
 };
 
 const GHA_CODECOV_TOKEN_INPUT = "token: ${{" + " secrets.CODECOV_TOKEN }}";

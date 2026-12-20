@@ -14,8 +14,10 @@ export {AdminPrimitiveArrayField} from "./AdminPrimitiveArrayField";
 export type {AdminProviderProps} from "./AdminProvider";
 export {
   AdminProvider,
+  mergeAdminCustomScreens,
   resetAdminWidgetWarningsForTests,
   useAdminContext,
+  useAdminHostScreens,
   useDeprecatedCustomScreensProp,
   useFieldWidget,
   useHomeWidget,
@@ -36,7 +38,12 @@ export {AdminScreenPage, type AdminScreenPageProps} from "./AdminScreenPage";
 export {AdminScreenRouter, type AdminScreenRouterProps} from "./AdminScreenRouter";
 export {AdminScriptList} from "./AdminScriptList";
 export {AdminScriptRunModal} from "./AdminScriptRunModal";
-export {AdminShell, type AdminShellProps, type AdminShellSidebarVariant} from "./AdminShell";
+export {
+  ADMIN_SIDEBAR_COLLAPSED_KEY,
+  AdminShell,
+  type AdminShellProps,
+  type AdminShellSidebarVariant,
+} from "./AdminShell";
 export {AdminShellLayout, type AdminShellLayoutProps} from "./AdminShellLayout";
 export {AdminVersionConfig} from "./AdminVersionConfig";
 export {AnnouncementEditor} from "./AnnouncementEditor";
@@ -161,6 +168,7 @@ export type {
   AdminFieldWidgetProps,
   AdminGetAuthHeaders,
   AdminHomeWidgetProps,
+  AdminHostScreen,
   AdminModelConfig,
   AdminProviderValue,
   AdminScreenProps,

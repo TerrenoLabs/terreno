@@ -53,6 +53,7 @@ export const useAcknowledgeAnnouncement = (
       await client.request({
         body: {platform: getAnnouncementPlatform()},
         method: "POST",
+        params: buildAnnouncementParams(),
         url: `${base}/announcements/${announcementId}/impression`,
       });
     },

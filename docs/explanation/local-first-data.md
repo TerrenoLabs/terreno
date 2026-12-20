@@ -52,6 +52,87 @@ responsive. Reconnects use the same path: when nothing changed, catching up cost
 requests however many collections the app syncs. Collections too large to download whole
 belong in `queryCollections` instead.
 
+## What the server watches
+
+Each API instance with `RealtimeApp` opens one MongoDB change stream. Its `$match` lists
+only the synced collections (every `modelRouter` with a `sync` block), minus the sync
+bookkeeping collections and any `changeStream.ignoredCollections`. Writes to other
+collections (jobs, audit rows, sessions, logs) never reach the stream, so MongoDB does no
+full-document lookup for them. When no collection is synced, no stream is opened. A synced
+collection registered after startup closes the stream and opens a wider one, resuming from
+the driver's resume token (which advances even while the filtered stream sees no events),
+so no change is skipped or delivered twice. The handler still checks the sync registry for
+every event as a second guard.
+
+## Running more than one instance
+
+Sync runs on any number of API instances without shared state between them:
+
+1. **One change stream per instance.** Every instance with `RealtimeApp` opens its own change
+   stream, scoped to the synced collections as above. A write through any instance reaches
+   MongoDB, and every instance's stream sees it.
+2. **No Socket.IO adapter.** Each instance emits deltas only to the sockets connected to it.
+   Because every instance watches the same database, every connected client still gets every
+   delta it may read. Sync and feature-flag live updates need no Socket.IO adapter and no
+   Redis.
+3. **Sticky sessions when polling is allowed.** The default socket transports are polling
+   then WebSocket. Polling sends one session over several HTTP requests, which must reach the
+   same instance, so turn on session affinity at the load balancer (the Cloud Run module does).
+   Without it, pass `socketTransports: ["websocket"]` to `createSyncDb`.
+4. **The mutation budget is per instance.** The 100 mutations per second per user
+   (`MAX_SYNC_MUTATIONS_PER_SECOND` in `api/src/sync/syncBatch.ts`) is counted in each
+   process, so N instances allow up to N times that in the worst case. It protects one
+   process from a runaway client; a cluster-wide limit belongs in front of the app.
+5. **Resume tokens stay in process memory.** An instance resumes its own stream after an
+   error. A client that reconnects to a different instance does not need that token: it
+   catches up from its own sync cursor, as on any reconnect.
+6. **Your own rooms are local.** An app's own `io.to(room).emit(...)` reaches only sockets on
+   the same instance. To fan those out across instances, attach an adapter yourself with
+   `realtimeApp.getIo().adapter(...)`. `RealtimeApp`'s deprecated `adapter: "redis"` option
+   attaches nothing.
+7. **A dedicated realtime role is optional.** Register `RealtimeApp` only on the instances
+   that should hold sockets and run change streams. The example backend does this with
+   `BACKEND_SERVICE` (`websockets` or `all` registers it; any other value, such as `api`, does not).
+
+## More than one tab
+
+On the web, every open tab of the same app holds its own copy of the store in memory, and
+all of them save to the same encrypted record in IndexedDB. A save never simply replaces
+that record. Each save runs under a [Web Lock](https://developer.mozilla.org/docs/Web/API/Web_Locks_API)
+named for the database (`terreno-syncdb:<name>`) and reads a small `writeToken` record kept
+beside the store. The token is a random id that every write replaces. When it differs from
+the one this tab last read or wrote, another tab has written since. The save then reads and
+decrypts that tab's record and merges it into memory (a CRDT merge, cell by cell, so the
+later edit wins and a row deleted in one tab stays deleted) before writing the result and a
+fresh token. A tab that is alone pays one extra small read per save.
+
+What that means in practice:
+
+- **No lost offline writes.** Two tabs can each queue writes while offline. Whichever saves
+  second keeps both tabs' queued writes, so closing one tab no longer drops its queue.
+- **Not live.** A tab does not show another tab's offline changes the moment they happen. It
+  picks them up the next time it saves (any local write) or when it reloads.
+- **The same write can be sent twice.** After a merge, both tabs may hold, and send, the same
+  queued write. The server applies each mutation id once, so the second send is a no-op.
+  Queued writes keep one global order across tabs. A write the other tab had already started
+  sending comes back to this tab marked in flight; this tab queues it again and sends it, so
+  it still reaches the server if that tab closed before the send finished.
+- **Only the same user merges.** A tab merges the record on disk only when it belongs to the
+  same signed-in user (or neither has one) and was written by the same schema version.
+  Otherwise the save overwrites it, as it did before. A wipe (sign-out, user switch, schema or
+  decrypt failure) never merges.
+- **Flush on page hide.** When a tab is hidden (`visibilitychange`) or unloaded (`pagehide`),
+  a save waiting out the debounce is written straight away. This is best effort: the write is
+  asynchronous, and a browser that discards the page at once can still lose a write made in
+  its last moments.
+- **Without Web Locks** (older browsers), the same read-merge-write steps run unlocked. Two
+  tabs saving in the same instant can then still overwrite each other; any later save by
+  either tab merges again.
+
+A tab still running a build from before this change writes without replacing the token, so
+a newer tab does not see that write, and its next save can overwrite it. Reloading every
+open tab onto the new build closes that gap.
+
 ## Tradeoffs
 
 **Gains:** instant UI, offline writes with a durable outbox, simpler screen code, and one write path on the server (sync and REST share `modelRouter`).

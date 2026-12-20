@@ -40,7 +40,18 @@ export const PaginationConfiguration: DemoConfiguration = {
     },
   },
   stories: {
-    PaginationSizes: {render: PaginationStory},
-    PaginationMore: {render: PaginationMoreStory},
+    PaginationSizes: {
+      interactions: [
+        {action: "expectVisible", targetTestID: "pagination-sizes"},
+      ],
+      render: PaginationStory,
+    },
+    PaginationMore: {
+      interactions: [
+        {action: "expectVisible", targetTestID: "pagination-more"},
+        {action: "expectText", value: "10"},
+      ],
+      render: PaginationMoreStory,
+    },
   },
 };

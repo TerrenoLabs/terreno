@@ -27,6 +27,22 @@ describe("Slider", () => {
       expect(getByText("Volume")).toBeTruthy();
     });
 
+    it("names the slider with its title and exposes its value range", () => {
+      const {getByLabelText} = renderWithTheme(
+        <Slider
+          maximumValue={100}
+          minimumValue={0}
+          onChange={mock(() => {})}
+          title="Volume"
+          value={40}
+        />
+      );
+      const slider = getByLabelText("Volume");
+      expect(slider.props["aria-valuemin"]).toBe(0);
+      expect(slider.props["aria-valuemax"]).toBe(100);
+      expect(slider.props["aria-valuenow"]).toBe(40);
+    });
+
     it("should render with helper text", () => {
       const mockOnChange = mock(() => {});
       const {getByText} = renderWithTheme(

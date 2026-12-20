@@ -2,7 +2,8 @@
 name: docs-audit
 description: >-
   Detect documentation drift — undocumented components, missing TypeDoc props,
-  and stale generated pages. Runnable locally or via the weekly CI workflow.
+  and stale generated pages. Runnable locally or via the weekly CircleCI docs
+  sweep.
 ---
 # Docs Audit
 
@@ -12,7 +13,7 @@ Find gaps between code and documentation before they reach users.
 
 - On demand before a release
 - After large UI or API refactors
-- When the weekly `docs-audit` GitHub Action opens a drift issue
+- When the weekly docs sweep PR lists audit errors it could not fix
 
 ## Workflow
 
@@ -44,7 +45,11 @@ Find gaps between code and documentation before they reach users.
 
 ## CI
 
-`.github/workflows/docs-audit.yml` runs weekly (Mondays 14:00 UTC) and opens a GitHub issue when drift is detected. Both missing package docs and internal-leakage matches fail the job.
+The CircleCI `docs-sweep` job (`scripts/docs-agent/sweep.ts`) runs this audit and
+`bun run check:docs-code` weekly on master, has an agent fix the drift, and opens or updates
+one PR from the `docs-sweep` branch. Every PR that changes package source also gets an
+advisory `docs-check` comment naming pages it may leave stale. See
+`docs/how-to/circleci.md` (Docs agents).
 
 ## Integration
 

@@ -83,12 +83,35 @@ export const SidebarNavigationConfiguration: DemoConfiguration = {
     },
   },
   stories: {
-    Default: {render: () => <SidebarNavigationDemo />},
+    Default: {
+      androidExcludeReason:
+        "SidebarNavigation.native.tsx keeps the items in a bottom sheet that opens from the \"Open navigation menu\" button, so \"Dashboard\" is not on screen until it opens; the web sidebar always shows it",
+      interactions: [
+        {action: "expectText", value: "Main Content"},
+        {action: "press", name: "Dashboard", role: "button"},
+        {action: "expectText", value: "dashboard"},
+      ],
+      render: () => <SidebarNavigationDemo />,
+    },
     Minimal: {
+      androidExcludeReason:
+        "SidebarNavigation.native.tsx keeps the items in a bottom sheet that opens from the \"Open navigation menu\" button, so \"Home\" is not on screen until it opens; the web sidebar always shows it",
+      interactions: [
+        {action: "expectText", value: "Active:"},
+        {action: "expectText", value: "index"},
+        {action: "expectRole", name: "Home", role: "button"},
+      ],
       description: "A sidebar with only a few items.",
       render: () => <SidebarNavigationMinimal />,
     },
     ManyItems: {
+      androidExcludeReason:
+        "SidebarNavigation.native.tsx keeps the items in a bottom sheet that opens from the \"Open navigation menu\" button, so \"Analytics\" is not on screen until it opens; the web sidebar always shows it",
+      interactions: [
+        {action: "expectText", value: "Admin Panel"},
+        {action: "expectText", value: "Viewing:"},
+        {action: "expectRole", name: "Analytics", role: "button"},
+      ],
       description: "A sidebar with many navigation items in both groups.",
       render: () => <SidebarNavigationManyItems />,
     },
@@ -155,6 +178,11 @@ export const SidebarNavigationExpoRouterConfiguration: DemoConfiguration = {
   },
   stories: {
     LiveDemo: {
+      interactions: [
+        {action: "expectText", value: "SidebarNavigation wraps expo-router's"},
+        {action: "expectText", value: "Open live demo"},
+        {action: "expectRole", name: "Open live demo", role: "button"},
+      ],
       description:
         "SidebarNavigation must be used as an expo-router layout. Open the live demo to see real route navigation.",
       render: () => <SidebarNavigationLiveDemo />,

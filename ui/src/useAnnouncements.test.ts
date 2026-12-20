@@ -7,6 +7,7 @@ const constantsState = {
     extra: {
       buildNumber: undefined as number | string | undefined,
     },
+    version: undefined as string | undefined,
   },
 };
 
@@ -32,6 +33,7 @@ describe("useAnnouncements", () => {
 
   afterEach(() => {
     constantsState.expoConfig.extra.buildNumber = undefined;
+    constantsState.expoConfig.version = undefined;
     Platform.OS = originalOS;
   });
 
@@ -116,6 +118,27 @@ describe("useAnnouncements", () => {
       page: 2,
       platform: "ios",
       version: 42,
+    });
+  });
+
+  it("sends the app semver as appVersion so unreleased notes stay hidden", async () => {
+    constantsState.expoConfig.version = "2.4.0";
+    Platform.OS = "web";
+    const {client, callsTo} = createFakeRequestClient({
+      "GET /api/announcements/feed": () => [],
+      "GET /api/announcements/pending": () => ({current: null, remainingCount: 0}),
+    });
+    const {result} = renderHook(() => useAnnouncements(client, "/api"));
+    await waitFor(() => expect(result.current.isFeedLoading).toBe(false));
+    expect(callsTo("GET /api/announcements/pending")[0]?.params).toEqual({
+      appVersion: "2.4.0",
+      platform: "web",
+    });
+    expect(callsTo("GET /api/announcements/feed")[0]?.params).toEqual({
+      appVersion: "2.4.0",
+      limit: 20,
+      page: 1,
+      platform: "web",
     });
   });
 

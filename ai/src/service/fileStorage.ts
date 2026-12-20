@@ -1,4 +1,5 @@
 import {Storage, type StorageOptions} from "@google-cloud/storage";
+import {logger} from "@terreno/api";
 import {DateTime} from "luxon";
 
 import {FileAttachment} from "../models/fileAttachment";
@@ -6,9 +7,28 @@ import {FileAttachment} from "../models/fileAttachment";
 export interface UploadFileParams {
   buffer: Buffer;
   filename: string;
+  /** First segment(s) of the storage key; defaults to `uploads`. */
+  keyPrefix?: string;
   mimeType: string;
   userId: import("mongoose").Types.ObjectId;
 }
+
+export interface StoreObjectResult {
+  gcsKey: string;
+}
+
+/**
+ * Stores and deletes objects that another record owns, such as a skill's files. They get no
+ * `FileAttachment`, so the `/files` routes never list, read, or delete them.
+ */
+export type OwnedObjectStorage = Pick<FileStorageService, "delete" | "storeObject">;
+
+/** An `OwnedObjectStorage`, or a function returning the current one when storage changes at runtime. */
+export type OwnedObjectStorageSource = OwnedObjectStorage | (() => OwnedObjectStorage | undefined);
+
+export const resolveOwnedObjectStorage = (
+  source: OwnedObjectStorageSource | undefined
+): OwnedObjectStorage | undefined => (typeof source === "function" ? source() : source);
 
 export interface UploadFileResult {
   filename: string;
@@ -33,17 +53,31 @@ export class FileStorageService {
     return this.storage.bucket(this.bucketName);
   }
 
-  async upload({buffer, filename, mimeType, userId}: UploadFileParams): Promise<UploadFileResult> {
+  /**
+   * Saves bytes under `<keyPrefix>/<userId>/<timestamp>-<filename>` without a `FileAttachment`.
+   * Use it for objects whose lifetime another record controls (skill files).
+   */
+  async storeObject({
+    buffer,
+    filename,
+    keyPrefix = "uploads",
+    mimeType,
+    userId,
+  }: UploadFileParams): Promise<StoreObjectResult> {
     const timestamp = DateTime.now().toMillis();
     const sanitizedFilename = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const gcsKey = `uploads/${userId.toString()}/${timestamp}-${sanitizedFilename}`;
-
-    const file = this.bucket.file(gcsKey);
-    await file.save(buffer, {
+    const gcsKey = `${keyPrefix}/${userId.toString()}/${timestamp}-${sanitizedFilename}`;
+    await this.bucket.file(gcsKey).save(buffer, {
       contentType: mimeType,
       metadata: {userId: userId.toString()},
     });
+    return {gcsKey};
+  }
 
+  async upload(params: UploadFileParams): Promise<UploadFileResult> {
+    const {buffer, filename, mimeType, userId} = params;
+    const {gcsKey} = await this.storeObject(params);
+    const file = this.bucket.file(gcsKey);
     const url = `https://storage.googleapis.com/${this.bucketName}/${gcsKey}`;
 
     const attachment = await FileAttachment.create({
@@ -53,6 +87,15 @@ export class FileStorageService {
       size: buffer.length,
       url,
       userId,
+    }).catch(async (error: unknown) => {
+      // The caller never learns this key, so remove the object here or it is orphaned.
+      await file.delete({ignoreNotFound: true}).catch((deleteError: unknown) => {
+        logger.warn("Failed to delete stored object after attachment create failed", {
+          error: deleteError instanceof Error ? deleteError.message : String(deleteError),
+          gcsKey,
+        });
+      });
+      throw error;
     });
 
     return {filename, gcsKey, id: attachment._id.toString(), mimeType, size: buffer.length, url};

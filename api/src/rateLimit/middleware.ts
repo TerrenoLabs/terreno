@@ -1,4 +1,5 @@
 import type {NextFunction, Request, Response} from "express";
+import type {AugmentedRequest, Options} from "express-rate-limit";
 import {DateTime} from "luxon";
 
 import {APIError} from "../errors";
@@ -33,14 +34,54 @@ export const setRateLimitExceededHeaders = ({
   res.setHeader("RateLimit-Policy", `${max};w=${windowSec}`);
 };
 
+const rateLimitExceeded = (): APIError =>
+  new APIError({code: "rate-limit-exceeded", status: 429, title: "Too many requests"});
+
+const createBucketResolver = (options: RateLimitOptions) => {
+  const authMax = options.limits?.authMax ?? DEFAULT_AUTH_MAX;
+  const apiMax = options.limits?.apiMax ?? DEFAULT_API_MAX;
+  return (req: Request) => {
+    const policy = classifyRateLimitPolicy(req, options.betterAuthBasePath);
+    return {
+      key: `${policy}:${rateLimitKey(req, policy)}`,
+      max: policy === "auth" ? authMax : apiMax,
+    };
+  };
+};
+
+export const memoryRateLimitOptions = (options: RateLimitOptions): Partial<Options> => {
+  const windowMs = options.limits?.windowMs ?? DEFAULT_WINDOW_MS;
+  const bucket = createBucketResolver(options);
+  return {
+    handler: (req, res, next) => {
+      const {limit, remaining, resetTime} = (req as AugmentedRequest).terrenoRateLimit;
+      const now = DateTime.now().toMillis();
+      setRateLimitExceededHeaders({
+        max: limit,
+        now,
+        remaining,
+        res,
+        resetAt: resetTime?.getTime() ?? now + windowMs,
+        windowMs,
+      });
+      next(rateLimitExceeded());
+    },
+    keyGenerator: (req) => bucket(req).key,
+    legacyHeaders: false,
+    limit: (req) => bucket(req).max,
+    requestPropertyName: "terrenoRateLimit",
+    skip: (req) => shouldSkipRateLimit(req, options.skip),
+    standardHeaders: false,
+    windowMs,
+  };
+};
+
 export const createRateLimitMiddleware = (
   store: RateLimitStore,
   options: RateLimitOptions = {}
 ): ((req: Request, res: Response, next: NextFunction) => Promise<void>) => {
   const windowMs = options.limits?.windowMs ?? DEFAULT_WINDOW_MS;
-  const authMax = options.limits?.authMax ?? DEFAULT_AUTH_MAX;
-  const apiMax = options.limits?.apiMax ?? DEFAULT_API_MAX;
-  const betterAuthBasePath = options.betterAuthBasePath;
+  const bucket = createBucketResolver(options);
   const nowFn = options.now ?? ((): number => DateTime.now().toMillis());
 
   // One error per app: the middleware is created once per mounted limiter.
@@ -61,9 +102,7 @@ export const createRateLimitMiddleware = (
       next();
       return;
     }
-    const policy = classifyRateLimitPolicy(req, betterAuthBasePath);
-    const max = policy === "auth" ? authMax : apiMax;
-    const key = `${policy}:${rateLimitKey(req, policy)}`;
+    const {key, max} = bucket(req);
     const now = nowFn();
     try {
       const result = await store.consume({key, max, now, windowMs});
@@ -79,13 +118,7 @@ export const createRateLimitMiddleware = (
         resetAt: result.resetAt,
         windowMs,
       });
-      next(
-        new APIError({
-          code: "rate-limit-exceeded",
-          status: 429,
-          title: "Too many requests",
-        })
-      );
+      next(rateLimitExceeded());
     } catch (error) {
       next(error);
     }

@@ -2471,9 +2471,61 @@ export interface ButtonProps extends WithTestID {
    */
   wrapText?: boolean;
   /**
+   * Exposes a toggle state to assistive technology as `aria-pressed`. Leave undefined for a
+   * regular action button, which then exposes no pressed state.
+   */
+  pressed?: boolean;
+  /**
    * The function to call when the button is clicked.
    */
   onClick: () => void | Promise<void>;
+}
+
+/**
+ * Props for the ToggleButton component. It is a small primary `Button` that stays active until
+ * it is pressed again, so it accepts the `Button` props that still make sense for a toggle.
+ */
+export interface ToggleButtonProps
+  extends Omit<
+    ButtonProps,
+    | "confirmationText"
+    | "iconName"
+    | "loading"
+    | "modalSubTitle"
+    | "modalTitle"
+    | "onClick"
+    | "pressed"
+    | "size"
+    | "state"
+    | "variant"
+    | "withConfirmation"
+  > {
+  /**
+   * Icon shown while the button is active. The button shows no icon while it is inactive, so the
+   * icon itself tells the user the option is on. Only used when `showIcon` is true.
+   * @default "check"
+   */
+  activeIconName?: IconName;
+  /**
+   * Initial active state when uncontrolled. Ignored when `value` is provided.
+   * @default false
+   */
+  defaultValue?: boolean;
+  /**
+   * Called with the new active state whenever the user toggles the button. Never called while
+   * the button is disabled.
+   */
+  onChange?: (value: boolean) => void;
+  /**
+   * Turns the state-dependent icon on: `activeIconName` while active and no icon while inactive.
+   * With the default `false` the button never shows an icon.
+   * @default false
+   */
+  showIcon?: boolean;
+  /**
+   * Active state when controlled. Omit it to let the button manage its own state.
+   */
+  value?: boolean;
 }
 
 /**
@@ -2908,6 +2960,10 @@ export interface PageProps extends WithTestID, LoadingProps {
   footer?: ReactNode;
   rightButton?: string;
   rightButtonOnClick?: () => void;
+  /** Style of the header right button. Defaults to `muted`. */
+  rightButtonVariant?: ButtonProps["variant"];
+  /** testID for the header right button. */
+  rightButtonTestID?: string;
   children?: ReactChildren;
   onError?: (error: Error, stack: string) => void;
   /**
@@ -3248,6 +3304,11 @@ export interface DashboardGridItemProps extends WithTestID {
  */
 export interface DataTableCellData {
   value: unknown;
+  /**
+   * Plain text a custom cell shows, such as a link's label. Auto-sized columns measure it when
+   * `value` is not a string or number.
+   */
+  text?: string;
   highlight?: SurfaceColor;
   textSize?: "sm" | "md" | "lg";
 }
@@ -3291,6 +3352,11 @@ export interface DataTableColumn {
    * content; auto-sized columns then grow to fill the table's container.
    */
   width?: number;
+  /**
+   * Content width in pixels to assume when auto-sizing a custom column whose cell value is not
+   * text. Defaults to 120. Set it for compact custom cells such as toggles or icons.
+   */
+  contentWidth?: number;
   highlight?: SurfaceColor;
   sortable?: boolean;
   infoModalText?: string;
@@ -3334,8 +3400,8 @@ export interface DataTableProps extends WithTestID {
    */
   getRowTestID?: (row: DataTableCellData[], rowIndex: number) => string | number;
   /**
-   * Vertical alignment of the search field and Filters button. `end` lines the button up with
-   * the search input when the field has a title.
+   * Vertical alignment of the search field and Filters button. Defaults to `end`, which lines
+   * the button up with the search input below its title.
    */
   toolbarAlign?: "center" | "end";
   /** Toolbar search string (controlled). Omit with `searchFields` to hide search. */

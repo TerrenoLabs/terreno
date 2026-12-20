@@ -1,4 +1,5 @@
 import {
+  type AdminHostScreen,
   AdminProvider,
   type AdminScreenWidgetProps,
   AdminShellLayout,
@@ -17,6 +18,7 @@ import {SyncDbProvider, useConflicts} from "@terreno/syncdb/react";
 import {Box, Spinner, Text, useStoredState, useTheme} from "@terreno/ui";
 import {Stack, ThemeProvider, usePathname} from "expo-router";
 import React, {useEffect, useMemo, useState} from "react";
+import {AdminFeatureMapScreen} from "@/components/AdminFeatureMapScreen";
 import {ADMIN_ROUTE} from "@/constants/adminConstants";
 import {useGetAuthMeQuery} from "@/store/apiSdk";
 import {adminSyncDb, getAdminAuthHeaders, setAdminSyncOrganizationId} from "@/store/syncdb";
@@ -67,6 +69,21 @@ const ExampleReviewBatchScreen: React.FC<AdminScreenWidgetProps> = (props) => {
     />
   );
 };
+
+/**
+ * Frontend-only admin screens: each entry is the whole registration (component, sidebar label and
+ * group). Every admin who can open /admin sees them. Declare a screen on the backend instead
+ * (`AdminApp.customScreens` with `adminAccess`) when only some admins may open it.
+ */
+const ADMIN_HOST_SCREENS: AdminHostScreen[] = [
+  {
+    component: AdminFeatureMapScreen,
+    description: "What this example admin demonstrates, section by section",
+    displayName: "Admin feature map",
+    group: "Developer tools",
+    name: "feature-map",
+  },
+];
 
 const BindAdminSyncOrganization: React.FC = () => {
   const organizationId = useOptionalOrgContext()?.organizationId;
@@ -177,6 +194,7 @@ const AdminLayoutContent: React.FC = () => {
       apiOrigin={baseUrl}
       getAuthHeaders={getAdminAuthHeaders}
       routeBase={ADMIN_ROUTE}
+      screens={ADMIN_HOST_SCREENS}
       syncConflicts={syncConflicts}
       syncDb={adminSyncDb}
       widgets={{
@@ -208,7 +226,6 @@ const AdminLayoutContent: React.FC = () => {
               }}
             >
               <Stack.Screen name="index" options={{title: "Admin"}} />
-              <Stack.Screen name="showcase" options={{title: "Admin UI v2 map"}} />
               <Stack.Screen name="configuration" options={{title: "Configuration"}} />
               <Stack.Screen name="roles" options={{title: "Roles"}} />
               <Stack.Screen name="announcements/index" options={{title: "Announcements"}} />

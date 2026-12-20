@@ -13,6 +13,22 @@ const packagePath = resolve(packageDirectory, "package.json");
 const packageJson = JSON.parse(readFileSync(packagePath, "utf8"));
 packageJson.version = version;
 
+// Public workspaces are the only packages a release can resolve `workspace:*` to.
+const rootWorkspaces = Array.isArray(rootPackage.workspaces)
+  ? rootPackage.workspaces
+  : (rootPackage.workspaces?.packages ?? []);
+const publicWorkspaceNames = new Set();
+for (const workspace of rootWorkspaces) {
+  const manifestPath = resolve(workspace, "package.json");
+  if (!existsSync(manifestPath)) {
+    continue;
+  }
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  if (manifest.private !== true && manifest.publishConfig?.access === "public") {
+    publicWorkspaceNames.add(manifest.name);
+  }
+}
+
 let latestApiVersion;
 if (dependencyMode === "manual") {
   const response = await fetch("https://registry.npmjs.org/@terreno%2fapi/latest");
@@ -36,13 +52,23 @@ for (const dependencyType of ["dependencies", "devDependencies", "peerDependenci
       dependencies[name] = catalogVersion;
       continue;
     }
-    if (value !== "workspace:*") {
+    if (typeof value !== "string" || !value.startsWith("workspace:")) {
       continue;
+    }
+    if (dependencyType === "devDependencies") {
+      continue;
+    }
+    if (value !== "workspace:*") {
+      throw new Error(`Unsupported workspace range ${value} for ${name}; use workspace:*`);
     }
     if (dependencyMode === "manual" && name === "@terreno/api") {
       dependencies[name] = `^${latestApiVersion}`;
-    } else if (name.startsWith("@terreno/") || name === "create-terreno-app") {
+    } else if (publicWorkspaceNames.has(name)) {
       dependencies[name] = version;
+    } else {
+      throw new Error(
+        `Unresolved workspace dependency ${name} in ${dependencyType}: not a public workspace package`
+      );
     }
   }
 }

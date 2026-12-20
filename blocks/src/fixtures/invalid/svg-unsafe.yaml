@@ -1,0 +1,5 @@
+v: 1
+blocks:
+  - type: svg
+    alt: A logo
+    svg: '<svg viewBox="0 0 10 10" onload="steal()"><script>alert(1)</script><rect width="10" height="10" fill="url(https://tracker.example.com/p.png)"/></svg>'

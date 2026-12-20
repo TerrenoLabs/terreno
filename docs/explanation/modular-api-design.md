@@ -1,10 +1,10 @@
 # Modular API Design
 
-**Status**: 🚧 Planned for v2.0.0
+**Status**: Shipped. `TerrenoApp` replaced `setupServer()`, which was removed in 0.21.0. This page records why the design changed.
 
 ## The Problem
 
-As Terreno has grown, the `setupServer()` function has become increasingly difficult to extend and customize. When setting up new backends, several pain points emerge:
+As Terreno grew, the `setupServer()` function became increasingly difficult to extend and customize. When setting up new backends, several pain points emerge:
 
 1. **Configuration scattered across environment variables and options** — Some settings come from env vars (tokens, secrets), others from the options object, making it unclear what needs to be configured
 
@@ -140,13 +140,13 @@ This is:
 The new architecture enables installable "apps" (like Django's app system):
 
 ``````typescript
-import {adminApp} from "@terreno/admin";
+import {AdminApp} from "@terreno/admin-backend";
+import {BetterAuthApp, TerrenoApp} from "@terreno/api";
 
-TerrenoApp.create({auth})
-  .install(adminApp({
-    models: [User, Post, Todo],
-    permissions: [IsAdmin],
-  }))
+new TerrenoApp({legacyAuth: false, userModel: User})
+  .register(new BetterAuthApp({config: betterAuthConfig, userModel: User}))
+  .register(todoRouter) // a modelRouter with an `admin` option appears in the admin panel
+  .register(new AdminApp({}))
   .start();
 ``````
 
@@ -156,7 +156,7 @@ This would be nearly impossible with `setupServer()` because installing an app r
 - Adding hooks for initialization
 - Merging OpenAPI specs
 
-With TerrenoApp, an "app" is just a function that receives the `TerrenoApp` instance and calls its methods.
+With TerrenoApp, an "app" is a plugin object passed to `.register()`, which receives the Express app and adds its routes and middleware.
 
 #### 6. One collection catalog for surfaces
 
@@ -200,30 +200,13 @@ TerrenoApp.create({auth, middleware, health, logging, hooks})
 
 ### 4. Backward Compatibility (Initially)
 
-The implementation plan originally aimed for backward compatibility with `setupServer()`, but the final design makes this a **breaking change**. This is intentional:
+The implementation plan originally aimed for backward compatibility with `setupServer()`, but the final design made this a **breaking change** on purpose:
 
 - Allows cleaner architecture without maintaining two code paths
 - Forces migration to better patterns
 - Provides opportunity to fix long-standing API warts
 
-Migration will be supported with:
-- Detailed migration guide
-- Deprecation warnings in v2.0.0-beta
-- `setupServer()` available but deprecated in v2.0.0
-- Removal in v3.0.0, giving users time to migrate
-
-## Implementation Status
-
-**Current**: Planning phase (implementation plan merged)
-
-**Next steps**:
-1. ✅ Write implementation plan
-2. ✅ Gather community feedback
-3. 🚧 Implement core TerrenoApp class with tests
-4. 🚧 Update example-backend to demonstrate new API
-5. 🚧 Write migration guide with real examples
-6. 🚧 Publish v2.0.0-beta for testing
-7. 🚧 Address feedback and publish v2.0.0
+`setupServer()` was removed in 0.21.0 (#795). The `terreno_migrate_to_terreno_app` MCP prompt walks an older server through the move.
 
 ## Learn More
 

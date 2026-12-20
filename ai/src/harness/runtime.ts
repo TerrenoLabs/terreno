@@ -43,9 +43,10 @@ import {
 } from "./commit";
 import {taskDefinitionKey} from "./defineTask";
 import {HarnessDefinitionError} from "./definitionError";
+import {applyDocWrites, createDocReader, isDocConflictError, stageDocWrites} from "./documents";
 import {errorMessage, harnessError} from "./errors";
 import {appendTaskEvents} from "./events";
-import {HARNESS_INTERNAL_RUNTIME} from "./internalRuntime";
+import {HARNESS_INTERNAL_RUNTIME, type HarnessCommitOptions} from "./internalRuntime";
 import {startTaskHeartbeat} from "./leases";
 import {createMemo} from "./memo";
 import {
@@ -71,6 +72,9 @@ import {parseWaitDuration, resolveWaitCall, type WaitCallPlan, waitCallKey} from
 
 /** Registry key of the built-in agent turn every subagent runs. */
 const AGENT_TURN_KEY = taskDefinitionKey({name: AGENT_TURN_TASK_NAME, version: 1});
+
+/** Times a commit re-runs its `docs` callback after a document changed under it. */
+const DOC_CONFLICT_ATTEMPTS = 5;
 
 /** Most expired tasks one recovery pass handles; the next pass picks up the rest. */
 const RECOVERY_BATCH_SIZE = 100;
@@ -418,7 +422,8 @@ const runPhase = async ({
 
   const commitWithWrites = async (
     next: HarnessCommit<unknown, unknown>,
-    writes?: HarnessCommitWrites
+    writes?: HarnessCommitWrites,
+    options?: HarnessCommitOptions
   ): Promise<void> => {
     if (commitStarted) {
       throw new HarnessDefinitionError(
@@ -426,9 +431,48 @@ const runPhase = async ({
       );
     }
     assertValidNext(definition, next);
-    await settlePhase(() =>
-      commitPhase({lease, models, next, phaseStartedAt, task, testHooks, writes})
-    );
+    // The callback runs before the transaction opens, so a bad value or an unregistered
+    // document fails the phase (and its retry policy) with nothing written. A document that
+    // changed after the callback loaded it makes the commit throw `harness-doc-conflict`
+    // with nothing written, so the callback runs again against the new value.
+    for (let attempt = 1; ; attempt++) {
+      const staged = next.docs
+        ? await stageDocWrites({docs: engine.docs, models, writer: next.docs})
+        : [];
+      const withDocs: HarnessCommitWrites | undefined =
+        staged.length === 0
+          ? writes
+          : async (context) => {
+              await writes?.(context);
+              await applyDocWrites({
+                docs: engine.docs,
+                models,
+                session: context.session,
+                task: context.task,
+                writes: staged,
+              });
+            };
+      try {
+        await settlePhase(() =>
+          commitPhase({
+            lease,
+            models,
+            next,
+            phaseStartedAt,
+            task,
+            testHooks,
+            traceOutput: options?.traceOutput,
+            writes: withDocs,
+          })
+        );
+        return;
+      } catch (error: unknown) {
+        if (!isDocConflictError(error) || attempt >= DOC_CONFLICT_ATTEMPTS) {
+          throw error;
+        }
+        commitFailure = undefined;
+      }
+    }
   };
 
   const commit = (next: HarnessCommit<unknown, unknown>): Promise<void> => commitWithWrites(next);
@@ -756,6 +800,7 @@ const runPhase = async ({
     env: engine.env,
     memo: memoFor(task._id),
     output,
+    readDoc: createDocReader({docs: engine.docs, models}),
     runAgent: runAgent as HarnessTaskRuntime<unknown, unknown>["runAgent"],
     signal: controller.signal,
     sleep,

@@ -47,13 +47,12 @@ import type {ButtonProps} from '@terreno/ui';
 ### Forms
 ```typescript
 <TextField
-  label="Email"
+  title="Email"
+  type="email"
   value={email}
-  onChangeText={setEmail}
-  error={emailError}
+  onChange={setEmail}
+  errorText={emailError}
   helperText="Enter a valid email"
-  autoCapitalize="none"
-  keyboardType="email-address"
 />
 ```
 
@@ -107,11 +106,11 @@ const [isVisible, setIsVisible] = useState(false);
   primaryButtonText="Confirm"
   secondaryButtonText="Cancel"
   onDismiss={() => setIsVisible(false)}
-  onPrimaryAction={() => {
+  primaryButtonOnClick={() => {
     // Handle confirm
     setIsVisible(false);
   }}
-  onSecondaryAction={() => setIsVisible(false)}
+  secondaryButtonOnClick={() => setIsVisible(false)}
 >
   <Text>Are you sure you want to perform this action?</Text>
 </Modal>
@@ -212,24 +211,23 @@ export const LoginForm: FC<LoginFormProps> = ({onSubmit}) => {
       <Text size="xl" weight="bold">Welcome Back</Text>
       
       {Boolean(error) && (
-        <Banner type="error" text={error} />
+        <Banner status="alert" text={error} />
       )}
       
       <TextField
-        label="Email"
+        title="Email"
+        type="email"
         value={email}
-        onChangeText={setEmail}
-        autoCapitalize="none"
-        keyboardType="email-address"
+        onChange={setEmail}
         autoComplete="email"
       />
       
       <TextField
-        label="Password"
+        title="Password"
+        type="password"
         value={password}
-        onChangeText={setPassword}
-        secureTextEntry
-        autoComplete="password"
+        onChange={setPassword}
+        autoComplete="current-password"
       />
       
       <Button

@@ -26,7 +26,12 @@ export const WebAddressAutocompleteConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Disabled: {render: () => <WebAddressAutocompleteDisabled />},
+    Disabled: {
+      interactions: [
+        {action: "expectRole", name: "Text input field", role: "textbox"},
+      ],
+      render: () => <WebAddressAutocompleteDisabled />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

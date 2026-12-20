@@ -7,9 +7,12 @@ published for the versions below.
 
 | Version | Supported |
 | ------- | --------- |
-| 0.30.x (current minor) | Yes — full support |
-| 0.29.x (previous minor) | Security fixes only |
-| 0.28.x and older | No |
+| Current major | Yes — full support |
+| Previous major | Security fixes only |
+| Older majors | No |
+
+The major tracks the Expo SDK major, and the current release is the latest
+`X.Y.Z` tag on this repository.
 
 ## Reporting a Vulnerability
 

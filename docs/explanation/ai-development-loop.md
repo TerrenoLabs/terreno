@@ -44,6 +44,7 @@ The agent looks up the current way to do something before it writes code.
 | `application_info` | local | The app's `@terreno/*`, Expo, React Native, and Mongoose versions, so later answers match the installed release |
 | `terreno_search_docs` | hosted | BM25 search over the bundled docs, several queries per call, filtered by package and lockstep `version` |
 | `terreno_get_component_docs` | hosted | The full props table for one `@terreno/ui` component |
+| `terreno_list_demo_stories`, `terreno_get_demo_story` | hosted | The demo catalog: a component's copyable usage snippet, demo route, story ids, and the demo `versions.json` URL |
 | `terreno_get_upgrade_guide`, `terreno_search_update_notes`, `terreno_get_update_note`, `terreno_ask_update_help` | hosted | Upgrade notes for a version range, and questions against them |
 | `terreno://docs/*` resources | hosted | Fixed entry pages a client can read without a tool call |
 

@@ -48,6 +48,9 @@ export const MultiselectFieldConfiguration: DemoConfiguration = {
   },
   stories: {
     Variants: {
+      excludeReason:
+        "axe serious aria-prohibited-attr: the multiselect options (\"Option 2\") carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited",
+      stability: "exclude",
       render: () => MultiselectVariants(),
     },
   },

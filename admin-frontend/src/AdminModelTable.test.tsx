@@ -229,6 +229,45 @@ describe("AdminModelTable", () => {
     expect(getByTestId("data-table-filter-active.switch")).toBeTruthy();
   });
 
+  it("starts a boolean filter at its declared default value", () => {
+    configState.config = {
+      ...fullConfig,
+      models: [
+        {
+          ...fullConfig.models[0],
+          filters: [{defaultValue: false, field: "active", kind: "boolean" as const}],
+          listFields: ["email"],
+        },
+      ],
+    };
+    listQueryArgs.length = 0;
+    const {UNSAFE_root} = renderWithTheme(<AdminModelTable baseUrl="/admin" modelName="User" />);
+
+    expect(findDataTable(UNSAFE_root).props.filterValues).toEqual({active: false});
+    expect(listQueryArgs.at(-1)).toMatchObject({active: false});
+  });
+
+  it("never requests the list before a boolean filter's default value is applied", () => {
+    configState.config = {
+      ...fullConfig,
+      models: [
+        {
+          ...fullConfig.models[0],
+          filters: [{defaultValue: false, field: "active", kind: "boolean" as const}],
+          listFields: ["email"],
+        },
+      ],
+    };
+    listQueryArgs.length = 0;
+    renderWithTheme(<AdminModelTable baseUrl="/admin" modelName="User" />);
+
+    const requested = listQueryArgs.filter((params) => params !== undefined);
+    expect(requested.length).toBeGreaterThan(0);
+    for (const params of requested) {
+      expect(params).toMatchObject({active: false});
+    }
+  });
+
   it("maps reference filters into DataTable additional filters", () => {
     configState.config = {
       ...fullConfig,
@@ -354,7 +393,7 @@ describe("AdminModelTable", () => {
     expect(toJSON()).toBeDefined();
   });
 
-  it("renders the in-page create button and pushes to the create route on click", async () => {
+  it("renders the header create button and pushes to the create route on click", async () => {
     configState.config = fullConfig;
     const table = renderWithTheme(<AdminModelTable baseUrl="/admin" modelName="User" />);
     await act(async () => {
@@ -388,6 +427,25 @@ describe("AdminModelTable", () => {
       await new Promise((r) => setTimeout(r, 50));
     });
     expect(deleteFn).toHaveBeenCalled();
+  });
+
+  it("leaves columns without an override to DataTable auto-sizing", () => {
+    configState.config = fullConfig;
+    listState.data = {data: [{_id: "u1", active: true, email: "a@b.com"}], total: 1};
+    const {UNSAFE_root} = renderWithTheme(<AdminModelTable baseUrl="/admin" modelName="User" />);
+    const tables = UNSAFE_root.findAll((n: ReactTestInstance) => Array.isArray(n.props?.columns));
+    const cols = (tables[0] as ReactTestInstance).props.columns as {
+      contentWidth?: number;
+      title: string;
+      width?: number;
+    }[];
+    for (const title of ["Email", "Active", "Age", "Created", "Tags"]) {
+      expect(cols.find((c) => c.title === title)?.width).toBeUndefined();
+    }
+    // The inline toggle is a narrow custom cell, sized as such.
+    expect(cols.find((c) => c.title === "Active")?.contentWidth).toBe(24);
+    // The row actions column keeps its fixed width.
+    expect(cols[cols.length - 1]?.width).toBeGreaterThan(0);
   });
 
   it("applies columnWidths prop overrides to DataTable columns", () => {

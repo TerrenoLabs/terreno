@@ -163,6 +163,89 @@ describe("buildListQuery", () => {
     expect(error).toContain("secret");
   });
 
+  it("translates and/or into Mongo $and/$or", () => {
+    const {error, query} = build({
+      and: [{completed: false}],
+      or: [{title: {$in: ["a"]}}, {completed: {$ne: true}}],
+    });
+
+    expect(error).toBeUndefined();
+    expect(query).toEqual({
+      $and: [{completed: false}],
+      $or: [{title: {$in: ["a"]}}, {completed: {$ne: true}}],
+    });
+  });
+
+  it("translates and/or nested inside logical branches", () => {
+    const {error, query} = build({and: [{or: [{title: "a"}, {completed: true}]}]});
+
+    expect(error).toBeUndefined();
+    expect(query).toEqual({$and: [{$or: [{title: "a"}, {completed: true}]}]});
+  });
+
+  it("still accepts $and from older clients", () => {
+    const {error, query} = build({$and: [{title: "a"}, {completed: true}]});
+
+    expect(error).toBeUndefined();
+    expect(query).toEqual({$and: [{title: "a"}, {completed: true}]});
+  });
+
+  it("leaves and/or keys inside a field value alone", () => {
+    const {error, query} = build({title: {or: "value"}});
+
+    expect(error).toBeUndefined();
+    expect(query).toEqual({title: {or: "value"}});
+  });
+
+  it("validates and/or branches like $and/$or", () => {
+    expect(build({or: [{secret: "leak"}]}).error).toContain("secret");
+    expect(build({and: [{title: {$where: "1"}}]}).error).toContain("$where");
+    expect(build({and: []}).error).toContain("and");
+    expect(build({or: {title: "a"}}).error).toContain("or");
+    expect(build({or: ["title"]}).error).toContain("or");
+  });
+
+  it("rejects sending both and and $and", () => {
+    const {error, query} = build({$and: [{title: "b"}], and: [{title: "a"}]});
+
+    expect(error).toContain("not both");
+    expect(query).toBeUndefined();
+  });
+
+  it("rejects sending both or and $or inside one branch", () => {
+    const {error} = build({and: [{$or: [{title: "a"}], or: [{title: "b"}]}]});
+
+    expect(error).toContain("not both");
+  });
+
+  it("treats a queryField literally named and/or as a field, not an alias", () => {
+    const {error, query} = build(
+      {and: "x", or: [{title: "a"}]},
+      {},
+      {
+        ...baseOptions,
+        queryFields: ["and", "title"],
+      }
+    );
+
+    expect(error).toBeUndefined();
+    expect(query).toEqual({$or: [{title: "a"}], and: "x"});
+  });
+
+  it("still accepts $and when a queryField is named and", () => {
+    const {error, query} = build(
+      {$and: [{and: "x"}, {title: "a"}]},
+      {},
+      {
+        ...baseOptions,
+        queryFields: ["and", "title"],
+      }
+    );
+
+    expect(error).toBeUndefined();
+    expect(query).toEqual({$and: [{and: "x"}, {title: "a"}]});
+  });
+
   it("does not treat a logical operator as a filterable field", () => {
     const {error} = build({$nor: [{title: "a"}]});
 

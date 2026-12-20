@@ -23,7 +23,13 @@ export const ErrorBoundaryConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Caught: {render: () => <ErrorBoundaryCaught />},
+    Caught: {
+      interactions: [
+        {action: "expectText", value: "Child rendered without error."},
+        {action: "press", name: "Crash the child", role: "button"},
+      ],
+      render: () => <ErrorBoundaryCaught />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

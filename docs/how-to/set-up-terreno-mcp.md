@@ -238,7 +238,6 @@ of labor, including when a flow should become a Maestro test.
    - **name**: @setup-check/frontend
    - **version**: 1.0.0
    - @terreno/admin-frontend: ^57.14.0
-   - @terreno/rtk: ^57.14.0
    - @terreno/syncdb: ^57.14.0
    - @terreno/ui: ^57.14.0
    - **expo**: ~57.0.14

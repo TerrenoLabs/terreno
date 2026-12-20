@@ -1,5 +1,5 @@
 import {Platform} from "react-native";
-import {getAnnouncementBuildVersion} from "./announcementBuildVersion";
+import {getAnnouncementAppVersion, getAnnouncementBuildVersion} from "./announcementBuildVersion";
 
 export type AnnouncementPlatform = "android" | "ios" | "web";
 
@@ -13,11 +13,17 @@ export const getAnnouncementPlatform = (): AnnouncementPlatform => {
   return "web";
 };
 
-/** `platform` and `version` query params the announcement routes filter by. */
-export const buildAnnouncementParams = (): {platform: AnnouncementPlatform; version?: number} => {
+/** `platform`, `version` (build number), and `appVersion` (semver) query params the announcement routes filter by. */
+export const buildAnnouncementParams = (): {
+  appVersion?: string;
+  platform: AnnouncementPlatform;
+  version?: number;
+} => {
   const version = getAnnouncementBuildVersion();
+  const appVersion = getAnnouncementAppVersion();
   return {
     platform: getAnnouncementPlatform(),
     ...(version === undefined ? {} : {version}),
+    ...(appVersion === undefined ? {} : {appVersion}),
   };
 };

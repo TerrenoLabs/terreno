@@ -1,6 +1,11 @@
 import type {Tool} from "@modelcontextprotocol/server";
 import {type BlockError, parseBlocks, validateBlocks} from "@terreno/blocks";
 import {bootstrapTools, handleBootstrapToolCall} from "./bootstrap.js";
+import {
+  DEMO_CATALOG_TOOL_NAMES,
+  demoCatalogTools,
+  handleDemoCatalogToolCall,
+} from "./demoCatalog.js";
 import {askUpdateHelp, getUpdateNote, searchUpdateNotes} from "./help/updateNotes.js";
 import {getComponentDocsMarkdown, searchDocs} from "./search/docIndex.js";
 import {getUpgradeGuideMarkdown} from "./upgradeGuide.js";
@@ -160,6 +165,7 @@ const helpTools: Tool[] = [
 export const tools: Tool[] = [
   ...bootstrapTools,
   ...docSearchTools,
+  ...demoCatalogTools,
   ...helpTools,
   {
     description:
@@ -947,22 +953,22 @@ export const validateModelSchema = (args: {schema: string}): string => {
   }
 
   // Check for the model's Document type: declared inline, or imported from where Terreno keeps
-  // model types (src/modelInterfaces.ts or src/types/models/).
+  // model types (src/types/models/<name>Types.ts).
   if (!hasModelDocumentType(schema)) {
     issues.push("Missing TypeScript interfaces");
     suggestions.push(
-      "Define Document and Model types in src/modelInterfaces.ts or src/types/models/ and import them into the model file"
+      "Define Document and Model types in src/types/models/<name>Types.ts and import them into the model file"
     );
   }
 
   // Check for findOne usage
   if (
     schema.includes(".findOne(") &&
-    !schema.includes("findOneOrThrow") &&
+    !schema.includes("findExactlyOne") &&
     !schema.includes("findOneOrNone")
   ) {
-    issues.push("Using findOne instead of findOneOrThrow/findOneOrNone");
-    suggestions.push("Replace findOne with findOneOrThrow or findOneOrNone for safer queries");
+    issues.push("Using findOne instead of findExactlyOne/findOneOrNone");
+    suggestions.push("Replace findOne with findExactlyOne or findOneOrNone for safer queries");
   }
 
   // Check for Date usage
@@ -1231,6 +1237,10 @@ export const handleToolCall = async (
   // Handle bootstrap tools
   if (name === "terreno_bootstrap_ai_rules") {
     return handleBootstrapToolCall(name, args);
+  }
+
+  if (DEMO_CATALOG_TOOL_NAMES.includes(name)) {
+    return handleDemoCatalogToolCall(name, args);
   }
 
   let result: string;

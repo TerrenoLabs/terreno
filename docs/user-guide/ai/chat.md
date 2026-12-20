@@ -5,13 +5,13 @@ audience: user
 platforms: [web, ios, android]
 questions:
   - How do I ask the AI a question?
-  - How do I start a new chat?
-  - How do I delete or rename a chat?
+  - How do I start, rename, or delete a chat?
   - Can I attach a file to a chat?
   - How do I rate an answer?
+  - Can I type, or stop an answer and send something new, while the assistant is answering?
 screens: [example-frontend/app/(tabs)/ai.tsx]
 added: user-guide-backfill
-updated: ai-user-feedback
+updated: gpt-chat-steering
 ---
 
 # Chat with the AI assistant
@@ -34,6 +34,28 @@ then appears under the rating: type what was good or wrong and tap **Send**; **T
 feedback** confirms it. If you reopen the chat later, the box shows again; sending a new comment
 replaces your earlier one. Tap **Copy message** to copy an answer's text. When the attach button shows next to the message
 box, use it to add files to your message.
+
+### Typing while an answer is written
+
+You can keep typing while the assistant answers. During an answer the **Send** button reads
+**Queue**:
+
+1. Type a message and tap **Queue**. It waits in a box above the message box under
+   **Queued — sends when the reply finishes**. Queue as many messages as you like; tap the
+   **x** next to one to remove it.
+2. When the answer finishes, everything queued goes out together as one message.
+
+The queue waits instead of sending when the answer ends on a question card or with an error.
+A line under the queue says why, for example **Waiting for your answer above. Send now to send
+anyway.** Answering the card does not send the queue; tap **Send** or **Send now** when you are
+ready. The queue is cleared when you open another chat or tap **New chat**.
+
+To change course right away, type your message and tap **Send now** (next to **Queue**). The
+answer stops, the assistant keeps what it had written with **Stopped** under it, and your
+message (plus anything queued) goes out at once as the next turn. The assistant sees the
+stopped answer, so you can say what to change. If the message before it is still attaching a
+file, **Send now** waits until that message has gone out. Opening another chat during that wait
+cancels the **Send now** message, so nothing lands in the chat you opened.
 
 ## Intended use
 

@@ -3,6 +3,7 @@ import {createServer, type Server as HttpServer} from "node:http";
 import * as Sentry from "@sentry/bun";
 import cors from "cors";
 import express from "express";
+import {rateLimit} from "express-rate-limit";
 import mongoose from "mongoose";
 import qs from "qs";
 import {AccountSecurityApp} from "./accountSecurity/accountSecurityApp";
@@ -11,9 +12,12 @@ import type {ModelRouterRegistration} from "./api";
 import {
   addAuthRoutes,
   addMeRoutes,
+  authenticateMiddleware,
   type PassportUserModel,
+  registerAccountModel,
   setupAuth,
   type TerrenoUserModel,
+  type User,
 } from "./auth";
 import {findBetterAuthProvider, getProvidedBetterAuth} from "./betterAuthApp";
 import {
@@ -42,21 +46,23 @@ import {type McpRequestLogAppOption, resolveMcpRequestLogOption} from "./mcp/adm
 import {addMcpOAuthRoutes, addOAuthCors} from "./mcp/oauth";
 import {addMcpOAuthConsentPage} from "./mcp/oauthConsentPage";
 import {type McpOAuthAppOption, resolveMcpOAuthOption} from "./mcp/oauthMetadata";
-import {mountMCPServer} from "./mcp/server";
+import {type McpServerAppOption, mountMCPServer, resolveMcpServerOption} from "./mcp/server";
 import {
   addMcpServiceTokenRoutes,
   type McpServiceTokensAppOption,
   resolveMcpServiceTokensOption,
 } from "./mcp/serviceTokens";
-import {jsonResponseRequestIdMiddleware} from "./middleware";
+import {jsonResponseRequestIdMiddleware, requireAdminMiddleware} from "./middleware";
 import {runStartupMigrations, type StartupMigrationsOption} from "./migrations/runner";
+import {checkMongoDeployment, describeStandaloneMongo} from "./mongoDiagnosis";
 import {openApiCompatMiddleware, patchAppUse} from "./openApiCompat";
 import {openApiEtagMiddleware} from "./openApiEtag";
 import {OrgsApp, type OrgsAppOptions} from "./orgs/orgsApp";
+import {Permissions} from "./permissions";
 import {findUnsafePopulatePaths} from "./populateDefaults";
 import {applyRateLimitTrustProxy} from "./rateLimit/applyTrustProxy";
-import {createRateLimitStore} from "./rateLimit/createStore";
-import {createRateLimitMiddleware} from "./rateLimit/middleware";
+import {createRateLimitStore, resolveRateLimitStoreKind} from "./rateLimit/createStore";
+import {createRateLimitMiddleware, memoryRateLimitOptions} from "./rateLimit/middleware";
 import type {RateLimitOptions} from "./rateLimit/types";
 import {RealtimeApp} from "./realtime/realtimeApp";
 import type {RealtimeAppOptions} from "./realtime/types";
@@ -73,6 +79,7 @@ import {
 } from "./secureDefaults";
 import {createSecurityHeadersMiddleware, type SecurityHeadersOptions} from "./securityHeaders";
 import {ensureSyncIndexes} from "./sync/registry";
+import {SyncApp} from "./sync/syncApp";
 import type {TerrenoPlugin} from "./terrenoPlugin";
 import openapi from "./vendor/wesleytodd-openapi/index";
 import {WebhooksApp} from "./webhooks/webhooksApp";
@@ -208,6 +215,13 @@ export interface TerrenoAppOptions {
    */
   mcpOAuth?: McpOAuthAppOption;
   /**
+   * How `/mcp` names itself to clients. `name` (and optional `title`) are sent as `serverInfo`
+   * in the `initialize` result, and with `mcpOAuth` on, `title ?? name` is served as the RFC 9728
+   * `resource_name` so clients such as Claude.ai show it instead of guessing from the domain.
+   * Unset keeps `serverInfo.name` `"terreno-api-mcp"` and omits `resource_name`.
+   */
+  mcpServer?: McpServerAppOption;
+  /**
    * Opt-in log of MCP tool calls for the admin panel. `true` keeps rows 30 days. Rows hold
    * metadata only (tool, user, credential ids, duration, outcome, error class), never tool
    * arguments, results, or error text. See [Manage MCP from the admin panel](../how-to/manage-mcp-in-admin.md).
@@ -221,9 +235,11 @@ export interface TerrenoAppOptions {
   /**
    * When true, `/mcp` answers 401 to any request without a valid credential, including
    * `initialize` and `tools/list`. With `mcpOAuth` active the 401 carries the OAuth challenge;
-   * otherwise it is a plain JSON 401. Defaults to false (anonymous catalog access).
+   * otherwise it is a plain JSON 401. Defaults to true. Set false to allow anonymous discovery.
    */
   mcpRequireAuth?: boolean;
+  /** OpenAPI documents and Swagger UI require a signed-in user by default in every environment. */
+  openApiAccess?: "authenticated" | "admin" | "public" | "disabled";
   /**
    * Versioned MongoDB migrations. `runOnStart` defaults to false. When true, wet `up`
    * runs after listen and `ensureSyncIndexes`. Production still requires
@@ -231,6 +247,23 @@ export interface TerrenoAppOptions {
    */
   migrations?: StartupMigrationsOption;
 }
+
+/** Apply the same access and cache policy to the spec, its subresources and Swagger. */
+const openApiAccessMiddleware = (access: "authenticated" | "admin"): express.RequestHandler[] => {
+  const requireAccount: express.RequestHandler = (req, res, next) => {
+    // A guest JWT can populate req.user without a signed-in account.
+    if (!Permissions.IsAuthenticated("read", req.user as User | undefined)) {
+      return next(new APIError({status: 401, title: "Unauthorized"}));
+    }
+    res.set("Cache-Control", "private, no-cache");
+    next();
+  };
+  const handlers: express.RequestHandler[] = [authenticateMiddleware(), requireAccount];
+  if (access !== "authenticated") {
+    handlers.push(requireAdminMiddleware);
+  }
+  return handlers;
+};
 
 /**
  * Fluent API for building Express applications with Terreno framework.
@@ -468,6 +501,7 @@ export class TerrenoApp {
 
     const app = express();
     const options = this.options;
+    registerAccountModel(options.userModel);
     const secureDefaults = createSecureDefaultsReporter({
       mode: resolveSecureDefaultsMode(options.secureDefaults),
     });
@@ -512,8 +546,10 @@ export class TerrenoApp {
     const betterAuthProvider = findBetterAuthProvider(this.registrations);
     betterAuthProvider?.adoptUserModel?.(options.userModel);
     // Resolve first so a misconfigured issuer or consent URL fails at boot.
+    const mcpServer = resolveMcpServerOption(options.mcpServer);
     const mcpOAuth = resolveMcpOAuthOption(options.mcpOAuth, {
       betterAuthTwoFactor: Boolean(betterAuthProvider?.getBetterAuthConfig?.()?.twoFactor),
+      resourceName: mcpServer?.title ?? mcpServer?.name,
     });
 
     // Record mount paths on layers for Express 5 → OpenAPI compat
@@ -579,13 +615,19 @@ export class TerrenoApp {
     if (rateLimitOptions) {
       const betterAuthBasePath =
         rateLimitOptions.betterAuthBasePath ?? betterAuthForLimiter?.getBetterAuthBasePath?.();
-      const rateLimit = {
+      const limiterOptions = {
         ...rateLimitOptions,
         ...(betterAuthBasePath ? {betterAuthBasePath} : {}),
       };
-      applyRateLimitTrustProxy(app, rateLimit);
-      const store = createRateLimitStore(rateLimit, {reporter: secureDefaults});
-      app.use(createRateLimitMiddleware(store, rateLimit));
+      applyRateLimitTrustProxy(app, limiterOptions);
+      const storeKind = resolveRateLimitStoreKind(limiterOptions, {reporter: secureDefaults});
+      if (storeKind === "memory" && !limiterOptions.storeImpl && !limiterOptions.now) {
+        app.use(rateLimit(memoryRateLimitOptions(limiterOptions)));
+      } else {
+        // Distributed stores and injected clocks use Terreno's atomic consume operation.
+        const store = createRateLimitStore({...limiterOptions, store: storeKind});
+        app.use(createRateLimitMiddleware(store, limiterOptions));
+      }
     }
 
     // Body parsers run after the limiter so oversized or malformed bodies are still counted.
@@ -657,13 +699,24 @@ export class TerrenoApp {
     });
 
     // OpenAPI
-    app.use(openApiCompatMiddleware);
-    app.use(openApiEtagMiddleware);
+    const openApiAccess = options.openApiAccess ?? "authenticated";
     app.use(jsonResponseRequestIdMiddleware);
-    app.use(oapi);
-
-    if (process.env.ENABLE_SWAGGER === "true") {
-      app.use("/swagger", oapi.swaggerui());
+    if (openApiAccess !== "disabled") {
+      const swaggerEnabled = process.env.ENABLE_SWAGGER === "true";
+      if (openApiAccess !== "public") {
+        // Authenticate before generating a spec or serving a conditional response.
+        const paths = ["/openapi.json", "/openapi.yaml", "/openapi.yml", "/openapi"];
+        if (swaggerEnabled) {
+          paths.push("/swagger");
+        }
+        app.use(paths, openApiAccessMiddleware(openApiAccess));
+      }
+      app.use(openApiCompatMiddleware);
+      app.use(openApiEtagMiddleware);
+      app.use(oapi);
+      if (swaggerEnabled) {
+        app.use("/swagger", oapi.swaggerui());
+      }
     }
 
     // GitHub OAuth
@@ -745,7 +798,8 @@ export class TerrenoApp {
       mcpOAuth,
       mcpServiceTokens: mcpServiceTokens.enabled,
       requestLog: resolveMcpRequestLogOption(options.mcpRequestLog),
-      requireAuth: options.mcpRequireAuth === true,
+      requireAuth: options.mcpRequireAuth !== false,
+      serverInfo: mcpServer,
       toolSettings: options.mcpToolSettings === true,
       userModel: options.userModel,
     });
@@ -888,12 +942,34 @@ export class TerrenoApp {
       } else {
         logger.info(`Listening on port ${port}`);
       }
+      await this.warnIfStandaloneMongo();
       await ensureSyncIndexes();
     }
     await runStartupMigrations({
       migrations: this.options.migrations,
       mongoose,
     });
+  };
+
+  /** Logs one error when sync or realtime is registered on a Mongo that is not a replica set. */
+  private warnIfStandaloneMongo = async (): Promise<void> => {
+    const needsReplicaSet = this.registrations.some(
+      (reg) =>
+        !this.isModelRouterRegistration(reg) &&
+        (reg instanceof SyncApp || reg instanceof RealtimeApp)
+    );
+    if (!needsReplicaSet || mongoose.connection.readyState !== 1) {
+      return;
+    }
+    try {
+      const {isReplicaSet} = await checkMongoDeployment();
+      if (!isReplicaSet) {
+        const {host, port} = mongoose.connection;
+        logger.error(describeStandaloneMongo(`${host}:${port}`));
+      }
+    } catch (error) {
+      logger.debug(`Mongo deployment check failed: ${error}`);
+    }
   };
 
   private isModelRouterRegistration(

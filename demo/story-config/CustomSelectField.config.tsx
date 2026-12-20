@@ -58,6 +58,9 @@ export const CustomSelectFieldConfiguration: DemoConfiguration = {
   },
   stories: {
     WithTitle: {
+      interactions: [
+        {action: "expectText", value: "Custom Select Field Title"},
+      ],
       description: "",
       render: () => {
         return (
@@ -77,6 +80,9 @@ export const CustomSelectFieldConfiguration: DemoConfiguration = {
       },
     },
     HelperText: {
+      interactions: [
+        {action: "expectText", value: "Some info here about the field"},
+      ],
       description: "",
       render: () => {
         return (
@@ -96,6 +102,9 @@ export const CustomSelectFieldConfiguration: DemoConfiguration = {
       },
     },
     ErrorText: {
+      interactions: [
+        {action: "expectText", value: "Something went wrong!"},
+      ],
       description: "",
       render: () => {
         return (
@@ -115,6 +124,9 @@ export const CustomSelectFieldConfiguration: DemoConfiguration = {
       },
     },
     Disabled: {
+      excludeReason:
+        "axe serious color-contrast, below WCAG AA 4.5:1: #686868 on #cdcdcd (3.5:1)",
+      stability: "exclude",
       description: "",
       render: () => {
         return (

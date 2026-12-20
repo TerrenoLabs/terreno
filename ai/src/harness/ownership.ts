@@ -30,6 +30,7 @@ import {
 } from "./commit";
 import {startNextQueuedTurn} from "./conversation";
 import {taskDefinitionKey} from "./defineTask";
+import type {HarnessDocRegistry} from "./documents";
 import {errorMessage, harnessError} from "./errors";
 import type {ExecutionEnv} from "./executionEnv";
 
@@ -47,6 +48,8 @@ export interface HarnessEngine {
   /** Abort controllers of tasks running in this process, by task id. */
   controllers: Map<string, AbortController>;
   definitions: Map<string, HarnessTaskDefinition>;
+  /** Registered documents, by kind. */
+  docs: HarnessDocRegistry;
   /** Handed to phases as `rt.env` and to tools as `api.env`. */
   env?: ExecutionEnv;
   /** Registered extensions, by name. */

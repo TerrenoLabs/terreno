@@ -20,10 +20,3 @@ export const jsonBodyParserOptionsFor = (
   limit,
   verify,
 });
-
-export const jsonBodyParserOptions = jsonBodyParserOptionsFor("50mb" as const);
-
-export const urlencodedBodyParserOptions = {
-  extended: false as const,
-  verify: captureRawBody,
-};

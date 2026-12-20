@@ -21,9 +21,19 @@ export const ensureEnvFile = ({dir}: EnsureEnvFileArgs): EnsureEnvFileResult => 
   return {created: true};
 };
 
-if (import.meta.main) {
-  const {created} = ensureEnvFile({dir: join(import.meta.dir, "..", "..")});
-  if (created) {
-    console.info("Created example-backend/.env from .env.example");
+interface RunEnsureEnvArgs extends EnsureEnvFileArgs {
+  log?: (message: string) => void;
+}
+
+// The `predev` entry point: creates `.env` when needed and says so.
+export const runEnsureEnv = ({dir, log = console.info}: RunEnsureEnvArgs): EnsureEnvFileResult => {
+  const result = ensureEnvFile({dir});
+  if (result.created) {
+    log("Created example-backend/.env from .env.example");
   }
+  return result;
+};
+
+if (import.meta.main) {
+  runEnsureEnv({dir: join(import.meta.dir, "..", "..")});
 }

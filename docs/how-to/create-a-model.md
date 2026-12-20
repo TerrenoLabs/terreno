@@ -173,6 +173,8 @@ export const start = async (skipListen = false): Promise<express.Application> =>
 
   const terraApp = new TerrenoApp({
     accessControl: access,
+    // Self-service PATCH /auth/me may only change these fields.
+    authOptions: {profileWritableFields: ["name", "email"]},
     corsOrigin: getWebOrigins(),
     legacyAuth: false,
     loggingOptions: {
@@ -184,6 +186,7 @@ export const start = async (skipListen = false): Promise<express.Application> =>
       settingsSchema: organizationSettingsSchema,
     },
     rateLimit: isDeployed ? {trustProxy: 1} : false,
+    secureDefaults: "enforce",
     skipListen,
     userModel: User,
   }).configure(AppConfiguration);

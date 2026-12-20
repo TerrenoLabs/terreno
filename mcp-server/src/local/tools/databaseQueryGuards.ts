@@ -1,6 +1,6 @@
 /** Pure guards for the local `database_query` tool: URI scope, sensitive collections, redaction. */
 
-export const REDACTED = "<REDACTED>";
+const REDACTED = "<REDACTED>";
 
 const SENSITIVE_COLLECTION_WORDS = new Set([
   "session",

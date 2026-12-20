@@ -126,10 +126,12 @@ describe("owner-scoped list", () => {
     expect(res.body.data).toHaveLength(5);
   });
 
-  it("answers an anonymous caller with exactly an empty data array", async () => {
+  it("refuses an anonymous caller even with allowAnonymous", async () => {
+    // Permissions.IsOwner never grants an anonymous user, so the list filter is never reached.
     const app = buildApp((a) => mountFood(a, {allowAnonymous: true}));
-    const res = await supertest(app).get("/food").expect(200);
-    expect(res.body).toEqual({data: []});
+    const res = await supertest(app).get("/food");
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(res.body.data).toBeUndefined();
   });
 
   it("returns 401 with no token when anonymous access is off", async () => {
@@ -306,7 +308,7 @@ describe("owner-scoped list", () => {
       const userA = await UserModel.findById(notAdminId);
       const tokens = await generateTokens(userA as never);
       socket = connectSocket(`http://127.0.0.1:${port}`, {
-        auth: {token: tokens.token},
+        auth: {token: `Bearer ${tokens.token}`},
         transports: ["websocket"],
       });
       const deltas: Array<{data?: {name?: string}; payload?: {name?: string}}> = [];

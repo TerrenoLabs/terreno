@@ -40,7 +40,8 @@ const buildApp = (
   secureDefaults?: "warn" | "enforce"
 ): express.Application =>
   new TerrenoApp({
-    authOptions,
+    // Registration is closed by default; these cases sign users up through /auth/signup.
+    authOptions: {allowSignup: true, ...authOptions},
     secureDefaults,
     skipListen: true,
     userModel: SelfServiceUserModel as unknown as AuthUserModel,

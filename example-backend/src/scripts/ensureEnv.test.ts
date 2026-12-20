@@ -3,7 +3,7 @@ import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {ensureEnvFile} from "./ensureEnv";
+import {ensureEnvFile, runEnsureEnv} from "./ensureEnv";
 
 const repoRoot = join(import.meta.dir, "..", "..", "..");
 
@@ -11,6 +11,39 @@ const git = (args: string[]): {code: number; out: string} => {
   const result = Bun.spawnSync(["git", ...args], {cwd: repoRoot});
   return {code: result.exitCode, out: result.stdout.toString().trim()};
 };
+
+describe("runEnsureEnv", () => {
+  let dir = "";
+
+  beforeEach((): void => {
+    dir = mkdtempSync(join(tmpdir(), "run-ensure-env-"));
+  });
+
+  afterEach((): void => {
+    rmSync(dir, {force: true, recursive: true});
+  });
+
+  it("logs once when it creates .env", (): void => {
+    writeFileSync(join(dir, ".env.example"), "PORT=4000\n");
+    const messages: string[] = [];
+
+    const result = runEnsureEnv({dir, log: (message) => messages.push(message)});
+
+    expect(result).toEqual({created: true});
+    expect(messages).toEqual(["Created example-backend/.env from .env.example"]);
+  });
+
+  it("stays quiet when .env already exists", (): void => {
+    writeFileSync(join(dir, ".env.example"), "PORT=4000\n");
+    writeFileSync(join(dir, ".env"), "PORT=5000\n");
+    const messages: string[] = [];
+
+    const result = runEnsureEnv({dir, log: (message) => messages.push(message)});
+
+    expect(result).toEqual({created: false});
+    expect(messages).toEqual([]);
+  });
+});
 
 describe("ensureEnvFile", () => {
   let dir = "";

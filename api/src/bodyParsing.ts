@@ -4,7 +4,7 @@ import express, {type Request} from "express";
 import type {SecureDefaultsReporter} from "./secureDefaults";
 import {captureRawBody, jsonBodyParserOptionsFor} from "./webhooks/rawBody";
 
-export type JsonLimit = string | number;
+type JsonLimit = string | number;
 
 export interface BodyParserOptions {
   jsonLimit?: JsonLimit;

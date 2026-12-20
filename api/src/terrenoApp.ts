@@ -62,7 +62,11 @@ import {Permissions} from "./permissions";
 import {findUnsafePopulatePaths} from "./populateDefaults";
 import {applyRateLimitTrustProxy} from "./rateLimit/applyTrustProxy";
 import {createRateLimitStore, resolveRateLimitStoreKind} from "./rateLimit/createStore";
-import {createRateLimitMiddleware, memoryRateLimitOptions} from "./rateLimit/middleware";
+import {
+  createIgnoredForwardedForCheck,
+  createRateLimitMiddleware,
+  memoryRateLimitOptions,
+} from "./rateLimit/middleware";
 import type {RateLimitOptions} from "./rateLimit/types";
 import {RealtimeApp} from "./realtime/realtimeApp";
 import type {RealtimeAppOptions} from "./realtime/types";
@@ -622,6 +626,11 @@ export class TerrenoApp {
       applyRateLimitTrustProxy(app, limiterOptions);
       const storeKind = resolveRateLimitStoreKind(limiterOptions, {reporter: secureDefaults});
       if (storeKind === "memory" && !limiterOptions.storeImpl && !limiterOptions.now) {
+        const warnIgnoredForwardedFor = createIgnoredForwardedForCheck();
+        app.use((req, _res, next) => {
+          warnIgnoredForwardedFor(req);
+          next();
+        });
         app.use(rateLimit(memoryRateLimitOptions(limiterOptions)));
       } else {
         // Distributed stores and injected clocks use Terreno's atomic consume operation.

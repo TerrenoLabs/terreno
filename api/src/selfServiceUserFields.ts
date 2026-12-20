@@ -3,7 +3,7 @@ import {isWriteKeyForField} from "./rbac/userWriteGuards";
 import type {SecureDefaultsReporter} from "./secureDefaults";
 
 /** Fields every self-service route accepts when the app sets no allowlist and mode is `enforce`. */
-export const DEFAULT_SELF_SERVICE_WRITABLE_FIELDS = ["name", "email"] as const;
+const DEFAULT_SELF_SERVICE_WRITABLE_FIELDS = ["name", "email"] as const;
 
 export interface FilterSelfServiceBodyArgs {
   alwaysAllowed?: readonly string[];

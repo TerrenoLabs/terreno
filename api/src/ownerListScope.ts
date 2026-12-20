@@ -24,10 +24,11 @@ interface OwnerListFilterUser {
 }
 
 /**
- * Matches `Permissions.IsOwner`: admins see every row, a signed-in user sees their own rows, and
- * an anonymous caller gets an empty list (`null`).
+ * Matches `Permissions.IsOwner`: admins see every row and a signed-in user sees their own rows.
+ * With no user it returns `null` (an empty list) for callers such as sync that skip the HTTP
+ * permission check; over HTTP, `IsOwner` refuses an anonymous caller before this runs.
  */
-export const ownerListFilter = (user?: OwnerListFilterUser): Record<string, unknown> | null => {
+const ownerListFilter = (user?: OwnerListFilterUser): Record<string, unknown> | null => {
   if (user?.admin) {
     return {};
   }

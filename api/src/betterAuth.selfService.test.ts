@@ -30,7 +30,11 @@ const buildApp = (): express.Application =>
     skipListen: true,
     userModel: SelfServicePlainUser,
   } as never)
-    .register(new BetterAuthApp({config: {baseURL: API_ORIGIN, enabled: true, secret: SECRET}}))
+    .register(
+      new BetterAuthApp({
+        config: {baseURL: API_ORIGIN, enabled: true, secret: SECRET, signUp: {mode: "open"}},
+      })
+    )
     .build();
 
 describe("Better Auth sign-up with profileWritableFields", () => {

@@ -57,6 +57,9 @@ export const GatewayConnectionForm: React.FC<GatewayConnectionFormProps> = ({
   const isComplete = Boolean(name.trim() && url.trim() && (connection || credential.trim()));
 
   const submit = useCallback((): void => {
+    if (!isComplete) {
+      return;
+    }
     onSubmit({
       ...(connection ? {id: connection.id} : {}),
       ...(credential.trim() ? {credential: credential.trim()} : {}),
@@ -66,7 +69,7 @@ export const GatewayConnectionForm: React.FC<GatewayConnectionFormProps> = ({
       readOnlyTools: splitNames(readOnly),
       url: url.trim(),
     });
-  }, [connection, credential, exclude, name, onSubmit, prefix, readOnly, url]);
+  }, [connection, credential, exclude, isComplete, name, onSubmit, prefix, readOnly, url]);
 
   return (
     <Card testID="gateway-connection-form">

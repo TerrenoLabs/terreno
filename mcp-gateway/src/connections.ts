@@ -77,7 +77,7 @@ export const decryptCredential = (
   );
 };
 
-export interface StoredTool {
+interface StoredTool {
   name: string;
   description?: string;
   inputSchema: Record<string, unknown>;

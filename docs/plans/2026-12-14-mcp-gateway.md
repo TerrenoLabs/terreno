@@ -121,6 +121,15 @@ Canvas: none — local design files. Reuse TerrenoOAuthConsentScreen unchanged. 
   Blast radius: generic admin hosts stay unchanged unless the backend contributes these screens.
   Test skills: debug-with-mcp, verify-ui, Playwright E3.
 
+- [x] **T7** — Admin-managed connections with a config lock
+  Depends on: T5, T6
+  Files: mcp-gateway/src/{admin.ts,connections.ts,index.ts,http.ts}, api/src/mcp/oauthMetadata.ts, admin-frontend/src/widgets/{GatewayScreens.tsx,GatewayConnectionForm.tsx}, example-backend/src/server.ts, docs/reference/mcp-gateway.md, docs/user-guide/admin/mcp-gateway.md
+  Seam: POST /mcp-gateway/saveConnection, refreshConnection, deleteConnection; Connections → Add MCP server
+  Interface: admins add, edit, refresh and remove upstream servers by default. Credentials are AES-256-GCM encrypted with MCP_GATEWAY_CREDENTIAL_KEY, write-only, and part of the wire scope. MCP_GATEWAY_CONNECTIONS=config (or connections: "config") serves only deployment-code grants and refuses console changes. `mcpOAuth.grants` accepts a live source so new scopes work without a restart.
+  Cases: discovery failure stores nothing, credential never returned, collision refused, new credential changes scopes, second instance reloads, delete removes tools, lock returns 403 and ignores stored rows, missing key 503, a connection added after build is accepted by OAuth metadata, authorize and service-token tools/list.
+  Blast radius: existing hosts become admin-managed unless locked. Docs lead with a warning and the reasons to lock.
+  Test skills: Bun HTTP integration, isolated screen tests, verify-ui.
+
 ## Open questions (recommendation assumed)
 
 None.
@@ -141,6 +150,7 @@ None.
 | D3 | Configuration surface? | Custom admin screens | Connections, Owners, OAuth apps and Service tokens |
 | D4 | Broader tools? | New scopes in the first build | Versioned grants from T2 |
 | D5 | Which side selects OAuth scopes? | Per registered client, with owner consent | Upstream credentials are provisioned by the host |
+| D6 | Who adds upstream servers? | Admins from the console by default; an env lock restricts to deployment config | Encrypted credential storage, live OAuth grants, loud lock-down docs |
 
 ## Sign-off
 

@@ -84,15 +84,15 @@ export const ensureLoggedOut = async (page: Page): Promise<void> => {
         return;
       }
       await page.goto("/profile");
-      const authLoading = page.getByTestId("app-auth-loading");
-      if ((await authLoading.count()) > 0) {
-        await authLoading.waitFor({state: "hidden", timeout: 15_000});
-      }
-      if ((await page.getByTestId("login-screen").count()) > 0) {
+      // A signed-out page redirects from /profile to /login after auth loading ends. Wait for
+      // whichever screen wins: checking for the login screen once, then waiting on the logout
+      // button, spent 15 s of every fresh test's budget on a button that never appears.
+      const loginScreen = page.getByTestId("login-screen").first();
+      const logout = page.getByTestId("profile-logout-button");
+      await loginScreen.or(logout).first().waitFor({state: "visible", timeout: 15_000});
+      if (await loginScreen.isVisible()) {
         return;
       }
-      const logout = page.getByTestId("profile-logout-button");
-      await logout.waitFor({state: "visible", timeout: 15_000});
       await logout.click();
       await page.getByTestId("login-screen").first().waitFor({state: "visible", timeout: 15_000});
       return;

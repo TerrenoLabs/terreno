@@ -36,6 +36,7 @@ export const syncDb: SyncDb = createSyncDb({
   baseUrl,
   collections: SYNC_COLLECTIONS,
   name: SYNC_DB_NAME,
+  wipeOnSignOut: true,
 });
 
 /**

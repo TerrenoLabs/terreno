@@ -29,6 +29,8 @@ import {
   setRequestContext,
   updateRequestContextFromRequest,
 } from "./requestContext";
+import type {SecureDefaultsReporter} from "./secureDefaults";
+import {filterSelfServiceBody} from "./selfServiceUserFields";
 
 export interface User {
   _id: ObjectId | string;
@@ -349,12 +351,18 @@ export const signupUser = async (
   userModel: UserModel,
   email: string,
   password: string,
-  body?: Record<string, unknown>
+  body?: Record<string, unknown>,
+  selfService?: {reporter?: SecureDefaultsReporter; writableFields?: readonly string[]}
 ) => {
   // Strip email and password from the body. They can cause mongoose to throw an error if strict is
   // set.
   const {email: _email, password: _password, ...rawBody} = body ?? {};
-  const bodyRest = stripPrivilegedUserFields(rawBody, "signup");
+  const bodyRest = filterSelfServiceBody({
+    body: stripPrivilegedUserFields(rawBody, "signup"),
+    configured: selfService?.writableFields,
+    reporter: selfService?.reporter,
+    route: "POST /auth/signup",
+  });
 
   try {
     const registrableModel = userModel as UserModel & {
@@ -583,7 +591,12 @@ export const generateTokens = async (
 export const isUserDisabled = (user: unknown): boolean =>
   (user as {disabled?: boolean} | null | undefined)?.disabled === true;
 
-export const setupAuth = (app: express.Application, userModel: UserModel): void => {
+export const setupAuth = (
+  app: express.Application,
+  userModel: UserModel,
+  authOptions?: AuthOptions,
+  setupOptions: {skipUrlencodedParser?: boolean} = {}
+): void => {
   if (!userModel.createStrategy) {
     throw new APIError({status: 500, title: "setupAuth userModel must have .createStrategy()"});
   }
@@ -602,7 +615,14 @@ export const setupAuth = (app: express.Application, userModel: UserModel): void 
       },
       async (req, email, password, done) => {
         try {
-          done(undefined, await signupUser(userModel, email, password, req.body));
+          done(
+            undefined,
+            await signupUser(userModel, email, password, req.body, {
+              reporter: app.locals.secureDefaults as SecureDefaultsReporter | undefined,
+              writableFields:
+                authOptions?.signupWritableFields ?? authOptions?.profileWritableFields,
+            })
+          );
         } catch (error) {
           return done(error);
         }
@@ -748,6 +768,10 @@ export const setupAuth = (app: express.Application, userModel: UserModel): void 
     return next();
   };
   app.use(decodeJWTMiddleware);
+  // TerrenoApp mounts its own urlencoded parser after the rate limiter.
+  if (setupOptions.skipUrlencodedParser) {
+    return;
+  }
   // express 5's urlencoded() handler type doesn't match RequestHandler directly
   app.use(express.urlencoded({extended: false}) as unknown as express.RequestHandler);
 };
@@ -1064,7 +1088,12 @@ export const addMeRoutes = (
     const {[CURRENT_PASSWORD_FIELD]: currentPassword, ...profileBody} = body;
     const previousEmail = doc.email;
     try {
-      const update = stripPrivilegedUserFields(profileBody, "PATCH /auth/me");
+      const update = filterSelfServiceBody({
+        body: stripPrivilegedUserFields(profileBody, "PATCH /auth/me"),
+        configured: authOptions?.profileWritableFields,
+        reporter: app.locals.secureDefaults as SecureDefaultsReporter | undefined,
+        route: "PATCH /auth/me",
+      });
       const isMailboxChange = isEmailUpdateChangingMailbox(doc.email, update.email);
       if (isMailboxChange) {
         // A stolen session must not be able to move the recovery address, so changing the

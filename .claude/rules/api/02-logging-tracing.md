@@ -13,7 +13,7 @@ paths:
 
 ## What you get for free
 
-- **HTTP requests**: `logRequests` logs method, URL, user, and body (password redacted). Slow-request logging is optional via `loggingOptions`.
+- **HTTP requests**: `logRequests` logs method, URL, user, and body size. Bodies are not logged unless `loggingOptions.logRequestBodies` is set, and then credentials are redacted. Slow-request logging is optional via `loggingOptions`.
 - **Request context** (AsyncLocalStorage): `requestId`, `jobId`, `sessionId`, `userId`, `traceId`, `spanId` when headers or JWT supply them. See `requestContext.ts` and `getCurrentLogContext`.
 - **Structured correlation**: While an ALS scope is active (HTTP middleware, `runWithRequestContext`, etc.), every log line includes **`terrenoRequestLog`**: `{ requestId, userId }` where `userId` is `null` when the request is not tied to an authenticated user. This duplicates top-level `requestId` / `userId` so Log Explorer and BigQuery can always filter on one nested object.
 - **Console / file lines**: Winston `printf` appends a suffix built from that context (see `formatLogContextSuffix`), including `logPrefix=...` when using a scoped logger with a `prefix`.

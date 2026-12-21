@@ -218,7 +218,10 @@ export const logRequests = (
 
   let body = "";
   if (req.body && Object.keys(req.body).length > 0) {
-    body = ` Body: ${JSON.stringify(redactSensitiveRequestBody(req.body))}`;
+    const logRequestBodies = res.locals?.loggingOptions?.logRequestBodies === true;
+    body = logRequestBodies
+      ? ` Body: ${JSON.stringify(redactSensitiveRequestBody(req.body))}`
+      : ` Body: ${Buffer.byteLength(JSON.stringify(req.body))} bytes`;
   }
 
   if (process.env.DISABLE_LOG_ALL_REQUESTS !== "true") {
@@ -315,6 +318,14 @@ export interface AuthOptions {
    * BetterAuthApp is registered.
    */
   verifyBetterAuthPassword?: (user: User, password: string) => Promise<BetterAuthPasswordCheck>;
+  /**
+   * Top-level user fields `PATCH /auth/me` may write. A dotted key counts by its root field and
+   * `SELF_SERVICE_BLOCKED_USER_FIELDS` are dropped even when listed. Unset: `warn` mode keeps
+   * today's behaviour and warns per field outside `["name", "email"]`; `enforce` applies that list.
+   */
+  profileWritableFields?: string[];
+  /** User fields `POST /auth/signup` may write besides email and password. Defaults to `profileWritableFields`. */
+  signupWritableFields?: string[];
 }
 
 /**

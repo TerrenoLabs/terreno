@@ -570,7 +570,7 @@ export interface YourModelDocument extends mongoose.Document, YourModelMethods {
 
 ## TerrenoApp Middleware Stack (in order)
 
-1. Request context → 2. CORS → 3. `addMiddleware` → 4. JSON parser → 5. Auth (Passport JWT when `legacyAuth`, Better Auth session) → 6. Rate limit → 7. Auth routes → 8. Request logging → 9. Sentry → 10. OpenAPI (ETag, spec) → 11. Swagger UI (if enabled) → 12. Registered model routers and plugins → 13. `configureApp` → 14. `/auth/me` → 15. Error middleware
+1. Request context → 2. Security headers (unless `securityHeaders: false`) → 3. CORS → 4. `addMiddleware` → 5. Auth (Passport JWT when `legacyAuth`, Better Auth session) → 6. Rate limit → 7. JSON and urlencoded parsers → 8. Auth routes → 9. Request logging → 10. Sentry → 11. OpenAPI (ETag, spec) → 12. Swagger UI (if enabled) → 13. Registered model routers and plugins → 14. `configureApp` → 15. `/auth/me` → 16. Error middleware
 
 ### Environment Variables
 

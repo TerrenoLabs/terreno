@@ -120,7 +120,7 @@ export const createSecureDefaultsReporter = (args: {mode: SecureDefaultsMode}): 
 
 Warning text: `[secure-defaults] <code>: <message> This becomes the default in Terreno 59. Set secureDefaults: "enforce" to adopt it now.` `build()` stores the reporter on `app.locals.secureDefaults`. "Production" means `process.env.NODE_ENV === "production"`.
 
-- [ ] **T1** — Add the secureDefaults mode and check secret strength in production
+- [x] **T1** — Add the secureDefaults mode and check secret strength in production
   - Depends on: none
   - Files: api/src/secureDefaults.ts, api/src/secureDefaults.test.ts, api/src/terrenoApp.ts, api/src/terrenoApp.secureDefaults.test.ts, api/src/index.ts, docs/explanation/secure-defaults.md, docs/reference/environment-variables.md, changelog/unreleased/secure-defaults-mode.md
   - Criteria: `TerrenoAppOptions.secureDefaults` and `TERRENO_SECURE_DEFAULTS` select the mode (option wins; an unknown env value throws at `build()`). In production, `build()` checks each of `TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, `SESSION_SECRET`, `BETTER_AUTH_SECRET` that is set: shorter than 32 characters, or equal to a known example value, calls `reportOrThrow` with code `weak-secret` and the variable name as key. The secret value never appears in a log or error. Outside production nothing is checked.
@@ -138,7 +138,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: none (new checks; `warn` changes no behaviour)
   - Docs: creates `docs/explanation/secure-defaults.md` with the mode and the secret rule; adds `TERRENO_SECURE_DEFAULTS` to `docs/reference/environment-variables.md`
   - Test skills: terreno-backend-tests
-- [ ] **T2** — Stop logging request bodies by default
+- [x] **T2** — Stop logging request bodies by default
   - Depends on: T1
   - Files: api/src/expressServer.ts, api/src/expressServer.test.ts, api/src/terrenoApp.ts, api/src/terrenoApp.requestLogging.test.ts, api/src/logger.ts, changelog/unreleased/request-body-logging-off.md
   - Criteria: the request log line for a request with a body ends with ` Body: <n> bytes` and holds no body content. With `loggingOptions.logRequestBodies: true` it holds the redacted JSON as today. `DISABLE_LOG_ALL_REQUESTS=true` still suppresses the line.
@@ -154,7 +154,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: the dev JSONL log that `terreno-mcp-local` `read_logs` reads carries the same line → covered by the first case (same logger call)
   - Docs: the reference paragraph and the agent rule (`.rulesync/rules/api/02-logging-tracing.md`) are written in T16
   - Test skills: terreno-backend-tests
-- [ ] **T3** — Scope list to the owner when list uses IsOwner without a filter
+- [x] **T3** — Scope list to the owner when list uses IsOwner without a filter
   - Depends on: none
   - Files: api/src/ownerListScope.ts, api/src/ownerListScope.test.ts, api/src/api.ts, changelog/unreleased/owner-scoped-list.md
   - Criteria: when a router's `permissions.list` contains `Permissions.IsOwner`, it has no `queryFilter` and no `access`, `ownerScopedList` is not `false`, and the model has an `ownerId` path, `_buildModelRouter` sets `options.queryFilter` to the owner list filter before its `replaceCollectionOptions` call (`api/src/api.ts:805`), so the collection registry, sync and MCP read the scoped options. Registration logs one `logger.info` naming the model and the opt-out. A model with no `ownerId` path is left unscoped with one `logger.warn`. A router whose `read`, `update` or `delete` uses `IsOwner` or `IsOwnerOrReadOnly`, whose `list` is non-empty and has no owner permission, and that has no `queryFilter` or `access`, logs one `logger.warn` at registration saying list returns every owner's rows; its behaviour does not change (the audit's wider recommendation, kept as a warning because public lists are a legitimate design).
@@ -174,7 +174,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Docs: `docs/reference/api.md` "modelRouter list queries" in T16
   - Test skills: terreno-backend-tests
   - Coordination: `api-foundations` unifies the two permission systems and also edits `permissions`. This task stays out of `api/src/permissions.ts`. Whichever lands second rebases, and the unified system must keep the rule "owner permission on list implies owner list scope".
-- [ ] **T4** — Bound JSON body size with a configurable limit
+- [x] **T4** — Bound JSON body size with a configurable limit
   - Depends on: T2
   - Files: api/src/bodyParsing.ts, api/src/bodyParsing.test.ts, api/src/webhooks/rawBody.ts, api/src/terrenoApp.ts, changelog/unreleased/json-body-limit.md
   - Criteria: `TerrenoAppOptions.bodyParser` sets the JSON limit globally and per path prefix. With no `jsonLimit`: `enforce` uses `1mb`; `warn` keeps `50mb` and reports code `json-limit` the first time a JSON body over 1 MB arrives under a path prefix. The key is the first path segment (`/todos/123` → `/todos`), and each reporter keeps at most 50 keys per code, so ids in paths cannot grow the log.
@@ -192,7 +192,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: none (request parsing only)
   - Docs: `TerrenoApp` options in T16
   - Test skills: terreno-backend-tests
-- [ ] **T5** — Run the rate limiter before body parsing
+- [x] **T5** — Run the rate limiter before body parsing
   - Depends on: T4
   - Files: api/src/terrenoApp.ts, api/src/terrenoApp.bodyOrder.test.ts, changelog/unreleased/rate-limit-before-body-parsing.md
   - Criteria: in `build()` the JSON and urlencoded parsers mount after the rate-limit middleware. JWT decode and the Better Auth session middleware stay ahead of the limiter, so authenticated keys still use the user id. The middleware-order comment at `api/src/terrenoApp.ts:180-190` matches the new order.
@@ -208,7 +208,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: a `rateLimit.skip` function no longer sees `req.body` → the case above, and the upgrade note (T16)
   - Docs: the middleware order sentence in `docs/how-to/rate-limiting.md` is written in T16
   - Test skills: terreno-backend-tests
-- [ ] **T6** — Capture rawBody only for webhook routes
+- [x] **T6** — Capture rawBody only for webhook routes
   - Depends on: T5
   - Files: api/src/bodyParsing.ts, api/src/bodyParsing.rawBody.test.ts, api/src/webhooks/rawBody.ts, api/src/webhooks/rawBody.test.ts, api/src/webhooks/webhooksApp.ts, api/src/terrenoApp.ts, docs/how-to/inbound-webhooks.md, changelog/unreleased/raw-body-webhooks-only.md
   - Criteria: `build()` collects the paths of every route registered on a `WebhooksApp` plus `bodyParser.rawBodyPaths`. In `enforce`, `req.rawBody` is set only for requests whose path starts with one of them. In `warn`, it is set on every request as today, and reading it on any other path reports code `raw-body` once per first path segment (same keying and cap as T4).
@@ -223,7 +223,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: `hmacSignature`, `stripeSignature`, `sendgridSignature` and `twilioSignature` read `req.rawBody` → the first case covers the HMAC verifier through a real route
   - Docs: `docs/how-to/inbound-webhooks.md` (signature checks outside `WebhooksApp` need `rawBodyPaths`)
   - Test skills: terreno-backend-tests
-- [ ] **T7** — Trust the platform proxy on Cloud Run and Vercel and flag ignored forwarded addresses
+- [x] **T7** — Trust the platform proxy on Cloud Run and Vercel and flag ignored forwarded addresses
   - Depends on: none
   - Files: api/src/rateLimit/applyTrustProxy.ts, api/src/rateLimit/applyTrustProxy.test.ts, api/src/rateLimit/middleware.ts, api/src/rateLimit/rateLimit.test.ts, docs/how-to/rate-limiting.md, changelog/unreleased/rate-limit-trust-proxy-default.md
   - Criteria: with `rateLimit.trustProxy` unset, `trust proxy` is `1` when `K_SERVICE` or `VERCEL` is set, otherwise `false`. An explicit value, including `false`, always wins. With `rateLimit: false` the helper is not called and `trust proxy` keeps Express's default. When `trust proxy` is off and a request carries `X-Forwarded-For`, the limiter logs one `logger.error` per app that names `rateLimit.trustProxy`.
@@ -241,7 +241,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: `trust proxy` also makes Express honour `X-Forwarded-Proto` and `X-Forwarded-Host`, so `req.protocol`, `req.secure` and `req.hostname` change on those platforms as well as `req.ip`. Readers in this repository: `api/src/mcp/serviceTokens.ts:116` (builds the MCP URL from `req.protocol`) and `api/src/githubAuth.ts:214` (`req.secure` for the cookie flag); both become correct behind TLS termination → the protocol case above. `DocumentStorageApp` upload limits key on `req.ip`. All four are listed in the upgrade note.
   - Docs: `docs/how-to/rate-limiting.md` Cloud Run and trust-proxy sections
   - Test skills: terreno-backend-tests
-- [ ] **T8** — Warn on the in-memory rate-limit store in production and use Mongo under enforce
+- [x] **T8** — Warn on the in-memory rate-limit store in production and use Mongo under enforce
   - Depends on: T6, T7
   - Files: api/src/rateLimit/createStore.ts, api/src/rateLimit/createStore.test.ts, api/src/webhooks/webhooksApp.ts, api/src/webhooks/webhooksApp.test.ts, api/src/terrenoApp.ts, docs/how-to/rate-limiting.md, changelog/unreleased/rate-limit-store-default.md
   - Criteria: in production with `rateLimit.store` unset, `warn` keeps the memory store and reports code `rate-limit-memory-store`; `enforce` uses the Mongo store. An explicit `store` is used as given with no warning. In production a `WebhooksApp` with `idempotency.store` unset logs one `logger.warn` at `register()` naming `idempotency.store: "mongo"`, in both modes; its store does not change.
@@ -256,7 +256,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: under `enforce` every limited request writes to Mongo, and the database-wide change stream sees those writes until `sync-and-query-performance` narrows it (finding 3.11) → stated in the explanation page (T16); no test
   - Docs: `docs/how-to/rate-limiting.md` "Stores in production"
   - Test skills: terreno-backend-tests
-- [ ] **T9** — Refuse wildcard CORS with credentials in production
+- [x] **T9** — Refuse wildcard CORS with credentials in production
   - Depends on: T8
   - Files: api/src/corsDefaults.ts, api/src/corsDefaults.test.ts, api/src/terrenoApp.ts, changelog/unreleased/cors-production-check.md
   - Criteria: in production, `corsOrigin` unset, `"*"` or `true` calls `reportOrThrow` with code `cors-wildcard` at `build()`. A string, RegExp, array or function origin passes. Outside production nothing is checked and the default stays `"*"`.
@@ -272,7 +272,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: none
   - Docs: `corsOrigin` reference in T16
   - Test skills: terreno-backend-tests
-- [ ] **T10** — Send security headers by default
+- [x] **T10** — Send security headers by default
   - Depends on: T9
   - Files: api/src/securityHeaders.ts, api/src/securityHeaders.test.ts, api/src/terrenoApp.ts, changelog/unreleased/security-headers.md
   - Criteria: every response from a built `TerrenoApp` carries the default headers unless `securityHeaders` turns them off; `X-Powered-By` is never sent. The middleware mounts before routes and plugins, so a route that sets one of these headers itself wins. No new dependency is added.
@@ -289,7 +289,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: pages the backend serves (`AdminSpaServeApp`, OAuth consent, Swagger UI) can no longer be framed cross-origin → Q8 and the upgrade note; one case: `GET` on a static plugin route carries `X-Frame-Options: SAMEORIGIN`
   - Docs: `TerrenoApp` options in T16
   - Test skills: terreno-backend-tests
-- [ ] **T11** — Allowlist self-service user writes on PATCH /auth/me and signup
+- [x] **T11** — Allowlist self-service user writes on PATCH /auth/me and signup
   - Depends on: T2
   - Files: api/src/auth.ts, api/src/selfServiceUserFields.ts, api/src/selfServiceUserFields.test.ts, api/src/auth.selfService.test.ts, api/src/betterAuth.selfService.test.ts, api/src/betterAuthSetup.ts (only if the reproduce-first case fails), api/src/expressServer.ts, changelog/unreleased/profile-writable-fields.md
   - Criteria: with `authOptions.profileWritableFields` set, `PATCH /auth/me` saves only listed top-level fields (a dotted or nested write key counts by its root field); `SELF_SERVICE_BLOCKED_USER_FIELDS` are dropped even when listed. Signup uses `authOptions.signupWritableFields`, defaulting to `profileWritableFields`; `email` and `password` are always accepted at signup. Dropped keys log one `logger.warn` with the key names and the route, never the values. With the option unset: `warn` keeps today's behaviour and reports code `profile-writable-fields` (key: field name) once per field outside `["name", "email"]`; `enforce` applies `["name", "email"]`. The email-change password check is unchanged.
@@ -310,7 +310,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: T2 is a dependency only because both edit `api/src/expressServer.ts` (`AuthOptions`). The example frontend profile screen calls `PATCH /auth/me` → T15 checks it under `enforce`.
   - Docs: "PATCH /auth/me" reference in T16
   - Test skills: terreno-backend-tests
-- [ ] **T12** — Warn when sign-out keeps local data and document native storage
+- [x] **T12** — Warn when sign-out keeps local data and document native storage
   - Depends on: none
   - Files: syncdb/src/client.ts, syncdb/src/client.signOutWarning.test.ts, docs/reference/syncdb.md, docs/how-to/use-syncdb-correctly.md, docs/explanation/local-first-data.md, changelog/unreleased/syncdb-sign-out-wipe-warning.md
   - Criteria: `client.signOut()` with a signed-in user and `wipeOnSignOut` undefined keeps local data, as today, and calls `console.warn` once per client saying the data was kept and that the default becomes `true` in Terreno 59. `true` wipes with no warning; `false` keeps with no warning. The docs say that native local data is not encrypted by the library (app sandbox only), that web is encrypted, and what `wipeOnSignOut` does to unsynced writes. The agent-rule wording is updated in T16.
@@ -325,7 +325,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: none (log only)
   - Docs: the three pages above
   - Test skills: terreno-frontend-tests
-- [ ] **T13** — Guard the local MCP database_query tool
+- [x] **T13** — Guard the local MCP database_query tool
   - Depends on: none
   - Files: mcp-server/src/local/tools/databaseQuery.ts, mcp-server/src/local/tools/databaseQuery.test.ts, mcp-server/src/local/tools/databaseQueryGuards.ts, mcp-server/src/local/tools/databaseQueryGuards.test.ts, mcp-server/src/local/localTools.ts, docs/reference/mcp-server.md, docs/how-to/debug-with-mcp.md, changelog/unreleased/mcp-database-query-guards.md
   - Criteria: `database_query` refuses a Mongo URI with any non-loopback host, and every `mongodb+srv://` URI, unless `TERRENO_MCP_ALLOW_REMOTE_DB=1`. It refuses collections whose name, split into words on case changes and separators, has the word `session(s)`, `account(s)`, `token(s)`, `verification(s)` or `apikey(s)`, as the target collection or inside `$lookup.from`, `$graphLookup.from` or `$unionWith`, and replaces string values of credential-like keys with `<REDACTED>` at any depth (numbers, booleans and dates are never redacted), unless `TERRENO_MCP_ALLOW_SENSITIVE_DATA=1`. One operator denylist (`$where`, `$function`, `$accumulator`, `$out`, `$merge`) applies to filters and pipelines at any depth. Refusals are returned as text that names the env var; nothing connects to the database before the checks pass. The tool description states the guards.
@@ -345,7 +345,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: `database_schema` uses the same URI and returns no rows → unchanged, stated in the docs
   - Docs: `docs/reference/mcp-server.md` (`database_query`, both env vars) and `docs/how-to/debug-with-mcp.md`
   - Test skills: terreno-backend-tests
-- [ ] **T14** — Untrack example-backend/.env and create it from the example on first run
+- [x] **T14** — Untrack example-backend/.env and create it from the example on first run
   - Depends on: none
   - Files: example-backend/.env (removed from the index), .gitignore, example-backend/src/scripts/ensureEnv.ts, example-backend/src/scripts/ensureEnv.test.ts, example-backend/package.json, docs/how-to/set-up-social-login.md, changelog/unreleased/example-backend-env-untracked.md
   - Criteria: `git ls-files example-backend/.env` prints nothing and `.gitignore` ignores that path. `bun run backend:dev` and `bun run backend:seed` create `example-backend/.env` from `.env.example` when it is missing and never overwrite an existing file. `example-backend/.env.example` holds no value that passes the T1 production check as a real secret (its values stay on the known-example list).
@@ -358,7 +358,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: a fresh clone now runs on `.env.example` values (Better Auth provider, replica-set URI) instead of the old tracked placeholders. The Playwright suite starts the backend with its own `env` block (`example-frontend/playwright.config.ts:187-200`) and never reads `.env`, so it is unaffected → no case
   - Docs: `docs/how-to/set-up-social-login.md` line on `example-backend/.env` says the file is created from the example
   - Test skills: terreno-backend-tests
-- [ ] **T15** — Generate new apps with enforce and run the example locally under enforce
+- [x] **T15** — Generate new apps with enforce and run the example locally under enforce
   - Depends on: T11, T17
   - Files: create-terreno-app/src/generate.ts, create-terreno-app/src/__tests__ (the scaffold tests and snapshots that cover the server and syncdb templates), example-frontend/playwright.config.ts, example-backend/.env.example, example-backend/src/server.ts, docs/how-to/create-a-terreno-app.md, changelog/unreleased/scaffold-secure-defaults.md
   - Criteria: the generated backend passes `secureDefaults: "enforce"` to `TerrenoApp` and sets `authOptions.profileWritableFields` to the fields its profile screen edits. The generated `createSyncDb` call sets `wipeOnSignOut: true`. `example-backend/.env.example` and the backend `webServer.env` block in `example-frontend/playwright.config.ts` set `TERRENO_SECURE_DEFAULTS=enforce`, and `example-backend/src/server.ts` sets `profileWritableFields` to the fields the example profile screen sends. The deployed example keeps whatever its environment sets (default `warn`).
@@ -372,7 +372,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Docs: `docs/how-to/create-a-terreno-app.md`
   - Test skills: terreno-backend-tests
   - Coordination: the scaffold is also being reworked by the group that owns findings 1.2 and 1.5. This task changes three lines in the templates; whichever lands second rebases.
-- [ ] **T17** — Flag populate paths that return whole documents
+- [x] **T17** — Flag populate paths that return whole documents
   - Depends on: T10
   - Files: api/src/populateDefaults.ts, api/src/populateDefaults.test.ts, api/src/terrenoApp.ts, docs/how-to/create-a-model.md, changelog/unreleased/populate-fields-check.md
   - Criteria: at `build()`, every `ModelRouterRegistration` passed to `TerrenoApp.register` is checked: a `populatePaths` entry with no `fields`, or with only `-` (blocklist) fields, calls `reportOrThrow` with code `populate-without-fields` and key `<Model>.<path>`. The message says a populated document skips the referenced model's permissions and names `fields`. Routers built inside framework plugins are not checked. This is the hours-sized part of finding 3.5; first-class field control is X1.
@@ -388,7 +388,7 @@ Warning text: `[secure-defaults] <code>: <message> This becomes the default in T
   - Blast radius: none (`warn` changes no response)
   - Docs: `docs/how-to/create-a-model.md` populate paragraph; reference text in T16
   - Test skills: terreno-backend-tests
-- [ ] **T16** — Write the reference docs, the explanation page, the upgrade note and the agent rules
+- [x] **T16** — Write the reference docs, the explanation page, the upgrade note and the agent rules
   - Depends on: T3, T8, T12, T13, T14, T15
   - Files: docs/how-to/rate-limiting.md, docs/reference/api.md, docs/explanation/secure-defaults.md, docs/explanation/README.md, mcp-server/src/docs/upgrades/<next 58.x version>.md, .rulesync/rules/api/00-api.md, .rulesync/rules/api/02-logging-tracing.md, .rulesync/rules/00-root.md, .rulesync/rules/syncdb/00-syncdb.md, every tracked file `bun run rules` regenerates from them (`CLAUDE.md`, `AGENTS.md`, `.claude/rules/**`, `.cursor/rules/**`, `.devin/rules/**`, `.github/instructions/**`), docs/how-to/upgrade-terreno.md
   - Criteria: `docs/explanation/secure-defaults.md` holds the rollout table from this plan with every warning code, its fix, and what Terreno 59 changes. `docs/reference/api.md` documents `secureDefaults`, `bodyParser`, `securityHeaders`, `ownerScopedList`, `logRequestBodies`, `profileWritableFields`, `signupWritableFields` and the populate rule, and its request-log paragraph says bodies are off by default. The upgrade note follows `mcp-server/src/docs/upgrades/README.md`, has `Action required: Yes`, and gives these steps: grep for `list: [Permissions.IsOwner]` routers without a `queryFilter`; read the first boot log for `[secure-defaults]` lines; check `rateLimit.skip` functions that read `req.body`; check for pages framed cross-origin; on Cloud Run and Vercel, check code that reads `req.ip`, `req.protocol`, `req.secure` or `req.hostname`. `docs/how-to/rate-limiting.md` states that the limiter runs before body parsing. All agent-rule edits for this plan happen here, followed by one `bun run rules`: `.rulesync/rules/api/00-api.md` no longer shows `corsOrigin: true`; `02-logging-tracing.md` says bodies are not logged unless `logRequestBodies` is set; the root rule's "encrypted persistence" gains "(web; native relies on the app sandbox)"; the syncdb rule states the `wipeOnSignOut` warning.
@@ -439,5 +439,11 @@ Supporting skills for the build: `terreno:terreno-backend-api`, `terreno:terreno
 
 ## Sign-off
 
-Status: approved 2026-11-13
+Status: Complete (PR #1827)
+
+Deviations from this plan as shipped:
+
+- T16: per the release skill, feature PRs ship changelog fragments, not upgrade notes. The upgrade checklist is in `changelog/unreleased/secure-defaults-upgrade-checklist.md` (category Breaking), and the release PR turns it into `mcp-server/src/docs/upgrades/<next 58.x version>.md`.
+- T3: since #1819, `Permissions.IsOwner` refuses an anonymous caller, so an anonymous list on an `allowAnonymous` router gets an error instead of `{"data": []}`.
+- Regression case API-new-1 is now `API-001` in `docs/regression/api.md`.
 Cut: 2 rounds (fresh subagent), 19 findings (1 blocking): 17 fixed, 2 moved to questions or expansions, 0 rebutted

@@ -192,6 +192,7 @@ export const start = async (
     const terraApp = new TerrenoApp({
       accessControl: access,
       authOptions: {
+        profileWritableFields: ["name", "email"],
         publicAppUrl: getFrontendUrl(),
         sendMail: async (message) => {
           await getCommsService().sendMail(message);

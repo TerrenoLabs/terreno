@@ -439,5 +439,11 @@ Supporting skills for the build: `terreno:terreno-backend-api`, `terreno:terreno
 
 ## Sign-off
 
-Status: approved 2026-11-13
+Status: Complete (PR #1827)
+
+Deviations from this plan as shipped:
+
+- T16: per the release skill, feature PRs ship changelog fragments, not upgrade notes. The upgrade checklist is in `changelog/unreleased/secure-defaults-upgrade-checklist.md` (category Breaking), and the release PR turns it into `mcp-server/src/docs/upgrades/<next 58.x version>.md`.
+- T3: since #1819, `Permissions.IsOwner` refuses an anonymous caller, so an anonymous list on an `allowAnonymous` router gets an error instead of `{"data": []}`.
+- Regression case API-new-1 is now `API-001` in `docs/regression/api.md`.
 Cut: 2 rounds (fresh subagent), 19 findings (1 blocking): 17 fixed, 2 moved to questions or expansions, 0 rebutted

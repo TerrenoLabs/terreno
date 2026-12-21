@@ -11,9 +11,13 @@ const SENSITIVE_COLLECTION_WORDS = new Set([
   "tokens",
   "verification",
   "verifications",
-  "apikey",
-  "apikeys",
 ]);
+
+// Compound words that splitWords breaks apart ("apiKeys" -> ["api", "keys"]), matched on the
+// name with case and separators removed.
+const SENSITIVE_SQUASHED_SUFFIXES = ["apikey", "apikeys", "privatekey", "privatekeys"];
+
+const squashName = (name: string): string => name.toLowerCase().replace(/[_.\-\s]/g, "");
 
 const SENSITIVE_KEY_WORDS = new Set([
   "password",
@@ -81,9 +85,14 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> => {
 };
 
 const isSensitiveName = (name: unknown): boolean => {
-  return (
-    typeof name === "string" && splitWords(name).some((w) => SENSITIVE_COLLECTION_WORDS.has(w))
-  );
+  if (typeof name !== "string") {
+    return false;
+  }
+  if (splitWords(name).some((w) => SENSITIVE_COLLECTION_WORDS.has(w))) {
+    return true;
+  }
+  const squashed = squashName(name);
+  return SENSITIVE_SQUASHED_SUFFIXES.some((suffix) => squashed.endsWith(suffix));
 };
 
 const sensitiveInStage = (key: string, value: unknown): string | undefined => {
@@ -170,7 +179,7 @@ const isSensitiveKey = (key: string): boolean => {
   if (splitWords(key).some((w) => SENSITIVE_KEY_WORDS.has(w))) {
     return true;
   }
-  const squashed = key.toLowerCase().replace(/[_.\-\s]/g, "");
+  const squashed = squashName(key);
   return squashed.endsWith("apikey") || squashed.endsWith("privatekey");
 };
 

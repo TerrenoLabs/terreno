@@ -52,6 +52,10 @@ describe("findSensitiveCollection", () => {
     expect(find("verification")).toBe("verification");
     expect(find("apikey")).toBe("apikey");
     expect(find("apikeys")).toBe("apikeys");
+    expect(find("apiKeys")).toBe("apiKeys");
+    expect(find("api_keys")).toBe("api_keys");
+    expect(find("userApiKeys")).toBe("userApiKeys");
+    expect(find("private-keys")).toBe("private-keys");
     expect(find("user_sessions")).toBe("user_sessions");
     expect(find("refresh-token")).toBe("refresh-token");
     expect(find("system.sessions")).toBe("system.sessions");

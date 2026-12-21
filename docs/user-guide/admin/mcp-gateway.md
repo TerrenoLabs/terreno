@@ -7,10 +7,13 @@ questions:
   - How do I add another connection owner?
   - How do I give different apps different permissions?
   - How do I pause a connection?
+  - How do I add an MCP server?
+  - Why can't I add an MCP server?
 screens:
   - "admin-frontend/src/widgets/GatewayScreens.tsx"
+  - "admin-frontend/src/widgets/GatewayConnectionForm.tsx"
 added: mcp-gateway
-updated: mcp-gateway
+updated: mcp-gateway-admin-connections
 ---
 
 # Control which tools assistants can use
@@ -19,9 +22,27 @@ updated: mcp-gateway
 
 **MCP Gateway** lets admins choose who can connect an assistant and what each app may read or change. Owners decide which available permissions to grant each time they connect.
 
+> [!WARNING]
+> **Adding an MCP server gives every assistant you grant it a path to that server.** Only add servers you trust, with a credential that has the least access the work needs. The server's tool descriptions are shown to assistants as written, so a hostile server can try to steer them. If your gateway handles patient data or production systems, ask an engineer to lock connections to deployment config (`MCP_GATEWAY_CONNECTIONS=config`). The [gateway reference](../../reference/mcp-gateway.md#why-lock-connections-down) explains why.
+
+## Add an MCP server
+
+1. Open **Admin → MCP Gateway → Connections** and select **Add MCP server**.
+2. Enter a **Name**, the **Server URL** (the MCP endpoint, including its path) and the **Server credential** the gateway should send to it.
+3. Optionally set a **Tool prefix** so names cannot clash with another server, the **Read-only tools** you have confirmed cannot change data, and **Excluded tools** that must never be offered, such as relays or command runners. Separate names with commas.
+4. Select **Add server**. The gateway checks the URL and credential by listing the server's tools. If that fails, you see **Could not reach the MCP server** and nothing is saved.
+5. The new server's tools start paused. Continue with step 1 of [How to use it](#how-to-use-it).
+
+The credential is stored encrypted and never shown again. To change it, select **Edit server** and enter a new one; leave the field blank to keep the current credential. A new credential or URL needs new grants and owners must reconnect. Use **Refresh tools** after the server adds or removes tools, and **Remove** to delete the server and every permission on it.
+
+You can't add servers when:
+
+- Connections shows *MCP servers on this gateway are set in deployment config*. Your engineers locked connections on purpose. Ask them to add the server in code.
+- Connections says the gateway needs `MCP_GATEWAY_CREDENTIAL_KEY`. Ask an engineer to set the key so credentials can be encrypted.
+
 ## How to use it
 
-1. Open **Admin → MCP Gateway → Connections**. Find the MCP server by its address and choose **Edit**. Check individual tools or select **All tools** for that server, then **Save changes**. All tools includes writes. **Cancel** discards your edits.
+1. Open **Admin → MCP Gateway → Connections**. Find the MCP server by its name or address and choose **Edit tools**. Check individual tools or select **All tools** for that server, then **Save changes**. All tools includes writes. **Cancel** discards your edits.
 2. Open **Owners**. Copy an account ID from **Users**, enter it in **User ID**, and select **Add owner**. Repeat for more accounts, then save.
 3. Start connecting the assistant so it registers. In **OAuth apps**, verify the client ID and redirect address. Choose **Allow permission** for individual tools or **Pass all tools** for every enabled permission. Review any **Write** labels before saving.
 4. Have the owner connect again, sign in and approve the permissions they want. Repeat for each app.

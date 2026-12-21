@@ -2,6 +2,71 @@
 
 Use one dedicated TerrenoApp to expose read and write tools from private HTTP MCP servers. See [admin setup](../user-guide/admin/mcp-gateway.md) for operating permissions and [MCP OAuth](../how-to/enable-mcp-oauth.md) for client registration and consent.
 
+> [!WARNING]
+> **By default, any admin can add MCP servers to this gateway from the console.** An admin who adds a server picks its URL and credential, and every tool it lists becomes available to grant to assistants. On a gateway in front of production data, PHI or anything with write access, **lock connections to deployment config**: set `MCP_GATEWAY_CONNECTIONS=config` on every instance. See [Choose who manages connections](#choose-who-manages-connections) for why and how.
+
+## Choose who manages connections
+
+A *connection* is one upstream MCP server: its URL, the credential the gateway sends to it, and the tools it lists. The gateway supports two modes. Owners, OAuth app grants, service token grants and per-tool enable and pause work the same in both.
+
+| Mode | Who adds and changes servers | How to choose it |
+| --- | --- | --- |
+| **Admin-managed** (default) | Admins, from **MCP Gateway → Connections** in the console. Servers from deployment code (`grants`) are also served. | Leave `MCP_GATEWAY_CONNECTIONS` unset. Set `MCP_GATEWAY_CREDENTIAL_KEY`. |
+| **Locked to deployment config** | Engineers only, through code review and a deploy. The console can still enable, pause and grant tools, but cannot add, edit or remove servers. | `MCP_GATEWAY_CONNECTIONS=config`, or `connections: "config"` in `createManagedGateway`. |
+
+### Why lock connections down
+
+Admin-managed connections are convenient for a small team running internal tools. Lock them to deployment config when any of these apply:
+
+1. **An admin account is a smaller target than your deploy pipeline.** With admin-managed connections, one phished or hijacked admin session can add a server the attacker controls. Its tool descriptions and input schemas reach every connected assistant, which is a direct prompt-injection channel, and its write tools receive whatever data assistants send them. In config mode the same change needs a reviewed commit and a deploy.
+2. **The gateway can reach things the admin cannot.** The gateway makes the outbound request, from inside your network. An admin-entered URL can point at internal hostnames over https, and at `localhost` over http outside `NODE_ENV=production`. Config mode limits outbound targets to URLs an engineer wrote down.
+3. **Secrets belong in your secret manager.** Admin-managed credentials live in MongoDB, encrypted with one key from the environment. Anyone with that key and a database dump has every upstream credential. Config mode keeps credentials in the bearer resolver, which can read Secret Manager, Vault or a workload identity and never stores them.
+4. **Compliance and audit.** For HIPAA, SOC 2 or similar programs, a change to which systems can reach PHI usually needs review and a durable record. Config mode gives you both through pull requests. Admin-managed changes are recorded only by the policy revision counter and your request logs.
+5. **Upstream privilege.** A credential pasted into the console is often a person's token with broad access. Config mode makes it natural to issue a dedicated, least-privilege service identity per upstream.
+
+The environment variable can only tighten the mode. With `MCP_GATEWAY_CONNECTIONS=config` set, a host that passes `connections: "admin"` still runs locked. An unknown value, such as `locked`, stops the host at startup rather than leaving connections open. In config mode the gateway does not load servers stored by an earlier admin-managed run. They stay in MongoDB, unused, until you remove them or unlock.
+
+### Set up admin-managed connections (default)
+
+1. Generate a key and store it in your secret manager, never in the repository:
+
+   ```bash
+   openssl rand -hex 32
+   ```
+
+2. Set it on every gateway instance as `MCP_GATEWAY_CREDENTIAL_KEY` (64 hex characters, or 32 bytes as base64). Without it the console explains that the key is missing and refuses to save servers (HTTP 503). Pass `credentialKey` to `createManagedGateway` to supply it from code instead.
+3. Leave `MCP_GATEWAY_CONNECTIONS` unset. `grants` becomes optional, so a host can start with no servers at all.
+4. Sign in as an admin and open **MCP Gateway → Connections → Add MCP server**. Enter a name, the server URL including its path, and the credential the gateway should send as `Authorization: Bearer …`. Optionally set a tool prefix, the remote names of tools you verified as read-only, and tools to exclude.
+5. Save. The gateway lists the server's tools with that credential before storing anything. If listing fails, nothing is saved and the form shows **Could not reach the MCP server**. New tools start paused. Enable them, then grant them as described in [Authorization](#authorization).
+
+Rules for admin-managed servers:
+
+- **Credentials are write-only.** They are encrypted with AES-256-GCM, bound to the connection's ID, and never returned by any endpoint. To rotate, edit the server and enter a new credential. Leave the field blank to keep the stored one.
+- **A new credential or URL means new consent.** It changes the wire scope of every tool on that server, so each app and service token needs a new grant and OAuth clients must reconnect. Renaming the server or excluding tools keeps the other tools' scopes. A new prefix renames every tool, and moving a tool between read-only and write changes its scope, so both need new grants.
+- **The tool list is a snapshot.** Use **Refresh tools** after the upstream changes. The gateway never lists tools on its own.
+- **URLs** must be https, or http on `localhost`, `127.0.0.1` or `[::1]`. Loopback is refused when `NODE_ENV=production` unless the host passes `allowLoopbackConnections: true`. URLs cannot carry credentials, a query or a fragment.
+- **Tool names cannot collide.** A server whose tools would reuse a name already served is refused. Set a prefix.
+- **Every instance picks up changes.** The saving instance reloads at once. Other instances check MongoDB every 15 seconds and before every policy decision, so a new server's scopes can take up to 15 seconds to be accepted by the OAuth endpoints of another instance.
+- **Changing the key** makes stored credentials unreadable. Those servers show **Credential cannot be decrypted with the current key** and serve no tools until an admin re-enters the credential.
+
+### Lock connections to deployment config
+
+1. Declare every server in code, as in [Curated grants](#curated-grants) or [Writes and upstream discovery](#writes-and-upstream-discovery). Resolve credentials in `bearer` from your secret manager. `grants` must not be empty: the host refuses to start without at least one.
+2. Set `MCP_GATEWAY_CONNECTIONS=config` on every instance, for example in the Cloud Run service or systemd unit. Also pass `connections: "config"` in code if you want the lock to survive a missing variable.
+3. `MCP_GATEWAY_CREDENTIAL_KEY` is not needed. Remove it if nothing else uses it.
+4. Deploy and open **Connections**. It shows *MCP servers on this gateway are set in deployment config* and no **Add MCP server** button. `saveConnection`, `refreshConnection` and `deleteConnection` return 403.
+
+To move an admin-managed gateway to config mode, copy each server's URL, prefix and tool lists into code, issue a fresh credential for it in your secret manager, deploy with the variable set, then re-grant the tools and have OAuth clients reconnect. The wire scopes differ between modes.
+
+### Environment variables
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `MCP_GATEWAY_CONNECTIONS` | unset (admin-managed) | `config` locks connections to deployment code. `admin` is accepted and changes nothing. Any other value fails startup. |
+| `MCP_GATEWAY_CREDENTIAL_KEY` | unset | 32-byte key, as 64 hex characters or base64, that encrypts admin-entered credentials. Required to save servers in admin-managed mode. |
+
+`createManagedGateway` returns `connectionsMode` (the mode after applying the environment) and `refresh()` (reload stored servers now). `GET /mcp-gateway/policy` adds `connectionsMode`, `credentialStorage` (whether a key is set) and `connections` (`id`, `name`, `url`, `prefix`, `readOnlyTools`, `excludeTools`, `hasCredential`, `toolCount`, `discoveredAt`, `error`). Catalog entries from a console server carry its `connectionId`. The admin-only actions are `POST /mcp-gateway/saveConnection` (`{id?, name, url, credential?, prefix?, readOnlyTools?, excludeTools?}`; `credential` is required for a new server), `POST /mcp-gateway/refreshConnection` (`{id}`) and `POST /mcp-gateway/deleteConnection` (`{id}`). Each returns the updated policy. Request logging redacts the `credential` field.
+
 ## Deploy outside the monorepo
 
 **No published API version supports this gateway yet.** The first compatible release will be the first lockstep tag containing PR #1818 (target **58.5.0** if this is the next minor release). The release tag determines the actual number. The branch still declares 58.4.3. The npm build of API 58.4.3 lacks `mcpToolProvider`, `mcpOAuth.consent.scopesFor` and the authenticated client and scope metadata. The gateway has no npm release at that version.
@@ -55,7 +120,11 @@ BETTER_AUTH_SECRET=replace-with-random-secret
 MONGO_URI=mongodb://127.0.0.1:27017/amoeba_gateway?replicaSet=rs0
 UPSTREAM_URL=http://127.0.0.1:4317/mcp
 UPSTREAM_BEARER=replace-with-private-amoeba-token
+# This host exposes an internal ops server, so lock connections to this file.
+MCP_GATEWAY_CONNECTIONS=config
 ```
+
+To let admins add servers from the console instead, drop `MCP_GATEWAY_CONNECTIONS`, set `MCP_GATEWAY_CREDENTIAL_KEY` (from `openssl rand -hex 32`) and read [Why lock connections down](#why-lock-connections-down) first.
 
 Save the following as `host.ts`. Replace the example read and relay names with exact names from the upstream before deployment. The CLI provisions accounts locally. The server accepts email/password login and keeps public signup closed.
 
@@ -170,7 +239,7 @@ bun host.ts
 
 ## Curated grants
 
-Install the package alongside a compatible Terreno API and admin console. In the host, register Better Auth before the policy router. Keep issuer, app-hosted consent URL, any curated schemas, trusted upstream URLs and credential resolvers in deployment code. An operator can enable, pause and assign each configured connection from the console. Secrets stay on the server.
+Install the package alongside a compatible Terreno API and admin console. In the host, register Better Auth before the policy router. Keep issuer, app-hosted consent URL, any curated schemas, trusted upstream URLs and credential resolvers in deployment code. An operator can enable, pause and assign each configured connection from the console. Secrets stay on the server. Unless you [lock connections](#lock-connections-to-deployment-config), admins can also add servers of their own next to these.
 
 ```ts
 import {createManagedGateway} from "@terreno/mcp-gateway/admin";
@@ -228,14 +297,14 @@ Restart to refresh the catalog. Adding a tool preserves unchanged grants and iss
 
 ## Authorization
 
-1. In **Connections**, select **Edit** on one MCP server. Check individual tools or **All tools** and save. All tools includes current writes on this server only. The initial policy is empty.
+1. In **Connections**, select **Edit tools** on one MCP server (add one first with **Add MCP server** in admin-managed mode). Check individual tools or **All tools** and save. All tools includes current writes on this server only. The initial policy is empty.
 2. In **Owners**, add eligible accounts. In **OAuth apps**, verify the registered client ID and destination and select permissions for each app.
    For a single app or service token, **Pass all tools** adds every currently enabled grant, including writes, to its draft. Save to apply. Existing paused permissions stay paused. **Clear permissions** removes every grant for that client, including paused grants. Neither action changes other clients. The server stores exact scopes, so a new tool needs a new assignment.
 3. Each owner signs in and selects a nonempty subset on each connection. The server checks the request, client and account again at approval. Each authorization has its own refresh family.
 4. For a machine, assign permissions in **Service tokens** by token ID. The verified token's user must also be an owner. Login sessions, legacy JWTs and OAuth client credentials cannot run gateway tools.
 5. Every discovery and call intersects current policy with the approved scopes. Pausing and re-enabling a permission can restore existing unexpired approvals. Revoke the token or OAuth family for permanent disconnection.
 
-Each row in **Connections** represents one normalized MCP endpoint URL, including the path. The admin catalog exposes this URL as `endpoint`. Keep credentials in the bearer resolver and out of URLs. The editor shows how many tools are enabled. Clearing every tool pauses the server while retaining client assignments. **All tools** never grants access to future tools.
+Each row in **Connections** represents one admin-added server, or one normalized MCP endpoint URL, including the path, for servers from deployment config. The admin catalog exposes this URL as `endpoint`. Keep credentials in the bearer resolver and out of URLs. The editor shows how many tools are enabled. Clearing every tool pauses the server while retaining client assignments. **All tools** never grants access to future tools.
 
 Managed discovery already creates one scope per tool. For a curated grant with multiple tools, `createManagedGateway` issues separate keys of the form `<grant key>.<tool name>` so an admin can enable each independently. If upgrading a bundled grant, reassign these permissions and reconnect OAuth clients. Existing single-tool keys and scopes are unchanged. The custom-policy constructor retains its configured grant boundaries.
 
@@ -253,7 +322,7 @@ HTTPS is required outside loopback. The proxy validates inputs against a local Z
 
 Gateway mode keeps the example's OAuth redirect allowlist, runtime OAuth switch and public service-token URL. It uses app-hosted consent for per-client scopes. The example's optional built-in CIMD consent flow is available only outside gateway mode.
 
-Set `MCP_GATEWAY_UPSTREAM` to the private MCP endpoint, `MCP_GATEWAY_BEARER` to its service token, `PUBLIC_API_URL` to the gateway origin and `MCP_OAUTH_CONSENT_URL` to the example web app's `/oauth/consent` URL. Start with `bun run dev`. With the upstream unset, the example keeps its ordinary MCP tools. At startup the example discovers all advertised tools. The seven known reads below retain their existing keys and bounded `query` input. Additional tools use the discovered schemas and require write access.
+Set `MCP_GATEWAY=true` to run the example as a gateway with no configured server, and add servers from the console (set `MCP_GATEWAY_CREDENTIAL_KEY` too). Or set `MCP_GATEWAY_UPSTREAM` to the private MCP endpoint, `MCP_GATEWAY_BEARER` to its service token, `PUBLIC_API_URL` to the gateway origin and `MCP_OAUTH_CONSENT_URL` to the example web app's `/oauth/consent` URL. Start with `bun run dev`. With the upstream unset, the example keeps its ordinary MCP tools. At startup the example discovers all advertised tools. The seven known reads below retain their existing keys and bounded `query` input. Additional tools use the discovered schemas and require write access.
 
 | Scope key | Upstream tool |
 | --- | --- |

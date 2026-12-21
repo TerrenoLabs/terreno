@@ -270,16 +270,21 @@ export const createManagedGateway = ({
     loadedRevision = revision;
   };
   const refresh = async (force = false): Promise<void> => {
-    if (mode === "config" || (!force && Date.now() - lastCheck < REFRESH_THROTTLE_MS)) {
+    if (mode === "config") {
       return;
     }
-    lastCheck = Date.now();
+    // A load already in flight (including the one started at boot) answers an unforced check.
     if (pending !== undefined) {
       await pending;
       if (!force) {
         return;
       }
     }
+    // Throttle only once a load has succeeded, so policy never runs against the empty boot catalog.
+    if (!force && loadedRevision !== -1 && Date.now() - lastCheck < REFRESH_THROTTLE_MS) {
+      return;
+    }
+    lastCheck = Date.now();
     pending = reload()
       .catch((error: unknown) => {
         logger.warn("MCP gateway connection refresh failed", {error: String(error)});
@@ -383,7 +388,7 @@ export const createManagedGateway = ({
     };
   };
 
-  const requireAdminConnections = (): Buffer => {
+  const requireUnlocked = (): void => {
     if (mode === "config") {
       throw new APIError({
         detail: `Connections come from deployment config (${CONNECTIONS_ENV}=config or connections: "config").`,
@@ -391,6 +396,9 @@ export const createManagedGateway = ({
         title: "Connections are locked to deployment config",
       });
     }
+  };
+  const requireAdminConnections = (): Buffer => {
+    requireUnlocked();
     if (!key) {
       throw new APIError({
         detail: `Set ${CREDENTIAL_KEY_ENV} to a 32-byte key so upstream credentials are encrypted at rest.`,
@@ -430,12 +438,72 @@ export const createManagedGateway = ({
     }
   };
   const bumpConnections = async (): Promise<void> => {
-    await Policy.updateOne(
-      {_id: id},
-      {$inc: {connectionsRevision: 1}, $setOnInsert: {revision: 0}},
-      {upsert: true}
-    );
+    try {
+      await Policy.updateOne(
+        {_id: id},
+        {$inc: {connectionsRevision: 1}, $setOnInsert: {revision: 0}},
+        {upsert: true}
+      );
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === 11000)) {
+        throw error;
+      }
+      // A concurrent first save created the row; bump it now that it exists.
+      await Policy.updateOne({_id: id}, {$inc: {connectionsRevision: 1}});
+    }
     await refresh(true);
+  };
+  /**
+   * Reject a tool snapshot that would not compile or would reuse a name another server serves.
+   * Both save and refresh run it, so a bad upstream change cannot take a working server offline.
+   */
+  const checkSnapshot = async ({
+    connectionId,
+    tools,
+    prefix,
+    readOnlyTools,
+    excludeTools,
+    url,
+  }: {
+    connectionId: string;
+    tools: Awaited<ReturnType<typeof listUpstreamTools>>;
+    prefix: string;
+    readOnlyTools: string[];
+    excludeTools: string[];
+    url: string;
+  }): Promise<void> => {
+    await refresh(true);
+    try {
+      compileGatewayGrants(
+        grantsFromTools({
+          bearer: () => "",
+          excludeTools,
+          prefix,
+          readOnlyTools,
+          scopeKey: (_name, remote) => `connection.${connectionId}.${remote}`,
+          tools,
+          url,
+        })
+      );
+    } catch {
+      throw new APIError({
+        detail: "Set a prefix or exclude tools whose names are invalid.",
+        status: 400,
+        title: "Invalid tool names",
+      });
+    }
+    const taken = new Set(
+      state.catalog
+        .filter((entry) => entry.connectionId !== connectionId)
+        .flatMap((entry) => entry.tools)
+    );
+    if (tools.some((tool) => !excludeTools.includes(tool.name) && taken.has(prefix + tool.name))) {
+      throw new APIError({
+        detail: "Another connection already serves a tool with the same name. Set a prefix.",
+        status: 400,
+        title: "Tool names collide",
+      });
+    }
   };
   const findConnection = async (connectionId: string) => {
     const row = await Connection.findById(connectionId).select("+credential").lean();
@@ -450,7 +518,8 @@ export const createManagedGateway = ({
       deleteConnection: {
         body: connectionIdSchema,
         handler: async ({body}) => {
-          requireAdminConnections();
+          // Deleting never decrypts, so an unloadable server can be removed without a key.
+          requireUnlocked();
           const {id: connectionId} = connectionIdSchema.parse(body);
           const {deletedCount} = await Connection.deleteOne({_id: connectionId, issuer: id});
           if (!deletedCount) {
@@ -475,6 +544,14 @@ export const createManagedGateway = ({
             row.url,
             decryptCredential(secretKey, row.credential, String(row._id))
           );
+          await checkSnapshot({
+            connectionId: String(row._id),
+            excludeTools: row.excludeTools ?? [],
+            prefix: row.prefix ?? "",
+            readOnlyTools: row.readOnlyTools ?? [],
+            tools,
+            url: row.url,
+          });
           await Connection.updateOne({_id: row._id}, {$set: {discoveredAt: new Date(), tools}});
           await bumpConnections();
           return read();
@@ -516,41 +593,14 @@ export const createManagedGateway = ({
               ? {credential: encryptCredential(secretKey, credential, String(connectionId))}
               : {}),
           };
-          // Check the combined catalog before saving so a collision cannot hide another server.
-          try {
-            compileGatewayGrants([
-              ...grantsFromTools({
-                bearer: () => bearer,
-                excludeTools: input.excludeTools,
-                prefix: input.prefix,
-                readOnlyTools: input.readOnlyTools,
-                scopeKey: (_name, remote) => `connection.${String(connectionId)}.${remote}`,
-                tools,
-                url,
-              }),
-            ]);
-          } catch {
-            throw new APIError({
-              detail: "Set a prefix or exclude tools whose names are invalid.",
-              status: 400,
-              title: "Invalid tool names",
-            });
-          }
-          const taken = new Set(
-            state.catalog
-              .filter((entry) => entry.connectionId !== String(connectionId))
-              .flatMap((entry) => entry.tools)
-          );
-          const collides = tools.some(
-            (tool) => !input.excludeTools.includes(tool.name) && taken.has(input.prefix + tool.name)
-          );
-          if (collides) {
-            throw new APIError({
-              detail: "Another connection already serves a tool with the same name. Set a prefix.",
-              status: 400,
-              title: "Tool names collide",
-            });
-          }
+          await checkSnapshot({
+            connectionId: String(connectionId),
+            excludeTools: input.excludeTools,
+            prefix: input.prefix,
+            readOnlyTools: input.readOnlyTools,
+            tools,
+            url,
+          });
           if (existing) {
             await Connection.updateOne(
               {_id: connectionId, issuer: id},

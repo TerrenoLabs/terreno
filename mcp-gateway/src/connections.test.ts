@@ -255,6 +255,54 @@ describe("admin-managed connections", () => {
     expect(missing.connections[0].error).toContain("MCP_GATEWAY_CREDENTIAL_KEY");
   });
 
+  it("refuses a refresh that would collide instead of taking the server offline", async () => {
+    await admin
+      .post("/mcp-gateway/saveConnection")
+      .send({credential: SECRET, name: "A", url: startUpstream(["search"])});
+    const tools = ["other"];
+    const saved = await admin
+      .post("/mcp-gateway/saveConnection")
+      .send({credential: SECRET, name: "B", url: startUpstream(tools)});
+    const id = saved.body.data.connections.find((c: {name: string}) => c.name === "B").id;
+    // The upstream later adds a tool whose name another server already serves.
+    tools.push("search");
+    const refreshed = await admin.post("/mcp-gateway/refreshConnection").send({id});
+    expect(refreshed.status).toBe(400);
+    const policy = (await admin.get("/mcp-gateway/policy")).body.data;
+    expect(policy.connections.every((c: {error?: string}) => !c.error)).toBe(true);
+    expect(policy.catalog.map((entry: {tools: string[]}) => entry.tools[0]).sort()).toEqual([
+      "other",
+      "search",
+    ]);
+  });
+
+  it("removes a server without a credential key", async () => {
+    await admin
+      .post("/mcp-gateway/saveConnection")
+      .send({credential: SECRET, name: "Ops", url: startUpstream(["search"])});
+    const keyless = await agentFor(build({credentialKey: ""}));
+    const {id} = (await keyless.get("/mcp-gateway/policy")).body.data.connections[0];
+    expect((await keyless.post("/mcp-gateway/deleteConnection").send({id})).status).toBe(200);
+  });
+
+  it("answers the first policy check after boot with stored servers", async () => {
+    const saved = await admin
+      .post("/mcp-gateway/saveConnection")
+      .send({credential: SECRET, name: "Ops", url: startUpstream(["search"])});
+    const {scope} = saved.body.data.catalog[0];
+    await admin.post("/mcp-gateway/savePolicy").send({
+      apps: [],
+      enabledScopes: [scope],
+      machines: [],
+      ownerIds: [],
+      revision: saved.body.data.revision,
+    });
+    // A fresh instance, queried before its boot load could have finished.
+    const fresh = build();
+    await fresh.settings.mcpOAuth.consent?.scopesFor?.({clientId: "app", userId: "x"});
+    expect(grantList(fresh.settings.mcpOAuth.grants).map((grant) => grant.scope)).toEqual([scope]);
+  });
+
   it("refuses to save connections without a credential key", async () => {
     const keyless = build({credentialKey: ""});
     const agent = await agentFor(keyless);
@@ -374,5 +422,18 @@ describe("admin-managed connections", () => {
     expect(JSON.parse(text).result.tools.map((tool: {name: string}) => tool.name)).toEqual([
       "search",
     ]);
+    // The call reaches the upstream with the decrypted credential.
+    const called = await supertest(app)
+      .post("/mcp")
+      .set("authorization", `Bearer ${token}`)
+      .set("accept", "application/json, text/event-stream")
+      .send({
+        id: 2,
+        jsonrpc: "2.0",
+        method: "tools/call",
+        params: {arguments: {q: "x"}, name: "search"},
+      });
+    const result = called.text.includes("data:") ? called.text.split("data:")[1] : called.text;
+    expect(JSON.parse(result).result).toEqual({content: [{text: "search", type: "text"}]});
   });
 });

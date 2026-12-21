@@ -74,7 +74,7 @@ export const GatewayConnectionForm: React.FC<GatewayConnectionFormProps> = ({
   return (
     <Card testID="gateway-connection-form">
       <Box gap={3}>
-        <Heading>{connection ? `Edit ${connection.name}` : "Add MCP server"}</Heading>
+        {connection && <Heading>{`Edit ${connection.name}`}</Heading>}
         <Text>
           Saving lists the server's tools with this credential. New tools start paused. Enable them
           and grant them to each app or service token.
@@ -86,7 +86,7 @@ export const GatewayConnectionForm: React.FC<GatewayConnectionFormProps> = ({
           value={name}
         />
         <TextField
-          helperText="The MCP endpoint, including its path. Use https."
+          helperText="The MCP endpoint, including its path. Use https (http only on localhost during development)."
           onChange={setUrl}
           testID="gateway-connection-url-input"
           title="Server URL"

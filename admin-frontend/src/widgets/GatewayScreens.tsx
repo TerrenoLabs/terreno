@@ -97,6 +97,8 @@ const ToolCheckbox: React.FC<ToolCheckboxProps> = ({
 
 interface ServerActionsProps {
   server: GatewayConnection;
+  /** False when the server has no credential key, so edits and refreshes cannot succeed. */
+  canChange: boolean;
   disabled: boolean;
   onEdit: (connection: GatewayConnection) => void;
   onRefresh: (id: string) => void;
@@ -105,6 +107,7 @@ interface ServerActionsProps {
 
 const ServerActions: React.FC<ServerActionsProps> = ({
   server,
+  canChange,
   disabled,
   onEdit,
   onRefresh,
@@ -112,14 +115,14 @@ const ServerActions: React.FC<ServerActionsProps> = ({
 }) => (
   <>
     <Button
-      disabled={disabled}
+      disabled={disabled || !canChange}
       onClick={() => onEdit(server)}
       testID={`gateway-connection-edit-server-${server.name}`}
       text="Edit server"
       variant="outline"
     />
     <Button
-      disabled={disabled}
+      disabled={disabled || !canChange}
       onClick={() => onRefresh(server.id)}
       testID={`gateway-connection-refresh-${server.name}`}
       text="Refresh tools"
@@ -239,6 +242,7 @@ const ConnectionTools: React.FC<ConnectionToolsProps> = ({
                   />
                   {server && !isLocked && (
                     <ServerActions
+                      canChange={policy.credentialStorage !== false}
                       disabled={disabled}
                       onEdit={onEditServer}
                       onRefresh={onRefreshServer}
@@ -264,6 +268,7 @@ const ConnectionTools: React.FC<ConnectionToolsProps> = ({
                 </Box>
                 <Box direction="row" gap={2} wrap>
                   <ServerActions
+                    canChange={policy.credentialStorage !== false}
                     disabled={disabled}
                     onEdit={onEditServer}
                     onRefresh={onRefreshServer}

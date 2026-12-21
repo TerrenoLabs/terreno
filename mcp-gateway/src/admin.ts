@@ -182,7 +182,9 @@ export const createManagedGateway = ({
   const mode = resolveConnectionsMode(connectionsOption);
   const key = parseCredentialKey(credentialKey ?? process.env[CREDENTIAL_KEY_ENV]);
   if (mode === "config" && !configGrants.length) {
-    throw new Error("Configure gateway grants and a valid identity policy");
+    throw new Error(
+      `Connections are locked to deployment config (${CONNECTIONS_ENV}=config), but no grants are configured. Pass grants, or unset ${CONNECTIONS_ENV} to add servers from the console.`
+    );
   }
   const Policy =
     (mongoose.models.McpGatewayPolicy as mongoose.Model<mongoose.InferSchemaType<typeof schema>>) ??

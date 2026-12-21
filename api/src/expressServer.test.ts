@@ -211,7 +211,7 @@ describe("expressServer", () => {
             method: "POST",
             url: "/mcp/?test=1",
           },
-          {locals: {}, on: () => {}} as never,
+          {locals: {loggingOptions: {logRequestBodies: true}}, on: () => {}} as never,
           () => {}
         );
         expect(logged.join(" ")).toContain("/mcp");
@@ -230,7 +230,7 @@ describe("expressServer", () => {
       try {
         logRequests(
           {body: {page: "visible"}, method: "POST", url: "/mcp"},
-          {locals: {}, on: () => {}} as never,
+          {locals: {loggingOptions: {logRequestBodies: true}}, on: () => {}} as never,
           () => {}
         );
         expect(logged.join(" ")).toContain("visible");
@@ -252,7 +252,7 @@ describe("expressServer", () => {
             method: "POST",
             url: "http://gateway.example/mcp",
           },
-          {locals: {}, on: () => {}} as never,
+          {locals: {loggingOptions: {logRequestBodies: true}}, on: () => {}} as never,
           () => {}
         );
         expect(logged.join(" ")).not.toContain("private-filter");
@@ -274,7 +274,7 @@ describe("expressServer", () => {
           url: "/auth/resetPassword",
         };
         const res = {
-          locals: {},
+          locals: {loggingOptions: {logRequestBodies: true}},
           on: () => {},
         };
         logRequests(req as never, res as never, () => {});
@@ -306,7 +306,11 @@ describe("expressServer", () => {
           method: "POST",
           url: "/consent-responses/provisional",
         };
-        logRequests(req as never, {locals: {}, on: () => {}} as never, () => {});
+        logRequests(
+          req as never,
+          {locals: {loggingOptions: {logRequestBodies: true}}, on: () => {}} as never,
+          () => {}
+        );
         const combined = logged.join("\n");
         expect(combined).not.toContain("Guardian Jane");
         expect(combined).not.toContain("diagnosis");
@@ -339,7 +343,11 @@ describe("expressServer", () => {
           method: "POST",
           url: "/api/auth/sign-in/social",
         };
-        logRequests(req as never, {locals: {}, on: () => {}} as never, () => {});
+        logRequests(
+          req as never,
+          {locals: {loggingOptions: {logRequestBodies: true}}, on: () => {}} as never,
+          () => {}
+        );
         const combined = logged.join("\n");
         for (const secret of [
           "dummy-client-secret",
@@ -371,7 +379,11 @@ describe("expressServer", () => {
           method: "GET",
           url: "/api/auth/callback/google?code=dummy-oauth-code&state=abc&client_secret=dummy-cs",
         };
-        logRequests(req as never, {locals: {}, on: () => {}} as never, () => {});
+        logRequests(
+          req as never,
+          {locals: {loggingOptions: {logRequestBodies: true}}, on: () => {}} as never,
+          () => {}
+        );
         const combined = logged.join("\n");
         expect(combined).not.toContain("dummy-oauth-code");
         expect(combined).not.toContain("dummy-cs");

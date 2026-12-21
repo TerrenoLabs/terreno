@@ -87,6 +87,16 @@ key.
 independently of prompt versions. A missing model price preserves token counts and omits
 USD cost; it never invents `$0`.
 
+## Sessions
+
+A session groups the traces of one conversation so an admin can read it in order. The id is
+`body.sessionId`, then the `x-ai-session-id` header, then the chat thread's history id, so chat
+needs no client change; a harness conversation uses its own id. Ids are validated at ingest (1 to
+199 printable ASCII characters) and an invalid one is dropped, never rejected. Sessions are
+computed at read time with a `$group` over traces, bounded by a 7-day default window and the
+`{sessionId, startedAt}` index, and they reuse the `aiTrace` permissions. A session view shows
+no prompt or output text. Chats from before sessions shipped have none.
+
 ## Phase 2 backend (evaluators, datasets, experiments)
 
 With the local plugin registered and primaries set to `local`, the control plane now includes:

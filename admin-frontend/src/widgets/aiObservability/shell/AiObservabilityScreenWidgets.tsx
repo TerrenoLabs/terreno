@@ -14,6 +14,8 @@ import {AiReviewBatchesScreenWidget} from "../review/AiReviewBatchesScreen";
 import {AiReviewBatchScreenWidget} from "../review/AiReviewBatchScreen";
 import {AiReviewItemScreenWidget} from "../review/AiReviewItemScreen";
 import {AiReviewScreenWidget} from "../review/AiReviewQueueScreen";
+import {AiSessionDetailScreenWidget} from "../sessions/AiSessionDetailScreen";
+import {AiSessionsScreenWidget} from "../sessions/AiSessionsListScreen";
 import {AiTraceDetailScreenWidget} from "../traces/AiTraceDetailScreen";
 import {AiTracesScreenWidget} from "../traces/AiTracesListScreen";
 
@@ -44,6 +46,8 @@ export const AI_OBSERVABILITY_WIDGETS: Record<string, ScreenWidgetComponent> = {
   "ai-review-batch": AiReviewBatchScreenWidget,
   "ai-review-batches": AiReviewBatchesScreenWidget,
   "ai-review-item": AiReviewItemScreenWidget,
+  "ai-session-detail": AiSessionDetailScreenWidget,
+  "ai-sessions": AiSessionsScreenWidget,
   "ai-trace-detail": AiTraceDetailScreenWidget,
   "ai-traces": AiTracesScreenWidget,
 };

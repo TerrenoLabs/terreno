@@ -420,6 +420,8 @@ export const createManagedGateway = ({
     } catch {
       throw new APIError({
         detail: "The gateway could not list tools with this URL and credential.",
+        // A mistyped URL is routine admin input, not an incident.
+        disableExternalErrorTracking: true,
         status: 400,
         title: "Could not reach the MCP server",
       });

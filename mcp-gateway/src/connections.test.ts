@@ -1,8 +1,9 @@
 import {afterAll, beforeEach, describe, expect, it} from "bun:test";
 import {createMcpHandler, McpServer} from "@modelcontextprotocol/server";
-import {TerrenoApp, type TerrenoUserModel} from "@terreno/api";
+import {McpOAuthClient, McpServiceToken, TerrenoApp, type TerrenoUserModel} from "@terreno/api";
 import {authAsUser, setupDb, UserModel} from "@terreno/api/testing";
 import mongoose from "mongoose";
+import supertest from "supertest";
 import type TestAgent from "supertest/lib/agent";
 import {z} from "zod";
 import {createManagedGateway} from "./admin";
@@ -239,6 +240,21 @@ describe("admin-managed connections", () => {
     expect(res.body.data.connections[0].toolCount).toBe(1);
   });
 
+  it("reports stored servers it cannot load after the key changes or goes missing", async () => {
+    await admin
+      .post("/mcp-gateway/saveConnection")
+      .send({credential: SECRET, name: "Ops", url: startUpstream(["search"])});
+    const rekeyed = await agentFor(build({credentialKey: "b".repeat(64)}));
+    const wrongKey = (await rekeyed.get("/mcp-gateway/policy")).body.data;
+    expect(wrongKey.connections[0].error).toBe(
+      "Credential cannot be decrypted with the current key"
+    );
+    expect(wrongKey.catalog).toEqual([]);
+    const keyless = await agentFor(build({credentialKey: ""}));
+    const missing = (await keyless.get("/mcp-gateway/policy")).body.data;
+    expect(missing.connections[0].error).toContain("MCP_GATEWAY_CREDENTIAL_KEY");
+  });
+
   it("refuses to save connections without a credential key", async () => {
     const keyless = build({credentialKey: ""});
     const agent = await agentFor(keyless);
@@ -291,5 +307,72 @@ describe("admin-managed connections", () => {
         process.env.MCP_GATEWAY_CONNECTIONS = previous;
       }
     }
+  });
+
+  it("serves a connection added after the app was built, without a restart", async () => {
+    // Build the real app first, so its resolved OAuth options predate the new connection.
+    const users = await setupDb();
+    await McpOAuthClient.deleteMany({});
+    await McpServiceToken.collection.deleteMany({});
+    const app = await new TerrenoApp({
+      ...gateway.settings,
+      mcpServiceTokens: {enabled: true, publicMcpUrl: `${issuer}/mcp`},
+      skipListen: true,
+      userModel: UserModel as unknown as TerrenoUserModel,
+    })
+      .register(gateway.router)
+      .build();
+    const agent = await authAsUser(app, "admin");
+    await McpOAuthClient.create({
+      clientId: "app",
+      clientName: "App",
+      grantTypes: ["authorization_code"],
+      redirectUris: ["https://app.example/cb"],
+    });
+    const {mcpServiceToken, token} = await McpServiceToken.issueFor(
+      {_id: users[0]._id},
+      {name: "Machine"}
+    );
+    const saved = await agent
+      .post("/mcp-gateway/saveConnection")
+      .send({credential: SECRET, name: "Ops", url: startUpstream(["search"])});
+    expect(saved.status).toBe(200);
+    const {scope} = saved.body.data.catalog[0];
+
+    const metadata = await supertest(app).get("/.well-known/oauth-authorization-server");
+    expect(metadata.body.scopes_supported).toEqual([scope]);
+    const authorize = (requested: string) =>
+      supertest(app)
+        .get("/oauth/authorize")
+        .query({
+          client_id: "app",
+          code_challenge: "a".repeat(43),
+          code_challenge_method: "S256",
+          redirect_uri: "https://app.example/cb",
+          response_type: "code",
+          scope: requested,
+        });
+    expect((await authorize("unknown.scope")).headers.location).toContain("invalid_scope");
+    const accepted = await authorize(scope);
+    expect(accepted.status).toBe(302);
+    expect(accepted.headers.location).not.toContain("invalid_scope");
+
+    const policy = await agent.post("/mcp-gateway/savePolicy").send({
+      apps: [],
+      enabledScopes: [scope],
+      machines: [{clientId: String(mcpServiceToken._id), scopes: [scope]}],
+      ownerIds: [String(users[0]._id)],
+      revision: saved.body.data.revision,
+    });
+    expect(policy.status).toBe(200);
+    const listed = await supertest(app)
+      .post("/mcp")
+      .set("authorization", `Bearer ${token}`)
+      .set("accept", "application/json, text/event-stream")
+      .send({id: 1, jsonrpc: "2.0", method: "tools/list", params: {}});
+    const text = listed.text.includes("data:") ? listed.text.split("data:")[1] : listed.text;
+    expect(JSON.parse(text).result.tools.map((tool: {name: string}) => tool.name)).toEqual([
+      "search",
+    ]);
   });
 });

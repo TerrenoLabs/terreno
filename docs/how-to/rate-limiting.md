@@ -81,7 +81,7 @@ new TerrenoApp({
 
 ## Mongo
 
-Pass `{store: "mongo"}`. Hits live in `rateLimitHits` on the same mongoose connection as the app. A TTL index on `expiresAt` expires windows. This collection is not a `modelRouter` resource.
+Pass `{store: "mongo"}`. Hits live in `rateLimitHits` on the same mongoose connection as the app. A TTL index on `expiresAt` expires windows. This collection is not a `modelRouter` resource. A request that arrives before the connection opens waits for it, up to 10 seconds, as mongoose buffers model commands. If the connection is still closed, the request gets `503`.
 
 Unauthenticated keys use `req.ip`. Express `trust proxy` defaults to **off** so a client cannot rotate `X-Forwarded-For` to bypass the auth bucket, except on Cloud Run and Vercel (`K_SERVICE` or `VERCEL` set), where it defaults to `1` (see [Cloud Run](#cloud-run)). With it on, `req.protocol`, `req.secure` and `req.hostname` also follow `X-Forwarded-Proto` and `X-Forwarded-Host`. With it off, the first request that carries `X-Forwarded-For` logs one error naming `rateLimit.trustProxy`. Extra proxies: hop count or a subnet list. `trustProxy: false` is the same as the default.
 

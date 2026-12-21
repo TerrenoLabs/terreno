@@ -12,7 +12,39 @@ const ensureIndexes = async (collection: mongoose.mongo.Collection): Promise<voi
   await collection.createIndex({expiresAt: 1}, {expireAfterSeconds: 0});
 };
 
-export const createMongoRateLimitStore = (): RateLimitStore => {
+/** How long a request waits for the mongoose connection to open, matching mongoose's buffer. */
+const DEFAULT_CONNECTION_WAIT_MS = 10_000;
+
+interface MongoRateLimitStoreOptions {
+  /** Defaults to the default mongoose connection. */
+  connection?: mongoose.Connection;
+  connectionWaitMs?: number;
+}
+
+// Waits for the connection to open, as mongoose buffers model commands, so requests that reach
+// a freshly bound server before Mongo connects are limited instead of failing.
+const waitForOpenDb = async (
+  connection: mongoose.Connection,
+  waitMs: number
+): Promise<mongoose.mongo.Db | undefined> => {
+  if (connection.readyState === mongoose.ConnectionStates.connected && connection.db) {
+    return connection.db;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    connection.asPromise().catch(() => undefined),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, waitMs);
+    }),
+  ]);
+  clearTimeout(timer);
+  return connection.readyState === mongoose.ConnectionStates.connected ? connection.db : undefined;
+};
+
+export const createMongoRateLimitStore = ({
+  connection = mongoose.connection,
+  connectionWaitMs = DEFAULT_CONNECTION_WAIT_MS,
+}: MongoRateLimitStoreOptions = {}): RateLimitStore => {
   let indexed = false;
 
   const consume = async ({
@@ -21,11 +53,11 @@ export const createMongoRateLimitStore = (): RateLimitStore => {
     windowMs,
     now,
   }: RateLimitConsumeArgs): Promise<RateLimitConsumeResult> => {
-    const db = mongoose.connection.db;
+    const db = await waitForOpenDb(connection, connectionWaitMs);
     if (!db) {
       throw new APIError({
-        status: 500,
-        title: "Mongo rate limit store requires an open mongoose connection",
+        status: 503,
+        title: "Mongo rate limit store has no open mongoose connection",
       });
     }
     const collection = db.collection(RATE_LIMIT_HITS_COLLECTION);

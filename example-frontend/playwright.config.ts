@@ -47,6 +47,15 @@ const PACKAGE_SMOKE = /e2e\/smoke\.spec\.ts$/;
  * `E2E_ACCOUNT_LINKING=explicit bunx playwright test e2e/account-linking.spec.ts`.
  */
 const accountLinkingMode = process.env.E2E_ACCOUNT_LINKING;
+/**
+ * Local runs test a static web export that `e2e/serveLocalWeb.ts` builds and serves on 8082, as
+ * CI's e2e jobs do. The Metro dev server server-renders every page and keeps memory for each
+ * distinct URL, so a full suite grew it past 8 GB and ran sandboxes out of memory.
+ * `E2E_WEB_SERVER=metro` starts (or reuses) `bun run web` instead, for hot reload while debugging
+ * one spec.
+ */
+const isMetroWebServer = process.env.E2E_WEB_SERVER === "metro";
+const localWebCommand = isMetroWebServer ? "bun run web" : "bun e2e/serveLocalWeb.ts";
 const CROSS_SITE_API_URL = "http://127.0.0.1:4000";
 
 /**
@@ -68,7 +77,7 @@ const CROSS_SITE_API_URL = "http://127.0.0.1:4000";
  * and network simulation is per-page (page.route/page.routeWebSocket), so the suites
  * cannot sever each other's connections. What remains is contention for the shared
  * local infrastructure every file talks to: one example-backend process, one mongod,
- * and one Metro dev server. syncdb-loadlab generates 2000 todos and runs 10 churn
+ * and one web server. syncdb-loadlab generates 2000 todos and runs 10 churn
  * rounds against that stack, so running it beside another syncdb file pushes that
  * file's convergence assertions past their CONVERGE_TIMEOUT budget. Relaxing the
  * chain therefore needs a load-budget change (or a per-file backend, as CI already
@@ -157,7 +166,7 @@ export default defineConfig({
   reporter: process.env.CI ? [["github"], ["html", {open: "never"}]] : "html",
   retries: process.env.CI ? 2 : 0,
   testDir: "./e2e",
-  // Locally 6 files share one Metro dev server, so page loads can take far longer
+  // Locally 6 files share one backend and web server, so page loads can take far longer
   // than they do on an idle machine — give tests headroom over the 30s default.
   timeout: process.env.CI ? 30_000 : 60_000,
   use: {
@@ -226,27 +235,28 @@ export default defineConfig({
       reuseExistingServer: !isCrossSiteBearerRun,
     },
     {
-      command: process.env.CI ? "bun expo start --web --port 8082" : "bun run web",
+      command: process.env.CI ? "bun expo start --web --port 8082" : localWebCommand,
       env: isCrossSiteBearerRun
         ? {
             EXPO_PUBLIC_API_URL: CROSS_SITE_API_URL,
             EXPO_PUBLIC_BETTER_AUTH_WEB_BEARER: "true",
           }
         : {},
-      // A web server already on 8082 was built for the same-site cookie run, so the cross-site
-      // run never reuses one.
-      reuseExistingServer: !process.env.CI && !isCrossSiteBearerRun,
+      // Only the Metro opt-in reuses a server already on 8082. An export is built fresh every run
+      // so the suite never tests stale app code, and a server already on 8082 was built for the
+      // same-site cookie run, so the cross-site run never reuses one.
+      reuseExistingServer: !process.env.CI && !isCrossSiteBearerRun && isMetroWebServer,
       // Expo's own output (busy port, bundling errors) is the only clue when startup times out.
       stdout: "pipe",
-      // A cold Metro start (fresh worktree, empty transform cache, or other Metro servers on the
-      // machine) can take longer than two minutes.
+      // A cold export or Metro start (fresh worktree, empty transform cache, or other Metro
+      // servers on the machine) can take longer than two minutes.
       timeout: 300 * 1000,
       url: "http://localhost:8082",
     },
   ],
   // CI shards run a single file each, so one worker suffices; locally files fan out
   // across workers (fullyParallel stays false, preserving in-file test order). Capped
-  // at 6 because a single Metro dev server cannot survive a dozen simultaneous
-  // browsers requesting the bundle.
+  // at 6 because each worker's Chromium takes about 0.5 GB and the opt-in Metro dev
+  // server cannot survive a dozen simultaneous browsers requesting the bundle.
   workers: process.env.CI ? 1 : 6,
 });

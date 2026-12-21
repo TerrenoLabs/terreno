@@ -91,3 +91,68 @@ export const assertExportTargetsApi = ({
     );
   }
 };
+
+/** Which local web export to build: the default same-site cookie run, or the cross-site bearer run. */
+export type LocalExportVariant = "cross-site" | "same-site";
+
+/**
+ * Where the local Playwright web server (`e2e/serveLocalWeb.ts`) writes each variant's export.
+ * Each variant keeps its own Metro cache, because Metro's cache key ignores `EXPO_PUBLIC_*`
+ * values and would otherwise ship one variant's API URL in the other's bundle.
+ */
+export const localExportPaths = ({
+  packageDir,
+  variant,
+}: {
+  packageDir: string;
+  variant: LocalExportVariant;
+}): {cacheDir: string; exportDir: string} => ({
+  cacheDir: path.join(packageDir, ".expo", `e2e-metro-cache-${variant}`),
+  exportDir: path.join(packageDir, `dist-e2e-${variant}`),
+});
+
+/**
+ * Serves an Expo static web export, falling back to `index.html` like `serve -s`. `transform`
+ * may rewrite each JS or HTML body before it is sent (the smoke swaps its placeholder API URL).
+ */
+export const serveStaticExport = ({
+  exportDir,
+  hostname,
+  port,
+  transform,
+}: {
+  exportDir: string;
+  hostname: string;
+  port: number;
+  transform?: (input: {body: string; filePath: string}) => string;
+}): ReturnType<typeof Bun.serve> => {
+  const root = path.resolve(exportDir);
+  const respond = async (filePath: string): Promise<Response> => {
+    const file = Bun.file(filePath);
+    // Images and fonts are binary; only JS and HTML are ever rewritten.
+    if (!transform || !/\.(html|js)$/.test(filePath)) {
+      return new Response(file);
+    }
+    const body = transform({body: await file.text(), filePath});
+    return new Response(body, {headers: {"Content-Type": file.type}});
+  };
+  return Bun.serve({
+    fetch: async (request: Request): Promise<Response> => {
+      const pathname = decodeURIComponent(new URL(request.url).pathname);
+      const candidates = [pathname, `${pathname}.html`, path.join(pathname, "index.html")];
+      for (const candidate of candidates) {
+        const filePath = path.join(root, candidate);
+        // Never serve outside the export, whatever the request path holds.
+        if (filePath !== root && !filePath.startsWith(`${root}${path.sep}`)) {
+          continue;
+        }
+        if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+          return respond(filePath);
+        }
+      }
+      return respond(path.join(root, "index.html"));
+    },
+    hostname,
+    port,
+  });
+};

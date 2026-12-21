@@ -5,6 +5,11 @@ export interface Upstream {
   url: string;
   tool: string;
   bearer: (signal: AbortSignal) => string | Promise<string>;
+  /**
+   * Identifies the credential behind `bearer`. When set it is part of the grant's wire scope, so
+   * a rotated or replaced credential requires new consent. Admin-managed connections set it.
+   */
+  credentialRevision?: string;
 }
 
 const unavailable = (): MCPToolResult => ({
@@ -14,7 +19,7 @@ const unavailable = (): MCPToolResult => ({
 
 const DEADLINE_MS = 10000;
 
-export type UpstreamConnection = Omit<Upstream, "tool">;
+export type UpstreamConnection = Omit<Upstream, "tool" | "credentialRevision">;
 
 export const upstreamEndpoint = (url: string): URL => {
   const endpoint = new URL(url);

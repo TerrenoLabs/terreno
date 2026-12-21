@@ -26,9 +26,9 @@ const gateway = createManagedGateway({
   issuer,
   userModel: UserModel as unknown as TerrenoUserModel,
 });
-const catalog = Array.isArray(gateway.settings.mcpOAuth.grants)
-  ? gateway.settings.mcpOAuth.grants
-  : [];
+const grantList = (value: unknown): {scope: string}[] =>
+  typeof value === "function" ? value() : Array.isArray(value) ? value : [];
+const catalog = grantList(gateway.settings.mcpOAuth.grants);
 const [logsScope, issuesScope] = catalog.map((grant) => grant.scope);
 const PolicyModel = mongoose.model("McpGatewayPolicy");
 
@@ -255,9 +255,7 @@ describe("managed gateway policy", () => {
       issuer: "https://other.example",
       userModel: UserModel as unknown as TerrenoUserModel,
     });
-    const otherScope = Array.isArray(other.settings.mcpOAuth.grants)
-      ? other.settings.mcpOAuth.grants[0].scope
-      : "";
+    const otherScope = grantList(other.settings.mcpOAuth.grants)[0]?.scope ?? "";
     expect(
       await other.settings.mcpOAuth.consent?.scopesFor?.({clientId: "app", userId: adminId})
     ).toEqual([]);

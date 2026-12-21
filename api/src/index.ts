@@ -105,6 +105,7 @@ export {
   type McpOAuthGrant,
   type McpOAuthGrantAccess,
   type McpOAuthGrantPreset,
+  type McpOAuthGrantSource,
   type McpOAuthMetadataFetch,
   type McpOAuthOptions,
   type ResolvedMcpOAuthOptions,

@@ -192,8 +192,10 @@ export const start = async (
 
     registerOrganizationSettings(organizationSettingsSchema);
 
-    // Run the example as a dedicated gateway only when a private upstream is configured.
+    // Run the example as a dedicated gateway when a private upstream is configured, or with
+    // MCP_GATEWAY=true to start empty and add servers from the admin console.
     const gatewayUrl = process.env.MCP_GATEWAY_UPSTREAM;
+    const gatewayEnabled = Boolean(gatewayUrl) || process.env.MCP_GATEWAY === "true";
     const curated = [
       {label: "Search logs", name: "gcp_query_logs", scope: "logs.read"},
       {label: "Search issues", name: "sentry_search_issues", scope: "issues.read"},
@@ -217,7 +219,7 @@ export const start = async (
           url: gatewayUrl,
         })
       : [];
-    const gateway = gatewayUrl
+    const gateway = gatewayEnabled
       ? createManagedGateway({
           consentUrl: process.env.MCP_OAUTH_CONSENT_URL ?? `${getFrontendUrl()}/oauth/consent`,
           grants: discovered.map((grant) => {

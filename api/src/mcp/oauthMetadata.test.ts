@@ -114,6 +114,38 @@ describe("resolveMcpOAuthOption grants", () => {
     });
   });
 
+  it("reads a live grant source on every access", () => {
+    let current: McpOAuthGrant[] = [];
+    const resolved = resolveMcpOAuthOption(withGrants(() => current));
+    if (!resolved) {
+      throw new Error("expected resolved options");
+    }
+
+    expect(resolved.scopesSupported).toEqual([]);
+    current = [READ_GRANT];
+    expect(resolved.scopesSupported).toEqual(["mcp:read"]);
+    expect(resolved.grants).toEqual([READ_GRANT]);
+    expect(buildAuthorizationServerMetadata(resolved).scopes_supported).toEqual(["mcp:read"]);
+  });
+
+  it("keeps the last valid list when a live grant source breaks", () => {
+    let current: unknown = [READ_GRANT];
+    const resolved = resolveMcpOAuthOption(withGrants(() => current));
+
+    current = [READ_GRANT, READ_GRANT];
+    expect(resolved?.scopesSupported).toEqual(["mcp:read"]);
+    current = () => {
+      throw new Error("boom");
+    };
+    expect(resolved?.grants).toEqual([READ_GRANT]);
+  });
+
+  it("throws at boot when a live grant source starts invalid", () => {
+    expect(() =>
+      resolveMcpOAuthOption(withGrants(() => [{access: "admin", scope: "x"}]))
+    ).toThrow();
+  });
+
   it("throws for an empty grants list", () => {
     expect(() => resolveMcpOAuthOption(withGrants([]))).toThrow();
   });

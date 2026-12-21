@@ -10,6 +10,11 @@ import {
   useAdminRpcMutation,
   useAdminRpcQuery,
 } from "../useAdminRpc";
+import {
+  type GatewayConnection,
+  GatewayConnectionForm,
+  type GatewayConnectionInput,
+} from "./GatewayConnectionForm";
 
 interface Policy {
   revision: number;
@@ -25,9 +30,19 @@ interface Policy {
     scope: string;
     tools: string[];
     endpoint: string;
+    connectionId?: string;
     description?: string;
   }[];
+  /** Servers added from the console. Empty when connections are locked to deployment config. */
+  connections?: GatewayConnection[];
+  /** `config` when the host locks connections to deployment code or MCP_GATEWAY_CONNECTIONS. */
+  connectionsMode?: "admin" | "config";
+  /** Whether the server can encrypt credentials, so admins can add servers. */
+  credentialStorage?: boolean;
 }
+
+/** Tools are grouped per console server, or per endpoint for servers from deployment config. */
+const groupKey = (grant: Policy["catalog"][number]): string => grant.connectionId ?? grant.endpoint;
 
 const labelIncludesTool = ({label, tools}: Policy["catalog"][number]): boolean =>
   tools.length === 1 && (label === tools[0] || label.endsWith(` · ${tools[0]}`));
@@ -80,12 +95,58 @@ const ToolCheckbox: React.FC<ToolCheckboxProps> = ({
   );
 };
 
+interface ServerActionsProps {
+  server: GatewayConnection;
+  disabled: boolean;
+  onEdit: (connection: GatewayConnection) => void;
+  onRefresh: (id: string) => void;
+  onRemove: (id: string) => void;
+}
+
+const ServerActions: React.FC<ServerActionsProps> = ({
+  server,
+  disabled,
+  onEdit,
+  onRefresh,
+  onRemove,
+}) => (
+  <>
+    <Button
+      disabled={disabled}
+      onClick={() => onEdit(server)}
+      testID={`gateway-connection-edit-server-${server.name}`}
+      text="Edit server"
+      variant="outline"
+    />
+    <Button
+      disabled={disabled}
+      onClick={() => onRefresh(server.id)}
+      testID={`gateway-connection-refresh-${server.name}`}
+      text="Refresh tools"
+      variant="ghost"
+    />
+    <Button
+      confirmationText={`Remove ${server.name}? Every app and service token loses its tools.`}
+      disabled={disabled}
+      onClick={() => onRemove(server.id)}
+      testID={`gateway-connection-remove-${server.name}`}
+      text="Remove"
+      variant="destructive"
+      withConfirmation
+    />
+  </>
+);
+
 interface ConnectionToolsProps {
   policy: Policy;
   endpoint?: string;
   disabled: boolean;
   onEdit: (endpoint: string) => void;
   onChange: (policy: Policy) => void;
+  onAddServer: () => void;
+  onEditServer: (connection: GatewayConnection) => void;
+  onRefreshServer: (id: string) => void;
+  onRemoveServer: (id: string) => void;
 }
 
 const ConnectionTools: React.FC<ConnectionToolsProps> = ({
@@ -94,13 +155,21 @@ const ConnectionTools: React.FC<ConnectionToolsProps> = ({
   disabled,
   onEdit,
   onChange,
+  onAddServer,
+  onEditServer,
+  onRefreshServer,
+  onRemoveServer,
 }) => {
   const connections = new Map<string, Policy["catalog"]>();
   for (const grant of policy.catalog) {
-    const group = connections.get(grant.endpoint) ?? [];
+    const group = connections.get(groupKey(grant)) ?? [];
     group.push(grant);
-    connections.set(grant.endpoint, group);
+    connections.set(groupKey(grant), group);
   }
+  const servers = policy.connections ?? [];
+  const serverFor = (key: string): GatewayConnection | undefined =>
+    servers.find((server) => server.id === key);
+  const isLocked = policy.connectionsMode === "config";
   const enabled = new Set(policy.enabledScopes);
   const tools = endpoint && connections.get(endpoint);
   const toggle = useCallback(
@@ -119,31 +188,92 @@ const ConnectionTools: React.FC<ConnectionToolsProps> = ({
   );
 
   if (!tools) {
+    const unlisted = servers.filter((server) => !connections.has(server.id));
     return (
       <>
         <Text>
           Edit an MCP server to choose which tools are available to apps and service tokens.
         </Text>
-        {!connections.size && <Text>No MCP servers configured.</Text>}
-        {Array.from(connections, ([address, grants]) => (
-          <Card key={address}>
-            <Box alignItems="center" direction="row" gap={3}>
-              <Box flex="grow" gap={1}>
-                <Heading>{address}</Heading>
-                <Text>
-                  {grants.filter((grant) => enabled.has(grant.scope)).length} of {grants.length}{" "}
-                  tools enabled
-                </Text>
+        {isLocked ? (
+          <Text testID="gateway-connections-locked">
+            MCP servers on this gateway are set in deployment config and cannot be added or changed
+            here. You can still enable, pause and grant their tools.
+          </Text>
+        ) : policy.credentialStorage === false ? (
+          <Text testID="gateway-connections-no-key">
+            Adding MCP servers needs MCP_GATEWAY_CREDENTIAL_KEY on the server so credentials are
+            encrypted. Ask an engineer to set it.
+          </Text>
+        ) : (
+          <Box direction="row">
+            <Button
+              disabled={disabled}
+              iconName="plus"
+              onClick={onAddServer}
+              testID="gateway-connection-add-button"
+              text="Add MCP server"
+            />
+          </Box>
+        )}
+        {!connections.size && !unlisted.length && <Text>No MCP servers configured.</Text>}
+        {Array.from(connections, ([key, grants]) => {
+          const server = serverFor(key);
+          return (
+            <Card key={key} testID={`gateway-connection-card-${server?.name ?? key}`}>
+              <Box gap={3}>
+                <Box gap={1}>
+                  <Heading>{server?.name ?? key}</Heading>
+                  {server && <Text color="secondaryDark">{server.url}</Text>}
+                  <Text>
+                    {grants.filter((grant) => enabled.has(grant.scope)).length} of {grants.length}{" "}
+                    tools enabled{server ? "" : " · Deployment config"}
+                  </Text>
+                  {server?.error && <Text color="error">{server.error}</Text>}
+                </Box>
+                <Box direction="row" gap={2} wrap>
+                  <Button
+                    onClick={() => onEdit(key)}
+                    testID="gateway-connection-edit"
+                    text="Edit tools"
+                    variant="outline"
+                  />
+                  {server && !isLocked && (
+                    <ServerActions
+                      disabled={disabled}
+                      onEdit={onEditServer}
+                      onRefresh={onRefreshServer}
+                      onRemove={onRemoveServer}
+                      server={server}
+                    />
+                  )}
+                </Box>
               </Box>
-              <Button
-                onClick={() => onEdit(address)}
-                testID="gateway-connection-edit"
-                text="Edit"
-                variant="outline"
-              />
-            </Box>
-          </Card>
-        ))}
+            </Card>
+          );
+        })}
+        {!isLocked &&
+          unlisted.map((server) => (
+            <Card key={server.id} testID={`gateway-connection-card-${server.name}`}>
+              <Box gap={3}>
+                <Box gap={1}>
+                  <Heading>{server.name}</Heading>
+                  <Text color="secondaryDark">{server.url}</Text>
+                  <Text color={server.error ? "error" : undefined}>
+                    {server.error ?? "No tools offered."}
+                  </Text>
+                </Box>
+                <Box direction="row" gap={2} wrap>
+                  <ServerActions
+                    disabled={disabled}
+                    onEdit={onEditServer}
+                    onRefresh={onRefreshServer}
+                    onRemove={onRemoveServer}
+                    server={server}
+                  />
+                </Box>
+              </Box>
+            </Card>
+          ))}
       </>
     );
   }
@@ -153,7 +283,7 @@ const ConnectionTools: React.FC<ConnectionToolsProps> = ({
   return (
     <>
       <Box gap={1}>
-        <Heading>{endpoint}</Heading>
+        <Heading>{serverFor(endpoint)?.name ?? endpoint}</Heading>
         <Text>
           {count} of {tools.length} tools enabled. Unchecking a tool pauses access for every app and
           service token.
@@ -235,6 +365,52 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
   }, [edit, isLoading]);
   const [owner, setOwner] = useState("");
   const [message, setMessage] = useState("");
+  const [serverForm, setServerForm] = useState<GatewayConnection | "new">();
+  const [serverError, setServerError] = useState<string>();
+  const runConnectionAction = useCallback(
+    async (url: string, body: object, success: string): Promise<boolean> => {
+      setMessage("");
+      setServerError(undefined);
+      try {
+        await save({body: asJsonBody(body), method: "POST", url}).unwrap();
+        setDraft(undefined);
+        await query.refetch();
+        setMessage(success);
+        return true;
+      } catch (failure: unknown) {
+        const data = (failure as {data?: {detail?: string; title?: string}})?.data;
+        const text = [data?.title, data?.detail].filter(Boolean).join(". ");
+        setServerError(text || "Could not save the MCP server.");
+        return false;
+      }
+    },
+    [query, save]
+  );
+  const submitServer = useCallback(
+    async (input: GatewayConnectionInput): Promise<void> => {
+      if (await runConnectionAction("/mcp-gateway/saveConnection", input, "MCP server saved")) {
+        setServerForm(undefined);
+      }
+    },
+    [runConnectionAction]
+  );
+  const openServerForm = useCallback((connection?: GatewayConnection): void => {
+    setServerError(undefined);
+    setMessage("");
+    setServerForm(connection ?? "new");
+  }, []);
+  const refreshServer = useCallback(
+    (id: string): void => {
+      void runConnectionAction("/mcp-gateway/refreshConnection", {id}, "Tools refreshed");
+    },
+    [runConnectionAction]
+  );
+  const removeServer = useCallback(
+    (id: string): void => {
+      void runConnectionAction("/mcp-gateway/deleteConnection", {id}, "MCP server removed");
+    },
+    [runConnectionAction]
+  );
   const policy = draft ?? query.data;
   const clients =
     (machine
@@ -300,7 +476,15 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
       onBack={endpoint ? cancel : undefined}
       scroll
       testID={`gateway-${view}-screen`}
-      title={endpoint ? "Edit connection" : titles[view]}
+      title={
+        serverForm
+          ? serverForm === "new"
+            ? "Add MCP server"
+            : "Edit MCP server"
+          : endpoint
+            ? "Edit connection"
+            : titles[view]
+      }
     >
       <Box gap={4} padding={4}>
         {query.isLoading ? (
@@ -353,14 +537,33 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
                   </Box>
                 ))}
               </>
-            ) : view === "connections" ? (
-              <ConnectionTools
-                disabled={isLoading}
-                endpoint={endpoint}
-                onChange={update}
-                onEdit={edit}
-                policy={policy}
+            ) : view === "connections" && serverForm ? (
+              <GatewayConnectionForm
+                connection={serverForm === "new" ? undefined : serverForm}
+                error={serverError}
+                isSaving={isLoading}
+                onCancel={() => setServerForm(undefined)}
+                onSubmit={submitServer}
               />
+            ) : view === "connections" ? (
+              <>
+                {serverError && (
+                  <Text color="error" testID="gateway-connection-error">
+                    {serverError}
+                  </Text>
+                )}
+                <ConnectionTools
+                  disabled={isLoading || Boolean(draft && !endpoint)}
+                  endpoint={endpoint}
+                  onAddServer={() => openServerForm()}
+                  onChange={update}
+                  onEdit={edit}
+                  onEditServer={openServerForm}
+                  onRefreshServer={refreshServer}
+                  onRemoveServer={removeServer}
+                  policy={policy}
+                />
+              </>
             ) : (
               <>
                 <Text>
@@ -448,7 +651,7 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
               </>
             )}
             {message && <Text testID="gateway-message">{message}</Text>}
-            {(view !== "connections" || endpoint) && (
+            {(view !== "connections" || (endpoint && !serverForm)) && (
               <Box direction="row" gap={2}>
                 <Button
                   disabled={!draft}

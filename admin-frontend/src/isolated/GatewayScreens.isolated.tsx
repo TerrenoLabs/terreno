@@ -18,7 +18,22 @@ const originalFetch = globalThis.fetch;
 let failLoad = false;
 let failSave = false;
 let bulk = false;
+let mode: "admin" | "config" = "admin";
+let credentialStorage = true;
+let withServer = false;
+let failConnection = false;
 const saved: Record<string, unknown>[] = [];
+const connectionCalls: {url: string; body: Record<string, unknown>}[] = [];
+const server = {
+  excludeTools: ["relay"],
+  hasCredential: true,
+  id: "conn-1",
+  name: "Ops",
+  prefix: "ops_",
+  readOnlyTools: ["search"],
+  toolCount: 1,
+  url: "https://ops.example/mcp",
+};
 
 const makePolicy = (): Record<string, unknown> => ({
   apps: [{clientId: "app-1", scopes: ["todos.read"]}],
@@ -31,6 +46,18 @@ const makePolicy = (): Record<string, unknown> => ({
       scope: "todos.read",
       tools: ["list_todos"],
     },
+    ...(withServer
+      ? [
+          {
+            access: "write",
+            connectionId: "conn-1",
+            endpoint: "https://ops.example/mcp",
+            label: "ops_search",
+            scope: "connection.conn-1.search.abc",
+            tools: ["ops_search"],
+          },
+        ]
+      : []),
     ...(bulk
       ? [
           {
@@ -58,6 +85,9 @@ const makePolicy = (): Record<string, unknown> => ({
       : []),
   ],
   clients: [{clientId: "app-1", clientName: "Assistant", redirectUris: ["https://x.test/cb"]}],
+  connections: withServer ? [server] : [],
+  connectionsMode: mode,
+  credentialStorage,
   enabledScopes: bulk ? ["todos.read", "todos.write"] : [],
   machines: [],
   ownerIds: ["user-1"],
@@ -82,10 +112,26 @@ const render = async (Screen: React.FC): Promise<ReturnType<typeof renderWithThe
 describe("Gateway admin screens", () => {
   beforeEach(() => {
     bulk = false;
+    mode = "admin";
+    credentialStorage = true;
+    withServer = false;
+    failConnection = false;
+    connectionCalls.length = 0;
     failLoad = false;
     failSave = false;
     saved.length = 0;
     globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (/(save|delete|refresh)Connection/.test(String(url))) {
+        connectionCalls.push({body: JSON.parse(String(init?.body)), url: String(url)});
+        return new Response(
+          JSON.stringify(
+            failConnection
+              ? {detail: "Check the URL and credential.", title: "Could not reach the MCP server"}
+              : {data: makePolicy()}
+          ),
+          {headers: {"Content-Type": "application/json"}, status: failConnection ? 400 : 200}
+        );
+      }
       const isSave = String(url).includes("savePolicy");
       if (isSave) {
         saved.push(JSON.parse(String(init?.body)));
@@ -247,5 +293,89 @@ describe("Gateway admin screens", () => {
     fireEvent.press(getByTestId("gateway-save-button"));
     await flush();
     expect(saved[0]?.machines).toEqual([{clientId: "tok-1", scopes: ["todos.read"]}]);
+  });
+
+  it("adds an MCP server with its credential and tool lists", async () => {
+    const {getByTestId} = await render(GatewayConnections);
+    fireEvent.press(getByTestId("gateway-connection-add-button"));
+    await flush();
+    expect(getByTestId("gateway-connection-save-button").props.accessibilityState?.disabled).toBe(
+      true
+    );
+    fireEvent.changeText(getByTestId("gateway-connection-name-input"), "Ops");
+    fireEvent.changeText(getByTestId("gateway-connection-url-input"), "https://ops.example/mcp");
+    fireEvent.changeText(getByTestId("gateway-connection-credential-input"), "secret");
+    fireEvent.changeText(getByTestId("gateway-connection-prefix-input"), "ops_");
+    fireEvent.changeText(getByTestId("gateway-connection-readonly-input"), "search, list");
+    fireEvent.changeText(getByTestId("gateway-connection-exclude-input"), "relay");
+    fireEvent.press(getByTestId("gateway-connection-save-button"));
+    await flush();
+    expect(connectionCalls[0]?.url).toContain("/mcp-gateway/saveConnection");
+    expect(connectionCalls[0]?.body).toEqual({
+      credential: "secret",
+      excludeTools: ["relay"],
+      name: "Ops",
+      prefix: "ops_",
+      readOnlyTools: ["search", "list"],
+      url: "https://ops.example/mcp",
+    });
+    expect(getByTestId("gateway-message")).toBeTruthy();
+  });
+
+  it("keeps the form open and shows the server error when discovery fails", async () => {
+    failConnection = true;
+    const {getByTestId} = await render(GatewayConnections);
+    fireEvent.press(getByTestId("gateway-connection-add-button"));
+    await flush();
+    fireEvent.changeText(getByTestId("gateway-connection-name-input"), "Ops");
+    fireEvent.changeText(getByTestId("gateway-connection-url-input"), "https://ops.example/mcp");
+    fireEvent.changeText(getByTestId("gateway-connection-credential-input"), "bad");
+    fireEvent.press(getByTestId("gateway-connection-save-button"));
+    await flush();
+    expect(getByTestId("gateway-connection-form")).toBeTruthy();
+    expect(String(getByTestId("gateway-connection-error").props.children)).toContain(
+      "Could not reach the MCP server"
+    );
+  });
+
+  it("edits a server without resending its credential, refreshes and removes it", async () => {
+    withServer = true;
+    const {getByTestId} = await render(GatewayConnections);
+    expect(getByTestId("gateway-connection-card-Ops")).toBeTruthy();
+    fireEvent.press(getByTestId("gateway-connection-edit-server-Ops"));
+    await flush();
+    fireEvent.changeText(getByTestId("gateway-connection-name-input"), "Ops 2");
+    fireEvent.press(getByTestId("gateway-connection-save-button"));
+    await flush();
+    expect(connectionCalls[0]?.body).toEqual({
+      excludeTools: ["relay"],
+      id: "conn-1",
+      name: "Ops 2",
+      prefix: "ops_",
+      readOnlyTools: ["search"],
+      url: "https://ops.example/mcp",
+    });
+    fireEvent.press(getByTestId("gateway-connection-refresh-Ops"));
+    await flush();
+    expect(connectionCalls[1]).toEqual({
+      body: {id: "conn-1"},
+      url: expect.stringContaining("refreshConnection"),
+    });
+  });
+
+  it("hides server management when connections are locked to config", async () => {
+    mode = "config";
+    withServer = true;
+    const {getByTestId, queryByTestId} = await render(GatewayConnections);
+    expect(getByTestId("gateway-connections-locked")).toBeTruthy();
+    expect(queryByTestId("gateway-connection-add-button")).toBeNull();
+    expect(queryByTestId("gateway-connection-edit-server-Ops")).toBeNull();
+  });
+
+  it("explains the missing credential key instead of offering to add a server", async () => {
+    credentialStorage = false;
+    const {getByTestId, queryByTestId} = await render(GatewayConnections);
+    expect(getByTestId("gateway-connections-no-key")).toBeTruthy();
+    expect(queryByTestId("gateway-connection-add-button")).toBeNull();
   });
 });

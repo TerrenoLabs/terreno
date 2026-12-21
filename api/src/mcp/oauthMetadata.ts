@@ -35,6 +35,14 @@ export type McpOAuthGrantAccess = "read" | "write";
 /** Named grant sets for `mcpOAuth.grants`. */
 export type McpOAuthGrantPreset = "readOnly" | "readWrite";
 
+/**
+ * A live grant list for `mcpOAuth.grants`, read on every authorization, token, metadata and
+ * `/mcp` request. Hosts whose catalog changes at runtime (an MCP gateway with admin-managed
+ * connections) pass one so new scopes are accepted without a restart. It may return an empty
+ * list, which accepts no scope until a grant is added.
+ */
+export type McpOAuthGrantSource = () => McpOAuthGrant[];
+
 const READ_GRANT: McpOAuthGrant = {
   access: "read",
   description: "See your records. It cannot change anything.",
@@ -287,7 +295,7 @@ export interface McpOAuthOptions {
    * `"readWrite"` preset, or your own list. Sets `scopesSupported` to the grants' scopes. While
    * unset, the default `mcp` scope is accepted and not enforced.
    */
-  grants?: McpOAuthGrantPreset | McpOAuthGrant[];
+  grants?: McpOAuthGrantPreset | McpOAuthGrant[] | McpOAuthGrantSource;
   /** Access token lifetime. Default: 3600 (one hour). */
   accessTokenTtlSeconds?: number;
   /** Refresh token lifetime. Default: 30 days. */
@@ -377,16 +385,8 @@ const positiveInteger = (value: number | undefined, fallback: number, field: str
   return value;
 };
 
-const resolveGrants = (grants: McpOAuthOptions["grants"]): McpOAuthGrant[] => {
-  if (typeof grants === "string") {
-    if (!Object.hasOwn(MCP_OAUTH_GRANT_PRESETS, grants)) {
-      throw misconfigured(
-        `mcpOAuth.grants must be "readOnly", "readWrite", or a list of grants, got "${grants}"`
-      );
-    }
-    return MCP_OAUTH_GRANT_PRESETS[grants].map((grant) => ({...grant}));
-  }
-  if (!Array.isArray(grants) || grants.length === 0) {
+const validateGrantList = (grants: McpOAuthGrant[], allowEmpty: boolean): McpOAuthGrant[] => {
+  if (!Array.isArray(grants) || (!allowEmpty && grants.length === 0)) {
     throw misconfigured("mcpOAuth.grants must list at least one grant");
   }
   const seen = new Set<string>();
@@ -410,6 +410,34 @@ const resolveGrants = (grants: McpOAuthOptions["grants"]): McpOAuthGrant[] => {
     }
   }
   return grants;
+};
+
+const resolveGrants = (grants: McpOAuthGrantPreset | McpOAuthGrant[]): McpOAuthGrant[] => {
+  if (typeof grants === "string") {
+    if (!Object.hasOwn(MCP_OAUTH_GRANT_PRESETS, grants)) {
+      throw misconfigured(
+        `mcpOAuth.grants must be "readOnly", "readWrite", or a list of grants, got "${grants}"`
+      );
+    }
+    return MCP_OAUTH_GRANT_PRESETS[grants].map((grant) => ({...grant}));
+  }
+  return validateGrantList(grants, false);
+};
+
+/**
+ * Read a live grant source. A source that throws or returns an invalid list keeps the last valid
+ * list, so a broken catalog refresh never widens or drops what the server accepts mid-flight.
+ */
+const liveGrants = (source: McpOAuthGrantSource): (() => McpOAuthGrant[]) => {
+  let last = validateGrantList(source(), true);
+  return () => {
+    try {
+      last = validateGrantList(source(), true);
+    } catch (error) {
+      logger.error(`[mcp] mcpOAuth.grants source failed, keeping the last list: ${String(error)}`);
+    }
+    return last;
+  };
 };
 
 const resolveClientIdMetadataDocuments = (
@@ -525,13 +553,17 @@ export const resolveMcpOAuthOption = (
   if (option.grants !== undefined && option.scopesSupported !== undefined) {
     throw misconfigured("mcpOAuth: set grants or scopesSupported, not both");
   }
-  const grants = option.grants === undefined ? undefined : resolveGrants(option.grants);
+  const readGrants = typeof option.grants === "function" ? liveGrants(option.grants) : undefined;
+  const grants =
+    option.grants === undefined || typeof option.grants === "function"
+      ? undefined
+      : resolveGrants(option.grants);
   const scopesSupported =
     grants?.map((grant) => grant.scope) ?? option.scopesSupported ?? DEFAULT_SCOPES;
-  if (scopesSupported.length === 0) {
+  if (!readGrants && scopesSupported.length === 0) {
     throw misconfigured("mcpOAuth.scopesSupported must list at least one scope");
   }
-  return {
+  const resolved: ResolvedMcpOAuthOptions = {
     accessTokenTtlSeconds: positiveInteger(
       option.accessTokenTtlSeconds,
       DEFAULT_ACCESS_TOKEN_TTL_SECONDS,
@@ -577,6 +609,17 @@ export const resolveMcpOAuthOption = (
     resourceMetadataUrl: `${issuer}${protectedResourceMetadataPath(resource)}`,
     scopesSupported,
   };
+  if (readGrants) {
+    // Every consumer reads these per request, so a live source takes effect without a restart.
+    Object.defineProperties(resolved, {
+      grants: {enumerable: true, get: readGrants},
+      scopesSupported: {
+        enumerable: true,
+        get: (): string[] => readGrants().map((grant) => grant.scope),
+      },
+    });
+  }
+  return resolved;
 };
 
 /**

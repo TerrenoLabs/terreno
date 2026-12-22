@@ -263,4 +263,27 @@ describe("jobs claim lease", () => {
       await jobsApp.stopWorker();
     }
   });
+  it("keeps the leases of two concurrent long handlers", async (): Promise<void> => {
+    let started = 0;
+    const jobsApp = new JobsApp({lockTtlMs: 100, pollIntervalMs: 20});
+    jobsApp.define("long-pair", {
+      handler: async () => {
+        started += 1;
+        await Bun.sleep(500);
+      },
+    });
+    registerJobsApp(jobsApp);
+
+    await getJobsService().enqueue({name: "long-pair", payload: {n: 1}});
+    await getJobsService().enqueue({name: "long-pair", payload: {n: 2}});
+
+    await jobsApp.startWorker({queues: {default: 2}});
+    await waitUntil(async () => started === 2);
+    await Bun.sleep(350);
+    await jobsApp.stopWorker();
+
+    assert.equal(started, 2, "no job was reclaimed and run a second time");
+    const rows = await Job.find({name: "long-pair"});
+    assert.equal(rows.length, 2);
+  });
 });

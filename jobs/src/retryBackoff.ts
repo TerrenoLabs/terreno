@@ -10,6 +10,7 @@ export interface RetryBackoffOptions {
 
 export interface ComputeRetryDelayMsParams extends RetryBackoffOptions {
   attemptCount: number;
+  backoffScheduleMs?: number[];
   random?: () => number;
 }
 
@@ -21,6 +22,11 @@ const equalJitterFactor = (random: () => number): number => 0.5 + random() * 0.5
 
 /** @internal */
 export const computeRetryDelayMs = (params: ComputeRetryDelayMsParams): number => {
+  const schedule = params.backoffScheduleMs;
+  if (schedule && schedule.length > 0) {
+    const index = Math.min(Math.max(0, params.attemptCount - 1), schedule.length - 1);
+    return schedule[index];
+  }
   const random = params.random ?? Math.random;
   const exponent = Math.max(0, params.attemptCount - 1);
   const baseDelayMs = params.backoffMs * 2 ** exponent;

@@ -6,6 +6,13 @@ const SIGNED_IN_OR_CHALLENGE =
   '[data-testid="todos-screen"], [data-testid="consent-form-footer"], [data-testid="two-factor-challenge"]';
 
 /**
+ * Navigations here wait for the DOM, not the `load` event: the helpers wait for the screen
+ * they need next, and a stalled subresource otherwise holds `goto` for the 60 s navigation
+ * timeout, the whole test's budget.
+ */
+const NAVIGATION = {timeout: 15_000, waitUntil: "domcontentloaded"} as const;
+
+/**
  * Answers the login screen's inline two-factor challenge with the user's current TOTP code. The
  * code goes into the first cell at once, as a paste or an authenticator's autofill does: typing
  * key by key outruns the cells' focus moves and drops digits. The challenge submits on its own
@@ -47,7 +54,7 @@ export const showOtherSignInMethods = async (page: Page): Promise<void> => {
  */
 export const loginAs = async (page: Page, user: E2EUser = TEST_USER): Promise<void> => {
   if ((await page.getByTestId("login-screen").count()) === 0) {
-    await page.goto("/login");
+    await page.goto("/login", NAVIGATION);
   }
   await page.getByTestId("login-screen").waitFor({state: "visible"});
   await showOtherSignInMethods(page);
@@ -83,18 +90,20 @@ export const ensureLoggedOut = async (page: Page): Promise<void> => {
       if ((await page.getByTestId("login-screen").count()) > 0) {
         return;
       }
-      await page.goto("/profile");
+      await page.goto("/profile", NAVIGATION);
       // A signed-out page redirects from /profile to /login after auth loading ends. Wait for
       // whichever screen wins: checking for the login screen once, then waiting on the logout
-      // button, spent 15 s of every fresh test's budget on a button that never appears.
-      const loginScreen = page.getByTestId("login-screen").first();
-      const logout = page.getByTestId("profile-logout-button");
+      // button, spent 15 s of every fresh test's budget on a button that never appears. Match
+      // only visible nodes: `.first()` is document order, and a hidden pre-rendered screen would
+      // otherwise hold the wait until it times out.
+      const loginScreen = page.getByTestId("login-screen").filter({visible: true});
+      const logout = page.getByTestId("profile-logout-button").filter({visible: true});
       await loginScreen.or(logout).first().waitFor({state: "visible", timeout: 15_000});
-      if (await loginScreen.isVisible()) {
+      if ((await loginScreen.count()) > 0) {
         return;
       }
-      await logout.click();
-      await page.getByTestId("login-screen").first().waitFor({state: "visible", timeout: 15_000});
+      await logout.first().click();
+      await loginScreen.first().waitFor({state: "visible", timeout: 15_000});
       return;
     } catch (error) {
       lastError = error;

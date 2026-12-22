@@ -292,12 +292,31 @@ There is no Android-specific tolerance.
 
 1. Install Chromium once: `cd example-frontend && bunx playwright install --with-deps chromium`
 2. Start a replica-set `mongod` on `127.0.0.1:27017` (Cursor Cloud steps in AGENTS.md).
-3. Re-run one failed spec (Playwright starts backend + web if they are not up):
+3. Re-run one failed spec. Playwright starts the backend unless one is already on 4000. It
+   always builds a fresh web export and serves it on 8082, so stop anything else on 8082
+   (`bun run dev`, `bun run web`) first:
 
 ```bash
 cd example-frontend
 MONGO_URI="mongodb://127.0.0.1:27017/terreno-e2e?replicaSet=rs0" \
   bunx playwright test e2e/<spec>.spec.ts --reporter=list
+```
+
+The local web server is `e2e/serveLocalWeb.ts`. It runs `expo export` (about 15 s with a warm
+cache, about 3 min the first time) and then serves the export, as CI's e2e jobs do. Each run
+exports again, so the tests never see stale app code; editing only a spec still re-exports.
+Rebuild `@terreno/ui` (`cd ui && bun run compile`) before a run that should see UI changes:
+the app loads `ui/dist`.
+
+Do not run the full suite against the Metro dev server. It server-renders every page and keeps
+memory for each distinct URL: a full run grew it past 8 GB (12 GB for the whole run with
+Chromium), most specs timed out, and 16 GB sandboxes ran out of memory. With the export, a full
+run peaks near 6.5 GB during a cold export, stays under 6 GB while the specs run, and takes about
+8 minutes plus the export. To debug one spec with hot reload, opt in to
+Metro, which also reuses a server already on 8082:
+
+```bash
+E2E_WEB_SERVER=metro bunx playwright test e2e/<spec>.spec.ts --headed
 ```
 
 | CircleCI shard | Specs |
@@ -326,9 +345,9 @@ a web server built with `EXPO_PUBLIC_API_URL=http://127.0.0.1:4000` and
 `127.0.0.1:4555`. Naming any of those spec files (or
 setting `E2E_CROSS_SITE_BEARER=true`) makes `playwright.config.ts` start all three and run only
 the cross-site specs, so stop any other backend on 4000 and web server on 8082 first:
-`cd example-frontend && E2E_CROSS_SITE_BEARER=true bunx playwright test`. CI serves a static
-export instead of a Metro dev server, which gets OOM-killed bundling beside the backend and
-Chromium. To run the specs exactly as `e2e-cross-site` does:
+`cd example-frontend && E2E_CROSS_SITE_BEARER=true bunx playwright test`. The cross-site export
+lives in `dist-e2e-cross-site/` with a Metro cache of its own, so it never picks up the
+same-site run's `EXPO_PUBLIC_*` values. To run the specs exactly as `e2e-cross-site` does:
 
 ```bash
 cd example-frontend

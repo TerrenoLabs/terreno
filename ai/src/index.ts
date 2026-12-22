@@ -115,6 +115,7 @@ export type {RegisteredDataset} from "./service/aiDatasets";
 export {configureAiDatasets, registerAiDataset} from "./service/aiDatasets";
 export {AIService, createTraceId, TemperaturePresets} from "./service/aiService";
 export {createAskTools} from "./service/asks";
+export {gptHistoryProjection} from "./service/chatHistory";
 export {runBufferedChatTurn} from "./service/chatTurn";
 export {FileStorageService} from "./service/fileStorage";
 export type {ListGeminiApiModelsOptions} from "./service/gemini";

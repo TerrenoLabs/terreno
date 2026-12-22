@@ -947,7 +947,21 @@ export interface HarnessQueuedSubmission {
   whenBusy?: HarnessWhenBusy;
 }
 
+interface ProjectionWrite {
+  conversation: HarnessConversationDocument;
+  session: mongoose.ClientSession;
+}
+export interface HarnessConversationProjection {
+  name: string;
+  create: (context: ProjectionWrite) => Promise<void>;
+  begin: (context: ProjectionWrite & {content: string; task: HarnessTaskDocument}) => Promise<void>;
+  finish: (context: ProjectionWrite & {task: HarnessTaskDocument}) => Promise<void>;
+}
+
 export interface HarnessConversationDocument extends mongoose.Document<mongoose.Types.ObjectId> {
+  projectionName?: string;
+  /** Unique per owner and projection, used to recover the first submission. */
+  creationRequestId?: string;
   activeTurnTaskId?: mongoose.Types.ObjectId;
   /** The compaction task that holds this conversation's single compaction slot. */
   compactionTaskId?: mongoose.Types.ObjectId;

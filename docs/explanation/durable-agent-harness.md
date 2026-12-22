@@ -9,7 +9,7 @@ Design lock: [implementation plan](../implementationPlans/durable-agent-harness.
 
 ## Why phases, not one long handler
 
-A chat turn in `/gpt/prompt` lives inside one HTTP request. A `@terreno/jobs` job is one
+A default chat turn in `/gpt/prompt` lives inside one HTTP request. A `@terreno/jobs` job is one
 opaque handler. Neither can stop halfway and pick up where it left off.
 
 A harness task is a small state machine. A phase does some work, then calls
@@ -22,6 +22,25 @@ The harness does not journal and replay individual steps (Temporal/Inngest style
 phase is the only replay boundary, so the unit to reason about is "what happens if this
 phase runs twice?" A phase declares the answer with `replay` (`"safe"` or the default
 `"never"`).
+
+## Durable text chat
+
+With [durable chat enabled](../reference/ai.md#durable-text-chat), the HTTP connection
+only follows the turn. A chat conversation and its GPT history share an id and an owner.
+A unique index on the owner, projection name and first request id lets two servers resolve concurrent
+first sends to the same chat. A crash between creating the history and submitting the
+turn can leave an empty history. Retrying with the same request id fills it.
+
+When the harness claims the conversation, it appends the user row and a streaming
+placeholder to the history in the transaction that starts the task. The terminal
+transaction releases the conversation and updates that placeholder by task id. A worker
+that lost its lease cannot publish its answer. Recovery can call the provider again,
+so the number of provider calls can exceed the number of saved replies.
+
+Streamed deltas are temporary. On a new model attempt the client replaces the partial
+answer. The saved answer takes precedence over any partial text. Closing the HTTP
+connection leaves the worker running. Deleting the GPT history hides it from the chat
+routes but does not erase harness messages, tasks or audit records.
 
 ## Core concepts
 

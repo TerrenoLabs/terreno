@@ -23,7 +23,6 @@ import {stepCountIs, streamText} from "ai";
 import type express from "express";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
-
 import {AIRequest} from "../models/aiRequest";
 import {FileAttachment} from "../models/fileAttachment";
 import {GptHistory} from "../models/gptHistory";
@@ -31,6 +30,7 @@ import {getProjectModel} from "../models/project";
 import {getObservabilityApp} from "../observability/observabilityAppRegistry";
 import {normalizeSessionId} from "../observability/sessionId";
 import type {PromptVersionRef, SpanRecord} from "../observability/types";
+import {isHarnessChat} from "../service/chatHistory";
 import type {
   AskOrigin,
   GptHistoryAskStatus,
@@ -458,6 +458,9 @@ const loadHistory = async ({
   }
   if (history.userId.toString() !== userId?.toString()) {
     throw new APIError({status: 403, title: "Not authorized to access this history"});
+  }
+  if (await isHarnessChat(historyId)) {
+    throw new APIError({status: 409, title: "This chat requires the durable engine"});
   }
   return history;
 };

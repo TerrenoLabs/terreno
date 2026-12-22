@@ -1,4 +1,4 @@
-import {afterEach, beforeEach, describe, expect, it, mock} from "bun:test";
+import {afterEach, beforeEach, describe, expect, it, mock, spyOn} from "bun:test";
 import {Writable} from "node:stream";
 import express, {type Router} from "express";
 import supertest from "supertest";
@@ -195,6 +195,22 @@ describe("expressServer", () => {
       expect(nextCalled).toBe(true);
       // Original body should not be modified
       expect(req.body.password).toBe("secret123");
+    });
+
+    it("redacts chat prompts and history rows before request logging", () => {
+      const debug = spyOn(logger, "debug").mockImplementation(() => logger);
+      try {
+        const body = {prompt: "private question", prompts: [{text: "private reply"}]};
+        logRequests(
+          {body, method: "POST", url: "/gpt/prompt"},
+          {locals: {}, on: () => {}} as never,
+          () => {}
+        );
+        expect(debug.mock.calls[0]?.[0]).toContain("<REDACTED>");
+        expect(debug.mock.calls[0]?.[0]).not.toContain("private");
+      } finally {
+        debug.mockRestore();
+      }
     });
 
     it("redacts token and newPassword in logged request bodies", () => {

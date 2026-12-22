@@ -15,6 +15,7 @@ import type {MCPService} from "./service/mcpService";
 import type {AsksOptions, DefaultSystemPrompt, ImageGenerationOptions} from "./types";
 
 export interface AiAppOptions {
+  durableChat?: import("./types").GptRouteOptions["durableChat"];
   /** Pre-configured AIService instance. Optional when using per-request keys or demo mode. */
   aiService?: AIService;
   /**
@@ -138,6 +139,7 @@ export class AiApp implements TerrenoPlugin {
       createServerModelFn,
       defaultSystemPrompt,
       demoMode,
+      durableChat: this.options.durableChat,
       // Attachments are only uploaded when the file routes are mounted too
       fileStorageService: hasFileRoutes ? fileStorageService : undefined,
       fileUploadsEnabled,

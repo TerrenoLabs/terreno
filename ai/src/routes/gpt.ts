@@ -11,14 +11,15 @@ import {ASK_SURFACES, askSurfaceSchema} from "@terreno/blocks";
 import type express from "express";
 import {DateTime} from "luxon";
 import type mongoose from "mongoose";
-
 import {GptHistory} from "../models/gptHistory";
 import {FEEDBACK_COMMENT_MAX_LENGTH, recordTraceFeedback} from "../observability/feedback";
 import {registerObsTrace} from "../observability/local/models/obsTrace";
 import {configureAiDatasets} from "../service/aiDatasets";
 import {assertNoReservedToolNames, resolveAskKinds} from "../service/asks";
+import {isHarnessChat} from "../service/chatHistory";
 import {type ChatTurnSink, DEMO_RESPONSE, resolveAiService, runChatTurn} from "../service/chatTurn";
 import type {GptRouteOptions} from "../types";
+import {followChat, submitChat} from "./durableChat";
 import {addGptActionRoutes} from "./gptActions";
 import {addGptDatasetRoutes} from "./gptDatasets";
 
@@ -98,38 +99,45 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
       createOpenApiBuilder(options.openApiOptions ?? {})
         .withTags(["gpt"])
         .withSummary("Stream a GPT chat response")
-        .withRequestBody({
-          ...(askKinds.length > 0 ? {askResponse: ASK_RESPONSE_BODY} : {}),
-          attachments: {
-            items: {
-              properties: {
-                filename: {type: "string"},
-                mimeType: {type: "string"},
-                type: {type: "string"},
-                url: {type: "string"},
-              },
-              type: "object",
-            },
-            type: "array",
-          },
-          historyId: {type: "string"},
-          interrupt: {
-            description:
-              "Stop the reply this conversation is still streaming, keeping its partial text, before running this prompt",
-            type: "boolean",
-          },
-          model: {type: "string"},
-          projectId: {type: "string"},
-          prompt: {type: "string"},
-          surface: SURFACE_BODY,
-          systemPrompt: {type: "string"},
-        })
+        .withRequestBody<Record<string, unknown>>(
+          options.durableChat
+            ? {historyId: {type: "string"}, prompt: {required: true, type: "string"}}
+            : {
+                ...(askKinds.length > 0 ? {askResponse: ASK_RESPONSE_BODY} : {}),
+                attachments: {
+                  items: {
+                    properties: {
+                      filename: {type: "string"},
+                      mimeType: {type: "string"},
+                      type: {type: "string"},
+                      url: {type: "string"},
+                    },
+                    type: "object",
+                  },
+                  type: "array",
+                },
+                historyId: {type: "string"},
+                interrupt: {
+                  description:
+                    "Stop the reply this conversation is still streaming, keeping its partial text, before running this prompt",
+                  type: "boolean",
+                },
+                model: {type: "string"},
+                projectId: {type: "string"},
+                prompt: {type: "string"},
+                surface: SURFACE_BODY,
+                systemPrompt: {type: "string"},
+              }
+        )
         .withResponse(200, {data: {type: "string"}})
         .build(),
     ],
     // Use a raw handler instead of asyncHandler so we can control error responses
     // for both pre-stream (JSON) and mid-stream (SSE) errors.
     async (req: express.Request, res: express.Response) => {
+      if (options.durableChat) {
+        return submitChat(req, res, options.durableChat, resumePollIntervalMs);
+      }
       const sink = createSseSink(res);
       try {
         await runChatTurn({body: req.body ?? {}, options, req, sink});
@@ -206,7 +214,22 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         ? history.prompts.find((p) => p.streamId === requestedStreamId)
         : (history.prompts.findLast((p) => p.status === "streaming") ??
           (latestReply?.status === "interrupted" ? latestReply : undefined));
-      const streamId = reply?.streamId;
+      const durable = await isHarnessChat(String(id));
+      const streamId =
+        reply?.streamId ?? (durable && !requestedStreamId ? latestReply?.streamId : undefined);
+      if (durable && !streamId) {
+        throw new APIError({status: 404, title: "Reply not found"});
+      }
+      if (durable && streamId) {
+        return followChat({
+          historyId: String(id),
+          pollMs: resumePollIntervalMs,
+          req,
+          res,
+          resumed: true,
+          streamId,
+        });
+      }
 
       res.setHeader("Content-Type", "text/event-stream");
       res.setHeader("Cache-Control", "no-cache");

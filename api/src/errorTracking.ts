@@ -1,4 +1,4 @@
-import * as Sentry from "@sentry/bun";
+import type {BunOptions} from "@sentry/bun";
 
 import {SENTRY_V10_DATA_COLLECTION} from "./sentryV10DataCollection";
 
@@ -23,7 +23,7 @@ export interface ErrorTrackingOptions {
    * hooks, which always redact errors, transactions, spans and logs.
    */
   sentryOptions?: Omit<
-    Sentry.BunOptions,
+    BunOptions,
     | "beforeSend"
     | "beforeSendLog"
     | "beforeSendSpan"
@@ -126,7 +126,9 @@ export const initErrorTracking = (options: ErrorTrackingOptions = {}): boolean =
     return false;
   }
 
-  Sentry.init({
+  // Initialization must stay synchronous so integrations patch the app before it loads.
+  const {init} = require("@sentry/bun") as typeof import("@sentry/bun");
+  init({
     dataCollection: SENTRY_V10_DATA_COLLECTION,
     tracesSampleRate: 0,
     ...options.sentryOptions,

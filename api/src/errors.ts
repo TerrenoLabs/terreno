@@ -1,5 +1,5 @@
 // https://jsonapi.org/format/#errors
-import * as Sentry from "@sentry/bun";
+import * as Sentry from "@sentry/core";
 import type {NextFunction, Request, Response} from "express";
 import mongoose, {Schema} from "mongoose";
 

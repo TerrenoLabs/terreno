@@ -1,8 +1,5 @@
 import type {ScriptContext, ScriptResult} from "@terreno/api";
 
-import {approvalDemo} from "./approvalDemo";
-import {getExampleHarness, openExampleHarness} from "./exampleHarness";
-
 const MAX_DEMO_COUNT = 20;
 const DEFAULT_PREFIX = "Demo approval";
 
@@ -24,6 +21,8 @@ export const startApprovalDemo = async (
   if (!wetRun) {
     return {results: [`Dry run: would start ${count} demo.approvalDemo task(s)`], success: true};
   }
+  const {approvalDemo} = await import("./approvalDemo");
+  const {getExampleHarness, openExampleHarness} = await import("./exampleHarness");
   const harness = getExampleHarness() ?? (await openExampleHarness());
   if (!harness) {
     return {results: ["The harness needs MongoDB running as a replica set"], success: false};

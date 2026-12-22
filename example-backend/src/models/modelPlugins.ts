@@ -4,7 +4,7 @@ import {
   findOneOrNone,
   isDeletedPlugin,
   upsertPlugin,
-} from "@terreno/api";
+} from "@terreno/api/plugins";
 import type mongoose from "mongoose";
 
 // noExplicitAny: Schema generics must be loose to accept arbitrary consumer schemas

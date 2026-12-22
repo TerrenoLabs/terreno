@@ -25,7 +25,7 @@
  */
 import {AsyncLocalStorage} from "node:async_hooks";
 import {randomUUID} from "node:crypto";
-import * as Sentry from "@sentry/bun";
+import * as Sentry from "@sentry/core";
 import type express from "express";
 import type {JwtPayload} from "jsonwebtoken";
 

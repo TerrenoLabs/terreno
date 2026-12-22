@@ -1,5 +1,4 @@
 import {pipeline} from "node:stream/promises";
-import {Storage} from "@google-cloud/storage";
 import {
   type AdminContribution,
   APIError,
@@ -15,6 +14,9 @@ import {DateTime} from "luxon";
 import multer from "multer";
 
 import {assertFileUploadsEnabled, type FileUploadsEnabled} from "./fileUploadsGate";
+
+const loadStorage = () => import("@google-cloud/storage");
+type StorageClient = InstanceType<Awaited<ReturnType<typeof loadStorage>>["Storage"]>;
 
 export interface DocumentStorageOptions {
   bucketName: string;
@@ -124,11 +126,10 @@ const withTrailingSlash = (folderPrefix: string | undefined): string => {
 
 export class DocumentStorageApp implements TerrenoPlugin {
   private options: DocumentStorageOptions;
-  private storage: Storage;
+  private storage?: StorageClient;
 
   constructor(options: DocumentStorageOptions) {
     this.options = options;
-    this.storage = new Storage();
   }
 
   adminContribution(): AdminContribution {
@@ -137,7 +138,7 @@ export class DocumentStorageApp implements TerrenoPlugin {
     };
   }
 
-  private get bucket() {
+  private async getBucket() {
     const bucketName = this.options.bucketName || process.env.GCS_BUCKET;
     if (!bucketName) {
       throw new APIError({
@@ -146,6 +147,10 @@ export class DocumentStorageApp implements TerrenoPlugin {
         status: 503,
         title: "Storage not configured",
       });
+    }
+    if (!this.storage) {
+      const {Storage} = await loadStorage();
+      this.storage ??= new Storage();
     }
     return this.storage.bucket(bucketName);
   }
@@ -226,7 +231,8 @@ export class DocumentStorageApp implements TerrenoPlugin {
         let files: ListedStorageFile[];
         let prefixes: string[] = [];
         try {
-          const listed = await this.bucket.getFiles({
+          const bucket = await this.getBucket();
+          const listed = await bucket.getFiles({
             delimiter: "/",
             prefix: fullPrefix,
           });
@@ -284,7 +290,7 @@ export class DocumentStorageApp implements TerrenoPlugin {
         const sanitizedFilename = file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");
         const gcsPath = `${this.prefixFor(req)}${targetPrefix}${sanitizedFilename}`;
 
-        const gcsFile = this.bucket.file(gcsPath);
+        const gcsFile = (await this.getBucket()).file(gcsPath);
         await gcsFile.save(file.buffer, {
           contentType: file.mimetype,
         });
@@ -313,7 +319,7 @@ export class DocumentStorageApp implements TerrenoPlugin {
         }
 
         const gcsPath = `${this.prefixFor(req)}${filePath}`;
-        const gcsFile = this.bucket.file(gcsPath);
+        const gcsFile = (await this.getBucket()).file(gcsPath);
 
         let metadata: Record<string, unknown>;
         try {
@@ -381,7 +387,7 @@ export class DocumentStorageApp implements TerrenoPlugin {
         const targetPrefix = prefix ?? "";
         const gcsPath = `${this.prefixFor(req)}${targetPrefix}${sanitizedName}/`;
 
-        const gcsFile = this.bucket.file(gcsPath);
+        const gcsFile = (await this.getBucket()).file(gcsPath);
         await gcsFile.save(Buffer.alloc(0), {contentType: "application/x-directory"});
 
         return res.json({folder: `${targetPrefix}${sanitizedName}/`});
@@ -399,7 +405,8 @@ export class DocumentStorageApp implements TerrenoPlugin {
         }
 
         const gcsPrefix = `${this.prefixFor(req)}${folderPath}`;
-        const [files] = await this.bucket.getFiles({prefix: gcsPrefix});
+        const bucket = await this.getBucket();
+        const [files] = await bucket.getFiles({prefix: gcsPrefix});
         await Promise.all(files.map((f) => f.delete({ignoreNotFound: true})));
 
         return res.json({success: true});
@@ -417,7 +424,7 @@ export class DocumentStorageApp implements TerrenoPlugin {
         }
 
         const gcsPath = `${this.prefixFor(req)}${filePath}`;
-        const gcsFile = this.bucket.file(gcsPath);
+        const gcsFile = (await this.getBucket()).file(gcsPath);
 
         await gcsFile.delete({ignoreNotFound: true});
 

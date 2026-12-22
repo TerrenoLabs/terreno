@@ -5,7 +5,7 @@ import type {
   GcpDuration,
   GcpTimestamp,
 } from "@terreno/jobs/runners/gcpCloudTasks";
-import {GoogleAuth} from "google-auth-library";
+import type {GoogleAuth} from "google-auth-library";
 import {DateTime} from "luxon";
 
 interface GcpTasksHttpRequest {
@@ -54,7 +54,10 @@ const defaultAuth = (): GcpTasksAuth => {
   let auth: GoogleAuth | undefined;
   return {
     getClient: async (): Promise<GcpTasksTokenClient> => {
-      auth ??= new GoogleAuth({scopes: [CLOUD_TASKS_SCOPE]});
+      if (!auth) {
+        const {GoogleAuth} = await import("google-auth-library");
+        auth ??= new GoogleAuth({scopes: [CLOUD_TASKS_SCOPE]});
+      }
       const tokenClient = await auth.getClient();
       return {
         request: async (options: GcpTasksHttpRequest): Promise<{data?: GcpCreateTaskResponse}> => {

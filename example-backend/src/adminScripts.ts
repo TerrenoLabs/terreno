@@ -17,10 +17,7 @@ import {DEFAULT_INTAKE_PATIENT_ID, startClinicalIntake} from "./harness/startCli
 import {Project} from "./models/project";
 import {Todo} from "./models/todo";
 import {User} from "./models/user";
-import {seedChatSafetyDataset} from "./scripts/chatSafetyDataset";
 import {seedFeatureFlags} from "./scripts/seed-feature-flags";
-import {seedDefaultData} from "./scripts/seed-test-data";
-import {seedAiObservabilityDemo} from "./scripts/seedAiObservabilityDemo";
 
 const auditEventModel = (): ReturnType<typeof createAuditEventModel> => {
   return createAuditEventModel(mongoose.connection);
@@ -107,6 +104,7 @@ export const resetExampleDatabase = async (
   await clearResettableData();
   await ctx?.checkCancellation();
   await ctx?.updateProgress(60, "Seeding", "Restoring default users and records");
+  const {seedDefaultData} = await import("./scripts/seed-test-data");
   await seedDefaultData();
   const featureFlagResult = await seedFeatureFlags();
   await ctx?.updateProgress(90, "Verifying", "Checking restored data");
@@ -221,6 +219,7 @@ export const adminScripts: AdminScriptConfig[] = [
       "Load the synthetic chat-safety dataset (12 proofread two-person chats), screen prompt v1 and v2, judge prompt, and agreement evaluator. Idempotent. Also loads on boot when SEED_DEFAULTS=true. CLI: bun run script seedChatSafetyDataset --wet",
     name: "seedChatSafetyDataset",
     runner: async (wetRun) => {
+      const {seedChatSafetyDataset} = await import("./scripts/chatSafetyDataset");
       const result = await seedChatSafetyDataset({dryRun: !wetRun});
       return {results: result.results, success: true};
     },
@@ -230,6 +229,7 @@ export const adminScripts: AdminScriptConfig[] = [
       "Fill AI Observability with a demo workspace: labelled versions of example-summarize, joke-generator, and chat-assistant, judge prompts, eight evaluators (including the summary-review-questions question set and two LLM judges for it), the example-summarize-gold, joke-generator-topics, and chat-assistant-gold datasets, four finished experiments, 30 traces with scores, review items in every status, a 10-item review batch with 8 answered and both judges compared, and the summary-review-set dataset answered by humans for every item with a judge calibration experiment comparing two versions of the summary judge prompt. Idempotent; runs after the base seed. CLI: bun run script seedAiObservabilityDemo --wet",
     name: "seedAiObservabilityDemo",
     runner: async (wetRun) => {
+      const {seedAiObservabilityDemo} = await import("./scripts/seedAiObservabilityDemo");
       const result = await seedAiObservabilityDemo({dryRun: !wetRun});
       return {results: result.results, success: true};
     },

@@ -1,4 +1,5 @@
-import {emailVerificationPlugin, isDisabledPlugin, rbacUserPlugin} from "@terreno/api";
+import {emailVerificationPlugin, isDisabledPlugin} from "@terreno/api/plugins";
+import {rbacUserPlugin} from "@terreno/api/rbac/userPlugin";
 import mongoose from "mongoose";
 import _passportLocalMongoose from "passport-local-mongoose";
 import {DEFAULT_USER_ROLE} from "../rbacRoles";

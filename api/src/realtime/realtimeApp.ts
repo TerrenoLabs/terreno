@@ -1,5 +1,5 @@
 import type http from "node:http";
-import * as Sentry from "@sentry/bun";
+import * as Sentry from "@sentry/core";
 import type express from "express";
 import {Server, type Socket} from "socket.io";
 

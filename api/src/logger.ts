@@ -27,7 +27,7 @@
 import fs from "node:fs";
 import {join} from "node:path";
 import {inspect} from "node:util";
-import * as Sentry from "@sentry/bun";
+import * as Sentry from "@sentry/core";
 import winston from "winston";
 import {
   getCurrentLogContext,

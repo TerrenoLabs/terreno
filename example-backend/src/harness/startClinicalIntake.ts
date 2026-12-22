@@ -1,7 +1,6 @@
 import type {ScriptContext, ScriptResult} from "@terreno/api";
 
 import {FakePatientChart} from "../models/fakePatientChart";
-import {getExampleClinicalIntake, getExampleHarness, openExampleHarness} from "./exampleHarness";
 
 /** First chart `bun run seed` creates; the default patient for a demo run. */
 export const DEFAULT_INTAKE_PATIENT_ID = "p-1001";
@@ -32,6 +31,9 @@ export const startClinicalIntake = async (
       success: false,
     };
   }
+  const {getExampleClinicalIntake, getExampleHarness, openExampleHarness} = await import(
+    "./exampleHarness"
+  );
   const harness = getExampleHarness() ?? (await openExampleHarness());
   const clinicalIntake = getExampleClinicalIntake();
   if (!harness || !clinicalIntake) {

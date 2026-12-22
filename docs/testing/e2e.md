@@ -16,6 +16,14 @@ package has its own page under [Package pages](#package-pages). Implementation p
 guide in their `## E2E tests` section, and Pick writes each planned spec the way this page
 describes.
 
+## Backend memory
+
+After compilation run `cd example-backend && bun run e2e:memory`. The suite
+starts a temporary replica set by default. Use `bun run e2e:memory --soak` to
+increase each worker workload from 100 to 1,000 completed jobs.
+The [memory guide](../explanation/backend-memory.md) covers the startup budget,
+measurement points and scheduled reporting.
+
 ## Test tiers
 
 Each tier answers a question the tier below it cannot. Add a test to the lowest tier that can

@@ -205,7 +205,7 @@ export const gatewayConnectionModel = (): mongoose.Model<GatewayConnectionDocume
 /** Connection fields an admin chose before signing in, applied when the sign-in completes. */
 export interface GatewayConnectionDraft {
   connectionId: string;
-  isNew: boolean;
+  createsConnection: boolean;
   name: string;
   url: string;
   prefix: string;
@@ -243,8 +243,11 @@ const oauthRequestSchema = new mongoose.Schema<GatewayOAuthRequestDocument>(
       description: "Connection fields to save once the sign-in completes",
       type: {
         connectionId: {description: "Connection the sign-in creates or updates", type: String},
+        createsConnection: {
+          description: "Whether the sign-in creates the connection",
+          type: Boolean,
+        },
         excludeTools: {description: "Remote tool names never offered", type: [String]},
-        isNew: {description: "Whether the sign-in creates the connection", type: Boolean},
         name: {description: "Display name for admins", type: String},
         prefix: {description: "Prefix added to every tool name", type: String},
         readOnlyTools: {description: "Remote tool names verified as read-only", type: [String]},

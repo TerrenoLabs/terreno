@@ -41,6 +41,19 @@ interface Policy {
   credentialStorage?: boolean;
 }
 
+/** A failed request's title and detail as one sentence, or "" when the server sent neither. */
+const describeFailure = (failure: unknown): string => {
+  const data = (failure as {data?: {detail?: string; title?: string}})?.data;
+  const text = [data?.title, data?.detail]
+    .filter(Boolean)
+    .map((part) => String(part).replace(/[.\s]+$/, ""))
+    .join(". ");
+  return text ? `${text}.` : "";
+};
+
+/** How long the console waits for a sign-in before giving up, like the server's request TTL. */
+const SIGN_IN_WAIT_MS = 10 * 60 * 1000;
+
 /** Tools are grouped per console server, or per endpoint for servers from deployment config. */
 const groupKey = (grant: Policy["catalog"][number]): string => grant.connectionId ?? grant.endpoint;
 
@@ -397,8 +410,7 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
         setMessage(success);
         return true;
       } catch (failure: unknown) {
-        const data = (failure as {data?: {detail?: string; title?: string}})?.data;
-        const text = [data?.title, data?.detail].filter(Boolean).join(". ");
+        const text = describeFailure(failure);
         setServerError(text || "Could not save the MCP server.");
         return false;
       }
@@ -431,7 +443,13 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
     [runConnectionAction]
   );
   // An OAuth sign-in the admin is finishing in another tab.
-  const [signIn, setSignIn] = useState<{request: string; url: string; name: string}>();
+  const [signIn, setSignIn] = useState<{
+    request: string;
+    url: string;
+    name: string;
+    startedAt: number;
+    isNew: boolean;
+  }>();
   const openSignInPage = useCallback((): void => {
     if (signIn) {
       void Linking.openURL(signIn.url);
@@ -449,11 +467,16 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
             url: "/mcp-gateway/startConnectionSignIn",
           }).unwrap()
         ) as {authorizationUrl: string; request: string};
-        setSignIn({name: input.name, request: started.request, url: started.authorizationUrl});
+        setSignIn({
+          isNew: !input.id,
+          name: input.name,
+          request: started.request,
+          startedAt: Date.now(),
+          url: started.authorizationUrl,
+        });
         await Linking.openURL(started.authorizationUrl);
       } catch (failure: unknown) {
-        const data = (failure as {data?: {detail?: string; title?: string}})?.data;
-        const text = [data?.title, data?.detail].filter(Boolean).join(". ");
+        const text = describeFailure(failure);
         setServerError(text || "Could not start the sign-in.");
       }
     },
@@ -485,6 +508,11 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
     }
     let isActive = true;
     const check = async (): Promise<void> => {
+      if (Date.now() - signIn.startedAt > SIGN_IN_WAIT_MS) {
+        setSignIn(undefined);
+        setServerError("This sign-in expired. Start again.");
+        return;
+      }
       try {
         const status = unwrapAdminEnvelope(
           await rpc({
@@ -504,7 +532,11 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
         setServerForm(undefined);
         setDraft(undefined);
         await refetch();
-        setMessage(`Signed in to ${signIn.name}`);
+        setMessage(
+          signIn.isNew
+            ? `Signed in to ${signIn.name}. Enable its tools, then grant them.`
+            : `Signed in to ${signIn.name}. Its tools are paused until you enable and grant them again.`
+        );
       } catch (error: unknown) {
         console.warn("Could not check the MCP server sign-in", error);
       }
@@ -647,6 +679,7 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
                 error={serverError}
                 isSaving={isLoading}
                 onCancel={cancelServerForm}
+                onMethodChange={() => setServerError(undefined)}
                 onOpenSignIn={openSignInPage}
                 onSignIn={(input) => void startSignIn(input)}
                 onSubmit={submitServer}

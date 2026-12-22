@@ -491,19 +491,50 @@ describe("Gateway admin screens", () => {
     }
   }, 10000);
 
-  it("shows why a sign-in could not start", async () => {
+  it("shows why a sign-in could not start, and clears it on switching to a token", async () => {
     failSignInStart = true;
-    const {getByTestId} = await render(GatewayConnections);
+    const rendered = await render(GatewayConnections);
+    const {getByTestId, queryByTestId} = rendered;
     fireEvent.press(getByTestId("gateway-connection-add-button"));
     await flush();
     fireEvent.changeText(getByTestId("gateway-connection-name-input"), "Plain");
     fireEvent.changeText(getByTestId("gateway-connection-url-input"), "https://plain.example/mcp");
     fireEvent.press(getByTestId("gateway-connection-sign-in-button"));
     await flush();
-    expect(String(getByTestId("gateway-connection-error").props.children)).toContain(
-      "does not offer OAuth sign-in"
+    expect(String(getByTestId("gateway-connection-error").props.children)).toBe(
+      "Could not start the sign-in. This server does not offer OAuth sign-in."
     );
+    await chooseToken(rendered);
+    expect(queryByTestId("gateway-connection-error")).toBeNull();
   });
+
+  it("stops waiting when the sign-in runs past its time limit", async () => {
+    const opened = spyOn(Linking, "openURL").mockResolvedValue(undefined);
+    const start = Date.now();
+    const clock = spyOn(Date, "now").mockImplementation(() => start);
+    try {
+      const {getByTestId, queryByTestId} = await render(GatewayConnections);
+      fireEvent.press(getByTestId("gateway-connection-add-button"));
+      await flush();
+      fireEvent.changeText(getByTestId("gateway-connection-name-input"), "Notes");
+      fireEvent.changeText(
+        getByTestId("gateway-connection-url-input"),
+        "https://notes.example/mcp"
+      );
+      fireEvent.press(getByTestId("gateway-connection-sign-in-button"));
+      await flush();
+      expect(getByTestId("gateway-connection-sign-in-pending")).toBeTruthy();
+      clock.mockImplementation(() => start + 11 * 60 * 1000);
+      await waitForPoll();
+      expect(queryByTestId("gateway-connection-sign-in-pending")).toBeNull();
+      expect(String(getByTestId("gateway-connection-error").props.children)).toBe(
+        "This sign-in expired. Start again."
+      );
+    } finally {
+      clock.mockRestore();
+      opened.mockRestore();
+    }
+  }, 10000);
 
   it("offers Sign in again on a server whose sign-in ended", async () => {
     const opened = spyOn(Linking, "openURL").mockResolvedValue(undefined);

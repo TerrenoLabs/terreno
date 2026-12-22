@@ -41,6 +41,7 @@ import {
   hashState,
   newState,
   sealTokens,
+  tokenAad,
   UpstreamOAuthError,
   verifierAad,
 } from "./upstreamOAuth";
@@ -272,6 +273,8 @@ export const createManagedGateway = ({
       if (!row.oauth?.tokens?.data || !tokenSource) {
         throw new APIError({status: 400, title: "Missing credential"});
       }
+      // Fail now, not on the first tool call, when the key can no longer read the tokens.
+      decryptCredential(secretKey, row.oauth.tokens, tokenAad(rowId));
       return () => tokenSource.bearerFor(rowId);
     }
     if (!row.credential?.data) {
@@ -652,7 +655,7 @@ export const createManagedGateway = ({
       tools,
       url: draft.url,
     };
-    if (draft.isNew) {
+    if (draft.createsConnection) {
       await Connection.create({...fields, _id: draft.connectionId, issuer: id});
     } else {
       // Signing in again may be a different upstream user, so its tools need new consent.
@@ -936,8 +939,8 @@ export const createManagedGateway = ({
           const existing = input.id ? await findConnection(input.id) : undefined;
           const draft: GatewayConnectionDraft = {
             connectionId: String(existing?._id ?? new mongoose.Types.ObjectId()),
+            createsConnection: !existing,
             excludeTools: input.excludeTools,
-            isNew: !existing,
             name: input.name,
             prefix: input.prefix,
             readOnlyTools: input.readOnlyTools,
@@ -952,6 +955,7 @@ export const createManagedGateway = ({
               clientName: `${new URL(options.issuer).host} MCP gateway`,
               issuer: id,
               redirectUri,
+              register: existing?.authType === "oauth",
               state,
               url,
             });

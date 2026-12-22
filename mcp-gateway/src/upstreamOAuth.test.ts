@@ -176,13 +176,21 @@ describe("signing in to an upstream MCP server", () => {
     expect(saved.status).toBe(200);
     return callTool(app);
   };
+  /** Call whoami through the gateway. A JSON-RPC error (unknown or ungranted tool) fails here. */
   const callTool = async (app: express.Application) => {
     const called = await supertest(app)
       .post("/mcp")
       .set("authorization", `Bearer ${serviceToken}`)
       .set("accept", "application/json, text/event-stream")
       .send({id: 1, jsonrpc: "2.0", method: "tools/call", params: {arguments: {}, name: "whoami"}});
-    return parseMcp(called.text).result;
+    const {result} = parseMcp(called.text);
+    expect(result).toBeDefined();
+    return result;
+  };
+  /** Assert a successful whoami answer from the upstream. */
+  const expectWhoami = (result: Awaited<ReturnType<typeof callTool>>): void => {
+    expect(result?.isError).toBeUndefined();
+    expect(JSON.parse(result?.content?.[0]?.text ?? "{}").id).toMatch(/^[a-f0-9]{24}$/);
   };
   const expireAccessToken = async (): Promise<void> => {
     await Connection().updateOne({}, {$set: {"oauth.expiresAt": new Date(Date.now() - 1000)}});
@@ -210,15 +218,49 @@ describe("signing in to an upstream MCP server", () => {
     expect(JSON.stringify(stored)).not.toContain("mcpat_");
     expect(policy.text).not.toContain("mcpat_");
 
-    // Signing in again reuses the registered client instead of registering another.
-    await signIn({id: connection.id});
+    // A second server on the same upstream reuses the registered client.
+    const second = await signIn({name: "Second", prefix: "two_"});
+    expect(second.callback.status).toBe(200);
     expect(await McpOAuthClient.countDocuments({})).toBe(1);
+    // Signing in to a server again registers afresh, in case the upstream revoked the old client.
+    await signIn({id: connection.id});
+    expect(await McpOAuthClient.countDocuments({})).toBe(2);
+  });
+
+  it("signs in again after the upstream revokes the gateway's client", async () => {
+    await signIn();
+    await allowAndCall(host, admin);
+    const [client] = await McpOAuthClient.find({}).lean();
+    await McpOAuthClient.updateOne({_id: client?._id}, {$set: {revokedAt: new Date()}});
+    await McpOAuthToken.updateMany({}, {$set: {revokedAt: new Date()}});
+    await expireAccessToken();
+    expect((await callTool(host))?.isError).toBe(true);
+
+    const [connection] = (await admin.get("/mcp-gateway/policy")).body.data.connections;
+    const {callback} = await signIn({id: connection.id});
+    expect(callback.status).toBe(200);
+    expectWhoami(await allowAndCall(host, admin));
+  });
+
+  it("reports a stored sign-in the current key cannot read", async () => {
+    await signIn();
+    const rotated = createManagedGateway({
+      consentUrl: `${gatewayIssuer}/consent`,
+      credentialKey: "d".repeat(64),
+      issuer: gatewayIssuer,
+      userModel: users,
+    });
+    const rotatedAdmin = await authAsUser(await hostFor(rotated), "admin");
+    const policy = await rotatedAdmin.get("/mcp-gateway/policy");
+    expect(policy.body.data.connections[0].error).toBe(
+      "Credential cannot be decrypted with the current key"
+    );
   });
 
   it("calls upstream tools as the admin who signed in", async () => {
     await signIn();
     const result = await allowAndCall(host, admin);
-    expect(result?.isError).toBeUndefined();
+    expectWhoami(result);
     const me = await upstreamAdmin.get("/auth/me");
     const signedInAs = JSON.parse(result?.content?.[0]?.text ?? "{}").id;
     expect(signedInAs).toBe(String(me.body.data._id ?? me.body.data.id));
@@ -231,8 +273,7 @@ describe("signing in to an upstream MCP server", () => {
     await allowAndCall(host, admin);
     await expireAccessToken();
 
-    const result = await callTool(host);
-    expect(result?.isError).toBeUndefined();
+    expectWhoami(await callTool(host));
     const after = await storedOAuth();
     expect(after.oauth.tokenVersion).toBe(firstStored.oauth.tokenVersion + 1);
     expect(after.oauth.tokens.data).not.toBe(firstStored.oauth.tokens.data);
@@ -257,14 +298,14 @@ describe("signing in to an upstream MCP server", () => {
       callTool(otherHost),
     ]);
     for (const result of results) {
-      expect(result?.isError).toBeUndefined();
+      expectWhoami(result);
     }
     const after = await storedOAuth();
     expect(after.oauth.tokenVersion).toBe(before.oauth.tokenVersion + 1);
     // A reused refresh token would have revoked the whole family.
     expect(await McpOAuthToken.countDocuments({revokedAt: {$exists: false}})).toBe(1);
     await expireAccessToken();
-    expect((await callTool(otherHost))?.isError).toBeUndefined();
+    expectWhoami(await callTool(otherHost));
   });
 
   it("asks an admin to sign in again when the upstream ends the grant", async () => {
@@ -278,14 +319,18 @@ describe("signing in to an upstream MCP server", () => {
     expect((await storedOAuth()).oauth.error).toBe(SIGN_IN_AGAIN);
     const policy = await admin.get("/mcp-gateway/policy");
     expect(policy.body.data.connections[0].error).toBe(SIGN_IN_AGAIN);
-    // The tools stay listed, so their permissions survive the new sign-in.
+    // The server and its tools stay listed so admins see what needs attention.
     expect(policy.body.data.catalog).toHaveLength(1);
+    const oldScope = policy.body.data.catalog[0].scope;
 
     const {callback} = await signIn({id: policy.body.data.connections[0].id});
     expect(callback.status).toBe(200);
     const fixed = await admin.get("/mcp-gateway/policy");
     expect(fixed.body.data.connections[0].error).toBeUndefined();
-    expect((await callTool(host))?.isError).toBeUndefined();
+    // The new sign-in may be another account, so its tools need new grants.
+    expect(fixed.body.data.catalog[0].scope).not.toBe(oldScope);
+    expect(fixed.body.data.enabledScopes).toEqual([]);
+    expectWhoami(await allowAndCall(host, admin));
   });
 
   it("edits a signed-in server without a credential, but needs a sign-in for a new URL", async () => {
@@ -357,10 +402,11 @@ describe("signing in to an upstream MCP server", () => {
       .post("/mcp-gateway/startConnectionSignIn")
       .send({name: "Upstream", url: upstream.url});
     const againState = new URL(again.body.data.authorizationUrl).searchParams.get("state");
-    const badCode = await supertest(host).get(
-      `/mcp-gateway/oauthCallback?state=${againState}&code=wrong`
-    );
+    const badCode = await supertest(host)
+      .get("/mcp-gateway/oauthCallback")
+      .query({code: "wrong", iss: new URL(upstream.url).origin, state: againState});
     expect(badCode.status).toBe(400);
+    expect(badCode.text).toContain("Sign-in did not finish");
     expect(await Connection().countDocuments({})).toBe(0);
     const pending = await admin
       .post("/mcp-gateway/connectionSignInStatus")

@@ -47,6 +47,8 @@ interface GatewayConnectionFormProps {
   onSignIn: (input: Omit<GatewayConnectionInput, "credential">) => void;
   /** Open the server's sign-in page again, for when the browser blocked the new tab. */
   onOpenSignIn?: () => void;
+  /** Called when the admin switches how the gateway signs in, so a stale error can clear. */
+  onMethodChange?: () => void;
 }
 
 const splitNames = (value: string): string[] =>
@@ -68,6 +70,7 @@ export const GatewayConnectionForm: React.FC<GatewayConnectionFormProps> = ({
   onSubmit,
   onSignIn,
   onOpenSignIn,
+  onMethodChange,
 }) => {
   const [name, setName] = useState(connection?.name ?? "");
   const [url, setUrl] = useState(connection?.url ?? "");
@@ -139,10 +142,15 @@ export const GatewayConnectionForm: React.FC<GatewayConnectionFormProps> = ({
         <SelectField
           helperText={
             isOAuth
-              ? "Opens the server's sign-in page. The gateway then calls the server as the account you sign in with, for every app and service token you grant its tools."
+              ? keepsCredential
+                ? "Signing in again pauses this server's tools until you enable and grant them again, since you may sign in as another account."
+                : "Opens the server's sign-in page. The gateway then calls the server as the account you sign in with, for every app and service token you grant its tools."
               : "For servers without a sign-in page, or a service account's token."
           }
-          onChange={(value) => setMethod(value === "token" ? "token" : "oauth")}
+          onChange={(value) => {
+            setMethod(value === "token" ? "token" : "oauth");
+            onMethodChange?.();
+          }}
           options={SIGN_IN_OPTIONS}
           requireValue
           testID="gateway-connection-method-select"

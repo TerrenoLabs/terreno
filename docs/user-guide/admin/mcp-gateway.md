@@ -46,7 +46,7 @@ updated: mcp-gateway-upstream-sign-in
 
 The gateway uses the server as the account you signed in with, for every app and service token you grant its tools. Sign in with an account that has only the access those tools need.
 
-Tokens are stored encrypted and never shown again. The gateway renews a sign-in on its own. If the server ends it, for example after a password reset, the server's card says **The server ended this sign-in. Sign in again.** Select **Sign in again** on the card. Signing in again, or switching to a pasted token, needs new grants and owners must reconnect, because the new account may have different access.
+Tokens are stored encrypted and never shown again. The gateway renews a sign-in on its own. If the server ends it, for example after a password reset, the server's card says **The server ended this sign-in. Sign in again.** Select **Sign in again** on the card. Signing in again, or switching to a pasted token, pauses the server's tools: enable and grant them again, and owners must reconnect, because the new account may have different access.
 
 To change a pasted token, select **Edit server** and enter a new one; leave the field blank to keep the current token. A new token or URL needs new grants and owners must reconnect. Use **Refresh tools** after the server adds or removes tools, and **Remove** to delete the server and every permission on it.
 

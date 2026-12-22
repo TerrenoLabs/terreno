@@ -131,6 +131,7 @@ export const beginUpstreamAuthorization = async ({
   state,
   allowLoopback,
   clientName,
+  register = false,
 }: {
   url: string;
   issuer: string;
@@ -138,6 +139,11 @@ export const beginUpstreamAuthorization = async ({
   state: string;
   allowLoopback: boolean;
   clientName: string;
+  /**
+   * Register a new client even when one is stored. Signing in to a server again uses this, since
+   * the upstream may have revoked or pruned the old client and its authorize page would refuse it.
+   */
+  register?: boolean;
 }): Promise<UpstreamAuthorization> => {
   const fetchFn = createOAuthFetch(allowLoopback);
   const info = await discoverOAuthServerInfo(url, {fetchFn});
@@ -159,7 +165,9 @@ export const beginUpstreamAuthorization = async ({
 
   const Clients = gatewayUpstreamClientModel();
   const authorizationServer = metadata.issuer;
-  const [known] = await Clients.find({authorizationServer, issuer, redirectUri}).limit(1).lean();
+  const [known] = register
+    ? []
+    : await Clients.find({authorizationServer, issuer, redirectUri}).limit(1).lean();
   let clientId = known?.clientId;
   if (!clientId) {
     if (!metadata.registration_endpoint) {
@@ -291,6 +299,8 @@ export const createUpstreamTokenSource = ({
       });
     } catch (error) {
       if (error instanceof OAuthError && ["invalid_grant", "invalid_client"].includes(error.code)) {
+        // The client may be what the upstream revoked; register a new one on the next sign-in.
+        await gatewayUpstreamClientModel().deleteMany({clientId: oauth.clientId});
         await Connection.updateOne(
           {_id: connectionId},
           {$set: {"oauth.error": SIGN_IN_AGAIN}, $unset: {"oauth.refreshLeaseUntil": ""}}

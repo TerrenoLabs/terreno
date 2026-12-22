@@ -252,7 +252,11 @@ export const createManagedGateway = ({
   const UpstreamClient = gatewayUpstreamClientModel();
   const id = new URL(options.issuer).origin;
   const redirectUri =
-    oauthRedirectUri ?? `${options.issuer.replace(/\/+$/, "")}/mcp-gateway/oauthCallback`;
+    oauthRedirectUri ??
+    new URL(
+      "mcp-gateway/oauthCallback",
+      options.issuer.endsWith("/") ? options.issuer : `${options.issuer}/`
+    ).href;
   // Set below, once bumpConnections exists; a refresh the upstream refuses reloads every instance.
   let signInEnded: () => Promise<void> = async () => undefined;
   const tokenSource = key

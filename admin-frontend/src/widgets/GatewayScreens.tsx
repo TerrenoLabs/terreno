@@ -1,4 +1,5 @@
 import {Box, Button, Card, CheckBox, Heading, Icon, Spinner, Text, TextField} from "@terreno/ui";
+import {DateTime} from "luxon";
 import type React from "react";
 import {useCallback, useEffect, useState} from "react";
 import {Linking, Pressable} from "react-native";
@@ -471,7 +472,7 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
           isNew: !input.id,
           name: input.name,
           request: started.request,
-          startedAt: Date.now(),
+          startedAt: DateTime.now().toMillis(),
           url: started.authorizationUrl,
         });
         await Linking.openURL(started.authorizationUrl);
@@ -508,7 +509,7 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
     }
     let isActive = true;
     const check = async (): Promise<void> => {
-      if (Date.now() - signIn.startedAt > SIGN_IN_WAIT_MS) {
+      if (DateTime.now().toMillis() - signIn.startedAt > SIGN_IN_WAIT_MS) {
         setSignIn(undefined);
         setServerError("This sign-in expired. Start again.");
         return;

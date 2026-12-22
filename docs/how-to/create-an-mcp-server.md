@@ -27,13 +27,22 @@ The generator is `generateMcpServerFiles` from `create-terreno-app/generateMcp`.
 - The generated `backend/.env` holds random per-scaffold development secrets, a `TERRENO_DEV_ENV=generated` marker, and no seed credentials. With `NODE_ENV=production` the server refuses to start while that marker is set or `PUBLIC_API_URL` is a localhost origin, and unless `BETTER_AUTH_SECRET`, `TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, and `SESSION_SECRET` are set.
 - The seed signs in as `admin@example.com` / `testpassword123` in development. Set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` to choose your own; `bootstrap` prints these defaults in its next steps.
 - Sign-up is closed. Admins come from the seed or the console. The seed creates one admin and no other user; in production it fails unless both `SEED_ADMIN_*` variables are set.
-- `server.ts` turns on `mcpOAuth` statically: dynamic client registration for `claude.ai` and `chatgpt.com` (plus `localhost` and `127.0.0.1` outside production), the two Claude client metadata documents, and `readWrite` grants. Who may approve a connection depends on the consent page (next bullet).
+- `server.ts` turns on `mcpOAuth` statically: dynamic client registration open to any https redirect (and loopback http), the two Claude client metadata documents, and `readWrite` grants. Who may approve a connection depends on the consent page (next bullet).
 - Two consent pages exist. With Claude identity off, `consentUrl` points at the console page at `/console/oauth/consent`: any signed-in console user can approve. With Claude identity on, every approval moves to the built-in page at `/oauth/consent`, and only an admin can approve there (`consentWhileEnabled.requireAdmin`).
 - Related: [Expose an MCP server safely](expose-mcp-server-safely.md) and [Enable MCP OAuth](enable-mcp-oauth.md).
 
 ### Connect other clients (Cursor, Shade)
 
-Clients that register themselves (RFC 7591) are accepted only when their redirect URI's host is in `mcpOAuth.allowedRedirectHosts`. A client whose host is missing fails with "its sign-in doesn't let them register as a client". Add the exact host in `server.ts`; for Shade's grokbot that is `shade-api.nang.io`. To move an existing MCP server onto this stack, use the `migrate-to-terreno-mcp` skill.
+Clients that register themselves (RFC 7591), such as Cursor and Shade, connect with no allowlist: the scaffold leaves `mcpOAuth.allowedRedirectHosts` unset. If you set it to restrict registration, list every client's redirect host, or clients fail with "its sign-in doesn't let them register as a client". To move an existing MCP server onto this stack, use the `migrate-to-terreno-mcp` skill.
+
+### Put it behind an MCP gateway
+
+A [Terreno MCP gateway](../reference/mcp-gateway.md#sign-in-to-an-upstream-server-with-oauth) can add this server by signing in to it, with no token to copy:
+
+1. On the gateway console, open **MCP Gateway → Connections → Add MCP server**, enter this server's `{PUBLIC_API_URL}/mcp`, keep **Sign in to the server**, and select **Sign in**.
+2. In the tab that opens, sign in to this server's console and approve. The gateway registers itself as a client, stores its tokens encrypted, and renews them on its own.
+
+The gateway then calls this server as the account that approved, so approve with an account (or a dedicated service account) that has only the access the gateway's tools need. The gateway's callback must be https in production. If you set `allowedRedirectHosts`, add the gateway's host. Turning `mcp.oauthEnabled` off, revoking the gateway's client, or resetting that account's password ends the sign-in; the gateway then asks its admins to sign in again. A gateway that can't run a browser sign-in can still use a token from **MCP service tokens** in this console as an access token.
 
 ## Control the server from the console
 

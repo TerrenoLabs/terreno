@@ -36,12 +36,32 @@ The environment variable can only tighten the mode. With `MCP_GATEWAY_CONNECTION
 
 2. Set it on every gateway instance as `MCP_GATEWAY_CREDENTIAL_KEY` (64 hex characters, or 32 bytes as base64). Without it the console explains that the key is missing and refuses to save servers (HTTP 503). Pass `credentialKey` to `createManagedGateway` to supply it from code instead.
 3. Leave `MCP_GATEWAY_CONNECTIONS` unset. `grants` becomes optional, so a host can start with no servers at all.
-4. Sign in as an admin and open **MCP Gateway → Connections → Add MCP server**. Enter a name, the server URL including its path, and the credential the gateway should send as `Authorization: Bearer …`. Optionally set a tool prefix, the remote names of tools you verified as read-only, and tools to exclude.
-5. Save. The gateway lists the server's tools with that credential before storing anything. If listing fails, nothing is saved and the form shows **Could not reach the MCP server**. New tools start paused. Enable them, then grant them as described in [Authorization](#authorization).
+4. Sign in as an admin and open **MCP Gateway → Connections → Add MCP server**. Enter a name and the server URL including its path. Under **How the gateway signs in**, keep **Sign in to the server** (OAuth, below) or choose **Access token** and paste the bearer the gateway should send. Optionally set a tool prefix, the remote names of tools you verified as read-only, and tools to exclude.
+5. Select **Sign in** or **Add server**. The gateway lists the server's tools before storing anything. If listing fails, nothing is saved and the form shows the reason. New tools start paused. Enable them, then grant them as described in [Authorization](#authorization).
+
+### Sign in to an upstream server with OAuth
+
+A server that is itself an MCP OAuth authorization server, such as one from the [MCP server scaffold](../how-to/create-an-mcp-server.md) or any other `TerrenoApp` with `mcpOAuth`, needs no pasted token. The gateway acts as an OAuth client of it:
+
+1. The admin selects **Sign in**. `POST /mcp-gateway/startConnectionSignIn` reads the server's protected-resource metadata (RFC 9728) and authorization-server metadata (RFC 8414), registers the gateway as a public client at the server's `registration_endpoint` (RFC 7591), and returns the authorization URL with PKCE `S256`, `state` and `resource` set to the server's MCP URL (RFC 8707). The registered client is stored per authorization server and reused, so repeated sign-ins don't use up the upstream's registration cap.
+2. The console opens that URL in a new tab. The admin signs in to the upstream and approves on its consent page.
+3. The upstream redirects to `{issuer}/mcp-gateway/oauthCallback`. The callback trusts only the `state` (single use, 10 minutes, stored as a SHA-256 hash), exchanges the code with the PKCE verifier, checks the `iss` parameter (RFC 9207), lists the server's tools with the new token, and saves the connection. The tab shows **Connected to …**; the console polls `connectionSignInStatus` and closes the form.
+4. Before every upstream call the gateway uses the stored access token, refreshing it with the refresh token when it has less than a minute left.
+
+What to know:
+
+- **The gateway calls the server as the account that signed in**, for every app and service token granted that server's tools. Sign in with an account, or a dedicated service account, that has only the access the tools need.
+- **Tokens are stored like pasted credentials:** encrypted with `MCP_GATEWAY_CREDENTIAL_KEY`, bound to the connection, never returned.
+- **Refreshing a token does not change scopes.** Apps keep their grants across refreshes. Signing in again, or switching between OAuth and a pasted token, counts as a new credential and needs new grants, because the new account may have different access.
+- **Refreshes are safe across instances.** Terreno servers rotate refresh tokens and end the whole grant when a used one comes back. One instance at a time holds a 20-second refresh lease on the connection row; the others wait and read the new token.
+- **When the upstream ends the grant** (a revoked token, a password reset, an expired refresh token), the connection shows **The server ended this sign-in. Sign in again.** and its tool calls fail. Its tools stay listed so their permissions survive. Select **Sign in again** on the card.
+- **Editing a signed-in server** keeps its tokens. Changing its URL needs a new sign-in, because the tokens are bound to the old URL.
+- **The callback must be reachable by the admin's browser**, and the upstream must accept it as a redirect URI: https, or http on loopback during development. Set `oauthRedirectUri` on `createManagedGateway` when the gateway's public URL differs from `issuer`. An upstream that restricts `mcpOAuth.allowedRedirectHosts` must list the gateway's host; one with `dynamicClientRegistration: false` can't be signed in to, so use an access token.
+- **Discovered endpoints are checked.** Metadata, registration and token requests go only to https URLs (or loopback http when loopback servers are allowed), never follow redirects, and time out after 8 seconds, so a server's metadata can't point the gateway at internal hosts.
 
 Rules for admin-managed servers:
 
-- **Credentials are write-only.** They are encrypted with AES-256-GCM, bound to the connection's ID, and never returned by any endpoint. To rotate, edit the server and enter a new credential. Leave the field blank to keep the stored one.
+- **Credentials are write-only.** This covers pasted tokens and OAuth tokens alike. They are encrypted with AES-256-GCM, bound to the connection's ID, and never returned by any endpoint. To rotate, edit the server and enter a new credential. Leave the field blank to keep the stored one.
 - **A new credential or URL means new consent.** It changes the wire scope of every tool on that server, so each app and service token needs a new grant and OAuth clients must reconnect. Renaming the server or excluding tools keeps the other tools' scopes. A new prefix renames every tool, and moving a tool between read-only and write changes its scope, so both need new grants.
 - **The tool list is a snapshot.** Use **Refresh tools** after the upstream changes. The gateway never lists tools on its own.
 - **URLs** must be https, or http on `localhost`, `127.0.0.1` or `[::1]`. Loopback is refused when `NODE_ENV=production` unless the host passes `allowLoopbackConnections: true`. URLs cannot carry credentials, a query or a fragment.

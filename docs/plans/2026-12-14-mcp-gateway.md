@@ -130,6 +130,15 @@ Canvas: none — local design files. Reuse TerrenoOAuthConsentScreen unchanged. 
   Blast radius: existing hosts become admin-managed unless locked. Docs lead with a warning and the reasons to lock.
   Test skills: Bun HTTP integration, isolated screen tests, verify-ui.
 
+- [x] **T8** — Sign in to upstream servers with OAuth
+  Depends on: T7
+  Files: mcp-gateway/src/{upstreamOAuth.ts,admin.ts,connections.ts}, admin-frontend/src/widgets/{GatewayScreens.tsx,GatewayConnectionForm.tsx}, docs/reference/mcp-gateway.md, docs/how-to/create-an-mcp-server.md, docs/user-guide/admin/mcp-gateway.md
+  Seam: POST /mcp-gateway/startConnectionSignIn, GET /mcp-gateway/oauthCallback, POST /mcp-gateway/connectionSignInStatus; Connections → Add MCP server → Sign in
+  Interface: the gateway discovers the upstream's OAuth metadata, registers once per authorization server, runs PKCE authorization code with `resource`, stores tokens encrypted like pasted credentials, and refreshes under a per-connection lease. Refresh keeps wire scopes; a new sign-in changes them. A refused refresh marks the connection "Sign in again".
+  Cases: sign-in through a TerrenoApp configured like the MCP scaffold, tool call as the approving user, refresh, two instances refreshing at once keep the grant alive, revoked grant then sign in again, single-use callback state, refused sign-in, no OAuth on the server, locked mode, discovered URLs limited to https or allowed loopback.
+  Blast radius: MCP scaffold servers need no change (registration is open to https redirects). Hosts that set allowedRedirectHosts must list the gateway host.
+  Test skills: Bun HTTP integration, isolated screen tests, verify-ui.
+
 ## Open questions (recommendation assumed)
 
 None.
@@ -151,6 +160,7 @@ None.
 | D4 | Broader tools? | New scopes in the first build | Versioned grants from T2 |
 | D5 | Which side selects OAuth scopes? | Per registered client, with owner consent | Upstream credentials are provisioned by the host |
 | D6 | Who adds upstream servers? | Admins from the console by default; an env lock restricts to deployment config | Encrypted credential storage, live OAuth grants, loud lock-down docs |
+| D7 | How does the gateway authenticate to a Terreno upstream? | OAuth sign-in by default, pasted token as the fallback | Dynamic registration and refresh leases; the gateway acts as the approving account |
 
 ## Sign-off
 

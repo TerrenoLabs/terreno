@@ -83,9 +83,32 @@ interface StoredTool {
   inputSchema: Record<string, unknown>;
 }
 
+/** How the gateway authenticates to an upstream: a pasted bearer, or tokens from an OAuth sign-in. */
+type GatewayConnectionAuth = "token" | "oauth";
+
+/** OAuth state for a connection signed in through the upstream's authorization server. */
+export interface GatewayConnectionOAuth {
+  /** Authorization server metadata (RFC 8414) the tokens came from. */
+  metadata: Record<string, unknown>;
+  clientId: string;
+  resource: string;
+  scope?: string;
+  /** `{access_token, refresh_token}` as JSON, AES-256-GCM encrypted. */
+  tokens: EncryptedCredential;
+  expiresAt?: Date;
+  /** Bumped on every refresh; a refresh only lands on the version it read. */
+  tokenVersion: number;
+  /** While in the future, one instance holds the right to refresh. */
+  refreshLeaseUntil?: Date;
+  /** Set when the upstream refuses the refresh token, so an admin signs in again. */
+  error?: string;
+}
+
 export interface GatewayConnectionDocument {
   _id: mongoose.Types.ObjectId;
   issuer: string;
+  authType?: GatewayConnectionAuth;
+  oauth?: GatewayConnectionOAuth;
   name: string;
   url: string;
   prefix: string;
@@ -99,17 +122,25 @@ export interface GatewayConnectionDocument {
   updated: Date;
 }
 
+const encryptedField = {
+  data: {description: "Ciphertext, base64", type: String},
+  iv: {description: "Initialization vector, base64", type: String},
+  tag: {description: "GCM authentication tag, base64", type: String},
+};
+
 const connectionSchema = new mongoose.Schema<GatewayConnectionDocument>(
   {
+    authType: {
+      default: "token",
+      description: "token: a pasted bearer; oauth: tokens from signing in to the upstream",
+      enum: ["token", "oauth"],
+      type: String,
+    },
     credential: {
       _id: false,
       description: "Upstream bearer, AES-256-GCM encrypted with MCP_GATEWAY_CREDENTIAL_KEY",
       select: false,
-      type: {
-        data: {description: "Ciphertext, base64", type: String},
-        iv: {description: "Initialization vector, base64", type: String},
-        tag: {description: "GCM authentication tag, base64", type: String},
-      },
+      type: encryptedField,
     },
     credentialRevision: {
       default: 0,
@@ -125,6 +156,29 @@ const connectionSchema = new mongoose.Schema<GatewayConnectionDocument>(
       type: String,
     },
     name: {description: "Display name for admins", required: true, trim: true, type: String},
+    oauth: {
+      _id: false,
+      description: "Tokens and client from an OAuth sign-in to the upstream",
+      select: false,
+      type: {
+        clientId: {description: "Client ID the upstream registered for this gateway", type: String},
+        error: {description: "Why the stored sign-in stopped working", type: String},
+        expiresAt: {description: "When the access token expires", type: Date},
+        metadata: {
+          description: "Upstream authorization server metadata",
+          type: mongoose.Schema.Types.Mixed,
+        },
+        refreshLeaseUntil: {description: "Refresh lock held by one instance", type: Date},
+        resource: {description: "RFC 8707 resource the tokens are bound to", type: String},
+        scope: {description: "Scope the upstream granted", type: String},
+        tokens: {
+          _id: false,
+          description: "Access and refresh tokens, AES-256-GCM encrypted",
+          type: encryptedField,
+        },
+        tokenVersion: {default: 0, description: "Bumped on every token refresh", type: Number},
+      },
+    },
     prefix: {default: "", description: "Prefix added to every tool name", type: String},
     readOnlyTools: {description: "Remote tool names verified as read-only", type: [String]},
     tools: {
@@ -147,3 +201,124 @@ connectionSchema.plugin(createdUpdatedPlugin);
 export const gatewayConnectionModel = (): mongoose.Model<GatewayConnectionDocument> =>
   (mongoose.models.McpGatewayConnection as mongoose.Model<GatewayConnectionDocument>) ??
   mongoose.model<GatewayConnectionDocument>("McpGatewayConnection", connectionSchema);
+
+/** Connection fields an admin chose before signing in, applied when the sign-in completes. */
+export interface GatewayConnectionDraft {
+  connectionId: string;
+  isNew: boolean;
+  name: string;
+  url: string;
+  prefix: string;
+  readOnlyTools: string[];
+  excludeTools: string[];
+}
+
+export interface GatewayOAuthRequestDocument {
+  _id: mongoose.Types.ObjectId;
+  issuer: string;
+  stateHash: string;
+  status: "pending" | "exchanging" | "connected" | "failed";
+  message?: string;
+  userId: string;
+  draft: GatewayConnectionDraft;
+  metadata: Record<string, unknown>;
+  clientId: string;
+  redirectUri: string;
+  resource: string;
+  codeVerifier: EncryptedCredential;
+  expiresAt: Date;
+}
+
+const oauthRequestSchema = new mongoose.Schema<GatewayOAuthRequestDocument>(
+  {
+    clientId: {description: "Client ID registered at the upstream", required: true, type: String},
+    codeVerifier: {
+      _id: false,
+      description: "PKCE verifier, AES-256-GCM encrypted",
+      required: true,
+      type: encryptedField,
+    },
+    draft: {
+      _id: false,
+      description: "Connection fields to save once the sign-in completes",
+      type: {
+        connectionId: {description: "Connection the sign-in creates or updates", type: String},
+        excludeTools: {description: "Remote tool names never offered", type: [String]},
+        isNew: {description: "Whether the sign-in creates the connection", type: Boolean},
+        name: {description: "Display name for admins", type: String},
+        prefix: {description: "Prefix added to every tool name", type: String},
+        readOnlyTools: {description: "Remote tool names verified as read-only", type: [String]},
+        url: {description: "Normalized MCP endpoint URL", type: String},
+      },
+    },
+    expiresAt: {
+      description: "When the sign-in request lapses; Mongo removes it after",
+      expires: 0,
+      required: true,
+      type: Date,
+    },
+    issuer: {description: "Issuer origin that started the sign-in", required: true, type: String},
+    message: {description: "Why the sign-in failed, for the admin", type: String},
+    metadata: {
+      description: "Upstream authorization server metadata",
+      type: mongoose.Schema.Types.Mixed,
+    },
+    redirectUri: {
+      description: "Gateway callback sent to the upstream",
+      required: true,
+      type: String,
+    },
+    resource: {description: "RFC 8707 resource requested", required: true, type: String},
+    stateHash: {
+      description: "SHA-256 of the OAuth state parameter",
+      index: {unique: true},
+      required: true,
+      type: String,
+    },
+    status: {
+      description: "pending, exchanging, connected or failed",
+      enum: ["pending", "exchanging", "connected", "failed"],
+      required: true,
+      type: String,
+    },
+    userId: {description: "Admin who started the sign-in", required: true, type: String},
+  },
+  {strict: "throw", versionKey: false}
+);
+
+export const gatewayOAuthRequestModel = (): mongoose.Model<GatewayOAuthRequestDocument> =>
+  (mongoose.models.McpGatewayOAuthRequest as mongoose.Model<GatewayOAuthRequestDocument>) ??
+  mongoose.model<GatewayOAuthRequestDocument>("McpGatewayOAuthRequest", oauthRequestSchema);
+
+export interface GatewayUpstreamClientDocument {
+  _id: mongoose.Types.ObjectId;
+  issuer: string;
+  authorizationServer: string;
+  redirectUri: string;
+  clientId: string;
+}
+
+const upstreamClientSchema = new mongoose.Schema<GatewayUpstreamClientDocument>(
+  {
+    authorizationServer: {
+      description: "Issuer of the upstream authorization server",
+      required: true,
+      type: String,
+    },
+    clientId: {description: "Client ID the upstream registered", required: true, type: String},
+    issuer: {description: "Gateway issuer origin", required: true, type: String},
+    redirectUri: {
+      description: "Callback the client was registered with",
+      required: true,
+      type: String,
+    },
+  },
+  {strict: "throw", versionKey: false}
+);
+upstreamClientSchema.index({authorizationServer: 1, issuer: 1, redirectUri: 1}, {unique: true});
+upstreamClientSchema.plugin(createdUpdatedPlugin);
+
+/** One registered client per upstream authorization server, so retries don't hit registration caps. */
+export const gatewayUpstreamClientModel = (): mongoose.Model<GatewayUpstreamClientDocument> =>
+  (mongoose.models.McpGatewayUpstreamClient as mongoose.Model<GatewayUpstreamClientDocument>) ??
+  mongoose.model<GatewayUpstreamClientDocument>("McpGatewayUpstreamClient", upstreamClientSchema);

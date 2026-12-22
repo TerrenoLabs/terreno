@@ -1,4 +1,4 @@
-import {Box, Button, Card, Heading, Text, TextField} from "@terreno/ui";
+import {Box, Button, Card, Heading, SelectField, Text, TextField} from "@terreno/ui";
 import type React from "react";
 import {useCallback, useState} from "react";
 
@@ -11,6 +11,8 @@ export interface GatewayConnection {
   readOnlyTools: string[];
   excludeTools: string[];
   hasCredential: boolean;
+  /** `oauth` when the gateway signed in to the server, `token` for a pasted access token. */
+  authType?: "token" | "oauth";
   toolCount: number;
   discoveredAt?: string;
   error?: string;
@@ -26,12 +28,25 @@ export interface GatewayConnectionInput {
   credential?: string;
 }
 
+type SignInMethod = "oauth" | "token";
+
+const SIGN_IN_OPTIONS = [
+  {label: "Sign in to the server", value: "oauth"},
+  {label: "Access token", value: "token"},
+];
+
 interface GatewayConnectionFormProps {
   connection?: GatewayConnection;
   isSaving: boolean;
   error?: string;
+  /** Set while the admin finishes signing in to the server in another tab. */
+  signInUrl?: string;
   onCancel: () => void;
   onSubmit: (input: GatewayConnectionInput) => void;
+  /** Start an OAuth sign-in to the server with these fields. */
+  onSignIn: (input: Omit<GatewayConnectionInput, "credential">) => void;
+  /** Open the server's sign-in page again, for when the browser blocked the new tab. */
+  onOpenSignIn?: () => void;
 }
 
 const splitNames = (value: string): string[] =>
@@ -40,43 +55,71 @@ const splitNames = (value: string): string[] =>
     .map((name) => name.trim())
     .filter(Boolean);
 
-/** Add or edit one upstream MCP server. Saving lists its tools with the credential first. */
+/**
+ * Add or edit one upstream MCP server. The gateway either signs in to the server (OAuth) or uses
+ * a pasted access token; either way it lists the server's tools before saving.
+ */
 export const GatewayConnectionForm: React.FC<GatewayConnectionFormProps> = ({
   connection,
   isSaving,
   error,
+  signInUrl,
   onCancel,
   onSubmit,
+  onSignIn,
+  onOpenSignIn,
 }) => {
   const [name, setName] = useState(connection?.name ?? "");
   const [url, setUrl] = useState(connection?.url ?? "");
+  const [method, setMethod] = useState<SignInMethod>(
+    connection && connection.authType !== "oauth" ? "token" : "oauth"
+  );
   const [credential, setCredential] = useState("");
   const [prefix, setPrefix] = useState(connection?.prefix ?? "");
   const [readOnly, setReadOnly] = useState(connection?.readOnlyTools.join(", ") ?? "");
   const [exclude, setExclude] = useState(connection?.excludeTools.join(", ") ?? "");
-  const isComplete = Boolean(name.trim() && url.trim() && (connection || credential.trim()));
+  const isOAuth = method === "oauth";
+  // Saving without a new sign-in or token keeps what the server already has.
+  const keepsCredential =
+    Boolean(connection) && (connection?.authType ?? "token") === (isOAuth ? "oauth" : "token");
+  const isComplete = Boolean(
+    name.trim() && url.trim() && (isOAuth || keepsCredential || credential.trim())
+  );
+  const isWaiting = Boolean(signInUrl);
 
-  const submit = useCallback((): void => {
-    if (!isComplete) {
-      return;
-    }
-    onSubmit({
+  const fields = useCallback(
+    (): Omit<GatewayConnectionInput, "credential"> => ({
       ...(connection ? {id: connection.id} : {}),
-      ...(credential.trim() ? {credential: credential.trim()} : {}),
       excludeTools: splitNames(exclude),
       name: name.trim(),
       prefix: prefix.trim(),
       readOnlyTools: splitNames(readOnly),
       url: url.trim(),
+    }),
+    [connection, exclude, name, prefix, readOnly, url]
+  );
+  const submit = useCallback((): void => {
+    if (!isComplete) {
+      return;
+    }
+    onSubmit({
+      ...fields(),
+      ...(!isOAuth && credential.trim() ? {credential: credential.trim()} : {}),
     });
-  }, [connection, credential, exclude, isComplete, name, onSubmit, prefix, readOnly, url]);
+  }, [credential, fields, isComplete, isOAuth, onSubmit]);
+  const signIn = useCallback((): void => {
+    if (!isComplete) {
+      return;
+    }
+    onSignIn(fields());
+  }, [fields, isComplete, onSignIn]);
 
   return (
     <Card testID="gateway-connection-form">
       <Box gap={3}>
         {connection && <Heading>{`Edit ${connection.name}`}</Heading>}
         <Text>
-          Saving lists the server's tools with this credential. New tools start paused. Enable them
+          The gateway lists the server's tools before saving. New tools start paused. Enable them
           and grant them to each app or service token.
         </Text>
         <TextField
@@ -93,18 +136,33 @@ export const GatewayConnectionForm: React.FC<GatewayConnectionFormProps> = ({
           type="url"
           value={url}
         />
-        <TextField
+        <SelectField
           helperText={
-            connection
-              ? "Leave blank to keep the stored credential. A new credential needs new consent from every app."
-              : "Sent as a bearer token to the server. Stored encrypted and never shown again."
+            isOAuth
+              ? "Opens the server's sign-in page. The gateway then calls the server as the account you sign in with, for every app and service token you grant its tools."
+              : "For servers without a sign-in page, or a service account's token."
           }
-          onChange={setCredential}
-          testID="gateway-connection-credential-input"
-          title="Server credential"
-          type="password"
-          value={credential}
+          onChange={(value) => setMethod(value === "token" ? "token" : "oauth")}
+          options={SIGN_IN_OPTIONS}
+          requireValue
+          testID="gateway-connection-method-select"
+          title="How the gateway signs in"
+          value={method}
         />
+        {!isOAuth && (
+          <TextField
+            helperText={
+              keepsCredential
+                ? "Leave blank to keep the stored token. A new token needs new consent from every app."
+                : "Sent as a bearer token to the server. Stored encrypted and never shown again."
+            }
+            onChange={setCredential}
+            testID="gateway-connection-credential-input"
+            title="Access token"
+            type="password"
+            value={credential}
+          />
+        )}
         <TextField
           helperText="Added to every tool name so names from different servers cannot collide."
           onChange={setPrefix}
@@ -131,14 +189,51 @@ export const GatewayConnectionForm: React.FC<GatewayConnectionFormProps> = ({
             {error}
           </Text>
         )}
-        <Box direction="row" gap={2}>
-          <Button
-            disabled={!isComplete}
-            loading={isSaving}
-            onClick={submit}
-            testID="gateway-connection-save-button"
-            text={connection ? "Save server" : "Add server"}
-          />
+        {isWaiting && (
+          <Box gap={2} testID="gateway-connection-sign-in-pending">
+            <Text>
+              Finish signing in on the tab that opened. This page updates when you are done.
+            </Text>
+            {onOpenSignIn && (
+              <Box direction="row">
+                <Button
+                  onClick={onOpenSignIn}
+                  testID="gateway-connection-open-sign-in"
+                  text="Open the sign-in page"
+                  variant="outline"
+                />
+              </Box>
+            )}
+          </Box>
+        )}
+        <Box direction="row" gap={2} wrap>
+          {isOAuth && keepsCredential && (
+            <Button
+              disabled={!isComplete || isWaiting}
+              loading={isSaving}
+              onClick={submit}
+              testID="gateway-connection-save-button"
+              text="Save server"
+            />
+          )}
+          {isOAuth ? (
+            <Button
+              disabled={!isComplete || isWaiting}
+              loading={isSaving && !keepsCredential}
+              onClick={signIn}
+              testID="gateway-connection-sign-in-button"
+              text={keepsCredential ? "Sign in again" : "Sign in"}
+              variant={keepsCredential ? "outline" : "primary"}
+            />
+          ) : (
+            <Button
+              disabled={!isComplete}
+              loading={isSaving}
+              onClick={submit}
+              testID="gateway-connection-save-button"
+              text={connection ? "Save server" : "Add server"}
+            />
+          )}
           <Button
             disabled={isSaving}
             onClick={onCancel}

@@ -1,5 +1,5 @@
 import {describe, expect, it, mock} from "bun:test";
-import {act, fireEvent} from "@testing-library/react-native";
+import {act, fireEvent, type RenderResult} from "@testing-library/react-native";
 import {renderWithTheme} from "../../../ui/src/test-utils";
 import {type GatewayConnection, GatewayConnectionForm} from "./GatewayConnectionForm";
 
@@ -14,6 +14,21 @@ const existing: GatewayConnection = {
   url: "https://ops.example/mcp",
 };
 
+const oauthServer: GatewayConnection = {...existing, authType: "oauth", id: "conn-2"};
+
+/** Pick how the gateway signs in, through the select's picker. */
+const chooseMethod = async ({UNSAFE_root}: RenderResult, value: "oauth" | "token") => {
+  const [picker] = UNSAFE_root.findAll(
+    (node) =>
+      Array.isArray(node.props?.items) &&
+      node.props.items.some((item: {value?: string}) => item.value === "token") &&
+      typeof node.props.onValueChange === "function"
+  );
+  await act(async () => {
+    picker?.props.onValueChange(value);
+  });
+};
+
 const press = async (element: Parameters<typeof fireEvent.press>[0]): Promise<void> => {
   fireEvent.press(element);
   await act(async () => {
@@ -26,9 +41,16 @@ const press = async (element: Parameters<typeof fireEvent.press>[0]): Promise<vo
 describe("GatewayConnectionForm", () => {
   it("requires a credential for a new server and sends trimmed, split fields", async () => {
     const onSubmit = mock(() => {});
-    const {getByTestId} = renderWithTheme(
-      <GatewayConnectionForm isSaving={false} onCancel={() => {}} onSubmit={onSubmit} />
+    const rendered = renderWithTheme(
+      <GatewayConnectionForm
+        isSaving={false}
+        onCancel={() => {}}
+        onSignIn={() => {}}
+        onSubmit={onSubmit}
+      />
     );
+    const {getByTestId} = rendered;
+    await chooseMethod(rendered, "token");
     fireEvent.changeText(getByTestId("gateway-connection-name-input"), " Ops ");
     fireEvent.changeText(getByTestId("gateway-connection-url-input"), "https://ops.example/mcp");
     await press(getByTestId("gateway-connection-save-button"));
@@ -53,6 +75,7 @@ describe("GatewayConnectionForm", () => {
         connection={existing}
         isSaving={false}
         onCancel={() => {}}
+        onSignIn={() => {}}
         onSubmit={onSubmit}
       />
     );
@@ -75,11 +98,94 @@ describe("GatewayConnectionForm", () => {
         error="Could not reach the MCP server"
         isSaving={false}
         onCancel={onCancel}
+        onSignIn={() => {}}
         onSubmit={() => {}}
       />
     );
     expect(getByTestId("gateway-connection-error")).toBeTruthy();
     await press(getByTestId("gateway-connection-form-cancel"));
     expect(onCancel).toHaveBeenCalled();
+  });
+
+  it("signs in to a new server by default, with no token field", async () => {
+    const onSignIn = mock(() => {});
+    const onSubmit = mock(() => {});
+    const {getByTestId, queryByTestId} = renderWithTheme(
+      <GatewayConnectionForm
+        isSaving={false}
+        onCancel={() => {}}
+        onSignIn={onSignIn}
+        onSubmit={onSubmit}
+      />
+    );
+    expect(queryByTestId("gateway-connection-credential-input")).toBeNull();
+    await press(getByTestId("gateway-connection-sign-in-button"));
+    expect(onSignIn).not.toHaveBeenCalled();
+    fireEvent.changeText(getByTestId("gateway-connection-name-input"), "Notes");
+    fireEvent.changeText(getByTestId("gateway-connection-url-input"), "https://notes.example/mcp");
+    await press(getByTestId("gateway-connection-sign-in-button"));
+    expect(onSignIn).toHaveBeenCalledWith({
+      excludeTools: [],
+      name: "Notes",
+      prefix: "",
+      readOnlyTools: [],
+      url: "https://notes.example/mcp",
+    });
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("saves a signed-in server without signing in, or signs in again", async () => {
+    const onSignIn = mock(() => {});
+    const onSubmit = mock(() => {});
+    const {getByTestId, getByText} = renderWithTheme(
+      <GatewayConnectionForm
+        connection={oauthServer}
+        isSaving={false}
+        onCancel={() => {}}
+        onSignIn={onSignIn}
+        onSubmit={onSubmit}
+      />
+    );
+    expect(getByText("Sign in again")).toBeTruthy();
+    await press(getByTestId("gateway-connection-save-button"));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({id: "conn-2"}));
+    await press(getByTestId("gateway-connection-sign-in-button"));
+    expect(onSignIn).toHaveBeenCalledWith(expect.objectContaining({id: "conn-2", name: "Ops"}));
+  });
+
+  it("needs a token to move a signed-in server to an access token", async () => {
+    const onSubmit = mock(() => {});
+    const rendered = renderWithTheme(
+      <GatewayConnectionForm
+        connection={oauthServer}
+        isSaving={false}
+        onCancel={() => {}}
+        onSignIn={() => {}}
+        onSubmit={onSubmit}
+      />
+    );
+    await chooseMethod(rendered, "token");
+    await press(rendered.getByTestId("gateway-connection-save-button"));
+    expect(onSubmit).not.toHaveBeenCalled();
+    fireEvent.changeText(rendered.getByTestId("gateway-connection-credential-input"), "tok");
+    await press(rendered.getByTestId("gateway-connection-save-button"));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({credential: "tok"}));
+  });
+
+  it("waits for the sign-in and reopens the sign-in page", async () => {
+    const onOpenSignIn = mock(() => {});
+    const {getByTestId} = renderWithTheme(
+      <GatewayConnectionForm
+        isSaving={false}
+        onCancel={() => {}}
+        onOpenSignIn={onOpenSignIn}
+        onSignIn={() => {}}
+        onSubmit={() => {}}
+        signInUrl="https://notes.example/oauth/authorize"
+      />
+    );
+    expect(getByTestId("gateway-connection-sign-in-pending")).toBeTruthy();
+    await press(getByTestId("gateway-connection-open-sign-in"));
+    expect(onOpenSignIn).toHaveBeenCalled();
   });
 });

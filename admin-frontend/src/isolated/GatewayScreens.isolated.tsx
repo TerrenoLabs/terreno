@@ -1,6 +1,7 @@
-import {afterEach, beforeEach, describe, expect, it, mock} from "bun:test";
-import {act, fireEvent} from "@testing-library/react-native";
+import {afterEach, beforeEach, describe, expect, it, mock, spyOn} from "bun:test";
+import {act, fireEvent, type RenderResult} from "@testing-library/react-native";
 import type React from "react";
+import {Linking} from "react-native";
 import {renderWithTheme} from "../../../ui/src/test-utils";
 
 import {
@@ -22,6 +23,10 @@ let mode: "admin" | "config" = "admin";
 let credentialStorage = true;
 let withServer = false;
 let failConnection = false;
+let signInStatus: {status: string; message?: string} = {status: "pending"};
+let failSignInStart = false;
+let serverAuth: "oauth" | "token" = "token";
+let serverError: string | undefined;
 const saved: Record<string, unknown>[] = [];
 const connectionCalls: {url: string; body: Record<string, unknown>}[] = [];
 const server = {
@@ -85,7 +90,9 @@ const makePolicy = (): Record<string, unknown> => ({
       : []),
   ],
   clients: [{clientId: "app-1", clientName: "Assistant", redirectUris: ["https://x.test/cb"]}],
-  connections: withServer ? [server] : [],
+  connections: withServer
+    ? [{...server, authType: serverAuth, ...(serverError ? {error: serverError} : {})}]
+    : [],
   connectionsMode: mode,
   credentialStorage,
   enabledScopes: bulk ? ["todos.read", "todos.write"] : [],
@@ -103,6 +110,25 @@ const flush = async (): Promise<void> => {
   });
 };
 
+/** Switch the connection form from signing in to a pasted access token. */
+const chooseToken = async ({UNSAFE_root}: RenderResult): Promise<void> => {
+  const [picker] = UNSAFE_root.findAll(
+    (node) =>
+      Array.isArray(node.props?.items) &&
+      node.props.items.some((item: {value?: string}) => item.value === "token") &&
+      typeof node.props.onValueChange === "function"
+  );
+  await act(async () => {
+    picker?.props.onValueChange("token");
+  });
+};
+/** Wait past one poll of the sign-in status. */
+const waitForPoll = async (): Promise<void> => {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 2100));
+  });
+  await flush();
+};
 const render = async (Screen: React.FC): Promise<ReturnType<typeof renderWithTheme>> => {
   const rendered = renderWithTheme(<Screen />);
   await flush();
@@ -116,11 +142,38 @@ describe("Gateway admin screens", () => {
     credentialStorage = true;
     withServer = false;
     failConnection = false;
+    signInStatus = {status: "pending"};
+    failSignInStart = false;
+    serverAuth = "token";
+    serverError = undefined;
     connectionCalls.length = 0;
     failLoad = false;
     failSave = false;
     saved.length = 0;
     globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      const json = (body: unknown, status = 200): Response =>
+        new Response(JSON.stringify(body), {headers: {"Content-Type": "application/json"}, status});
+      if (String(url).includes("startConnectionSignIn")) {
+        connectionCalls.push({body: JSON.parse(String(init?.body)), url: String(url)});
+        return failSignInStart
+          ? json(
+              {
+                detail: "This server does not offer OAuth sign-in",
+                title: "Could not start the sign-in",
+              },
+              400
+            )
+          : json({
+              data: {
+                authorizationUrl: "https://notes.example/oauth/authorize?x=1",
+                request: "a".repeat(24),
+              },
+            });
+      }
+      if (String(url).includes("connectionSignInStatus")) {
+        connectionCalls.push({body: JSON.parse(String(init?.body)), url: String(url)});
+        return json({data: signInStatus});
+      }
       if (/(save|delete|refresh)Connection/.test(String(url))) {
         connectionCalls.push({body: JSON.parse(String(init?.body)), url: String(url)});
         return new Response(
@@ -296,9 +349,11 @@ describe("Gateway admin screens", () => {
   });
 
   it("adds an MCP server with its credential and tool lists", async () => {
-    const {getByTestId} = await render(GatewayConnections);
+    const rendered = await render(GatewayConnections);
+    const {getByTestId} = rendered;
     fireEvent.press(getByTestId("gateway-connection-add-button"));
     await flush();
+    await chooseToken(rendered);
     expect(getByTestId("gateway-connection-save-button").props.accessibilityState?.disabled).toBe(
       true
     );
@@ -324,9 +379,11 @@ describe("Gateway admin screens", () => {
 
   it("keeps the form open and shows the server error when discovery fails", async () => {
     failConnection = true;
-    const {getByTestId} = await render(GatewayConnections);
+    const rendered = await render(GatewayConnections);
+    const {getByTestId} = rendered;
     fireEvent.press(getByTestId("gateway-connection-add-button"));
     await flush();
+    await chooseToken(rendered);
     fireEvent.changeText(getByTestId("gateway-connection-name-input"), "Ops");
     fireEvent.changeText(getByTestId("gateway-connection-url-input"), "https://ops.example/mcp");
     fireEvent.changeText(getByTestId("gateway-connection-credential-input"), "bad");
@@ -377,5 +434,103 @@ describe("Gateway admin screens", () => {
     const {getByTestId, queryByTestId} = await render(GatewayConnections);
     expect(getByTestId("gateway-connections-no-key")).toBeTruthy();
     expect(queryByTestId("gateway-connection-add-button")).toBeNull();
+  });
+
+  it("signs in to a new server in the browser and shows it once the sign-in finishes", async () => {
+    const opened = spyOn(Linking, "openURL").mockResolvedValue(undefined);
+    try {
+      const {getByTestId, queryByTestId} = await render(GatewayConnections);
+      fireEvent.press(getByTestId("gateway-connection-add-button"));
+      await flush();
+      fireEvent.changeText(getByTestId("gateway-connection-name-input"), "Notes");
+      fireEvent.changeText(
+        getByTestId("gateway-connection-url-input"),
+        "https://notes.example/mcp"
+      );
+      fireEvent.press(getByTestId("gateway-connection-sign-in-button"));
+      await flush();
+      expect(connectionCalls[0]?.url).toContain("startConnectionSignIn");
+      expect(opened).toHaveBeenCalledWith("https://notes.example/oauth/authorize?x=1");
+      expect(getByTestId("gateway-connection-sign-in-pending")).toBeTruthy();
+      fireEvent.press(getByTestId("gateway-connection-open-sign-in"));
+      await flush();
+      expect(opened).toHaveBeenCalledTimes(2);
+
+      await waitForPoll();
+      expect(getByTestId("gateway-connection-form")).toBeTruthy();
+      signInStatus = {status: "connected"};
+      await waitForPoll();
+      expect(queryByTestId("gateway-connection-form")).toBeNull();
+      expect(String(getByTestId("gateway-message").props.children)).toContain("Signed in to Notes");
+    } finally {
+      opened.mockRestore();
+    }
+  }, 10000);
+
+  it("keeps the form open with the reason when the sign-in fails", async () => {
+    const opened = spyOn(Linking, "openURL").mockResolvedValue(undefined);
+    try {
+      signInStatus = {message: "The sign-in was cancelled or refused.", status: "failed"};
+      const {getByTestId, queryByTestId} = await render(GatewayConnections);
+      fireEvent.press(getByTestId("gateway-connection-add-button"));
+      await flush();
+      fireEvent.changeText(getByTestId("gateway-connection-name-input"), "Notes");
+      fireEvent.changeText(
+        getByTestId("gateway-connection-url-input"),
+        "https://notes.example/mcp"
+      );
+      fireEvent.press(getByTestId("gateway-connection-sign-in-button"));
+      await flush();
+      await waitForPoll();
+      expect(queryByTestId("gateway-connection-sign-in-pending")).toBeNull();
+      expect(String(getByTestId("gateway-connection-error").props.children)).toContain(
+        "cancelled or refused"
+      );
+    } finally {
+      opened.mockRestore();
+    }
+  }, 10000);
+
+  it("shows why a sign-in could not start", async () => {
+    failSignInStart = true;
+    const {getByTestId} = await render(GatewayConnections);
+    fireEvent.press(getByTestId("gateway-connection-add-button"));
+    await flush();
+    fireEvent.changeText(getByTestId("gateway-connection-name-input"), "Plain");
+    fireEvent.changeText(getByTestId("gateway-connection-url-input"), "https://plain.example/mcp");
+    fireEvent.press(getByTestId("gateway-connection-sign-in-button"));
+    await flush();
+    expect(String(getByTestId("gateway-connection-error").props.children)).toContain(
+      "does not offer OAuth sign-in"
+    );
+  });
+
+  it("offers Sign in again on a server whose sign-in ended", async () => {
+    const opened = spyOn(Linking, "openURL").mockResolvedValue(undefined);
+    try {
+      withServer = true;
+      serverAuth = "oauth";
+      serverError = "The server ended this sign-in. Sign in again.";
+      const {getByTestId} = await render(GatewayConnections);
+      fireEvent.press(getByTestId("gateway-connection-sign-in-again-Ops"));
+      await flush();
+      expect(connectionCalls[0]).toEqual({
+        body: {
+          excludeTools: ["relay"],
+          id: "conn-1",
+          name: "Ops",
+          prefix: "ops_",
+          readOnlyTools: ["search"],
+          url: "https://ops.example/mcp",
+        },
+        url: expect.stringContaining("startConnectionSignIn"),
+      });
+      expect(getByTestId("gateway-connection-sign-in-pending")).toBeTruthy();
+      fireEvent.press(getByTestId("gateway-connection-form-cancel"));
+      await flush();
+      expect(getByTestId("gateway-connection-card-Ops")).toBeTruthy();
+    } finally {
+      opened.mockRestore();
+    }
   });
 });

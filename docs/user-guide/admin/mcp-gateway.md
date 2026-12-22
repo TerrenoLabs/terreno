@@ -6,14 +6,14 @@ platforms: [web]
 questions:
   - How do I add another connection owner?
   - How do I give different apps different permissions?
-  - How do I pause a connection?
   - How do I add an MCP server?
   - Why can't I add an MCP server?
+  - How do I sign in to an MCP server instead of pasting a token?
 screens:
   - "admin-frontend/src/widgets/GatewayScreens.tsx"
   - "admin-frontend/src/widgets/GatewayConnectionForm.tsx"
 added: mcp-gateway
-updated: mcp-gateway-admin-connections
+updated: mcp-gateway-upstream-sign-in
 ---
 
 # Control which tools assistants can use
@@ -38,12 +38,17 @@ updated: mcp-gateway-admin-connections
 ### Add an MCP server
 
 1. Open **Admin → MCP Gateway → Connections** and select **Add MCP server**.
-2. Enter a **Name**, the **Server URL** (the MCP endpoint, including its path) and the **Server credential** the gateway should send to it.
-3. Optionally set a **Tool prefix** so names cannot clash with another server, the **Read-only tools** you have confirmed cannot change data, and **Excluded tools** that must never be offered, such as relays or command runners. Separate names with commas.
-4. Select **Add server**. The gateway checks the URL and credential by listing the server's tools. If that fails, you see **Could not reach the MCP server** and nothing is saved.
-5. The new server's tools start paused. Enable them as in step 1 above.
+2. Enter a **Name** and the **Server URL** (the MCP endpoint, including its path).
+3. Under **How the gateway signs in**, keep **Sign in to the server** for servers with a sign-in page, such as other Terreno MCP servers. For a server without one, choose **Access token** and paste the token the gateway should send.
+4. Optionally set a **Tool prefix** so names cannot clash with another server, the **Read-only tools** you have confirmed cannot change data, and **Excluded tools** that must never be offered, such as relays or command runners. Separate names with commas.
+5. Select **Sign in**, or **Add server** for a token. **Sign in** opens the server's sign-in page in a new tab: sign in there and approve the gateway. The tab then says **Connected**, and Connections shows the server. If the tab didn't open, select **Open the sign-in page**.
+6. The new server's tools start paused. Enable them as in step 1 above.
 
-The credential is stored encrypted and never shown again. To change it, select **Edit server** and enter a new one; leave the field blank to keep the current credential. A new credential or URL needs new grants and owners must reconnect. Use **Refresh tools** after the server adds or removes tools, and **Remove** to delete the server and every permission on it.
+The gateway uses the server as the account you signed in with, for every app and service token you grant its tools. Sign in with an account that has only the access those tools need.
+
+Tokens are stored encrypted and never shown again. The gateway renews a sign-in on its own. If the server ends it, for example after a password reset, the server's card says **The server ended this sign-in. Sign in again.** Select **Sign in again** on the card. Signing in again, or switching to a pasted token, needs new grants and owners must reconnect, because the new account may have different access.
+
+To change a pasted token, select **Edit server** and enter a new one; leave the field blank to keep the current token. A new token or URL needs new grants and owners must reconnect. Use **Refresh tools** after the server adds or removes tools, and **Remove** to delete the server and every permission on it.
 
 You can't add servers when:
 

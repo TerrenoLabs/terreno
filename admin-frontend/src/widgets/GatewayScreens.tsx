@@ -1,7 +1,7 @@
 import {Box, Button, Card, CheckBox, Heading, Icon, Spinner, Text, TextField} from "@terreno/ui";
 import type React from "react";
-import {useCallback, useState} from "react";
-import {Pressable} from "react-native";
+import {useCallback, useEffect, useState} from "react";
+import {Linking, Pressable} from "react-native";
 import {AdminScreenPage} from "../AdminScreenPage";
 import {asJsonBody} from "../adminRpc";
 import {
@@ -103,6 +103,7 @@ interface ServerActionsProps {
   onEdit: (connection: GatewayConnection) => void;
   onRefresh: (id: string) => void;
   onRemove: (id: string) => void;
+  onSignIn: (connection: GatewayConnection) => void;
 }
 
 const ServerActions: React.FC<ServerActionsProps> = ({
@@ -112,8 +113,17 @@ const ServerActions: React.FC<ServerActionsProps> = ({
   onEdit,
   onRefresh,
   onRemove,
+  onSignIn,
 }) => (
   <>
+    {server.authType === "oauth" && server.error && (
+      <Button
+        disabled={disabled || !canChange}
+        onClick={() => onSignIn(server)}
+        testID={`gateway-connection-sign-in-again-${server.name}`}
+        text="Sign in again"
+      />
+    )}
     <Button
       disabled={disabled || !canChange}
       onClick={() => onEdit(server)}
@@ -150,6 +160,7 @@ interface ConnectionToolsProps {
   onEditServer: (connection: GatewayConnection) => void;
   onRefreshServer: (id: string) => void;
   onRemoveServer: (id: string) => void;
+  onSignInServer: (connection: GatewayConnection) => void;
 }
 
 const ConnectionTools: React.FC<ConnectionToolsProps> = ({
@@ -162,6 +173,7 @@ const ConnectionTools: React.FC<ConnectionToolsProps> = ({
   onEditServer,
   onRefreshServer,
   onRemoveServer,
+  onSignInServer,
 }) => {
   const connections = new Map<string, Policy["catalog"]>();
   for (const grant of policy.catalog) {
@@ -247,6 +259,7 @@ const ConnectionTools: React.FC<ConnectionToolsProps> = ({
                       onEdit={onEditServer}
                       onRefresh={onRefreshServer}
                       onRemove={onRemoveServer}
+                      onSignIn={onSignInServer}
                       server={server}
                     />
                   )}
@@ -273,6 +286,7 @@ const ConnectionTools: React.FC<ConnectionToolsProps> = ({
                     onEdit={onEditServer}
                     onRefresh={onRefreshServer}
                     onRemove={onRemoveServer}
+                    onSignIn={onSignInServer}
                     server={server}
                   />
                 </Box>
@@ -416,6 +430,91 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
     },
     [runConnectionAction]
   );
+  // An OAuth sign-in the admin is finishing in another tab.
+  const [signIn, setSignIn] = useState<{request: string; url: string; name: string}>();
+  const openSignInPage = useCallback((): void => {
+    if (signIn) {
+      void Linking.openURL(signIn.url);
+    }
+  }, [signIn]);
+  const startSignIn = useCallback(
+    async (input: Omit<GatewayConnectionInput, "credential">): Promise<void> => {
+      setMessage("");
+      setServerError(undefined);
+      try {
+        const started = unwrapAdminEnvelope(
+          await save({
+            body: asJsonBody(input),
+            method: "POST",
+            url: "/mcp-gateway/startConnectionSignIn",
+          }).unwrap()
+        ) as {authorizationUrl: string; request: string};
+        setSignIn({name: input.name, request: started.request, url: started.authorizationUrl});
+        await Linking.openURL(started.authorizationUrl);
+      } catch (failure: unknown) {
+        const data = (failure as {data?: {detail?: string; title?: string}})?.data;
+        const text = [data?.title, data?.detail].filter(Boolean).join(". ");
+        setServerError(text || "Could not start the sign-in.");
+      }
+    },
+    [save]
+  );
+  const signInServer = useCallback(
+    (connection: GatewayConnection): void => {
+      setServerForm(connection);
+      void startSignIn({
+        excludeTools: connection.excludeTools,
+        id: connection.id,
+        name: connection.name,
+        prefix: connection.prefix,
+        readOnlyTools: connection.readOnlyTools,
+        url: connection.url,
+      });
+    },
+    [startSignIn]
+  );
+  const cancelServerForm = useCallback((): void => {
+    setSignIn(undefined);
+    setServerForm(undefined);
+  }, []);
+  const {refetch} = query;
+  // Poll the pending sign-in until the server's callback reports it connected or failed.
+  useEffect(() => {
+    if (!signIn) {
+      return undefined;
+    }
+    let isActive = true;
+    const check = async (): Promise<void> => {
+      try {
+        const status = unwrapAdminEnvelope(
+          await rpc({
+            body: asJsonBody({request: signIn.request}),
+            method: "POST",
+            url: "/mcp-gateway/connectionSignInStatus",
+          })
+        ) as {status: "pending" | "connected" | "failed"; message?: string};
+        if (!isActive || status.status === "pending") {
+          return;
+        }
+        setSignIn(undefined);
+        if (status.status === "failed") {
+          setServerError(status.message ?? "The sign-in did not finish.");
+          return;
+        }
+        setServerForm(undefined);
+        setDraft(undefined);
+        await refetch();
+        setMessage(`Signed in to ${signIn.name}`);
+      } catch (error: unknown) {
+        console.warn("Could not check the MCP server sign-in", error);
+      }
+    };
+    const timer = setInterval(() => void check(), 2000);
+    return (): void => {
+      isActive = false;
+      clearInterval(timer);
+    };
+  }, [refetch, rpc, signIn]);
   const policy = draft ?? query.data;
   const clients =
     (machine
@@ -547,8 +646,11 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
                 connection={serverForm === "new" ? undefined : serverForm}
                 error={serverError}
                 isSaving={isLoading}
-                onCancel={() => setServerForm(undefined)}
+                onCancel={cancelServerForm}
+                onOpenSignIn={openSignInPage}
+                onSignIn={(input) => void startSignIn(input)}
                 onSubmit={submitServer}
+                signInUrl={signIn?.url}
               />
             ) : view === "connections" ? (
               <>
@@ -566,6 +668,7 @@ const GatewayScreen: React.FC<{view: keyof typeof titles}> = ({view}) => {
                   onEditServer={openServerForm}
                   onRefreshServer={refreshServer}
                   onRemoveServer={removeServer}
+                  onSignInServer={signInServer}
                   policy={policy}
                 />
               </>

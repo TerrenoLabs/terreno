@@ -3,6 +3,7 @@ import {describe, expect, it} from "bun:test";
 import {canUseMcpTool} from "./grantAccess";
 import {MCP_OAUTH_GRANT_PRESETS, type McpOAuthGrant} from "./oauthMetadata";
 import type {MCPToolDefinition} from "./toolGenerator";
+import {mcpToolGrants} from "./toolGrants";
 
 const readTool = {access: "read"} as unknown as MCPToolDefinition;
 const writeTool = {access: "write"} as unknown as MCPToolDefinition;
@@ -103,5 +104,67 @@ describe("canUseMcpTool", () => {
     it("refuses a token with no scopes", () => {
       expect(allowed(scopedReadTool, [], custom)).toBe(false);
     });
+  });
+});
+
+describe("per-tool grants", () => {
+  const tools = [
+    {access: "read", description: "List todos", name: "list_todos"},
+    {access: "read", description: "Read one todo", name: "read_todo"},
+    {access: "write", description: "Create a todo", name: "create_todo"},
+    {access: "write", description: "Archive todos", name: "archive_todos", scope: "todos:admin"},
+    {access: "read", description: "Audit todos", name: "audit_todos", scope: "todos:admin"},
+  ] as unknown as MCPToolDefinition[];
+  const [listTodos, readTodo, createTodo, archiveTodos] = tools;
+  const grants = mcpToolGrants(tools);
+  const allowedPerTool = (tool: MCPToolDefinition, tokenScopes: string[]): boolean =>
+    canUseMcpTool({credential: "oauth", grants, perToolGrants: true, tokenScopes, tool});
+
+  it("offers one grant per tool, sharing one for tools that declare the same scope", () => {
+    expect(grants).toEqual([
+      {
+        access: "read",
+        description: "List todos",
+        label: "list_todos",
+        scope: "mcp:tool:list_todos",
+      },
+      {
+        access: "read",
+        description: "Read one todo",
+        label: "read_todo",
+        scope: "mcp:tool:read_todo",
+      },
+      {
+        access: "write",
+        description: "Create a todo",
+        label: "create_todo",
+        scope: "mcp:tool:create_todo",
+      },
+      {access: "write", label: "archive_todos, audit_todos", scope: "todos:admin"},
+    ]);
+  });
+
+  it("lets one read tool's scope use only that tool, not every read tool", () => {
+    expect(allowedPerTool(listTodos, ["mcp:tool:list_todos"])).toBe(true);
+    expect(allowedPerTool(readTodo, ["mcp:tool:list_todos"])).toBe(false);
+    expect(allowedPerTool(createTodo, ["mcp:tool:list_todos"])).toBe(false);
+  });
+
+  it("lets a write tool's scope use only that tool", () => {
+    expect(allowedPerTool(createTodo, ["mcp:tool:create_todo"])).toBe(true);
+    expect(allowedPerTool(listTodos, ["mcp:tool:create_todo"])).toBe(false);
+  });
+
+  it("keeps a declared scope as the tool's only key", () => {
+    expect(allowedPerTool(archiveTodos, ["todos:admin"])).toBe(true);
+    expect(allowedPerTool(archiveTodos, ["mcp:tool:archive_todos"])).toBe(false);
+    expect(allowedPerTool(archiveTodos, ["mcp:write"])).toBe(false);
+  });
+
+  it("keeps honoring mcp:read and mcp:write on tokens issued before the switch", () => {
+    expect(allowedPerTool(listTodos, ["mcp:read"])).toBe(true);
+    expect(allowedPerTool(createTodo, ["mcp:read"])).toBe(false);
+    expect(allowedPerTool(createTodo, ["mcp:write"])).toBe(true);
+    expect(allowedPerTool(listTodos, ["mcp"])).toBe(false);
   });
 });

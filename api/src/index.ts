@@ -105,6 +105,7 @@ export {
   type McpOAuthGrant,
   type McpOAuthGrantAccess,
   type McpOAuthGrantPreset,
+  type McpOAuthGrantSource,
   type McpOAuthMetadataFetch,
   type McpOAuthOptions,
   type ResolvedMcpOAuthOptions,
@@ -144,6 +145,7 @@ export {
   getAllMCPTools,
   type MCPToolDefinition,
 } from "./mcp/toolGenerator";
+export {MCP_TOOL_SCOPE_PREFIX, mcpToolGrants, mcpToolScope} from "./mcp/toolGrants";
 export type {
   MCPConfig,
   MCPMethod,

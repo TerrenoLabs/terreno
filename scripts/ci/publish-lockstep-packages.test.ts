@@ -53,22 +53,36 @@ describe("lockstep publish package lists", () => {
     assert.deepEqual(parseCircleReleasePackages(circleConfig), expected);
   });
 
+  it("publishes the gateway after the API and bumps both in the tag workflow", () => {
+    assert.include([...PUBLISHED_PACKAGES], "mcp-gateway");
+    assert.include(
+      publishWorkflow,
+      "publish-mcp-gateway:\n    needs: [check-changes, publish-api, publish-test]"
+    );
+    assert.include(publishWorkflow, 'prepare-package-publish.mjs mcp-gateway "$VERSION"');
+    assert.match(
+      publishWorkflow,
+      /update_version mcp-gateway .*needs\.publish-mcp-gateway\.result/
+    );
+    assert.include(publishWorkflow, 'add_status "@terreno/mcp-gateway"');
+  });
+
   it("includes announcements in CircleCI tag publish and master version bump", () => {
     assert.include(circleConfig, "announcements");
     assert.match(
       circleConfig,
-      /api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb cli/
+      /api-health announcements comms feature-flags jobs create-terreno-app mcp-gateway mcp-server syncdb cli/
     );
   });
 
   it("includes create-terreno-app in CircleCI tag publish and master version bump", () => {
     assert.match(
       circleConfig,
-      /packages=\(\s*\n\s*api test blocks ui admin-backend admin-frontend admin-spa ai\s*\n\s*api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb cli\s*\n\s*\)/
+      /packages=\(\s*\n\s*api test blocks ui admin-backend admin-frontend admin-spa ai\s*\n\s*api-health announcements comms feature-flags jobs create-terreno-app mcp-gateway mcp-server syncdb cli\s*\n\s*\)/
     );
     assert.match(
       circleConfig,
-      /for package in api test blocks ui admin-backend admin-frontend admin-spa ai api-health announcements comms feature-flags jobs create-terreno-app mcp-server syncdb cli; do/
+      /for package in api test blocks ui admin-backend admin-frontend admin-spa ai api-health announcements comms feature-flags jobs create-terreno-app mcp-gateway mcp-server syncdb cli; do/
     );
   });
 

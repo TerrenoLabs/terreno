@@ -26,6 +26,9 @@ export interface MCPAuthResult {
   oauthClientId?: string;
   /** OAuth rotation-chain id for an MCP OAuth access token. Never a secret. */
   oauthFamilyId?: string;
+  /** Verified refresh-capable grant. False for client credentials and unmarked rows. */
+  oauthHasRefreshToken?: boolean;
+  oauthResource?: string;
   /** `McpServiceToken` document id for a service token. Never the token or its hash. */
   serviceTokenId?: string;
   /** Scopes granted to an MCP OAuth access token; unset for other credentials. */
@@ -137,6 +140,8 @@ const authenticateOAuthAccessToken = async (
     credential: "oauth",
     oauthClientId: accessToken.clientId,
     oauthFamilyId: accessToken.familyId,
+    oauthHasRefreshToken: accessToken.hasRefreshToken === true,
+    oauthResource: accessToken.resource ?? undefined,
     scopes,
     user: activeUser,
   };

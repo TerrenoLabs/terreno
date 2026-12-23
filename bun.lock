@@ -561,6 +561,7 @@
         "@terreno/comms": "workspace:*",
         "@terreno/feature-flags": "workspace:*",
         "@terreno/jobs": "workspace:*",
+        "@terreno/mcp-gateway": "workspace:*",
         "ai": "catalog:",
         "better-auth": "catalog:",
         "expo-server-sdk": "^7.2.0",
@@ -637,6 +638,7 @@
       },
       "devDependencies": {
         "@biomejs/biome": "catalog:",
+        "@modelcontextprotocol/server": "catalog:",
         "@playwright/test": "catalog:",
         "@terreno/test": "workspace:*",
         "@types/luxon": "catalog:",
@@ -705,6 +707,27 @@
         "@google-cloud/tasks",
         "@vercel/queue",
       ],
+    },
+    "mcp-gateway": {
+      "name": "@terreno/mcp-gateway",
+      "version": "58.4.3",
+      "dependencies": {
+        "@modelcontextprotocol/client": "catalog:",
+        "@terreno/api": "workspace:*",
+        "mongoose": "catalog:",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@biomejs/biome": "catalog:",
+        "@modelcontextprotocol/server": "catalog:",
+        "@terreno/test": "workspace:*",
+        "@types/bun": "catalog:",
+        "@types/express": "catalog:",
+        "@types/supertest": "catalog:",
+        "express": "catalog:",
+        "supertest": "catalog:",
+        "typescript": "catalog:",
+      },
     },
     "mcp-server": {
       "name": "@terreno/mcp",
@@ -2505,6 +2528,8 @@
     "@terreno/jobs": ["@terreno/jobs@workspace:jobs"],
 
     "@terreno/mcp": ["@terreno/mcp@workspace:mcp-server"],
+
+    "@terreno/mcp-gateway": ["@terreno/mcp-gateway@workspace:mcp-gateway"],
 
     "@terreno/syncdb": ["@terreno/syncdb@workspace:syncdb"],
 

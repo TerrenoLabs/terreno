@@ -1377,6 +1377,54 @@ jobs:
       - name: Summary
         run: echo "Published create-terreno-app@${{ needs.check-changes.outputs.version }}" >> $GITHUB_STEP_SUMMARY
 
+  publish-mcp-gateway:
+    needs: [check-changes, publish-api, publish-test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: mcp-gateway
+    steps:
+      - uses: actions/checkout@v6.0.3
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Use Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - name: Validate required secrets
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "::error::Missing required secrets: NPM_TOKEN"
+            exit 1
+          fi
+
+      - run: bun install --frozen-lockfile
+      - run: node ../.github/scripts/compile-workspace-deps.js
+      - run: bun run compile
+      - run: bun run test
+
+      - name: Pin gateway and API to the same release
+        working-directory: .
+        env:
+          VERSION: ${{ needs.check-changes.outputs.version }}
+        run: node scripts/ci/prepare-package-publish.mjs mcp-gateway "$VERSION"
+
+      - name: Publish to npm
+        run: npm publish --tag "$NPM_TAG"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TAG: ${{ needs.check-changes.outputs.npmTag }}
+
   publish-mcp:
     needs: [check-changes, publish-api, publish-test, publish-create-terreno-app]
     runs-on: ubuntu-latest
@@ -1627,12 +1675,12 @@ jobs:
         run: echo "Published @terreno/cli@${{ needs.check-changes.outputs.version }}" >> $GITHUB_STEP_SUMMARY
 
   update-version-on-master:
-    needs: [check-changes, publish-api, publish-test, publish-ui, publish-admin-backend, publish-admin-frontend, publish-admin-spa, publish-blocks, publish-ai, publish-api-health, publish-comms, publish-feature-flags, publish-jobs, publish-announcements, publish-create-terreno-app, publish-mcp, publish-syncdb, publish-cli]
+    needs: [check-changes, publish-api, publish-test, publish-ui, publish-admin-backend, publish-admin-frontend, publish-admin-spa, publish-blocks, publish-ai, publish-api-health, publish-comms, publish-feature-flags, publish-jobs, publish-announcements, publish-create-terreno-app, publish-mcp, publish-mcp-gateway, publish-syncdb, publish-cli]
     # Run if any package was published and this is not a prerelease tag
     if: |
       always() &&
       needs.check-changes.outputs.isPrerelease != 'true' &&
-      (needs.publish-api.result == 'success' || needs.publish-test.result == 'success' || needs.publish-ui.result == 'success' || needs.publish-admin-backend.result == 'success' || needs.publish-admin-frontend.result == 'success' || needs.publish-admin-spa.result == 'success' || needs.publish-blocks.result == 'success' || needs.publish-ai.result == 'success' || needs.publish-api-health.result == 'success' || needs.publish-comms.result == 'success' || needs.publish-feature-flags.result == 'success' || needs.publish-jobs.result == 'success' || needs.publish-announcements.result == 'success' || needs.publish-create-terreno-app.result == 'success' || needs.publish-mcp.result == 'success' || needs.publish-syncdb.result == 'success' || needs.publish-cli.result == 'success')
+      (needs.publish-api.result == 'success' || needs.publish-test.result == 'success' || needs.publish-ui.result == 'success' || needs.publish-admin-backend.result == 'success' || needs.publish-admin-frontend.result == 'success' || needs.publish-admin-spa.result == 'success' || needs.publish-blocks.result == 'success' || needs.publish-ai.result == 'success' || needs.publish-api-health.result == 'success' || needs.publish-comms.result == 'success' || needs.publish-feature-flags.result == 'success' || needs.publish-jobs.result == 'success' || needs.publish-announcements.result == 'success' || needs.publish-create-terreno-app.result == 'success' || needs.publish-mcp.result == 'success' || needs.publish-mcp-gateway.result == 'success' || needs.publish-syncdb.result == 'success' || needs.publish-cli.result == 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1690,6 +1738,7 @@ jobs:
           update_version jobs "${{ needs.publish-jobs.result }}"
           update_version announcements "${{ needs.publish-announcements.result }}"
           update_version create-terreno-app "${{ needs.publish-create-terreno-app.result }}"
+          update_version mcp-gateway "${{ needs.publish-mcp-gateway.result }}"
           update_version mcp-server "${{ needs.publish-mcp.result }}"
           update_version syncdb "${{ needs.publish-syncdb.result }}"
           update_version cli "${{ needs.publish-cli.result }}"
@@ -1841,7 +1890,7 @@ jobs:
   # Releases start as drafts so the docs archive can be attached before
   # immutable releases lock the assets. This publishes the draft last.
   publish-github-release:
-    needs: [check-changes, publish-api, publish-test, publish-ui, publish-admin-backend, publish-admin-frontend, publish-admin-spa, publish-blocks, publish-ai, publish-api-health, publish-comms, publish-feature-flags, publish-jobs, publish-announcements, publish-create-terreno-app, publish-mcp, publish-syncdb, publish-cli, update-version-on-master]
+    needs: [check-changes, publish-api, publish-test, publish-ui, publish-admin-backend, publish-admin-frontend, publish-admin-spa, publish-blocks, publish-ai, publish-api-health, publish-comms, publish-feature-flags, publish-jobs, publish-announcements, publish-create-terreno-app, publish-mcp, publish-mcp-gateway, publish-syncdb, publish-cli, update-version-on-master]
     # Stable X.Y.0 releases publish in cut-docs-version after the archive is
     # attached. Everything else publishes here once npm publishing succeeded;
     # a skipped version bump only counts for prereleases, which never bump.
@@ -1875,7 +1924,7 @@ jobs:
         run: scripts/ci/github-release.sh publish "${{ needs.check-changes.outputs.version }}"
 
   notify:
-    needs: [check-changes, publish-api, publish-test, publish-ui, publish-admin-backend, publish-admin-frontend, publish-admin-spa, publish-blocks, publish-ai, publish-api-health, publish-comms, publish-feature-flags, publish-jobs, publish-announcements, publish-create-terreno-app, publish-mcp, publish-syncdb, publish-cli]
+    needs: [check-changes, publish-api, publish-test, publish-ui, publish-admin-backend, publish-admin-frontend, publish-admin-spa, publish-blocks, publish-ai, publish-api-health, publish-comms, publish-feature-flags, publish-jobs, publish-announcements, publish-create-terreno-app, publish-mcp, publish-mcp-gateway, publish-syncdb, publish-cli]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -1924,6 +1973,7 @@ jobs:
           add_status "@terreno/jobs" "${{ needs.publish-jobs.result }}"
           add_status "@terreno/announcements" "${{ needs.publish-announcements.result }}"
           add_status "create-terreno-app" "${{ needs.publish-create-terreno-app.result }}"
+          add_status "@terreno/mcp-gateway" "${{ needs.publish-mcp-gateway.result }}"
           add_status "@terreno/mcp" "${{ needs.publish-mcp.result }}"
           add_status "@terreno/syncdb" "${{ needs.publish-syncdb.result }}"
           add_status "@terreno/cli" "${{ needs.publish-cli.result }}"
@@ -1982,7 +2032,7 @@ jobs:
 
   slack-notify-result:
     name: Slack - release result
-    needs: [breaking-change-documentation, check-changes, publish-api, publish-test, publish-ui, publish-admin-backend, publish-admin-frontend, publish-admin-spa, publish-ai, publish-api-health, publish-feature-flags, publish-mcp, update-version-on-master, trigger-demo-deploy, cut-docs-version, notify]
+    needs: [breaking-change-documentation, check-changes, publish-api, publish-test, publish-ui, publish-admin-backend, publish-admin-frontend, publish-admin-spa, publish-ai, publish-api-health, publish-feature-flags, publish-mcp, publish-mcp-gateway, update-version-on-master, trigger-demo-deploy, cut-docs-version, notify]
     # Run regardless of upstream results so failures are reported too
     if: always()
     runs-on: ubuntu-latest

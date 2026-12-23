@@ -31,6 +31,7 @@ import {
   syncConsents,
   TerrenoApp,
   VersionCheckPlugin,
+  z,
 } from "@terreno/api";
 import {HealthApp} from "@terreno/api-health";
 import {
@@ -45,6 +46,8 @@ import {SendGridMailProvider} from "@terreno/comms/adapters/sendgrid";
 import {type TwilioSmsClient, TwilioSmsProvider} from "@terreno/comms/adapters/twilioSms";
 import {type TwilioVerifyClient, TwilioVerifyProvider} from "@terreno/comms/adapters/twilioVerify";
 import {FeatureFlagsApp} from "@terreno/feature-flags";
+import {discoverGatewayGrants} from "@terreno/mcp-gateway";
+import {createManagedGateway} from "@terreno/mcp-gateway/admin";
 import {Expo} from "expo-server-sdk";
 import express from "express";
 import mongoose from "mongoose";
@@ -189,6 +192,58 @@ export const start = async (
 
     registerOrganizationSettings(organizationSettingsSchema);
 
+    // Run the example as a dedicated gateway when a private upstream is configured, or with
+    // MCP_GATEWAY=true to start empty and add servers from the admin console.
+    const gatewayUrl = process.env.MCP_GATEWAY_UPSTREAM;
+    const gatewayEnabled = Boolean(gatewayUrl) || process.env.MCP_GATEWAY === "true";
+    const curated = [
+      {label: "Search logs", name: "gcp_query_logs", scope: "logs.read"},
+      {label: "Search issues", name: "sentry_search_issues", scope: "issues.read"},
+      {label: "Query metrics", name: "gcp_query_metrics", scope: "metrics.read"},
+      {label: "Search error groups", name: "gcp_list_error_groups", scope: "errors.read"},
+      {
+        label: "List Cloud Run services",
+        name: "gcp_list_cloud_run_services",
+        scope: "services.read",
+      },
+      {
+        label: "Search deployments",
+        name: "vercel_list_deployments",
+        scope: "deployments.read",
+      },
+      {label: "Search builds", name: "expo_list_builds", scope: "builds.read"},
+    ];
+    const discovered = gatewayUrl
+      ? await discoverGatewayGrants({
+          bearer: () => process.env.MCP_GATEWAY_BEARER ?? "",
+          url: gatewayUrl,
+        })
+      : [];
+    const gateway = gatewayEnabled
+      ? createManagedGateway({
+          consentUrl: process.env.MCP_OAUTH_CONSENT_URL ?? `${getFrontendUrl()}/oauth/consent`,
+          grants: discovered.map((grant) => {
+            const tool = grant.tools[0];
+            const known = curated.find((item) => item.name === tool.name);
+            return known
+              ? {
+                  label: known.label,
+                  scope: known.scope,
+                  tools: [
+                    {...tool, description: known.label, input: {query: z.string().min(1).max(500)}},
+                  ],
+                }
+              : grant;
+          }),
+          issuer: process.env.PUBLIC_API_URL ?? "http://localhost:4000",
+          userModel: User,
+        })
+      : undefined;
+    const mcpClientPolicy = {
+      allowedRedirectHosts: ["claude.ai", "chatgpt.com", "localhost", "127.0.0.1"],
+      dynamicClientRegistration: true,
+      isEnabled: async () => (await AppConfiguration.getConfig("mcp.oauthEnabled")) !== false,
+    };
     const terraApp = new TerrenoApp({
       accessControl: access,
       authOptions: {
@@ -210,23 +265,22 @@ export const start = async (
         level: Configuration.get<string>("LOGGING_LEVEL") as "debug" | "info" | "warn" | "error",
         logRequests: Boolean(!isDeployed),
       },
+      ...gateway?.settings,
+      // Gateway consent uses per-client scopes, which cannot use the builtin CIMD consent flow.
       // Opt-in OAuth for remote MCP clients with the read/write grant presets. Consent runs on
       // MCP_OAUTH_CONSENT_URL (example-frontend's /oauth/consent in e2e), defaulting to the admin
       // SPA's built-in screen. MCP_OAUTH_CIMD=true also accepts Claude's published identity and
       // serves the API's own consent page (password + TOTP, admins only), which needs Better Auth.
-      mcpOAuth:
-        process.env.MCP_OAUTH_ENABLED === "true" && process.env.PUBLIC_API_URL
+      mcpOAuth: gateway
+        ? {...gateway.settings.mcpOAuth, ...mcpClientPolicy}
+        : process.env.MCP_OAUTH_ENABLED === "true" && process.env.PUBLIC_API_URL
           ? {
-              allowedRedirectHosts: ["claude.ai", "chatgpt.com", "localhost", "127.0.0.1"],
+              ...mcpClientPolicy,
               consentUrl:
                 process.env.MCP_OAUTH_CONSENT_URL ??
                 `${process.env.PUBLIC_API_URL}/console/oauth/consent`,
-              dynamicClientRegistration: true,
               enabled: true,
               grants: "readWrite",
-              // Runtime switch: Configuration > mcp.oauthEnabled, no restart. Defaults to on.
-              isEnabled: async () =>
-                (await AppConfiguration.getConfig("mcp.oauthEnabled")) !== false,
               issuer: process.env.PUBLIC_API_URL,
               ...(process.env.MCP_OAUTH_CIMD === "true"
                 ? {
@@ -249,7 +303,7 @@ export const start = async (
         enabled: true,
         publicMcpUrl: process.env.PUBLIC_API_URL ?? process.env.BETTER_AUTH_URL,
       },
-      mcpToolSettings: true,
+      mcpToolSettings: !gateway,
       migrations: {dir: resolveExampleMigrationsDir()},
       organizations: {
         settingsSchema: organizationSettingsSchema,
@@ -280,6 +334,9 @@ export const start = async (
       );
     }
 
+    if (gateway) {
+      terraApp.register(gateway.router);
+    }
     terraApp
       .register(rbacRouter({access, userModel: User}))
       .register(createOpenApiAwareRouteRegistration(addAiRoutes))
@@ -523,6 +580,7 @@ export const start = async (
         new AdminApp({
           accessControl: access,
           customScreens: [
+            ...(gateway?.customScreens ?? []),
             {
               adminAccess: {action: "syncLab", resource: "adminScreen"},
               description: "Stress-test the local-first sync layer",

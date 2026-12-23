@@ -196,39 +196,54 @@ const logRequestsFinished = (req: LoggableRequest, res: LoggableResponse, startT
   }
 };
 
-export const logRequests = (
-  req: LoggableRequest,
-  res: LoggableResponse,
-  next: express.NextFunction
-): void => {
-  const startTime = process.hrtime.bigint();
+interface RequestLoggerOptions {
+  /** Drop `/mcp` request bodies from debug logs; set by hosts that serve a per-request MCP tool provider. */
+  omitMcpBodies?: boolean;
+}
 
-  let userString = "";
-  if (req.user) {
-    let type = "User";
-    if (req.user?.admin) {
-      type = "Admin";
-    } else if (req.user?.testUser) {
-      type = "Test User";
-    } else if (req.user?.type) {
-      type = req.user?.type;
+export const createRequestLogger =
+  ({omitMcpBodies = false}: RequestLoggerOptions = {}) =>
+  (req: LoggableRequest, res: LoggableResponse, next: express.NextFunction): void => {
+    const startTime = process.hrtime.bigint();
+
+    let userString = "";
+    if (req.user) {
+      let type = "User";
+      if (req.user?.admin) {
+        type = "Admin";
+      } else if (req.user?.testUser) {
+        type = "Test User";
+      } else if (req.user?.type) {
+        type = req.user?.type;
+      }
+      userString = ` <${type}:${req.user.id}>`;
     }
-    userString = ` <${type}:${req.user.id}>`;
-  }
 
-  let body = "";
-  if (req.body && Object.keys(req.body).length > 0) {
-    const logRequestBodies = res.locals?.loggingOptions?.logRequestBodies === true;
-    body = logRequestBodies
-      ? ` Body: ${JSON.stringify(redactSensitiveRequestBody(req.body))}`
-      : ` Body: ${Buffer.byteLength(JSON.stringify(req.body))} bytes`;
-  }
+    let body = "";
+    // MCP arguments can contain sensitive searches, including under arbitrary tool-defined keys.
+    if (!(omitMcpBodies && isMcpPath(req.url)) && req.body && Object.keys(req.body).length > 0) {
+      const logRequestBodies = res.locals?.loggingOptions?.logRequestBodies === true;
+      body = logRequestBodies
+        ? ` Body: ${JSON.stringify(redactSensitiveRequestBody(req.body))}`
+        : ` Body: ${Buffer.byteLength(JSON.stringify(req.body))} bytes`;
+    }
 
-  if (process.env.DISABLE_LOG_ALL_REQUESTS !== "true") {
-    logger.debug(`${req.method} <- ${redactSensitiveRequestUrl(req.url)}${userString}${body}`);
+    if (process.env.DISABLE_LOG_ALL_REQUESTS !== "true") {
+      logger.debug(`${req.method} <- ${redactSensitiveRequestUrl(req.url)}${userString}${body}`);
+    }
+    onFinished(res as unknown as OutgoingMessage, () => logRequestsFinished(req, res, startTime));
+    next();
+  };
+
+export const logRequests = createRequestLogger();
+
+// Express routes on the parsed pathname, so an absolute-form request target must count as /mcp too.
+const isMcpPath = (url: string | undefined): boolean => {
+  try {
+    return /^\/mcp\/?$/i.test(new URL(url ?? "", "http://localhost").pathname);
+  } catch {
+    return false;
   }
-  onFinished(res as unknown as OutgoingMessage, () => logRequestsFinished(req, res, startTime));
-  next();
 };
 
 export const createRouter = (

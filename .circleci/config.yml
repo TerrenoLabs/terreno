@@ -137,6 +137,8 @@ workflows:
             admin-frontend/.* run-admin-frontend true
             api-health/.* run-api-health true
             feature-flags/.* run-feature-flags true
+            mcp-gateway/.* run-mcp-gateway true
+            api/src/mcp/.* run-mcp-gateway true
             test/.* run-test-package true
             ai/.* run-ai true
             blocks/.* run-blocks true
@@ -168,7 +170,7 @@ workflows:
             create-terreno-app/.* run-create-terreno-app true
             docs/(how-to|tutorials|reference)/.* run-create-terreno-app true
             .*/README\.md run-create-terreno-app true
-            (admin-backend|admin-frontend|admin-spa|ai|announcements|api|api-health|blocks|cli|comms|create-terreno-app|demo|example-backend|example-frontend|feature-flags|jobs|mcp-server|syncdb|test|ui)/.* run-smoke true
+            (admin-backend|admin-frontend|admin-spa|ai|announcements|api|api-health|blocks|cli|comms|create-terreno-app|demo|example-backend|example-frontend|feature-flags|jobs|mcp-gateway|mcp-server|syncdb|test|ui)/.* run-smoke true
             scripts/ci/smoke/.* run-smoke true
             \.circleci/continue-config\.yml run-smoke true
             bun\.lock run-smoke true
@@ -187,6 +189,7 @@ workflows:
             scripts/check-coverage\.ts run-admin-frontend true
             scripts/check-coverage\.ts run-api-health true
             scripts/check-coverage\.ts run-feature-flags true
+            scripts/check-coverage\.ts run-mcp-gateway true
             scripts/check-coverage\.ts run-test-package true
             scripts/check-coverage\.ts run-new-file-coverage true
             scripts/check-coverage\.test.ts run-new-file-coverage true
@@ -265,6 +268,7 @@ workflows:
             admin-spa/components/.* run-new-file-coverage true
             api-health/src/.* run-new-file-coverage true
             feature-flags/src/.* run-new-file-coverage true
+            mcp-gateway/src/.* run-new-file-coverage true
             test/src/.* run-new-file-coverage true
             mcp-server/src/.* run-new-file-coverage true
             create-terreno-app/src/.* run-new-file-coverage true

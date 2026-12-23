@@ -103,6 +103,17 @@ describe("[model] screen", () => {
     expect(renderScreen().crumbs).toEqual([{href: "/", label: "Admin"}, {label: "Team Members"}]);
   });
 
+  it("uses the backend label for the standalone gateway route", () => {
+    routeState.model = "gateway-apps";
+    routeState.config = {
+      customScreens: [{displayName: "OAuth apps", name: "gateway-apps"}],
+      models: [],
+    };
+    const {router, crumbs} = renderScreen();
+    expect(router).toEqual({apiBase: "/admin", name: "gateway-apps", routeBase: ""});
+    expect(crumbs.at(-1)).toEqual({label: "OAuth apps"});
+  });
+
   it("falls back to the raw route name for a model missing from the config", () => {
     routeState.config = {models: [{displayName: "Other", name: "Other"}]};
     expect(renderScreen().crumbs.at(-1)).toEqual({label: "User"});

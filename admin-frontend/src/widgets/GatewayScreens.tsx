@@ -12,6 +12,7 @@ import {
   useAdminRpcQuery,
 } from "../useAdminRpc";
 import {
+  describeChosenPrefix,
   type GatewayConnection,
   GatewayConnectionForm,
   type GatewayConnectionInput,
@@ -257,6 +258,11 @@ const ConnectionTools: React.FC<ConnectionToolsProps> = ({
                     {grants.filter((grant) => enabled.has(grant.scope)).length} of {grants.length}{" "}
                     tools enabled{server ? "" : " · Deployment config"}
                   </Text>
+                  {describeChosenPrefix(server) && (
+                    <Text testID={`gateway-connection-prefix-note-${server?.name}`}>
+                      {describeChosenPrefix(server)}
+                    </Text>
+                  )}
                   {server?.error && <Text color="error">{server.error}</Text>}
                 </Box>
                 <Box direction="row" gap={2} wrap>

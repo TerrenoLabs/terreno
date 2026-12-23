@@ -27,6 +27,7 @@ let signInStatus: {status: string; message?: string} = {status: "pending"};
 let failSignInStart = false;
 let serverAuth: "oauth" | "token" = "token";
 let serverError: string | undefined;
+let serverNaming: Record<string, unknown> = {};
 const saved: Record<string, unknown>[] = [];
 const connectionCalls: {url: string; body: Record<string, unknown>}[] = [];
 const server = {
@@ -91,7 +92,14 @@ const makePolicy = (): Record<string, unknown> => ({
   ],
   clients: [{clientId: "app-1", clientName: "Assistant", redirectUris: ["https://x.test/cb"]}],
   connections: withServer
-    ? [{...server, authType: serverAuth, ...(serverError ? {error: serverError} : {})}]
+    ? [
+        {
+          ...server,
+          authType: serverAuth,
+          ...serverNaming,
+          ...(serverError ? {error: serverError} : {}),
+        },
+      ]
     : [],
   connectionsMode: mode,
   credentialStorage,
@@ -146,6 +154,7 @@ describe("Gateway admin screens", () => {
     failSignInStart = false;
     serverAuth = "token";
     serverError = undefined;
+    serverNaming = {};
     connectionCalls.length = 0;
     failLoad = false;
     failSave = false;
@@ -535,6 +544,20 @@ describe("Gateway admin screens", () => {
       opened.mockRestore();
     }
   }, 10000);
+
+  it("says why the gateway prefixed a server's tools, and not for an admin's prefix", async () => {
+    withServer = true;
+    const typed = await render(GatewayConnections);
+    expect(typed.queryByTestId("gateway-connection-prefix-note-Ops")).toBeNull();
+    typed.unmount();
+    serverNaming = {
+      prefix: "",
+      prefixClashes: [{server: "GitHub", tool: "search"}],
+      toolPrefix: "ops_",
+    };
+    const {getByTestId} = await render(GatewayConnections);
+    expect(getByTestId("gateway-connection-prefix-note-Ops")).toBeTruthy();
+  });
 
   it("offers Sign in again on a server whose sign-in ended", async () => {
     const opened = spyOn(Linking, "openURL").mockResolvedValue(undefined);

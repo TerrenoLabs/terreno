@@ -111,7 +111,12 @@ export interface GatewayConnectionDocument {
   oauth?: GatewayConnectionOAuth;
   name: string;
   url: string;
+  /** The prefix an admin chose. Blank lets the gateway choose one when tool names clash. */
   prefix: string;
+  /** The prefix the gateway serves this connection's tools under. */
+  toolPrefix?: string;
+  /** Tools that shared a name with another server when the gateway chose `toolPrefix`. */
+  prefixClashes?: ToolClash[];
   readOnlyTools: string[];
   excludeTools: string[];
   credential?: EncryptedCredential;
@@ -120,6 +125,14 @@ export interface GatewayConnectionDocument {
   discoveredAt?: Date;
   created: Date;
   updated: Date;
+}
+
+/** A tool name this server shares with another server or the deployment config. */
+export interface ToolClash {
+  /** The name both servers would serve. */
+  tool: string;
+  /** The server that already serves the name. */
+  server: string;
 }
 
 const encryptedField = {
@@ -179,8 +192,23 @@ const connectionSchema = new mongoose.Schema<GatewayConnectionDocument>(
         tokenVersion: {default: 0, description: "Bumped on every token refresh", type: Number},
       },
     },
-    prefix: {default: "", description: "Prefix added to every tool name", type: String},
+    prefix: {
+      default: "",
+      description: "Prefix an admin chose; blank lets the gateway prefix clashing servers",
+      type: String,
+    },
+    prefixClashes: {
+      description: "Tool names shared with another server when the gateway chose the prefix",
+      type: [
+        {
+          _id: false,
+          server: {description: "Server that already serves the name", type: String},
+          tool: {description: "Name both servers would serve", type: String},
+        },
+      ],
+    },
     readOnlyTools: {description: "Remote tool names verified as read-only", type: [String]},
+    toolPrefix: {description: "Prefix the gateway serves every tool name under", type: String},
     tools: {
       description: "Snapshot of the upstream's tools/list, refreshed by an admin",
       type: [

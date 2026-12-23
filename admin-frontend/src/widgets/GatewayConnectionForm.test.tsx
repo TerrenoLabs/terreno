@@ -1,7 +1,11 @@
 import {describe, expect, it, mock} from "bun:test";
 import {act, fireEvent, type RenderResult} from "@testing-library/react-native";
 import {renderWithTheme} from "../../../ui/src/test-utils";
-import {type GatewayConnection, GatewayConnectionForm} from "./GatewayConnectionForm";
+import {
+  describeChosenPrefix,
+  type GatewayConnection,
+  GatewayConnectionForm,
+} from "./GatewayConnectionForm";
 
 const existing: GatewayConnection = {
   excludeTools: ["relay"],
@@ -187,5 +191,47 @@ describe("GatewayConnectionForm", () => {
     expect(getByTestId("gateway-connection-sign-in-pending")).toBeTruthy();
     await press(getByTestId("gateway-connection-open-sign-in"));
     expect(onOpenSignIn).toHaveBeenCalled();
+  });
+});
+
+describe("describeChosenPrefix", () => {
+  it("explains a prefix the gateway chose, and stays quiet for an admin's own", () => {
+    expect(describeChosenPrefix(undefined)).toBeUndefined();
+    expect(describeChosenPrefix({prefix: "", toolPrefix: ""})).toBeUndefined();
+    expect(describeChosenPrefix({prefix: "ops_", toolPrefix: "ops_"})).toBeUndefined();
+    expect(
+      describeChosenPrefix({
+        prefix: "",
+        prefixClashes: [{server: "GitHub", tool: "search"}],
+        toolPrefix: "linear_",
+      })
+    ).toBe("Tool names start with linear_ because another server already has search (GitHub).");
+    const many = ["a", "b", "c", "d", "e"].map((tool) => ({server: "GitHub", tool}));
+    expect(describeChosenPrefix({prefix: "", prefixClashes: many, toolPrefix: "x_"})).toBe(
+      "Tool names start with x_ because another server already has a (GitHub), b (GitHub), c (GitHub) and 2 more."
+    );
+    expect(describeChosenPrefix({prefix: "", toolPrefix: "x_"})).toBe("Tool names start with x_.");
+  });
+
+  it("tells the admin why tools were prefixed when editing the server", () => {
+    const {getByText} = renderWithTheme(
+      <GatewayConnectionForm
+        connection={{
+          ...existing,
+          prefix: "",
+          prefixClashes: [{server: "GitHub", tool: "search"}],
+          toolPrefix: "ops_",
+        }}
+        isSaving={false}
+        onCancel={() => {}}
+        onSignIn={() => {}}
+        onSubmit={() => {}}
+      />
+    );
+    expect(
+      getByText(
+        "Tool names start with ops_ because another server already has search (GitHub). Type a prefix to use another."
+      )
+    ).toBeTruthy();
   });
 });

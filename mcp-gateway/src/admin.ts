@@ -23,6 +23,7 @@ import {
   gatewayUpstreamClientModel,
   parseCredentialKey,
   resolveConnectionsMode,
+  type ToolClash,
 } from "./connections";
 import {upstreamEndpoint} from "./http";
 import {
@@ -183,7 +184,12 @@ interface ConnectionStatus {
   id: string;
   name: string;
   url: string;
+  /** The prefix an admin chose; blank when the gateway chooses. */
   prefix: string;
+  /** The prefix the gateway serves this server's tools under. */
+  toolPrefix: string;
+  /** Tools that shared a name with another server when the gateway chose `toolPrefix`. */
+  prefixClashes: ToolClash[];
   readOnlyTools: string[];
   excludeTools: string[];
   hasCredential: boolean;
@@ -213,6 +219,36 @@ const splitGrants = (grants: readonly GatewayGrant[]): GatewayGrant[] =>
           tools: [tool],
         }))
   );
+
+/** Longest prefix the console accepts, separator included. */
+const MAX_PREFIX_LENGTH = 32;
+
+/** Turn a server name into a tool prefix: `Linear (prod)` becomes `linear_prod_`. */
+export const prefixFromName = (name: string): string => {
+  let slug = name
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .join("_")
+    .slice(0, MAX_PREFIX_LENGTH - 1);
+  while (slug.endsWith("_")) {
+    slug = slug.slice(0, -1);
+  }
+  return `${slug || "server"}_`;
+};
+
+/** The prefix a stored connection serves its tools under. Rows saved before `toolPrefix` use `prefix`. */
+const servedPrefix = (row: Pick<GatewayConnectionDocument, "prefix" | "toolPrefix">): string =>
+  row.toolPrefix ?? row.prefix ?? "";
+
+const MAX_LISTED_CLASHES = 5;
+
+/** "search (GitHub), fetch (GitHub) and 3 more" */
+const listClashes = (clashes: readonly ToolClash[]): string => {
+  const shown = clashes.slice(0, MAX_LISTED_CLASHES).map(({tool, server}) => `${tool} (${server})`);
+  const more = clashes.length - shown.length;
+  return more > 0 ? `${shown.join(", ")} and ${more} more` : shown.join(", ");
+};
 
 const describeCatalog = (
   grants: readonly GatewayGrant[],
@@ -308,8 +344,10 @@ export const createManagedGateway = ({
         id: rowId,
         name: row.name,
         prefix: row.prefix ?? "",
+        prefixClashes: row.prefixClashes ?? [],
         readOnlyTools: row.readOnlyTools ?? [],
         toolCount: 0,
+        toolPrefix: servedPrefix(row),
         url: row.url,
       };
       connections.push(status);
@@ -329,7 +367,7 @@ export const createManagedGateway = ({
           bearer,
           credentialRevision: `${rowId}:${row.credentialRevision ?? 0}`,
           excludeTools: row.excludeTools,
-          prefix: row.prefix,
+          prefix: servedPrefix(row),
           readOnlyTools: row.readOnlyTools,
           scopeKey: (_name, remote) => `connection.${rowId}.${remote}`,
           tools: row.tools ?? [],
@@ -344,7 +382,7 @@ export const createManagedGateway = ({
         status.error =
           error instanceof Error && /decrypt|auth/i.test(error.message)
             ? "Credential cannot be decrypted with the current key"
-            : "Tool names collide or are invalid. Set a prefix or exclude tools.";
+            : "Tool names collide with another server or are invalid. Set a prefix or exclude tools.";
         logger.warn("MCP gateway connection skipped", {connectionId: rowId});
       }
     }
@@ -566,31 +604,77 @@ export const createManagedGateway = ({
   };
   signInEnded = bumpConnections;
   /**
-   * Reject a tool snapshot that would not compile or would reuse a name another server serves.
-   * Both save and refresh run it, so a bad upstream change cannot take a working server offline.
+   * Choose the prefix a tool snapshot is served under, and reject one that would not compile or
+   * would reuse a name another server serves. Save, sign-in and refresh all run it, so a bad
+   * upstream change cannot take a working server offline.
+   *
+   * An admin's prefix always wins. Without one, a server keeps the prefix the gateway chose for it
+   * before; otherwise, when `choose` is set and a tool name is already served elsewhere, every tool
+   * gets a prefix made from the server's name. Refresh does not choose, because renaming a running
+   * server's tools changes what apps were granted.
    */
-  const checkSnapshot = async ({
+  const resolveSnapshot = async ({
     connectionId,
+    name,
     tools,
     prefix,
+    previous,
+    choose,
     readOnlyTools,
     excludeTools,
     url,
   }: {
     connectionId: string;
+    name: string;
     tools: Awaited<ReturnType<typeof listUpstreamTools>>;
     prefix: string;
+    previous?: Pick<GatewayConnectionDocument, "prefix" | "toolPrefix" | "prefixClashes">;
+    choose: boolean;
     readOnlyTools: string[];
     excludeTools: string[];
     url: string;
-  }): Promise<void> => {
+  }): Promise<{toolPrefix: string; prefixClashes: ToolClash[]}> => {
     await refresh(true);
+    const serverNames = new Map(state.connections.map((status) => [status.id, status.name]));
+    const taken = new Map<string, string>();
+    for (const entry of state.catalog) {
+      if (entry.connectionId === connectionId) {
+        continue;
+      }
+      const server = entry.connectionId
+        ? (serverNames.get(entry.connectionId) ?? "another server")
+        : "deployment config";
+      for (const tool of entry.tools) {
+        taken.set(tool, server);
+      }
+    }
+    const offered = tools.filter((tool) => !excludeTools.includes(tool.name));
+    const clashesUnder = (candidate: string): ToolClash[] =>
+      offered.flatMap((tool) => {
+        const served = candidate + tool.name;
+        const server = taken.get(served);
+        return server ? [{server, tool: served}] : [];
+      });
+
+    let toolPrefix = prefix;
+    let prefixClashes: ToolClash[] = [];
+    if (!prefix && previous && !previous.prefix && previous.toolPrefix) {
+      toolPrefix = previous.toolPrefix;
+      prefixClashes = previous.prefixClashes ?? [];
+    } else if (!prefix && choose) {
+      const bare = clashesUnder("");
+      if (bare.length) {
+        toolPrefix = prefixFromName(name);
+        prefixClashes = bare;
+      }
+    }
+
     try {
       compileGatewayGrants(
         grantsFromTools({
           bearer: () => "",
           excludeTools,
-          prefix,
+          prefix: toolPrefix,
           readOnlyTools,
           scopeKey: (_name, remote) => `connection.${connectionId}.${remote}`,
           tools,
@@ -604,18 +688,17 @@ export const createManagedGateway = ({
         title: "Invalid tool names",
       });
     }
-    const taken = new Set(
-      state.catalog
-        .filter((entry) => entry.connectionId !== connectionId)
-        .flatMap((entry) => entry.tools)
-    );
-    if (tools.some((tool) => !excludeTools.includes(tool.name) && taken.has(prefix + tool.name))) {
+    const left = clashesUnder(toolPrefix);
+    if (left.length) {
       throw new APIError({
-        detail: "Another connection already serves a tool with the same name. Set a prefix.",
+        detail: `These tools already exist on another server: ${listClashes(left)}. ${
+          prefix || toolPrefix ? "Choose a different prefix" : "Set a prefix"
+        } or exclude them.`,
         status: 400,
         title: "Tool names collide",
       });
     }
+    return {prefixClashes, toolPrefix};
   };
   const findConnection = async (connectionId: string) => {
     const row = await Connection.findById(connectionId).select("+credential +oauth").lean();
@@ -633,10 +716,18 @@ export const createManagedGateway = ({
   ): Promise<void> => {
     const {draft} = request;
     const tools = await discover(draft.url, () => tokens.access_token);
-    await checkSnapshot({
+    const previous = draft.createsConnection
+      ? undefined
+      : await Connection.findById(draft.connectionId)
+          .select("prefix toolPrefix prefixClashes")
+          .lean();
+    const naming = await resolveSnapshot({
+      choose: true,
       connectionId: draft.connectionId,
       excludeTools: draft.excludeTools,
+      name: draft.name,
       prefix: draft.prefix,
+      previous: previous ?? undefined,
       readOnlyTools: draft.readOnlyTools,
       tools,
       url: draft.url,
@@ -655,6 +746,7 @@ export const createManagedGateway = ({
         ...sealTokens(secretKey, draft.connectionId, tokens),
       },
       prefix: draft.prefix,
+      ...naming,
       readOnlyTools: draft.readOnlyTools,
       tools,
       url: draft.url,
@@ -801,15 +893,22 @@ export const createManagedGateway = ({
           const secretKey = requireAdminConnections();
           const row = await findConnection(connectionIdSchema.parse(body).id);
           const tools = await discover(row.url, bearerFor(secretKey, row));
-          await checkSnapshot({
+          // A row saved before the gateway chose prefixes serves its tools under `prefix`.
+          const naming = await resolveSnapshot({
+            choose: false,
             connectionId: String(row._id),
             excludeTools: row.excludeTools ?? [],
+            name: row.name,
             prefix: row.prefix ?? "",
+            previous: {...row, toolPrefix: servedPrefix(row)},
             readOnlyTools: row.readOnlyTools ?? [],
             tools,
             url: row.url,
           });
-          await Connection.updateOne({_id: row._id}, {$set: {discoveredAt: new Date(), tools}});
+          await Connection.updateOne(
+            {_id: row._id},
+            {$set: {discoveredAt: new Date(), tools, ...naming}}
+          );
           await bumpConnections();
           return read();
         },
@@ -854,10 +953,13 @@ export const createManagedGateway = ({
                 }
               : {}),
           };
-          await checkSnapshot({
+          const naming = await resolveSnapshot({
+            choose: true,
             connectionId: String(connectionId),
             excludeTools: input.excludeTools,
+            name: input.name,
             prefix: input.prefix,
+            previous: existing,
             readOnlyTools: input.readOnlyTools,
             tools,
             url,
@@ -866,14 +968,14 @@ export const createManagedGateway = ({
             await Connection.updateOne(
               {_id: connectionId, issuer: id},
               {
-                $set: fields,
+                $set: {...fields, ...naming},
                 ...(changedIdentity ? {$inc: {credentialRevision: 1}} : {}),
                 // A pasted token replaces a sign-in; drop its tokens.
                 ...(credential ? {$unset: {oauth: ""}} : {}),
               }
             );
           } else {
-            await Connection.create({...fields, _id: connectionId, issuer: id});
+            await Connection.create({...fields, ...naming, _id: connectionId, issuer: id});
           }
           await bumpConnections();
           return read();

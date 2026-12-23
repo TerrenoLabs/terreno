@@ -7,7 +7,12 @@ export interface GatewayConnection {
   id: string;
   name: string;
   url: string;
+  /** The prefix an admin typed; blank lets the gateway choose one when names clash. */
   prefix: string;
+  /** The prefix the gateway serves this server's tools under. */
+  toolPrefix?: string;
+  /** Tools another server already served when the gateway chose `toolPrefix`. */
+  prefixClashes?: GatewayToolClash[];
   readOnlyTools: string[];
   excludeTools: string[];
   hasCredential: boolean;
@@ -17,6 +22,28 @@ export interface GatewayConnection {
   discoveredAt?: string;
   error?: string;
 }
+
+/** A tool name a server shared with another server. */
+export interface GatewayToolClash {
+  tool: string;
+  server: string;
+}
+
+/** Why the gateway prefixed a server's tools, or undefined when an admin chose the prefix or none applies. */
+export const describeChosenPrefix = (
+  connection: Pick<GatewayConnection, "prefix" | "toolPrefix" | "prefixClashes"> | undefined
+): string | undefined => {
+  if (!connection?.toolPrefix || connection.prefix) {
+    return undefined;
+  }
+  const clashes = connection.prefixClashes ?? [];
+  const shown = clashes.slice(0, 3).map(({tool, server}) => `${tool} (${server})`);
+  const more = clashes.length - shown.length;
+  const names = more > 0 ? `${shown.join(", ")} and ${more} more` : shown.join(", ");
+  return names
+    ? `Tool names start with ${connection.toolPrefix} because another server already has ${names}.`
+    : `Tool names start with ${connection.toolPrefix}.`;
+};
 
 export interface GatewayConnectionInput {
   id?: string;
@@ -79,6 +106,7 @@ export const GatewayConnectionForm: React.FC<GatewayConnectionFormProps> = ({
   );
   const [credential, setCredential] = useState("");
   const [prefix, setPrefix] = useState(connection?.prefix ?? "");
+  const chosenPrefix = describeChosenPrefix(connection);
   const [readOnly, setReadOnly] = useState(connection?.readOnlyTools.join(", ") ?? "");
   const [exclude, setExclude] = useState(connection?.excludeTools.join(", ") ?? "");
   const isOAuth = method === "oauth";
@@ -172,7 +200,11 @@ export const GatewayConnectionForm: React.FC<GatewayConnectionFormProps> = ({
           />
         )}
         <TextField
-          helperText="Added to every tool name so names from different servers cannot collide."
+          helperText={
+            chosenPrefix
+              ? `${chosenPrefix} Type a prefix to use another.`
+              : "Leave blank to add the server name only when another server already has one of these tool names."
+          }
           onChange={setPrefix}
           testID="gateway-connection-prefix-input"
           title="Tool prefix"

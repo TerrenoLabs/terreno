@@ -6,7 +6,7 @@ import mongoose from "mongoose";
 import supertest from "supertest";
 import type TestAgent from "supertest/lib/agent";
 import {z} from "zod";
-import {createManagedGateway} from "./admin";
+import {createManagedGateway, prefixFromName} from "./admin";
 import {
   decryptCredential,
   encryptCredential,
@@ -65,6 +65,18 @@ describe("resolveConnectionsMode", () => {
   it("rejects unknown values so a typo cannot silently unlock", () => {
     expect(() => resolveConnectionsMode(undefined, "locked")).toThrow();
     expect(() => resolveConnectionsMode("open" as never, undefined)).toThrow();
+  });
+});
+
+describe("prefixFromName", () => {
+  it("makes a lowercase prefix the console accepts from any server name", () => {
+    expect(prefixFromName("GitHub")).toBe("github_");
+    expect(prefixFromName("  Linear -- (prod) ")).toBe("linear_prod_");
+    expect(prefixFromName("!!!")).toBe("server_");
+    const long = prefixFromName("A very long server name that goes on and on");
+    expect(long).toMatch(/^[a-z0-9_]{1,31}_$/);
+    expect(long.length).toBeLessThanOrEqual(32);
+    expect(long.endsWith("__")).toBe(false);
   });
 });
 
@@ -174,20 +186,131 @@ describe("admin-managed connections", () => {
     expect(res.status).toBe(400);
   });
 
-  it("refuses colliding tool names until a prefix separates them", async () => {
-    const first = startUpstream(["search"]);
-    const second = startUpstream(["search"]);
-    await admin
-      .post("/mcp-gateway/saveConnection")
-      .send({credential: SECRET, name: "A", url: first});
-    const clash = await admin
-      .post("/mcp-gateway/saveConnection")
-      .send({credential: SECRET, name: "B", url: second});
-    expect(clash.status).toBe(400);
-    const prefixed = await admin
-      .post("/mcp-gateway/saveConnection")
-      .send({credential: SECRET, name: "B", prefix: "b_", url: second});
-    expect(prefixed.status).toBe(200);
+  describe("tool name clashes", () => {
+    interface Status {
+      id: string;
+      name: string;
+      prefix: string;
+      toolPrefix: string;
+      prefixClashes: {tool: string; server: string}[];
+    }
+    const save = (body: Record<string, unknown>) =>
+      admin.post("/mcp-gateway/saveConnection").send({credential: SECRET, ...body});
+    const statusOf = (body: {data: {connections: Status[]}}, name: string): Status =>
+      body.data.connections.find((connection) => connection.name === name) as Status;
+    const servedTools = (body: {data: {catalog: {tools: string[]}[]}}): string[] =>
+      body.data.catalog.flatMap((entry) => entry.tools).sort();
+
+    it("serves tools unprefixed when no other server uses their names", async () => {
+      await save({name: "GitHub", url: startUpstream(["search"])});
+      const res = await save({name: "Linear", url: startUpstream(["issues"])});
+      expect(res.status).toBe(200);
+      expect(statusOf(res.body, "Linear")).toMatchObject({
+        prefix: "",
+        prefixClashes: [],
+        toolPrefix: "",
+      });
+      expect(servedTools(res.body)).toEqual(["issues", "search"]);
+    });
+
+    it("prefixes every tool with the server name when one name clashes", async () => {
+      await save({name: "GitHub", url: startUpstream(["search"])});
+      const res = await save({name: "Linear (prod)", url: startUpstream(["search", "issues"])});
+      expect(res.status).toBe(200);
+      expect(statusOf(res.body, "Linear (prod)")).toMatchObject({
+        prefix: "",
+        prefixClashes: [{server: "GitHub", tool: "search"}],
+        toolPrefix: "linear_prod_",
+      });
+      expect(servedTools(res.body)).toEqual(["linear_prod_issues", "linear_prod_search", "search"]);
+      expect(statusOf(res.body, "GitHub").toolPrefix).toBe("");
+    });
+
+    it("keeps the prefix it chose after the clash or the name goes away", async () => {
+      const github = await save({name: "GitHub", url: startUpstream(["search"])});
+      const url = startUpstream(["search"]);
+      const linear = await save({name: "Linear", url});
+      const {id} = statusOf(linear.body, "Linear");
+      const scope = linear.body.data.catalog.find(
+        (entry: {connectionId?: string}) => entry.connectionId === id
+      ).scope;
+      await admin
+        .post("/mcp-gateway/deleteConnection")
+        .send({id: statusOf(github.body, "GitHub").id});
+      const renamed = await admin
+        .post("/mcp-gateway/saveConnection")
+        .send({id, name: "Tracker", url});
+      expect(renamed.status).toBe(200);
+      expect(statusOf(renamed.body, "Tracker").toolPrefix).toBe("linear_");
+      expect(servedTools(renamed.body)).toEqual(["linear_search"]);
+      // Apps keep the tools they were granted.
+      expect(renamed.body.data.catalog[0].scope).toBe(scope);
+      const refreshed = await admin.post("/mcp-gateway/refreshConnection").send({id});
+      expect(statusOf(refreshed.body, "Tracker").toolPrefix).toBe("linear_");
+    });
+
+    it("uses the prefix an admin sets instead", async () => {
+      await save({name: "GitHub", url: startUpstream(["search"])});
+      const res = await save({name: "Linear", prefix: "lin.", url: startUpstream(["search"])});
+      expect(res.status).toBe(200);
+      expect(statusOf(res.body, "Linear")).toMatchObject({
+        prefix: "lin.",
+        prefixClashes: [],
+        toolPrefix: "lin.",
+      });
+      expect(servedTools(res.body)).toEqual(["lin.search", "search"]);
+    });
+
+    it("names the clashing tools and servers when a chosen prefix still clashes", async () => {
+      await save({name: "GitHub", url: startUpstream(["search", "linear_search"])});
+      const auto = await save({name: "Linear", url: startUpstream(["search"])});
+      expect(auto.status).toBe(400);
+      expect(auto.body.title).toBe("Tool names collide");
+      expect(auto.body.detail).toBe(
+        "These tools already exist on another server: linear_search (GitHub). Choose a different prefix or exclude them."
+      );
+      const typed = await save({name: "Linear", prefix: "linear_", url: startUpstream(["search"])});
+      expect(typed.status).toBe(400);
+      expect(typed.body.detail).toContain("linear_search (GitHub)");
+      const fixed = await save({name: "Linear", prefix: "lin_", url: startUpstream(["search"])});
+      expect(fixed.status).toBe(200);
+    });
+
+    it("prefixes a server whose tools clash with the deployment config", async () => {
+      const configured = build({
+        grants: [
+          {
+            label: "Search",
+            scope: "search",
+            tools: [
+              {
+                description: "search",
+                input: {q: z.string()},
+                name: "search",
+                upstream: {bearer: () => SECRET, tool: "search", url: startUpstream(["search"])},
+              },
+            ],
+          },
+        ],
+      });
+      await configured.refresh();
+      const agent = await agentFor(configured);
+      const res = await agent
+        .post("/mcp-gateway/saveConnection")
+        .send({credential: SECRET, name: "Ops", url: startUpstream(["search"])});
+      expect(res.status).toBe(200);
+      expect(statusOf(res.body, "Ops")).toMatchObject({
+        prefixClashes: [{server: "deployment config", tool: "search"}],
+        toolPrefix: "ops_",
+      });
+    });
+
+    it("turns a name with no letters or digits into a usable prefix", async () => {
+      await save({name: "GitHub", url: startUpstream(["search"])});
+      const res = await save({name: "🛠️", url: startUpstream(["search"])});
+      expect(res.status).toBe(200);
+      expect(statusOf(res.body, "🛠️").toolPrefix).toBe("server_");
+    });
   });
 
   it("changes wire scopes when the credential is replaced but not on a rename", async () => {
@@ -267,7 +390,11 @@ describe("admin-managed connections", () => {
     // The upstream later adds a tool whose name another server already serves.
     tools.push("search");
     const refreshed = await admin.post("/mcp-gateway/refreshConnection").send({id});
+    // Refresh never renames a running server's tools, so it names the clash instead.
     expect(refreshed.status).toBe(400);
+    expect(refreshed.body.detail).toBe(
+      "These tools already exist on another server: search (A). Set a prefix or exclude them."
+    );
     const policy = (await admin.get("/mcp-gateway/policy")).body.data;
     expect(policy.connections.every((c: {error?: string}) => !c.error)).toBe(true);
     expect(policy.catalog.map((entry: {tools: string[]}) => entry.tools[0]).sort()).toEqual([

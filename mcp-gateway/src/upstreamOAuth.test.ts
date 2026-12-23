@@ -227,6 +227,23 @@ describe("signing in to an upstream MCP server", () => {
     expect(await McpOAuthClient.countDocuments({})).toBe(2);
   });
 
+  it("prefixes a signed-in server whose tools clash with another server's", async () => {
+    expect((await signIn()).callback.status).toBe(200);
+    const {callback} = await signIn({name: "Staging"});
+    expect(callback.status).toBe(200);
+    const policy = (await admin.get("/mcp-gateway/policy")).body.data;
+    const staging = policy.connections.find((c: {name: string}) => c.name === "Staging");
+    expect(staging).toMatchObject({
+      prefix: "",
+      prefixClashes: [{server: "Upstream", tool: "whoami"}],
+      toolPrefix: "staging_",
+    });
+    expect(policy.catalog.flatMap((entry: {tools: string[]}) => entry.tools).sort()).toEqual([
+      "staging_whoami",
+      "whoami",
+    ]);
+  });
+
   it("signs in again after the upstream revokes the gateway's client", async () => {
     await signIn();
     await allowAndCall(host, admin);

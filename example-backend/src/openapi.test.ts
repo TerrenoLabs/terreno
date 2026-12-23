@@ -97,7 +97,6 @@ describe("OpenAPI spec generation", () => {
   });
 
   it("keeps server-owned consent dispatch state out of admin write bodies", async () => {
-    const server = supertest(app);
     const res = await server.get("/openapi.json").expect(200);
 
     const createBody =

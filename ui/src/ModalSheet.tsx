@@ -44,6 +44,9 @@ export const useCombinedRefs = <T,>(
   return targetRef;
 };
 
+/** Material 3 caps a bottom sheet at 640dp on wide windows and centers it. */
+const NATIVE_SHEET_MAX_WIDTH = 640;
+
 interface Props {
   children: ReactNode;
 }
@@ -92,7 +95,15 @@ export const SimpleContent = forwardRef<SimpleContentHandle, Props>((props, ref)
       index={-1}
       ref={sheetRef}
     >
-      <BottomSheetView>{props.children}</BottomSheetView>
+      <BottomSheetView>
+        {/* Expo UI sizes the content to the window width; on tablets and in landscape the sheet is
+            narrower and centered, so cap and center the content or its edges are clipped. */}
+        <Box alignItems="center" width="100%">
+          <Box maxWidth={NATIVE_SHEET_MAX_WIDTH} width="100%">
+            {props.children}
+          </Box>
+        </Box>
+      </BottomSheetView>
     </BottomSheet>
   );
 });

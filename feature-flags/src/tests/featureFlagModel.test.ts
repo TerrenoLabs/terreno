@@ -268,9 +268,11 @@ describe("featureFlagAdminConfig", () => {
       "name",
       "type",
       "enabled",
-      "archived",
       "defaultVariant",
       "created",
+    ]);
+    expect(featureFlagAdminConfig.filters).toEqual([
+      {defaultValue: false, field: "archived", kind: "boolean"},
     ]);
   });
 });

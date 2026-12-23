@@ -107,6 +107,50 @@ export interface ObsTraceDocument extends mongoose.Document<mongoose.Types.Objec
   userId?: mongoose.Types.ObjectId;
 }
 
+/** One row of the Sessions list: totals for every trace that shares a `sessionId`. */
+export interface SessionListItem {
+  durationMs: number;
+  errorCount: number;
+  firstTraceAt: string;
+  id: string;
+  lastTraceAt: string;
+  scoreCount: number;
+  traceCount: number;
+  usage: {
+    /** Null when any trace in the session has no priced cost, never a misleading `0`. */
+    costUsd: number | null;
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+  };
+  userIds: string[];
+}
+
+/** One trace in the session timeline. Carries no `input` or `output`. */
+export interface SessionTraceRow {
+  endedAt: string | null;
+  errorSummary: string | null;
+  /** Null on a `sensitive` trace, because the comment is user-typed text. */
+  feedbackComment: string | null;
+  hasFeedbackComment: boolean;
+  id: string;
+  latencyMs: number | null;
+  name: string;
+  prompts: ObsPromptRef[];
+  scoreCount: number;
+  sensitive: boolean;
+  startedAt: string;
+  status: "error" | "ok";
+  usage: ObsPromptUsage | null;
+  userId: string | null;
+}
+
+export interface SessionDetail {
+  session: SessionListItem;
+  traces: SessionTraceRow[];
+  truncated: boolean;
+}
+
 export interface ObsTraceStatics
   extends FindExactlyOnePlugin<ObsTraceDocument>,
     FindOneOrNonePlugin<ObsTraceDocument> {}

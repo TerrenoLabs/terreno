@@ -11,6 +11,7 @@ import {
   DATA_TABLE_CELL_HORIZONTAL_PADDING,
   estimateDataTableTextWidth,
   fitDataTableColumnWidths,
+  getDataTableMinWidths,
   getDataTableNaturalWidths,
   type MeasureDataTableText,
 } from "./dataTableColumnWidths";
@@ -262,5 +263,114 @@ describe("fitDataTableColumnWidths", () => {
     expect(fitDataTableColumnWidths({availableWidth: 900, columns, naturalWidths: [120]})).toEqual([
       120,
     ]);
+  });
+});
+
+describe("custom cell sizing", () => {
+  it("measures a custom cell's text when its value is not a string", () => {
+    const widths = naturalWidths(
+      [{columnType: "link", title: "K"}],
+      [[{text: "todo-summary-card", value: {href: "/x"}}]],
+      {customColumnTypes: new Set(["link"])}
+    );
+    expect(widths).toEqual([Math.max(DATA_TABLE_AUTO_MIN_COLUMN_WIDTH, 17 + PAD)]);
+  });
+
+  it("uses a column's contentWidth for custom cells without text", () => {
+    const widths = naturalWidths(
+      [{columnType: "toggle", contentWidth: 10, title: "Enabled"}],
+      [[{value: {on: true}}]],
+      {customColumnTypes: new Set(["toggle"])}
+    );
+    expect(widths).toEqual([DATA_TABLE_AUTO_MIN_COLUMN_WIDTH]);
+  });
+});
+
+describe("getDataTableMinWidths", () => {
+  const minWidths = (columns: DataTableColumn[], data: DataTableCellData[][]): number[] =>
+    getDataTableMinWidths({
+      columns,
+      data,
+      defaultTextSize: "md",
+      formatDate,
+      measureText,
+      naturalWidths: naturalWidths(columns, data),
+    });
+
+  it("fits each cell on two lines split between words", () => {
+    const text = ["a", "b", "c", "d"].map((letter) => letter.repeat(30)).join(" ");
+    const [width] = minWidths([{columnType: "text", title: "N"}], [[{value: text}]]);
+    // Best split is two words per line: 61 characters.
+    expect(width).toBe(61 + PAD);
+  });
+
+  it("never splits inside a word", () => {
+    const word = "x".repeat(120);
+    const [width] = minWidths([{columnType: "text", title: "N"}], [[{value: `${word} y`}]]);
+    expect(width).toBe(120 + PAD);
+  });
+
+  it("keeps explicit widths and never exceeds the natural width", () => {
+    const widths = minWidths(
+      [
+        {columnType: "text", title: "A", width: 50},
+        {columnType: "text", title: "B"},
+      ],
+      [[{value: "a"}, {value: "short"}]]
+    );
+    expect(widths).toEqual([50, DATA_TABLE_AUTO_MIN_COLUMN_WIDTH]);
+  });
+});
+
+describe("fitDataTableColumnWidths shrinking", () => {
+  const columns: DataTableColumn[] = [
+    {columnType: "text", title: "A"},
+    {columnType: "text", title: "B", width: 100},
+    {columnType: "text", title: "C"},
+  ];
+
+  it("shrinks auto columns toward their floors to fit the container exactly", () => {
+    const widths = fitDataTableColumnWidths({
+      availableWidth: 500,
+      columns,
+      minWidths: [100, 100, 100],
+      naturalWidths: [200, 100, 300],
+    });
+    expect(widths[1]).toBe(100);
+    expect(widths.reduce((sum, width) => sum + width, 0)).toBe(500);
+    // C has twice A's slack above its floor, so it gives up twice as much (give or take the
+    // rounding pixel).
+    expect(Math.abs(200 - widths[0] - 100 / 3)).toBeLessThanOrEqual(1);
+    expect(Math.abs(300 - widths[2] - 200 / 3)).toBeLessThanOrEqual(1);
+    expect(widths[2]).toBeGreaterThanOrEqual(100);
+  });
+
+  it("stops at the floors and leaves the rest to horizontal scroll", () => {
+    const widths = fitDataTableColumnWidths({
+      availableWidth: 250,
+      columns,
+      minWidths: [120, 100, 130],
+      naturalWidths: [200, 100, 300],
+    });
+    expect(widths).toEqual([120, 100, 130]);
+  });
+});
+
+describe("fitDataTableColumnWidths shrink rounding", () => {
+  it("takes rounding leftovers from columns above their floor so the row fits exactly", () => {
+    const columns: DataTableColumn[] = [
+      {columnType: "text", title: "A"},
+      {columnType: "text", title: "B"},
+      {columnType: "text", title: "C"},
+    ];
+    // The last column has no slack, so leftovers must come from the others.
+    const widths = fitDataTableColumnWidths({
+      availableWidth: 298,
+      columns,
+      minWidths: [50, 50, 100],
+      naturalWidths: [101, 101, 100],
+    });
+    expect(widths.reduce((sum, width) => sum + width, 0)).toBe(298);
+    expect(widths[2]).toBe(100);
   });
 });

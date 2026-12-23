@@ -189,9 +189,37 @@ new TerrenoApp({userModel: User, legacyAuth: false}).register(new BetterAuthApp(
 
 `legacyAuth` is a boolean. `true` mounts Passport, the JWT strategies, and the legacy auth routes. `false` mounts none of them: the user model needs no Passport plugin, `TOKEN_SECRET` and `REFRESH_TOKEN_SECRET` are not read, `githubAuth` throws at `build()`, and sockets and `POST /mcp` refuse legacy JWTs. Omitted means `true` and logs one warning; the default becomes `false` in Terreno 60. Route table and details: [authentication](../explanation/authentication.md#turning-legacy-auth-off-legacyauth-false).
 
+### Secure defaults
+
+```typescript
+new TerrenoApp({
+  userModel: User,
+  secureDefaults: "enforce",
+  bodyParser: {jsonLimit: "1mb", routeJsonLimits: {"/uploads": "10mb"}, rawBodyPaths: ["/stripe"]},
+  securityHeaders: {frameOptions: "DENY"},
+  authOptions: {profileWritableFields: ["name", "phone"]},
+});
+```
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `secureDefaults` | `TERRENO_SECURE_DEFAULTS`, else `"warn"` | `"warn"` logs `[secure-defaults] <code>` once per code and key. `"enforce"` applies the strict default or throws at `build()`. The option wins over the variable; an unknown variable value throws. Becomes `"enforce"` in Terreno 59. Table of codes: [secure defaults](../explanation/secure-defaults.md) |
+| `bodyParser.jsonLimit` | `50mb` in `warn`, `1mb` in `enforce` | JSON body limit. Over the limit is 413 |
+| `bodyParser.routeJsonLimits` | none | Limit per path prefix; the longest matching prefix wins over `jsonLimit` |
+| `bodyParser.rawBodyPaths` | none | Paths that keep `req.rawBody`. `WebhooksApp` routes always keep it. In `enforce`, `req.rawBody` is `undefined` elsewhere |
+| `securityHeaders` | on | `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: SAMEORIGIN`, and `Strict-Transport-Security` in production. `false` turns them all off; `{frameOptions, referrerPolicy, hsts, contentTypeOptions}` tunes each. `X-Powered-By` is never sent |
+| `authOptions.profileWritableFields` | all fields, with a warning | User fields `PATCH /auth/me` may write. Unset, `warn` keeps today's behaviour and warns once per field outside `name` and `email`; `enforce` applies `name` and `email` |
+| `authOptions.signupWritableFields` | `profileWritableFields` | User fields `POST /auth/signup` may write besides email and password |
+
+In production `build()` also checks `TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, `SESSION_SECRET` and `BETTER_AUTH_SECRET` (`weak-secret`), `corsOrigin` (`cors-wildcard`) and an unset `rateLimit.store` (`rate-limit-memory-store`). The secret value never appears in a log or error.
+
+#### Populate rule
+
+`populatePaths` entries are checked at `build()`. An entry with no `fields`, or with only `-` blocklist fields, returns the whole referenced document and skips that model's permissions. It reports `populate-without-fields` (a warning in `warn`, a throw in `enforce`). Give each entry a `fields` allowlist, for example `{path: "owner", fields: ["name"]}`.
+
 ### HTTP rate limiting
 
-On by default. Omitted, `undefined`, or `{}` mounts the limiter with the memory store and the defaults below. `rateLimit: false` turns it off. On Cloud Run pass `trustProxy: 1`.
+On by default. Omitted, `undefined`, or `{}` mounts the limiter with the memory store and the defaults below. `rateLimit: false` turns it off. Cloud Run and Vercel get `trustProxy: 1` by default.
 
 ```typescript
 new TerrenoApp({
@@ -212,9 +240,11 @@ new TerrenoApp({
 | `limits.authMax` | 20 / 15 min | login, signup, refresh, OTP, GitHub OAuth, Better Auth sign-in / sign-up / password reset / OAuth callback / OAuth handoff |
 | `betterAuthBasePath` | `BetterAuthApp` `config.basePath` or `/api/auth` | Prefix used to classify Better Auth credential routes |
 | `limits.apiMax` | 600 / 15 min | modelRouter and other HTTP |
-| `trustProxy` | `false` | Express `trust proxy`. Use `1` on Cloud Run. Unauthenticated key is `req.ip` |
+| `trustProxy` | `1` on Cloud Run and Vercel, else `false` | Express `trust proxy`. An explicit value, including `false`, wins. Unauthenticated key is `req.ip` |
 
-Skip: `GET /health`, `/healthz`, `/openapi.json`, `/swagger` (trailing slashes and letter case ignored). 429 is `APIError` `code: "rate-limit-exceeded"` with `Retry-After` and `RateLimit` / `RateLimit-Policy`. JWT login/signup/refresh ignore a stale access token. Operator guide: [Rate limiting](../how-to/rate-limiting.md).
+The limiter runs before the JSON and urlencoded body parsers, so oversized or malformed bodies count against the limit and `rateLimit.skip` functions see no parsed `req.body`. When `trustProxy` is unset, Express `trust proxy` is `1` on Cloud Run (`K_SERVICE`) and Vercel (`VERCEL`); elsewhere an `X-Forwarded-For` header with trust proxy off logs one error naming `rateLimit.trustProxy`. In production an unset `store` reports `rate-limit-memory-store` (`enforce` uses `"mongo"`).
+
+Skip: `GET /health`, `/healthz` (trailing slashes and letter case ignored). 429 is `APIError` `code: "rate-limit-exceeded"` with `Retry-After` and `RateLimit` / `RateLimit-Policy`. JWT login/signup/refresh ignore a stale access token. Operator guide: [Rate limiting](../how-to/rate-limiting.md).
 
 #### Per-route limits
 
@@ -256,12 +286,12 @@ new TerrenoApp({
   userModel: User,
   mcpRequestLog: {enabled: true, retentionDays: 30}, // `true` is {enabled: true, retentionDays: 30}
   mcpToolSettings: true,
-  mcpRequireAuth: true, // default false
+  mcpRequireAuth: true, // default
 });
 ```
 
 - `mcpRequestLog` writes one `McpRequestLog` row per `tools/call`: `toolName`, `userId`, `credential`, `serviceTokenId` or `oauthClientId` + `oauthFamilyId`, `durationMs`, `outcome` (`ok`, `tool_error`, `exception`), `errorName` (the error class only), and `expiresAt` (TTL index). Tool arguments, results, and error messages are never stored. Writes are fire-and-forget: a failed write is logged at debug level and never fails or delays the tool call. `retentionDays` must be positive; it applies to rows written after a change.
-- `mcpRequireAuth` makes `/mcp` answer `401` to any request without a valid credential, including `initialize` and `tools/list`. With `mcpOAuth` active the 401 is the OAuth challenge; otherwise it is JSON `{title: "Authentication required"}` with no `WWW-Authenticate` header. Unset or `false` keeps anonymous catalog access.
+- `mcpRequireAuth` makes `/mcp` answer `401` to any request without a valid credential, including `initialize` and `tools/list`. With `mcpOAuth` active the 401 is the OAuth challenge; otherwise it is JSON `{title: "Authentication required"}` with no `WWW-Authenticate` header. Set `false` to allow anonymous requests when OAuth is inactive.
 - `mcpToolSettings` upserts one `McpToolSetting` row per tool when `/mcp` mounts (`name`, `description`, `source`: `model` or `custom`, `registered`, `lastRegisteredAt`). `enabled` is set to `true` only on insert, so a restart never undoes an admin's switch. Tools no longer registered get `registered: false`; rows are never deleted. Each `/mcp` request leaves out tools with `enabled: false`, so they are missing from `tools/list` and `tools/call` answers with an unknown-tool error. A tool without a row is served. `McpToolSetting.disabledNames()` caches the disabled set per process for 5 seconds; any write through the model clears it, so other instances see a switch within 5 seconds. A failed read reuses the last known set, or fails the request when there is none.
 - `MCPAuthResult` carries `serviceTokenId`, `oauthClientId`, and `oauthFamilyId` (identifiers, never secrets) for these rows.
 
@@ -361,6 +391,12 @@ Action config supports `allowAnonymous: true` as a per-action override; it does 
 
 An action with `mcp` runs the same permission chain (including RBAC `access`) over `/mcp`. Its input is `{id, ...body}` for an instance POST, `{id, ...query}` for an instance GET, and the body or query alone for a collection action, so `body` / `query` must be a `z.object()`, and an instance action's schema cannot define `id`. A collection action's `id` field passes through to its body or query. The handler receives `req.isMCPRequest === true` and a `res` that throws if touched. See [modelRouter actions → MCP tools](../explanation/model-router-actions.md#mcp-tools).
 
+## Account routes
+
+Use `Permissions.IsSelfOrAdmin` on user detail reads and updates to compare the requested account ID with the signed-in user. It denies list and create requests. Keep directory access separate. `IsAuthenticated` alone allows any signed-in user to reach every record.
+
+Account writes through REST, sync and MCP drop `admin`, `isAdmin`, roles, organization IDs, verification and token state, password hashes, salts and lockout fields even without RBAC. Bulk edits exclude protected fields even when listed explicitly. An authorized admin can still change the legacy admin flag on a single account. Use dedicated actions for password changes and identity linking. Restrict profile updates to the editable fields your app supports. For records owned by users, set `ownerId` on the server in `preCreate` and scope lists with `OwnerQueryFilter`.
+
 ## modelRouter write scope
 
 Create and update check the document as it will be written, not only as it was loaded. REST,
@@ -382,10 +418,14 @@ check, as they skip the other modelRouter permissions.
 
 ## modelRouter list queries
 
+When `permissions.list` contains `Permissions.IsOwner` and the router has no `queryFilter` and no `access`, the list is scoped to the caller: `{ownerId: user.id}` for a signed-in user, every row for an admin. `Permissions.IsOwner` refuses an anonymous caller before the filter runs. Sync snapshots and MCP list tools read the same scope. Registration logs one `info` line naming the model. Set `ownerScopedList: false` to keep every row visible, or pass your own `queryFilter`. A model with no `ownerId` path stays unscoped with a warning. A router whose `read`, `update` or `delete` is owner-gated but whose `list` has no owner permission, `queryFilter` or `access` logs a warning that list returns every owner's rows; its behaviour does not change. `Permissions.IsOwnerOrReadOnly` on `list` is read-for-everyone and is not scoped.
+
 `GET /{path}` accepts filters on fields listed in `queryFields` (qs syntax, so operators work:
 `?status[$in][0]=open&created[$gte]=2026-01-01`), plus the reserved `limit`, `page`, `sort`
 and `totalMode`. `limit` is clamped to `maxLimit` (default 500); the response echoes the
-applied `limit` with `{data, limit, more, page, total}`.
+applied `limit` with `{data, limit, more, page, total}`. Both `limit` and `page` must be positive integers. Offsets over 1,000,000 return 400. Use cursor pagination for deep lists.
+
+Even with schema validation off, field filters accept scalars, scalar arrays, `$in` on scalars, range comparisons and escaped literal `$regex` searches with optional `$options: "i"`. Each clause in `$and` and `$or` follows the same rules. Apply additional trusted constraints in `queryFilter`.
 
 ### List totals
 
@@ -861,7 +901,7 @@ actor's own record and writes by legacy `admin: true` users are not checked. Cha
 user's identity fields also needs `user:updateIdentity`; see
 [RBAC user identity writes](#rbac-user-identity-writes).
 
-Request logs redact credential values at any depth in request bodies and in URL query strings:
+Request log lines do not include the request body by default; they end with ` Body: <n> bytes`. With `loggingOptions: {logRequestBodies: true}`, request logs include the JSON body, and redact credential values at any depth in request bodies and in URL query strings:
 any key whose name contains `password`, `passwd`, `passphrase`, `passcode`, `token`, `secret`,
 `verifier`, `signature`, `apikey`, `authorization`, `credential`, or `privatekey` (case and `_`/`-`
 ignored, so `currentPassword`, `refresh_token`, `client_secret`, and `idToken.token` all match), or
@@ -915,7 +955,7 @@ and sends `${publicAppUrl}/verifyEmail?token=...` so the user can complete verif
 - `SESSION_SECRET` — Express session secret (required)
 - `TOKEN_EXPIRES_IN` — Token expiration (default: `15m`)
 - `REFRESH_TOKEN_EXPIRES_IN` — Refresh token expiration (default: `30d`)
-- `SIGNUP_DISABLED` — Set to `"true"` to disable user signup endpoint
+- `SIGNUP_DISABLED` — Legacy signup is closed by default. Set `authOptions.allowSignup: true` to enable it. An explicit `SIGNUP_DISABLED` takes precedence and only `"false"` opens registration.
 
 ### GitHub OAuth Authentication
 
@@ -1217,7 +1257,7 @@ the same name is present; other names, including session cookies, are ignored. T
 **Endpoints (when enabled):**
 - `GET /api/auth/terreno/methods` — Enabled sign-in methods (public)
 - `POST /api/auth/terreno/set-password` — Add a first password for the signed-in user
-- `POST /api/auth/signup/email` — Email/password signup
+- `POST /api/auth/sign-up/email` — Email/password signup when registration is enabled
 - `POST /api/auth/signin/email` — Email/password signin
 - `GET /api/auth/signin/{provider}` — Initiate OAuth (google, github, apple)
 - `GET /api/auth/callback/{provider}` — OAuth callback
@@ -1272,10 +1312,29 @@ const schema = new mongoose.Schema<Document, Model>({
 ### Benefits
 
 Field descriptions appear in:
-- OpenAPI spec at `/openapi.json`
+- [OpenAPI documents](#openapi-access)
 - Generated SDK type definitions
 - API documentation (Swagger UI if enabled)
 - IDE autocomplete hints when using the SDK
+
+## OpenAPI access
+
+`TerrenoApp` requires a signed-in user in every environment. A valid JWT or Better Auth session grants access to `/openapi.json`, `/openapi.yaml`, `/openapi.yml`, component schemas, and validation. Swagger UI follows the same policy when enabled with `ENABLE_SWAGGER=true`.
+
+To restrict the entire schema to administrators, configure the app at startup.
+
+```ts
+const app = new TerrenoApp({userModel: User, openApiAccess: "admin"});
+```
+
+| `openApiAccess` | Who can read the schema |
+| --- | --- |
+| `"authenticated"` (default) | Signed-in users. Missing credentials and anonymous accounts receive 401. |
+| `"admin"` | Signed-in users with `admin === true`. Other signed-in users receive 403. |
+| `"disabled"` | Nobody. The document routes and Swagger UI are unmounted. |
+| `"public"` | Anyone, including anonymous callers. |
+
+The policy controls the whole document. Endpoint permissions still apply to each API call. For SDK generation without a browser session, download the document with an authorized request and pass the saved JSON file to `terreno-syncdb-codegen --schema`.
 
 ## Mongoose Plugins
 
@@ -2267,8 +2326,8 @@ const IsWorkspaceMemberOrAdmin: PermissionMethod<Workspace> = (method, user, obj
 
 ### Configuring transports
 
-Request logging (one debug line per request with method, URL, user, and redacted body) is on by
-default. Turn it off with `logRequests: false` on `TerrenoApp` or `loggingOptions: {logRequests: false}`;
+Request logging (one debug line per request with method, URL, user, and body size) is on by
+default. Bodies are off by default; set `loggingOptions: {logRequestBodies: true}` to log the redacted JSON body. Turn it off with `logRequests: false` on `TerrenoApp` or `loggingOptions: {logRequests: false}`;
 either one disables it.
 
 `setupLogging` is called for you by `TerrenoApp` (pass `loggingOptions`). Console
@@ -3123,7 +3182,7 @@ Complete reference of environment variables used by @terreno/api:
 | `SESSION_SECRET` | Yes | — | Express session secret |
 | `TOKEN_EXPIRES_IN` | No | `15m` | Access token expiration (e.g., "15m", "1h") |
 | `REFRESH_TOKEN_EXPIRES_IN` | No | `30d` | Refresh token expiration (e.g., "7d", "30d") |
-| `SIGNUP_DISABLED` | No | — | Set to `"true"` to disable POST /auth/signup endpoint |
+| `SIGNUP_DISABLED` | No | — | Overrides `authOptions.allowSignup`. Only `"false"` opens legacy signup. |
 
 ### Server Configuration
 

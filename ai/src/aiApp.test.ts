@@ -465,7 +465,11 @@ describe("AiApp", () => {
         throw new Error("not called");
       }),
     } as unknown as FileStorageService;
-    const app = new TerrenoApp({skipListen: true, userModel: terrenoUserModel})
+    const app = new TerrenoApp({
+      openApiAccess: "public",
+      skipListen: true,
+      userModel: terrenoUserModel,
+    })
       .register(new AiApp({aiService, fileStorageService, gcsBucket: "bucket"}))
       .build();
 

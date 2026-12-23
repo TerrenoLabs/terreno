@@ -18,6 +18,8 @@ import {
   describeModel,
   findSyncEntryByModelName,
   getOrgContext,
+  isAccountModel,
+  isProtectedAccountWriteKey,
   isRbacUserModelName,
   isWriteKeyForField,
   type JSONValue,
@@ -940,7 +942,7 @@ export class AdminApp {
         sortableFields: config.sortableFields,
       });
       const schemaPathKeys = new Set(Object.keys(config.model.schema.paths));
-      const bulkPatchAllowlist =
+      const requestedBulkFields =
         config.bulkPatchAllowlist ??
         defaultBulkPatchAllowlistFrom({
           hiddenFieldSet,
@@ -948,6 +950,21 @@ export class AdminApp {
           readonlyFields,
           schemaPaths: schemaPathKeys,
         });
+      // Bulk updates use updateOne directly. Apply the same field boundary to metadata and
+      // enforcement. Explicit RBAC role edits still pass through RoleManager.assign.
+      const access = this.options.accessControl;
+      const bulkPatchAllowlist = isAccountModel(config.model, access)
+        ? requestedBulkFields.filter((key) => {
+            if (
+              key === "roles" &&
+              config.bulkPatchAllowlist &&
+              isRbacUserModelName(config.model.modelName, access)
+            ) {
+              return true;
+            }
+            return !isProtectedAccountWriteKey(key);
+          })
+        : requestedBulkFields;
       const isOrgScopedModel = this.isOrganizationScoped(config);
       const syncMeta = syncMetaForAdminModel(config.model.modelName, isOrgScopedModel);
 
@@ -1803,7 +1820,11 @@ export class AdminApp {
         body: Record<string, unknown>,
         request: express.Request
       ): void => {
-        if (!isRbacUserModel || !("admin" in body)) {
+        const legacyAdmin =
+          !this.options.accessControl &&
+          (request.user as User | undefined)?.admin === true &&
+          isAccountModel(config.model);
+        if (!(isRbacUserModel || legacyAdmin) || !("admin" in body)) {
           return;
         }
         (

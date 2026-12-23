@@ -1,11 +1,13 @@
-import {afterEach, beforeEach, describe, expect, it} from "bun:test";
+import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it} from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
   assertExportTargetsApi,
+  localExportPaths,
   rewriteApiUrl,
   SMOKE_PLACEHOLDER_API_URL,
+  serveStaticExport,
   smokeExportPaths,
   webExportEnv,
 } from "../e2e/helpers/webExport";
@@ -83,5 +85,79 @@ describe("assertExportTargetsApi", () => {
     expect(() => assertExportTargetsApi({apiUrl: API_URL, exportDir})).toThrow(
       /no JS bundle.*bun run --cwd example-frontend export:smoke/s
     );
+  });
+});
+
+describe("localExportPaths", () => {
+  it("gives each variant its own export directory and Metro cache", (): void => {
+    const sameSite = localExportPaths({packageDir: "/pkg", variant: "same-site"});
+    const crossSite = localExportPaths({packageDir: "/pkg", variant: "cross-site"});
+
+    expect(sameSite).toEqual({
+      cacheDir: "/pkg/.expo/e2e-metro-cache-same-site",
+      exportDir: "/pkg/dist-e2e-same-site",
+    });
+    expect(crossSite.cacheDir).not.toBe(sameSite.cacheDir);
+    expect(crossSite.exportDir).not.toBe(sameSite.exportDir);
+  });
+});
+
+describe("serveStaticExport", () => {
+  let exportDir = "";
+  let secretPath = "";
+  let server: ReturnType<typeof serveStaticExport> | undefined;
+  let rewrittenServer: ReturnType<typeof serveStaticExport> | undefined;
+
+  const get = async (
+    target: ReturnType<typeof serveStaticExport> | undefined,
+    pathname: string
+  ): Promise<string> => {
+    const response = await fetch(`http://127.0.0.1:${target?.port}${pathname}`);
+    return response.text();
+  };
+
+  // Build a tiny export with a route page, a nested index, a script, and a file outside it.
+  beforeAll((): void => {
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), "serve-static-export-"));
+    exportDir = path.join(parent, "dist");
+    secretPath = path.join(parent, "secret.txt");
+    fs.mkdirSync(path.join(exportDir, "admin"), {recursive: true});
+    fs.writeFileSync(path.join(exportDir, "index.html"), "root page");
+    fs.writeFileSync(path.join(exportDir, "login.html"), "login page");
+    fs.writeFileSync(path.join(exportDir, "admin", "index.html"), "admin page");
+    fs.writeFileSync(path.join(exportDir, "app.js"), "const api = 'PLACEHOLDER';");
+    fs.writeFileSync(secretPath, "outside the export");
+    server = serveStaticExport({exportDir, hostname: "127.0.0.1", port: 0});
+    rewrittenServer = serveStaticExport({
+      exportDir,
+      hostname: "127.0.0.1",
+      port: 0,
+      transform: ({body}) => body.replaceAll("PLACEHOLDER", "http://api.test"),
+    });
+  });
+
+  // Stop both servers and remove the fixture export.
+  afterAll((): void => {
+    server?.stop(true);
+    rewrittenServer?.stop(true);
+    fs.rmSync(path.dirname(exportDir), {force: true, recursive: true});
+  });
+
+  it("serves files, route pages, and directory indexes", async (): Promise<void> => {
+    expect(await get(server, "/app.js")).toBe("const api = 'PLACEHOLDER';");
+    expect(await get(server, "/login")).toBe("login page");
+    expect(await get(server, "/admin")).toBe("admin page");
+  });
+
+  it("falls back to index.html for paths the export does not hold", async (): Promise<void> => {
+    expect(await get(server, "/todos/abc123")).toBe("root page");
+  });
+
+  it("never serves a file outside the export", async (): Promise<void> => {
+    expect(await get(server, `/..%2F${path.basename(secretPath)}`)).toBe("root page");
+  });
+
+  it("rewrites JS and HTML bodies with the transform", async (): Promise<void> => {
+    expect(await get(rewrittenServer, "/app.js")).toBe("const api = 'http://api.test';");
   });
 });

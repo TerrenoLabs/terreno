@@ -49,7 +49,7 @@ describe("template todo routes", () => {
       skipListen: true,
       userModel: User,
     })
-      .register(new BetterAuthApp({config, userModel: User}))
+      .register(new BetterAuthApp({config: {...config, signUp: {mode: "open"}}, userModel: User}))
       .register(todoRouter)
       .register(new SyncApp({accessControl: access}))
       .build();

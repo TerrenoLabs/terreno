@@ -57,7 +57,7 @@ export const localMcpTools: Tool[] = [
   },
   {
     description:
-      "Read-only Mongo: find, aggregate (no $out/$merge/$function), countDocuments, distinct. Result cap default 50, max 200.",
+      "Read-only Mongo: find, aggregate, countDocuments, distinct. Result cap default 50, max 200. Guards: refuses $where, $function, $accumulator, $out, $merge at any depth; refuses a non-loopback or mongodb+srv URI unless TERRENO_MCP_ALLOW_REMOTE_DB=1; refuses collections named like sessions, accounts, tokens, verifications or apikeys (including via $lookup, $graphLookup, $unionWith) and replaces string values of credential-like keys (password, hash, salt, secret, token, ...) with <REDACTED>, unless TERRENO_MCP_ALLOW_SENSITIVE_DATA=1.",
     inputSchema: {
       additionalProperties: false,
       properties: {

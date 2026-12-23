@@ -24,6 +24,7 @@ pages for features that shipped without one, run the `backfill-user-guide` skill
 | admin | [manage-records.md](admin/manage-records.md) | admin | Browse and edit records in the admin panel |
 | admin | [ai-assistant-settings.md](admin/ai-assistant-settings.md) | admin | Set the AI assistant's default prompt and skills for everyone |
 | admin | [review-ai-feedback.md](admin/review-ai-feedback.md) | admin | Find what users said about AI answers |
+| admin | [review-ai-sessions.md](admin/review-ai-sessions.md) | admin | Read a user's AI conversation |
 | admin | [set-user-password.md](admin/set-user-password.md) | admin | Set a user's password |
 | ai | [chat.md](ai/chat.md) | user | Chat with the AI assistant |
 | ai | [skills.md](ai/skills.md) | user | Teach the AI assistant a skill |

@@ -81,7 +81,7 @@ describe("TerrenoApp mcpServiceTokens", () => {
       .set("Authorization", `Bearer ${issued.token}`)
       .send(toolsCallBody);
 
-    assert.include(mcpCall.text, "Permission denied: authentication required");
+    assert.equal(mcpCall.status, 401);
   });
 
   it("serves token routes and accepts mcp_ on /mcp when the flag is true", async () => {
@@ -128,6 +128,7 @@ describe("TerrenoApp mcpServiceTokens", () => {
   it("documents the token routes in /openapi.json when enabled", async () => {
     const app = new TerrenoApp({
       mcpServiceTokens: true,
+      openApiAccess: "public",
       skipListen: true,
       userModel: typedUserModel,
     }).build();
@@ -174,7 +175,7 @@ describe("TerrenoApp mcpServiceTokens", () => {
 
     assert.include(jwtCall.text, "Visible note");
     assert.include(tokenCall.text, "Visible note");
-    assert.include(bogusCall.text, "Permission denied: authentication required");
+    assert.equal(bogusCall.status, 401);
     assert.equal(probe.status, 405);
     assert.equal(probe.body.error.message, "Method not allowed.");
   });

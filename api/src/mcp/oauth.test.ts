@@ -1196,7 +1196,7 @@ describe("MCP OAuth authorization server", () => {
   });
 
   it("documents the consent endpoints in OpenAPI", async () => {
-    const res = await supertest(app).get("/openapi.json");
+    const res = await agent.get("/openapi.json");
 
     expect(res.body.paths["/oauth/authorize/{request}/approve"].post.operationId).toBe(
       "approveMcpOAuthRequest"
@@ -1971,7 +1971,7 @@ describe("MCP OAuth opt-in", () => {
         .set("Access-Control-Request-Method", "POST");
       expect(preflight.headers["access-control-allow-origin"]).not.toBe("*");
       const mcp = await callMcp(app);
-      expect(mcp.status).not.toBe(401);
+      expect(mcp.status).toBe(401);
       expect(mcp.headers["www-authenticate"]).toBeUndefined();
     }
   });

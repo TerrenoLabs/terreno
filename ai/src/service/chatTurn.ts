@@ -29,6 +29,7 @@ import {FileAttachment} from "../models/fileAttachment";
 import {GptHistory} from "../models/gptHistory";
 import {getProjectModel} from "../models/project";
 import {getObservabilityApp} from "../observability/observabilityAppRegistry";
+import {normalizeSessionId} from "../observability/sessionId";
 import type {PromptVersionRef, SpanRecord} from "../observability/types";
 import type {
   AskOrigin,
@@ -1916,10 +1917,9 @@ const runRegisteredTurn = async ({
   if ((promptName || promptLabel) && !isAdmin) {
     throw new APIError({status: 403, title: "Prompt registry selection requires admin access"});
   }
-  const sessionId =
-    (typeof body.sessionId === "string" ? body.sessionId : undefined) ??
-    req.header("x-ai-session-id") ??
-    undefined;
+  const requestedSessionId =
+    normalizeSessionId(typeof body.sessionId === "string" ? body.sessionId : undefined) ??
+    normalizeSessionId(req.header("x-ai-session-id"));
   const askKinds = resolveAskKinds(options.asks);
   const askAnswer = parseTurnBody({askKinds, body});
   const surface = parseSurface(body.surface);
@@ -1968,6 +1968,8 @@ const runRegisteredTurn = async ({
 
   const turn = await startTurn({aiService, askAnswer, body, options, req, userId});
   onHistory(turn.history._id.toString());
+  // The chat thread is the default observability session unless the caller names one.
+  const sessionId = requestedSessionId ?? turn.history._id.toString();
   const {answer, isNewHistory, logPrompt, messages, replayedMessages, resolvedAsk, titlePrompt} =
     turn;
   let {history} = turn;

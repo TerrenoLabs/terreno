@@ -32,6 +32,7 @@ const buildApp = (consentAppOptions: ConsentAppOptions = {}): express.Applicatio
   const consentApp = new ConsentApp({dispatchIntervalMs: 0, ...consentAppOptions});
   builtConsentApps.push(consentApp);
   return new TerrenoApp({
+    openApiAccess: "public",
     skipListen: true,
     userModel: UserModel as unknown as UserMongooseModel,
   })

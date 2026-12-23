@@ -91,6 +91,23 @@ describe("computeConsentDiff", () => {
     expect(result.blocks).toContainEqual({kind: "added", text: "Data kept 60 weeks."});
   });
 
+  it("pairs a removed paragraph with the earlier of two equally alike added paragraphs", () => {
+    const result = computeConsentDiff({
+      current: "Data kept 60 days.\n\nData kept 90 days.",
+      previous: "Data kept 30 days.",
+    });
+    expect(result.blocks).toContainEqual({
+      kind: "changed",
+      parts: [
+        {text: "Data kept ", type: "same"},
+        {text: "30", type: "removed"},
+        {text: "60", type: "added"},
+        {text: " days.", type: "same"},
+      ],
+    });
+    expect(result.blocks).toContainEqual({kind: "added", text: "Data kept 90 days."});
+  });
+
   it("ignores CRLF and trailing whitespace differences", () => {
     const result = computeConsentDiff({
       current: "P1\n\nP2",

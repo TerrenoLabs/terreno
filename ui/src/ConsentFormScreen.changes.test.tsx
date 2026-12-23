@@ -165,6 +165,43 @@ describe("ConsentFormScreen changes panel", () => {
     expect(queryByTestId("consent-footer-scroll-hint")).toBeNull();
   });
 
+  it("keeps Agree unlocked when the expanded panel re-measures more than once", async () => {
+    const {getByTestId, queryByTestId, getByText} = renderWithTheme(
+      <ConsentFormScreen
+        form={{...baseForm, requireScrollToBottom: true}}
+        locale="en"
+        onAgree={() => {}}
+      />
+    );
+    await waitFor(() => expect(getByText("Current body text")).toBeTruthy());
+    const scroll = getByTestId("consent-form-scroll-view");
+    act(() => {
+      fireEvent(scroll, "layout", {nativeEvent: {layout: {height: 500}}});
+    });
+    act(() => {
+      fireEvent(scroll, "contentSizeChange", 0, 2000);
+    });
+    act(() => {
+      fireEvent(scroll, "scroll", {
+        nativeEvent: {
+          contentOffset: {y: 1480},
+          contentSize: {height: 2000},
+          layoutMeasurement: {height: 500},
+        },
+      });
+    });
+    act(() => {
+      fireEvent.press(getByTestId("consent-form-changes-toggle"));
+    });
+    act(() => {
+      fireEvent(scroll, "contentSizeChange", 0, 2000);
+    });
+    act(() => {
+      fireEvent(scroll, "contentSizeChange", 0, 2100);
+    });
+    expect(queryByTestId("consent-footer-scroll-hint")).toBeNull();
+  });
+
   it("keeps Agree unlocked when the reader expands the changes panel after reaching the bottom", async () => {
     const {getByTestId, queryByTestId, getByText} = renderWithTheme(
       <ConsentFormScreen

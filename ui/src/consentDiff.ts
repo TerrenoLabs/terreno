@@ -83,13 +83,14 @@ const resolveReplacement = (removed: string[], added: string[]): ConsentDiffBloc
   const pairedAdded = new Set<number>();
   removed.forEach((removedText) => {
     let bestIndex = -1;
-    let bestOverlap = CHANGED_OVERLAP_THRESHOLD;
+    let bestOverlap = -1;
     added.forEach((addedText, addedIndex) => {
       if (pairedAdded.has(addedIndex)) {
         return;
       }
       const overlap = wordOverlap(removedText, addedText);
-      if (overlap >= bestOverlap) {
+      // Strictly greater, so a tie keeps the earliest paragraph rather than the last one scanned.
+      if (overlap >= CHANGED_OVERLAP_THRESHOLD && overlap > bestOverlap) {
         bestIndex = addedIndex;
         bestOverlap = overlap;
       }

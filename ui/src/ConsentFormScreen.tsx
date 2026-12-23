@@ -23,6 +23,10 @@ import {Text} from "./Text";
 import {applyConsentVariables, type ConsentFormPublic} from "./useConsentForms";
 import {useStableCallback} from "./useStableCallback";
 
+// A panel toggle can re-measure the content more than once while it settles, so growth is
+// attributed to the toggle for this long after it.
+const CHANGES_TOGGLE_SETTLE_MS = 1000;
+
 interface ConsentFormScreenProps {
   form: ConsentFormPublic;
   isSubmitting?: boolean;
@@ -86,7 +90,7 @@ export const ConsentFormScreen: React.FC<ConsentFormScreenProps> = ({
   const [isMarkdownLoaded, setIsMarkdownLoaded] = useState(false);
   const lastContentHeightRef = useRef(0);
   // Growth from the reader toggling the changes panel is not unread form content.
-  const changesToggledRef = useRef(false);
+  const changesToggleSettledUntilMsRef = useRef(0);
   const scrollViewRef = useRef<ScrollViewInstance>(null);
 
   const rawContent = form.content[locale] ?? form.content[form.defaultLocale] ?? "";
@@ -157,8 +161,8 @@ export const ConsentFormScreen: React.FC<ConsentFormScreenProps> = ({
     (_w: number, h: number): void => {
       const previousContentH = lastContentHeightRef.current;
       lastContentHeightRef.current = h;
-      const wasChangesToggle = changesToggledRef.current;
-      changesToggledRef.current = false;
+      const isChangesToggleSettling =
+        DateTime.now().toMillis() < changesToggleSettledUntilMsRef.current;
       setContentHeight(h);
       if (!form.requireScrollToBottom || !isMarkdownLoaded || layoutHeight <= 0 || h <= 0) {
         return;
@@ -167,7 +171,7 @@ export const ConsentFormScreen: React.FC<ConsentFormScreenProps> = ({
         setHasScrolledToBottom(true);
         return;
       }
-      if (previousContentH > 0 && h > previousContentH && !wasChangesToggle) {
+      if (previousContentH > 0 && h > previousContentH && !isChangesToggleSettling) {
         setHasScrolledToBottom(false);
       }
     },
@@ -175,7 +179,9 @@ export const ConsentFormScreen: React.FC<ConsentFormScreenProps> = ({
   );
 
   const handleChangesToggle = useCallback((): void => {
-    changesToggledRef.current = true;
+    changesToggleSettledUntilMsRef.current = DateTime.now()
+      .plus({milliseconds: CHANGES_TOGGLE_SETTLE_MS})
+      .toMillis();
   }, []);
 
   const handleLayout = useCallback(

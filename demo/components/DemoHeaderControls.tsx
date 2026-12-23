@@ -10,13 +10,18 @@ import {
   previewStateFromQuery,
 } from "../previewState";
 import {DemoPreviewBar} from "./DemoPreviewBar";
+import {DemoVersionSelect} from "./DemoVersionSelect";
 import {HeaderModeLink} from "./HeaderModeLink";
+
+const renderVersionSelect = ({isCompact}: {isCompact: boolean}): React.ReactNode => (
+  <DemoVersionSelect isCompact={isCompact} />
+);
 
 interface DemoHeaderControlsProps {
   modeTarget: "demo" | "dev";
 }
 
-/** Stack-header preview controls. The layout owns them so a theme re-render cannot drop the switcher. */
+/** Stack-header version dropdown and preview controls. The layout owns them so a theme re-render cannot drop the switcher. */
 export const DemoHeaderControls: React.FC<DemoHeaderControlsProps> = ({modeTarget}) => {
   const params = useGlobalSearchParams();
   const state = previewStateFromQuery(params);
@@ -28,7 +33,12 @@ export const DemoHeaderControls: React.FC<DemoHeaderControlsProps> = ({modeTarge
 
   return (
     <Box alignItems="center" direction="row">
-      <DemoPreviewBar onChange={handleChange} shareQuery={shareQuery} state={state} />
+      <DemoPreviewBar
+        onChange={handleChange}
+        renderVersionSelect={renderVersionSelect}
+        shareQuery={shareQuery}
+        state={state}
+      />
       <HeaderModeLink target={modeTarget} />
     </Box>
   );

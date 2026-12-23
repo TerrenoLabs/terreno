@@ -79,7 +79,7 @@ With asks on, each chat turn:
   system prompt. Every number in that section comes from `ASK_LIMITS`.
 - Throws at registration when a `tools` entry starts with `ask_`. Request tools and MCP tools
   that start with `ask_` are dropped with a warning.
-- Offers no ask tools to models that cannot call tools (model ids containing `image`).
+- Offers no ask tools to models that cannot call tools (model ids containing `image` or `nano-banana`).
 
 ## Answer envelope
 

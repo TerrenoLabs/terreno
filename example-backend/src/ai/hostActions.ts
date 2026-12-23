@@ -41,4 +41,5 @@ export const exampleUiBlocksOptions: UiBlocksOptions = {
   },
   html: true,
   repair: true,
+  svg: true,
 };

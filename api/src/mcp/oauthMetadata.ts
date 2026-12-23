@@ -220,6 +220,8 @@ export interface McpOAuthConsentOption {
 export interface McpOAuthBootContext {
   /** Whether a Better Auth instance with the `twoFactor` plugin is registered. */
   betterAuthTwoFactor?: boolean;
+  /** Human-readable server name from the `mcpServer` option, served as RFC 9728 `resource_name`. */
+  resourceName?: string;
 }
 
 export interface McpOAuthOptions {
@@ -333,6 +335,8 @@ export interface ResolvedMcpOAuthOptions {
   issuer: string;
   refreshTokenTtlSeconds: number;
   resource: string;
+  /** RFC 9728 `resource_name`, from the `mcpServer` option. Omitted from the metadata while unset. */
+  resourceName?: string;
   /** URL of the RFC 9728 protected-resource metadata for {@link resource}. */
   resourceMetadataUrl: string;
   scopesSupported: string[];
@@ -555,6 +559,7 @@ export const resolveMcpOAuthOption = (
       "refreshTokenTtlSeconds"
     ),
     resource,
+    ...(context.resourceName ? {resourceName: context.resourceName} : {}),
     resourceMetadataUrl: `${issuer}${protectedResourceMetadataPath(resource)}`,
     scopesSupported,
   };
@@ -643,6 +648,7 @@ export const buildProtectedResourceMetadata = (
   authorization_servers: [oauth.issuer],
   bearer_methods_supported: ["header"],
   resource: oauth.resource,
+  ...(oauth.resourceName ? {resource_name: oauth.resourceName} : {}),
   scopes_supported: oauth.scopesSupported,
 });
 

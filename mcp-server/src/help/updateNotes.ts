@@ -5,6 +5,7 @@ import MiniSearch from "minisearch";
 import {getDocsRoot} from "../docsRoot.js";
 import {getUpgradeGuideMarkdown} from "../upgradeGuide.js";
 import {excerptBody} from "./excerpt.js";
+import {resolveHelpAppVersion} from "./helpAppVersion.js";
 
 export interface UpdateNoteSearchHit {
   archivedAt?: string;
@@ -41,6 +42,12 @@ interface HelpApiConfig {
   apiToken?: string;
   apiUrl: string;
 }
+
+/** `appVersion` query param for help routes, when the app's version can be found. */
+const appVersionParam = (): string => {
+  const appVersion = resolveHelpAppVersion();
+  return appVersion ? `appVersion=${encodeURIComponent(appVersion)}` : "";
+};
 
 const UPGRADE_ID_PREFIX = "upgrade:";
 const ANNOUNCEMENT_ID_PREFIX = "announcement:";
@@ -170,9 +177,11 @@ const searchApiAnnouncements = async ({
   const activeQueries = parseQueries(queries);
   const queryString = activeQueries.map((query) => `&q=${encodeURIComponent(query)}`).join("");
   const archivedFlag = includeArchived ? "&includeArchived=true" : "";
+  const appVersion = appVersionParam();
+  const appVersionFlag = appVersion ? `&${appVersion}` : "";
   const response = await apiFetch<{data: Array<Record<string, unknown>>}>(
     config,
-    `/announcements/help/search?limit=${limit}${archivedFlag}${queryString}`
+    `/announcements/help/search?limit=${limit}${archivedFlag}${appVersionFlag}${queryString}`
   );
   return response.data.map((row) => ({
     archivedAt: typeof row.archivedAt === "string" ? row.archivedAt : undefined,
@@ -195,10 +204,10 @@ const getApiAnnouncement = async ({
   id: string;
   includeArchived: boolean;
 }): Promise<UpdateNoteDetail> => {
-  const archivedFlag = includeArchived ? "?includeArchived=true" : "";
+  const params = [includeArchived ? "includeArchived=true" : "", appVersionParam()].filter(Boolean);
   const response = await apiFetch<{data: Record<string, unknown>}>(
     config,
-    `/announcements/help/${encodeURIComponent(id)}${archivedFlag}`
+    `/announcements/help/${encodeURIComponent(id)}${params.length ? `?${params.join("&")}` : ""}`
   );
   const row = response.data;
   return {

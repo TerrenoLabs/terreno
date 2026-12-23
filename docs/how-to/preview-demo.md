@@ -4,7 +4,7 @@ Open a demo or dev route and change the shareable query. The preview controls si
 navigation header on every demo and dev screen, including the catalogs: dropdowns for theme, viewport, and
 background, plus a settings button (sliders icon) that opens a modal for right-to-left,
 reduced motion, locale, and the share query. In windows narrower than 768px every
-preview control moves into that modal; the Dev/Demo mode link stays in the header. The header chrome uses the same `theme` query. `?embed=1` applies the same query and hides
+preview control, and the version dropdown, moves into that modal; the Dev/Demo mode link stays in the header. The header chrome uses the same `theme` query. `?embed=1` applies the same query and hides
 the controls.
 
 ```text
@@ -21,3 +21,5 @@ the controls.
 | `reducedMotion` | `1` sets `data-reduced-motion="1"` on the document element |
 
 Reload keeps the query. The settings modal shows the current query when any value is not the default. Choosing a control's default removes that key from the URL. Opening a component from the catalog keeps the current preview query. Leaving a component route restores document direction and reduced motion on web. Custom palettes stay on `/palette`.
+
+The version dropdown that shares the header is described in [demo-versions.md](demo-versions.md).

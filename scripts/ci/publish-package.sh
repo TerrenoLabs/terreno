@@ -27,6 +27,11 @@ if npm view "${package_name}@${version}" version >/dev/null 2>&1; then
 fi
 
 bun run scripts/ci/prepare-package-publish.mjs "$package_directory" "$version" "$dependency_mode"
+# create-terreno-app embeds this package's version in every scaffold dependency range, and a
+# prebuilt checkout compiled it at the checkout version, so rebuild the bundle at the stamped one.
+if [ "$package_directory" = "create-terreno-app" ]; then
+  (cd "$package_directory" && bun scripts/buildTemplate.ts)
+fi
 # Pinning workspace:* to this version must not reinstall from the registry.
 # Sibling @terreno packages are unpublished at this tag, so a second install
 # would resolve @terreno/test@X.Y.Z / @terreno/syncdb@X.Y.Z from npm and fail.

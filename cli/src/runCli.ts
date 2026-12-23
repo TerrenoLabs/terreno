@@ -1,6 +1,7 @@
 import {runApiCommand} from "./commands/api";
 import {runLoginCommand, runLogoutCommand} from "./commands/auth";
 import {runBootstrapCommand} from "./commands/bootstrap";
+import {runDevCommand as runDevServerCommand} from "./commands/dev";
 import {runDocsCommand} from "./commands/docs";
 import {runGenerateCommand, runValidateCommand} from "./commands/generate";
 import {
@@ -57,7 +58,9 @@ export const runCli = async (argv: string[], io: CliIo = createProcessIo()): Pro
       case "db":
         return await runDbCommand(parsed, io, json);
       case "dev":
-        return await runDevCommand(parsed, io, json);
+        return ["list", "run"].includes(parsed.positionals[1] ?? "")
+          ? await runDevCommand(parsed, io, json)
+          : await runDevServerCommand(parsed, io, json);
       case "dispatch":
         return await runDispatchCommand(parsed, io, json);
       case "docs":

@@ -87,26 +87,14 @@ export const AdminScreenRouter: React.FC<AdminScreenRouterProps> = ({
 
   if (customScreen) {
     return (
-      <AdminScreenPage
-        backHref={resolvedRouteBase}
-        color="transparent"
-        maxWidth="100%"
-        padding={4}
-        title={customScreen.displayName}
-      >
+      <AdminScreenPage backHref={resolvedRouteBase} title={customScreen.displayName}>
         <MissingWidget bucket="screens" widgetId={name} />
       </AdminScreenPage>
     );
   }
 
   return (
-    <AdminScreenPage
-      backHref={resolvedRouteBase}
-      color="transparent"
-      maxWidth="100%"
-      padding={4}
-      title="Not found"
-    >
+    <AdminScreenPage backHref={resolvedRouteBase} title="Not found">
       <Box testID="admin-screen-not-found">
         <Text color="error">{`No admin screen or model registered for "${name}".`}</Text>
       </Box>

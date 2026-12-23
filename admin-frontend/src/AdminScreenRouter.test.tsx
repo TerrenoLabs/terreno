@@ -137,7 +137,7 @@ describe("AdminScreenRouter", () => {
     const {getByText, unmount} = renderWithTheme(
       <AdminScreenRouter baseUrl="/admin" name="version-config" />
     );
-    expect(getByText("Version Config")).toBeTruthy();
+    expect(getByText("Version")).toBeTruthy();
     unmount();
   });
 

@@ -275,6 +275,18 @@ describe("AnnouncementEditor", () => {
     ]);
   });
 
+  it("rejects a minimum app version that is not semver", async () => {
+    const {getByTestId} = renderWithTheme(<Editor baseUrl="/admin" />);
+    await act(async () => {
+      fireEvent.changeText(getByTestId("announcement-title-input"), "Title");
+      fireEvent.changeText(getByTestId("announcement-body-input-input"), "Body");
+      fireEvent.changeText(getByTestId("announcement-min-app-version-input"), "2.4");
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    await press(getByTestId("announcement-save-button"));
+    expect(createCalls.length).toBe(0);
+  });
+
   it("invokes onCancel from the cancel button", async () => {
     const onCancel = mock(() => undefined);
     const {getByTestId} = renderWithTheme(<Editor baseUrl="/admin" onCancel={onCancel} />);
@@ -491,6 +503,7 @@ describe("AnnouncementEditor", () => {
       audienceType: "staff",
       body: "Body",
       displayMode: "banner",
+      minAppVersion: "1.2.3",
       minBuildNumber: 42,
       platforms: ["web"],
       priority: 2,
@@ -516,6 +529,10 @@ describe("AnnouncementEditor", () => {
       (node: ReactTestInstance) => node.props.testID === "announcement-min-build-input"
     )[0];
     assert.equal(minBuild?.props.value, "42");
+    const minAppVersion = UNSAFE_root.findAll(
+      (node: ReactTestInstance) => node.props.testID === "announcement-min-app-version-input"
+    )[0];
+    assert.equal(minAppVersion?.props.value, "1.2.3");
   });
 
   it("persists structured targeting fields on create without requiresAcknowledgement", async () => {
@@ -537,6 +554,7 @@ describe("AnnouncementEditor", () => {
         )
         ?.props.onChange("required");
       fireEvent.changeText(getByTestId("announcement-min-build-input"), "10");
+      fireEvent.changeText(getByTestId("announcement-min-app-version-input"), " 2.4.0 ");
       await new Promise((r) => setTimeout(r, 50));
     });
     await press(getByTestId("announcement-save-button"));
@@ -546,16 +564,18 @@ describe("AnnouncementEditor", () => {
     assert.equal(payload.audienceType, "patient");
     assert.equal(payload.acknowledgementPolicy, "required");
     assert.equal(payload.minBuildNumber, 10);
+    assert.equal(payload.minAppVersion, "2.4.0");
     assert.isUndefined(payload.requiresAcknowledgement);
   });
 
-  it("omits status on edit save and clears minBuildNumber with null", async () => {
+  it("omits status on edit save and clears minBuildNumber and minAppVersion with null", async () => {
     state.formData = {
       acknowledgementPolicy: "dismiss-only",
       audience: {},
       audienceType: "all",
       body: "Body",
       displayMode: "modal",
+      minAppVersion: "3.0.0",
       minBuildNumber: 5,
       platforms: ["ios", "web"],
       priority: 2,
@@ -566,6 +586,7 @@ describe("AnnouncementEditor", () => {
     const {getByTestId} = renderWithTheme(<Editor baseUrl="/admin" id="a1" />);
     await act(async () => {
       fireEvent.changeText(getByTestId("announcement-min-build-input"), "");
+      fireEvent.changeText(getByTestId("announcement-min-app-version-input"), "");
       await new Promise((r) => setTimeout(r, 50));
     });
     await press(getByTestId("announcement-save-button"));
@@ -576,6 +597,7 @@ describe("AnnouncementEditor", () => {
     assert.equal(updateBody.audienceType, "all");
     assert.equal(updateBody.acknowledgementPolicy, "dismiss-only");
     assert.isNull(updateBody.minBuildNumber);
+    assert.isNull(updateBody.minAppVersion);
     assert.isUndefined(updateBody.requiresAcknowledgement);
   });
 });

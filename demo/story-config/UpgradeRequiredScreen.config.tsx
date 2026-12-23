@@ -26,7 +26,13 @@ export const UpgradeRequiredScreenConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    CannotUpdate: {render: () => <UpgradeRequiredScreenCannotUpdate />},
+    CannotUpdate: {
+      interactions: [
+        {action: "expectText", value: "Update Required"},
+        {action: "expectText", value: "This build cannot self-update. Install from"},
+      ],
+      render: () => <UpgradeRequiredScreenCannotUpdate />,
+    },
   },
   usage: {
     do: ["Tell the user why they must update and what to do if self-update is unavailable."],

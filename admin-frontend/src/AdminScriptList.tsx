@@ -5,12 +5,12 @@ import {
   Card,
   Heading,
   Icon,
-  Page,
   SegmentedControl,
   Spinner,
   Text,
 } from "@terreno/ui";
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
+import {AdminScreenPage} from "./AdminScreenPage";
 import {AdminScriptRunModal} from "./AdminScriptRunModal";
 import {
   formatDuration,
@@ -162,21 +162,21 @@ export const AdminScriptList: React.FC<AdminScriptListProps> = ({
 
   if (isLoading) {
     return (
-      <Page color="transparent" maxWidth="100%" padding={0} title="Scripts">
+      <AdminScreenPage backHref={resolvedRouteBase} title="Scripts">
         <Box alignItems="center" justifyContent="center" padding={6}>
           <Spinner />
         </Box>
-      </Page>
+      </AdminScreenPage>
     );
   }
 
   if (error || !config) {
     return (
-      <Page color="transparent" maxWidth="100%" padding={0} title="Scripts">
+      <AdminScreenPage backHref={resolvedRouteBase} title="Scripts">
         <Box padding={4}>
           <Text color="error">Failed to load admin configuration.</Text>
         </Box>
-      </Page>
+      </AdminScreenPage>
     );
   }
 
@@ -184,11 +184,11 @@ export const AdminScriptList: React.FC<AdminScriptListProps> = ({
 
   if (scripts.length === 0) {
     return (
-      <Page color="transparent" maxWidth="100%" padding={0} title="Scripts">
+      <AdminScreenPage backHref={resolvedRouteBase} title="Scripts">
         <Box alignItems="center" padding={6}>
           <Text color="secondaryDark">No scripts registered.</Text>
         </Box>
-      </Page>
+      </AdminScreenPage>
     );
   }
 
@@ -367,7 +367,7 @@ export const AdminScriptList: React.FC<AdminScriptListProps> = ({
   );
 
   return (
-    <Page color="transparent" maxWidth="100%" padding={0} scroll title="Scripts">
+    <AdminScreenPage backHref={resolvedRouteBase} scroll title="Scripts">
       {canViewScripts ? (
         <Box paddingX={4} paddingY={4}>
           <SegmentedControl
@@ -394,6 +394,6 @@ export const AdminScriptList: React.FC<AdminScriptListProps> = ({
         scriptName={selectedRun?.scriptName ?? selectedScript?.name ?? null}
         visible={modalVisible}
       />
-    </Page>
+    </AdminScreenPage>
   );
 };

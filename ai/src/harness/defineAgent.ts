@@ -5,6 +5,7 @@ import type {
   HarnessModelRef,
 } from "../types/harness";
 import {HARNESS_AGENT_DEFAULT_MAX_STEPS} from "../types/harness";
+import {DEFAULT_RESERVE_TOKENS} from "./contextBudget";
 import {HarnessDefinitionError} from "./definitionError";
 import {assertValidRetryPolicy} from "./retryBackoff";
 
@@ -53,6 +54,34 @@ export const defineAgent = (definition: HarnessAgentDefinitionInput): HarnessAge
   }
   if (definition.modelRetry !== undefined) {
     assertValidRetryPolicy(`defineAgent(${name})`, definition.modelRetry, "modelRetry");
+  }
+  const {context} = definition;
+  if (context !== undefined) {
+    assertModelRef(name, "context.compactionModel", context.compactionModel ?? definition.model);
+    if (
+      context.contextWindow !== undefined &&
+      (!Number.isInteger(context.contextWindow) || context.contextWindow < 1)
+    ) {
+      throw new HarnessDefinitionError(
+        `defineAgent(${name}): context.contextWindow must be a positive integer`
+      );
+    }
+    for (const field of ["reserveTokens", "backgroundTokens"] as const) {
+      const value = context[field];
+      if (value !== undefined && (!Number.isInteger(value) || value < 0)) {
+        throw new HarnessDefinitionError(
+          `defineAgent(${name}): context.${field} must be a non-negative integer`
+        );
+      }
+    }
+    if (
+      context.contextWindow !== undefined &&
+      (context.reserveTokens ?? DEFAULT_RESERVE_TOKENS) >= context.contextWindow
+    ) {
+      throw new HarnessDefinitionError(
+        `defineAgent(${name}): context.reserveTokens must be smaller than context.contextWindow`
+      );
+    }
   }
   const tools = definition.tools ?? [];
   const toolNames = new Set<string>();

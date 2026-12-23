@@ -80,7 +80,7 @@ describe("runCli --mcp", () => {
   test("keeps the full-app scaffold without --mcp", () => {
     withTmpDir((parentDir) => {
       const result = runCli({
-        argv: ["my-mcp", "--yes"],
+        argv: ["my-mcp", "--yes", "--no-install"],
         cwd: parentDir,
         write: silent,
         writeError: silent,

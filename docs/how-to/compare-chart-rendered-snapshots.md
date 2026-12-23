@@ -2,6 +2,8 @@
 
 JSON snapshots of the React tree do not prove chart paint. Terreno renders a gallery of
 easy-through-hard charts in the demo app and diffs those PNGs against goldens.
+Demo stories have their own per-story web goldens built on the same matcher:
+[Compare demo story snapshots](compare-demo-snapshots.md).
 
 1. Start from the repo root (reuses demo web on port 8085 if it is already up):
 

@@ -160,6 +160,8 @@ sources; it does not affect `backend` entries.
 
 ### 4. Check the data with `database_query`
 
+`database_query` refuses remote Mongo URIs and credential collections (sessions, accounts, tokens) and redacts credential-like fields; see the reference for the two opt-in env vars.
+
 Did the failed request write anything?
 
 ```json

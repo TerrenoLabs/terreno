@@ -59,7 +59,7 @@ The credential type that won is recorded as `getCurrentRequestContext()?.credent
 
 The resolved user is what permission checks run against, so an LLM never sees more than that user could see over REST. Mint and paste a static key with [Connect an MCP client with a service token](connect-mcp-service-token.md).
 
-`initialize` and `tools/list` are the unauthenticated catalog (unless `mcpOAuth` is enabled, which makes every unauthenticated `/mcp` request a 401 challenge). Identity is enforced on `tools/call`. To close the catalog too, set `mcpRequireAuth: true` on `TerrenoApp`: every `/mcp` request without a valid credential then gets `401` (`{title: "Authentication required"}`, or the OAuth challenge when `mcpOAuth` is active). GET `/mcp` is Streamable HTTP **405** (`Method not allowed.`) — there is no GET SSE stream; Perplexity still uses that 405 as a successful probe.
+By default, every `/mcp` request requires credentials, including `initialize` and `tools/list`. Missing credentials get a JSON 401 or the OAuth challenge when OAuth is active. Set `mcpRequireAuth: false` only for a public server. This lets unauthenticated requests reach tool handlers when OAuth is inactive. Review each tool's permissions first. Authenticated GET requests return 405 because there is no GET SSE stream.
 
 Authentication is required by default, matching REST. A tool call with no resolvable user is refused before any permission check unless the model router sets `allowAnonymous: true` — the same flag REST passes to `authenticateMiddleware`. That matters for read-only helpers like `IsAuthenticatedOrReadOnly`, which would otherwise pass for an anonymous `list`. Disabled accounts are refused too, as they are over HTTP. Service tokens are MCP-only: they are rejected on `/mcp/service-tokens` and are not accepted on REST, sync, or admin.
 
@@ -105,11 +105,13 @@ Only fields listed in `queryFields` can be filtered, exactly as in REST. A filte
 
 Allowed operators are `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$all`, `$size`, `$exists`, and `$regex` (with `$options`). Operators that can execute code or ignore indexes — `$where`, `$expr`, `$function`, `$accumulator`, `$jsonSchema`, `$text` — are rejected with an error rather than silently dropped, so the model can correct itself.
 
-Filters can be combined with top-level `$and` / `$or`, whose branches are validated against `queryFields` too:
+Filters can be combined with `and` / `or` (arrays of filter objects, which may nest), whose branches are validated against `queryFields` too. The server turns them into Mongo `$and` / `$or`:
 
 ```json
-{"$or": [{"completed": true}, {"title": {"$regex": "^Urgent"}}]}
+{"or": [{"completed": true}, {"title": {"$regex": "^Urgent"}}]}
 ```
+
+The tool schema names them `and` / `or` because the Claude API rejects tool input schemas whose property keys contain `$` (they must match `^[a-zA-Z0-9_.-]{1,64}$`). Operators inside filter values, such as `$regex` above, are argument values, not schema keys, so they keep their `$`. `$and` / `$or` are still accepted for older clients; sending both `and` and `$and` in the same filter object is an error. If a model has a filterable field literally named `and` or `or`, that field wins: the list tool advertises it as a field filter and callers combine filters with `$and` / `$or`.
 
 `queryFilter` still runs after the filter is built, so an `OwnerQueryFilter` keeps scoping results to the calling user no matter what the LLM sends.
 

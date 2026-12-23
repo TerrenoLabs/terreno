@@ -120,7 +120,13 @@ export {
   updateMCPRegistryOptions,
 } from "./mcp/registry";
 export {generateInputSchema, generateToolDescription} from "./mcp/schemaGenerator";
-export {type MCPServerOptions, mountMCPServer} from "./mcp/server";
+export {
+  DEFAULT_MCP_SERVER_NAME,
+  type MCPServerOptions,
+  type McpServerAppOption,
+  mountMCPServer,
+  resolveMcpServerOption,
+} from "./mcp/server";
 export {
   addMcpServiceTokenRoutes,
   createMcpServiceTokenRouter,
@@ -168,6 +174,11 @@ export {McpToolSetting} from "./models/mcpToolSetting";
 export * from "./models/notification";
 export * from "./models/notificationPreference";
 export * from "./models/versionConfig";
+export {
+  checkMongoDeployment,
+  DEPLOYMENT_BASELINE_URL,
+  describeMongoConnectionFailure,
+} from "./mongoDiagnosis";
 export {
   configureNotificationService,
   createNotificationService,
@@ -321,6 +332,7 @@ export {
 export * from "./scriptRunner";
 export {adminBodyFieldsToStrip, scrubAdminFields, stripAdminBodyFields} from "./scrubAdminFields";
 export * from "./secretProviders";
+export * from "./secureDefaults";
 export * from "./seedRunner";
 export * from "./sync/adminBroadcastScope";
 export * from "./sync/adminWindowMutation";

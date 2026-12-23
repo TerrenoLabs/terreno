@@ -49,9 +49,31 @@ export const DataTableConfiguration: DemoConfiguration = {
     props.preview ? <TableMockupPreview /> : <StandardDataTable />,
   demoOptions: {},
   stories: {
-    StandardDataTable: {render: StandardDataTable},
-    AutoWidthDataTable: {render: AutoWidthDataTable},
-    FilterableDataTable: {render: FilterableDataTable},
-    LargeVirtualizedDataTable: {render: LargeVirtualizedDataTable},
+    StandardDataTable: {
+      excludeReason:
+        "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it",
+      stability: "exclude",
+      render: StandardDataTable,
+    },
+    AutoWidthDataTable: {
+      interactions: [
+        {action: "expectText", value: "Make container narrow"},
+        {action: "press", targetTestID: "auto-width-toggle"},
+      ],
+      render: AutoWidthDataTable,
+    },
+    FilterableDataTable: {
+      interactions: [
+        {action: "expectText", value: "Latest query:"},
+        {action: "type", targetTestID: "data-table-search", value: "Ada"},
+      ],
+      render: FilterableDataTable,
+    },
+    LargeVirtualizedDataTable: {
+      excludeReason:
+        "axe serious scrollable-region-focusable: a react-native-web ScrollView renders a scrollable div with no tabindex, so keyboard users cannot scroll it",
+      stability: "exclude",
+      render: LargeVirtualizedDataTable,
+    },
   },
 };

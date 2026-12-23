@@ -221,12 +221,10 @@ describe("organization management screens", () => {
     });
   });
 
-  it("shows disabled Invite and attaches an existing user", async () => {
+  it("hides Invite until invitations ship and attaches an existing user", async () => {
     const screen = renderOrg(<OrgMembersScreen organizationId="org-1" />);
     expect(await screen.findByText("admin@example.com")).toBeTruthy();
-    expect(screen.getByLabelText("Invite").props.accessibilityState.disabled).toBe(true);
-    // Invite is a disabled placeholder; its handler is a no-op until invitations ship.
-    screen.UNSAFE_getByProps({text: "Invite"}).props.onClick();
+    expect(screen.queryByLabelText("Invite")).toBeNull();
     expect(findCall("GET", "/orgs/org-1/members")?.headers["x-organization-id"]).toBe("org-1");
     await act(async () => {
       fireEvent(screen.getByTestId("org-members-add"), "click");

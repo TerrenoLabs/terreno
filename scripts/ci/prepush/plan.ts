@@ -51,6 +51,8 @@ const CI_ONLY_HINTS: Record<string, string> = {
     "docker build -f example-backend/Dockerfile ., run it with ADMIN_SPA_ENABLED=true, then scripts/admin-spa-image-smoke.sh <base-url>",
   "run-admin-spa-integration":
     "cd admin-spa && bun run test:integration (needs Mongo + example-backend)",
+  "run-bootstrap-app":
+    "bash scripts/ci/check-bootstrap-app.sh (boots a generated app; needs free ports 4000, 8082, 27017 and Playwright Chromium)",
   "run-bootstrap-loop": "bun run compile, then bun run test:bootstrap-loop",
   "run-circleci-config": "config-only change; CircleCI validates the continuation config",
   "run-docs-site": "cd website && bun run build (Docusaurus; catches broken doc links)",
@@ -59,7 +61,8 @@ const CI_ONLY_HINTS: Record<string, string> = {
   "run-example-backend-docker": "docker build -f example-backend/Dockerfile .",
   "run-example-backend-script": "cd example-backend && bun run script --list",
   "run-maestro": "bun run maestro:test (needs the Maestro CLI and a running example-frontend)",
-  "run-maestro-demo": "bun run demo:maestro:test",
+  "run-maestro-demo":
+    "bun run demo:maestro:test; Android: install the demo APK (scripts/ci/build-demo-android-apk.sh) on an emulator, then bun run demo:android-checks (--only=<Component> for one component)",
   "run-mcp-server-docker": "docker build -f mcp-server/Dockerfile .",
   "run-smoke":
     "bun run smoke (after bun run compile, cd admin-spa && bun run build:web, cd demo && bun run export, cd example-frontend && bun run export:smoke); bun run smoke:local does all of it",
@@ -77,6 +80,11 @@ const DEPLOY_PARAMETERS = [
 
 /** GitHub Actions-only checks that the CircleCI mapping does not cover. */
 const EXTRA_MAPPINGS: Mapping[] = [
+  {
+    parameter: "run-bootstrap-app",
+    regex:
+      "create-terreno-app/.*|cli/src/dev/.*|cli/src/commands/dev\\.ts|scripts/ci/check-bootstrap-app\\.sh|\\.github/workflows/bootstrap-app-check\\.yml",
+  },
   {parameter: "run-cli", regex: "cli/.*"},
   {parameter: "run-docs-api-reference", regex: "api/src/.*"},
   {
@@ -108,6 +116,7 @@ const repoPolicySteps = ({baseSha}: {baseSha: string}): PrepushStep[] => [
     command: "bun run check:user-guide && bun test scripts/userGuide/",
     name: "repo-policies: user guide",
   },
+  {command: "bun run test:ci", cwd: "website", name: "repo-policies: website unit tests"},
   {command: "bun run check:licenses", name: "repo-policies: license coverage"},
   {command: "bun run check:circleci-parity", name: "repo-policies: CircleCI path-filter parity"},
   {
@@ -192,8 +201,23 @@ export const planPrepush = ({
   if (has("run-repo-policies")) {
     steps.push(...repoPolicySteps({baseSha}));
   }
+  if (has("run-docs-code")) {
+    steps.push({
+      command: "bun run check:docs-code && bun test scripts/check-docs-code/",
+      name: "docs-code-check: doc imports name real exports",
+    });
+    steps.push({
+      command: "bun run check:package-lists && bun test scripts/package-list/",
+      name: "docs-code-check: package lists match workspace manifests",
+    });
+  }
   if (has("run-ui")) {
     steps.push({command: "bun run types", cwd: "ui", name: "ui-ci: types"});
+    steps.push({
+      command:
+        "bun test scripts/demo/ && (cd demo && bun run export) && bun run demo:web-checks && bun run demo:snapshots:compare",
+      name: "demo-web-checks: every stable story's interactions, axe, and visual snapshots",
+    });
   }
   if (has("run-ui") || has("run-ui-demo")) {
     steps.push({
@@ -269,6 +293,7 @@ export const unplannedParameters = ({mappings}: {mappings: Mapping[]}): string[]
     ...DEPLOY_PARAMETERS,
     ...EXTRA_MAPPINGS.map((mapping) => mapping.parameter),
     "run-example-backend",
+    "run-docs-code",
     "run-example-frontend",
     "run-new-file-coverage",
     "run-repo-policies",

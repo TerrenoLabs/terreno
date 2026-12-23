@@ -34,7 +34,7 @@ export const usersRouter = modelRouter("/users", User, {
       {fields: ["admin", "roles", "oauthProvider"], title: "Access"},
     ],
     filters: [{field: "admin", kind: "boolean", label: "Admin user"}],
-    group: "Demo: shared app data",
+    group: "App data",
     hiddenFields: ["hash", "salt"],
     listDisplayLinks: ["email"],
     listFields: ["email", "name", "admin", "emailVerified", "created"],

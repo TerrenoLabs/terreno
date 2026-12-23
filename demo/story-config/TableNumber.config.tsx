@@ -31,6 +31,11 @@ export const TableNumberConfiguration: DemoConfiguration = {
   demo: TableNumberDemo,
   demoOptions: {},
   stories: {
-    TableNumber: {render: TableNumberDemo},
+    TableNumber: {
+      interactions: [
+        {action: "expectText", value: "$1.97"},
+      ],
+      render: TableNumberDemo,
+    },
   },
 };

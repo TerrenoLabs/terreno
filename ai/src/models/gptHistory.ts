@@ -116,6 +116,11 @@ const gptHistoryPromptSchema = new mongoose.Schema(
       type: promptAskSchema,
     },
     content: {description: "Multipart content attached to this prompt", type: [contentPartSchema]},
+    interruptRequested: {
+      description:
+        "Set on a streaming reply when the user asked to stop it; the running turn stops and saves it as interrupted",
+      type: Boolean,
+    },
     model: {description: "AI model identifier used for this prompt", type: String},
     rating: {
       description: "User feedback rating for this prompt",
@@ -125,8 +130,8 @@ const gptHistoryPromptSchema = new mongoose.Schema(
     result: {description: "Result returned from a tool call", type: mongoose.Schema.Types.Mixed},
     status: {
       description:
-        "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete or error",
-      enum: ["streaming", "complete", "error"],
+        "Lifecycle of an assistant reply: streaming while partial text is persisted, then complete, error, or interrupted (stopped by the user, keeping its partial text)",
+      enum: ["streaming", "complete", "error", "interrupted"],
       type: String,
     },
     streamId: {

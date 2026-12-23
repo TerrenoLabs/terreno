@@ -235,7 +235,7 @@ describe("host tools that need approval", () => {
         toolName: "deleteCompletedTodos",
       });
 
-      const [request] = await AIRequest.find({});
+      const request = await AIRequest.findOne({"metadata.ask.toolCallId": approvalId});
       expect(request?.metadata).toEqual({
         ask: {
           kind: "confirm",

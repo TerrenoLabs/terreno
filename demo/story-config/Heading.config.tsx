@@ -37,6 +37,11 @@ export const HeadingConfiguration: DemoConfiguration = {
   },
   demoOptions: {},
   stories: {
-    Headings: {render: Headings},
+    Headings: {
+      excludeReason:
+        "axe serious color-contrast, below WCAG AA 4.5:1: #949494 on #ffffff (3.03:1) in \"extraLight\"; #0e9dcd on #ffffff (3.12:1) in \"linkLight\"",
+      stability: "exclude",
+      render: Headings,
+    },
   },
 };

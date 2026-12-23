@@ -33,6 +33,12 @@ export const MarkdownViewConfiguration: DemoConfiguration = {
   demo: () => <MarkdownViewDemo />,
   demoOptions: {},
   stories: {
-    MarkdownView: {description: "All elements in one sample.", render: MarkdownOverview},
+    MarkdownView: {
+      interactions: [
+        {action: "expectText", value: "Markdown Overview"},
+        {action: "expectText", value: "Heading 1"},
+      ],
+      description: "All elements in one sample.", render: MarkdownOverview,
+    },
   },
 };

@@ -99,8 +99,7 @@ export const OrgSettingsScreen: React.FC<OrgSettingsScreenProps> = ({
   return (
     <AdminScreenPage
       backHref={`${routeBase}/orgs`}
-      color="transparent"
-      padding={0}
+      maxWidth={800}
       title={`${organization.name} settings`}
     >
       <Box gap={4} padding={4}>

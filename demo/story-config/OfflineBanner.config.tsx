@@ -27,8 +27,18 @@ export const OfflineBannerConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Idle: {render: () => <OfflineBannerIdle />},
-    Syncing: {render: () => <OfflineBannerSyncing />},
+    Idle: {
+      interactions: [
+        {action: "expectText", value: "Online idle renders nothing"},
+      ],
+      render: () => <OfflineBannerIdle />,
+    },
+    Syncing: {
+      interactions: [
+        {action: "expectText", value: "Syncing offline changes..."},
+      ],
+      render: () => <OfflineBannerSyncing />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

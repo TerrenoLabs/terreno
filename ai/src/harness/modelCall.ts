@@ -81,6 +81,21 @@ export const isRetryableModelError = (error: unknown): boolean => {
   return isNetworkError(error);
 };
 
+const OVERFLOW_MARKERS = [
+  "prompt is too long",
+  "context_length_exceeded",
+  "exceeds the maximum number of tokens",
+];
+
+/** Whether a provider rejected the request because it exceeds the model's context window. */
+export const isContextOverflowError = (error: unknown): boolean => {
+  if (!APICallError.isInstance(error) || error.statusCode !== 400) {
+    return false;
+  }
+  const text = `${error.message} ${error.responseBody ?? ""}`;
+  return OVERFLOW_MARKERS.some((marker) => text.includes(marker));
+};
+
 const describeError = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 

@@ -84,6 +84,42 @@ export const idbSet = async ({
   });
 };
 
+/**
+ * Write several keys in ONE readwrite transaction: either every entry lands or,
+ * when any put fails (e.g. a value that cannot be cloned), none of them do.
+ */
+export const idbSetMany = async ({
+  databaseName,
+  entries,
+}: {
+  databaseName: string;
+  entries: Array<{key: string; value: unknown}>;
+}): Promise<void> => {
+  const db = await openKvDatabase({databaseName});
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction(DEFAULT_OBJECT_STORE, "readwrite");
+      const fail = (): void =>
+        reject(transaction.error ?? new Error("IndexedDB transaction failed"));
+      transaction.oncomplete = (): void => resolve();
+      transaction.onabort = fail;
+      transaction.onerror = fail;
+      const objectStore = transaction.objectStore(DEFAULT_OBJECT_STORE);
+      try {
+        for (const {key, value} of entries) {
+          objectStore.put(value, key);
+        }
+      } catch (error) {
+        // A put that throws synchronously (DataCloneError) must undo the earlier puts.
+        transaction.abort();
+        reject(error);
+      }
+    });
+  } finally {
+    db.close();
+  }
+};
+
 /** Delete a single key (no-op when absent). */
 /** @internal */
 export const idbDelete = async ({

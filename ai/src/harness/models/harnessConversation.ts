@@ -49,6 +49,12 @@ const harnessConversationSchema = new mongoose.Schema<
         type: [String],
       },
     },
+    compactionTaskId: {
+      description:
+        "Compaction task holding the conversation's single compaction slot; free once that task has ended",
+      ref: "HarnessTask",
+      type: mongoose.Schema.Types.ObjectId,
+    },
     ownerKey: {
       description:
         "Deterministic key of the rt.runAgent call (phase visit, attempt, call index) that created this subagent conversation",
@@ -65,6 +71,18 @@ const harnessConversationSchema = new mongoose.Schema<
         description: "What owns this conversation: nothing (root) or a task (subagent)",
         enum: ["root", "task"],
         type: String,
+      },
+    },
+    parent: {
+      conversationId: {
+        description:
+          "Conversation this one was forked from; its messages up to `seq` are read by reference",
+        ref: "HarnessConversation",
+        type: mongoose.Schema.Types.ObjectId,
+      },
+      seq: {
+        description: "Last parent message seq the fork includes",
+        type: Number,
       },
     },
     queued: {

@@ -54,6 +54,11 @@ export const SpinnerConfiguration: DemoConfiguration = {
     },
   },
   stories: {
-    SpinnerVariations: {render: SpinnerVariations},
+    SpinnerVariations: {
+      interactions: [
+        {action: "expectRole", name: "Loading", role: "progressbar"},
+      ],
+      render: SpinnerVariations,
+    },
   },
 };

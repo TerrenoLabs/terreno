@@ -23,30 +23,6 @@ import type {SocketDataBag, SocketWithDecodedToken} from "./socketUser";
 import type {RealtimeAppOptions} from "./types";
 
 /**
- * Replace any userinfo (`user:password@`) component in a URL with `***@` so the
- * credentials are not written to logs. Falls back to a regex when the string
- * isn't a valid URL the standard `URL` parser can read.
- *
- * Exported for testing.
- */
-/** @internal */
-export const redactCredentials = (url: string): string => {
-  try {
-    const parsed = new URL(url);
-    if (parsed.username || parsed.password) {
-      parsed.username = "";
-      parsed.password = "";
-      // URL serialization drops the empty userinfo; reinsert a sentinel so logs make it
-      // obvious credentials were stripped rather than silently absent from the source URL.
-      return parsed.toString().replace(`${parsed.protocol}//`, `${parsed.protocol}//***@`);
-    }
-    return parsed.toString();
-  } catch {
-    return url.replace(/^(\w+):\/\/[^@/]*@/, "$1://***@");
-  }
-};
-
-/**
  * Minimal shape this module requires from a Socket.io socket. Lets tests pass a
  * mock without standing up a real server.
  */
@@ -242,8 +218,7 @@ export class RealtimeApp implements TerrenoPlugin {
       // empty tenant streams for the life of the process.
       warnOnSyncScopesWithoutUserModel({userModel});
 
-      // Configure adapter for multi-instance deployments
-      this.setupAdapter(logInfo);
+      this.warnOnDeprecatedAdapter();
 
       // Connection handling
       this.io.on("connection", (socket: Socket): void => {
@@ -329,29 +304,16 @@ export class RealtimeApp implements TerrenoPlugin {
     }
   }
 
-  private setupAdapter(logInfo: (msg: string) => void): void {
-    if (!this.io) {
+  private warnOnDeprecatedAdapter(): void {
+    if (this.config.adapter !== "redis") {
       return;
     }
-
-    const adapter = this.config.adapter ?? "none";
-
-    if (adapter === "redis") {
-      const redisUrl = this.config.redisUrl ?? process.env.VALKEY_URL ?? process.env.REDIS_URL;
-      if (redisUrl) {
-        logInfo(`[realtime] Redis adapter configured with URL: ${redactCredentials(redisUrl)}`);
-        // Redis adapter must be configured externally by the consuming app
-        // since @socket.io/redis-adapter and ioredis are optional peer dependencies.
-        // Use realtimeApp.getIo() to access the Socket.io instance and call
-        // io.adapter(createRedisAdapter(pubClient, subClient))
-        logger.info(
-          "[realtime] To enable Redis adapter, configure it after server creation via getIo(). " +
-            "See @socket.io/redis-adapter docs."
-        );
-      } else {
-        logger.warn("[realtime] Redis adapter requested but no VALKEY_URL or REDIS_URL found");
-      }
-    }
-    // 'none' — no adapter, single instance mode
+    logger.warn(
+      '[realtime] RealtimeApp option adapter: "redis" has no effect and nothing is attached. ' +
+        "Terreno sync needs no Socket.IO adapter: every instance runs its own change stream. " +
+        "An app that wants an adapter for its own rooms attaches it with " +
+        "realtimeApp.getIo().adapter(...). The adapter and redisUrl options are removed in the " +
+        "next major version."
+    );
   }
 }

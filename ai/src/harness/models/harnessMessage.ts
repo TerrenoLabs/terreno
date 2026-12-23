@@ -69,6 +69,7 @@ harnessMessageSchema.plugin(isDeletedPlugin);
 harnessMessageSchema.plugin(findOneOrNone);
 harnessMessageSchema.plugin(findExactlyOne);
 harnessMessageSchema.index({conversationId: 1, seq: 1}, {unique: true});
+harnessMessageSchema.index({conversationId: 1, "parts.type": 1, seq: -1});
 harnessMessageSchema.index(
   {conversationId: 1, requestId: 1},
   {partialFilterExpression: {requestId: {$type: "string"}}, unique: true}

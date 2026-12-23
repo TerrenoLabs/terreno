@@ -1747,6 +1747,7 @@ mock.module("react-native-svg", () => {
     Rect: createSvgComponent("Rect"),
     Stop: createSvgComponent("Stop"),
     Svg: createSvgComponent("Svg"),
+    SvgXml: createSvgComponent("SvgXml"),
     Symbol: createSvgComponent("Symbol"),
     Text: createSvgComponent("SvgText"),
     TextPath: createSvgComponent("TextPath"),

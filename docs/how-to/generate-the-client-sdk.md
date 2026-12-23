@@ -1,7 +1,7 @@
 # Generate the client SDK
 
 Run this after any backend change to routes, models, permissions, or OpenAPI docs. The
-backend must serve `/openapi.json` (Terreno `TerrenoApp` / `setupServer` does).
+backend must serve `/openapi.json` (a Terreno `TerrenoApp` backend does).
 
 1. Start the backend: `bun run backend:dev` (port 4000).
 2. Generate both SDK files from the app's frontend package:

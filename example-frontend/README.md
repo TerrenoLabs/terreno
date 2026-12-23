@@ -12,7 +12,7 @@ Example Expo app demonstrating full-stack Terreno usage with @terreno/api backen
 - **Appearance**: Persisted Light, Dark, or Follow system theme choice under Profile → Appearance. The splash stays up until that stored choice is ready, and the status bar follows the resolved scheme.
 - **Tab Navigation**: Expo Router with file-based routing
 - **Cross-platform**: Runs on web, iOS, and Android
-- **Admin UI v2**: Profile → Admin uses `@terreno/admin-frontend` with `AdminShellLayout` (sidebar + `AdminHome` dashboard from `/admin/config`), tools/model cards, configuration, scripts, and a static “Admin UI v2 map” screen — backed by the rich `AdminApp` setup in `example-backend`
+- **Admin UI v2**: Profile → Admin uses `@terreno/admin-frontend` with `AdminShellLayout` (sidebar + `AdminHome` dashboard from `/admin/config`), tools/model cards, configuration, scripts, collapsible sidebar sections, and a frontend-only “Admin feature map” screen under Developer tools (`components/AdminFeatureMapScreen.tsx`, registered through `AdminProvider.screens`) — backed by the rich `AdminApp` setup in `example-backend`
 
 ## Prerequisites
 

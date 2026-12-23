@@ -47,11 +47,37 @@ export const PasswordCardConfiguration: DemoConfiguration = {
   demoOptions: {size: "lg"},
   stories: {
     "Change password": {
+      interactions: [
+        {action: "expectText", value: "Change password"},
+        {action: "expectText", value: "Choose a new password for signing in with"},
+        {action: "expectRole", name: "Show password", role: "button"},
+      ],
       description: 'The current password "password123" succeeds; anything else is rejected.',
       render: () => <PasswordCardChange />,
     },
-    "Set a password": {render: () => <PasswordCardSet />},
-    Error: {render: () => <PasswordCardError />},
-    Loading: {render: () => <PasswordCardLoading />},
+    "Set a password": {
+      interactions: [
+        {action: "expectText", value: "Set a password"},
+        {action: "expectText", value: "You sign in with a linked account. Add a"},
+        {action: "expectRole", name: "Show password", role: "button"},
+      ],
+      render: () => <PasswordCardSet />,
+    },
+    Error: {
+      interactions: [
+        {action: "expectText", value: "Change password"},
+        {action: "expectText", value: "Choose a new password for signing in with"},
+        {action: "expectRole", name: "Show password", role: "button"},
+      ],
+      render: () => <PasswordCardError />,
+    },
+    Loading: {
+      interactions: [
+        {action: "expectText", value: "Change password"},
+        {action: "expectText", value: "Choose a new password for signing in with"},
+        {action: "expectRole", name: "Show password", role: "button"},
+      ],
+      render: () => <PasswordCardLoading />,
+    },
   },
 };

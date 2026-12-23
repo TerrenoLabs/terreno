@@ -1,4 +1,5 @@
 import {randomUUID} from "node:crypto";
+import {logger} from "@terreno/api";
 import {
   tool as aiTool,
   generateText,
@@ -44,8 +45,26 @@ import type {
 import {HARNESS_MESSAGE_ROLES, HARNESS_WHEN_BUSY} from "../types/harness";
 import {AGENT_TOOL_TASK_NAME, AGENT_TURN_TASK_NAME} from "./agentTaskNames";
 import type {HarnessCommitWrites, HarnessModels} from "./commit";
+import {
+  type CompactionInput,
+  type CompactionResult,
+  createCompactionTask,
+  placeCompaction,
+  startConversationCompaction,
+} from "./compaction";
+import {contextThresholds, estimateHistoryTokens} from "./contextBudget";
+import {costUsd} from "./cost";
 import {defineTask} from "./defineTask";
-import {errorMessage, harnessError} from "./errors";
+import {ToolControl} from "./defineTool";
+import {
+  applyDocWrites,
+  createDocReader,
+  createDocStager,
+  findStaleDocWrites,
+  type HarnessDocRegistry,
+  type StagedDocWrite,
+} from "./documents";
+import {errorMessage, HARNESS_ERRORS, harnessError} from "./errors";
 import {HarnessDeltaWriter, insertMessages, type ResolvedStreamingOptions} from "./events";
 import {
   buildSystemPrompt,
@@ -57,13 +76,17 @@ import {
   runBeforeModelRequest,
   runBeforeTool,
 } from "./extensions";
+import {loadContextHistory} from "./history";
 import {internalRuntime} from "./internalRuntime";
-import {callModelWithFallback, HarnessModelCallError} from "./modelCall";
+import {callModelWithFallback, HarnessModelCallError, isContextOverflowError} from "./modelCall";
+import {queueResetContinue, writeResetBoundary} from "./reset";
+import {allocateSeqs} from "./seqs";
 import {isHarnessSuspendSignal} from "./suspend";
 
 /** Everything the built-in agent tasks need from their harness. */
 export interface AgentLoopContext {
   agents: Map<string, HarnessAgentDefinition>;
+  docs: HarnessDocRegistry;
   extensions: Map<string, HarnessExtensionDefinition>;
   models: HarnessModels;
   /** Read at call time so an `ObservabilityApp` registered later still prices calls. */
@@ -84,6 +107,8 @@ interface PendingToolCall {
 }
 
 interface AgentTurnState {
+  /** Set once a context-overflow error asked for a compaction; the retry after it is the last. */
+  overflowCompaction?: boolean;
   /** Model requests made so far in this turn. */
   step: number;
   /** Text of the latest assistant message. */
@@ -104,12 +129,17 @@ interface AgentToolInput {
 }
 
 interface AgentToolResult {
+  /** Document writes the tool staged; the turn commits them with the tool's result. */
+  docs?: StagedDocWrite[];
+  /** Note the tool handed off with (`toolControl`); the turn then resets the context. */
+  handoff?: string;
   /** Text the tool sent through `api.output`, when any. */
   streamedOutput?: string;
   value: unknown;
 }
 
 export interface AgentTasks {
+  compact: HarnessTaskDefinition<CompactionInput, unknown, unknown>;
   tool: HarnessTaskDefinition<AgentToolInput, unknown, AgentToolResult>;
   turn: HarnessTaskDefinition<AgentTurnInput, AgentTurnState, HarnessTurnResult>;
 }
@@ -201,7 +231,12 @@ const toModelMessages = (
     if (message.aborted || isSystemPromptRecord(message)) {
       continue;
     }
-    if (message.role === HARNESS_MESSAGE_ROLES.user) {
+    const boundary = message.parts.find((part) => part.type === "boundary");
+    if (boundary?.type === "boundary") {
+      const label =
+        boundary.kind === "reset" ? "Handoff note:" : "Summary of the earlier conversation:";
+      messages.push({content: `${label}\n${boundary.text}`, role: "user"});
+    } else if (message.role === HARNESS_MESSAGE_ROLES.user) {
       messages.push({content: textOf(message.parts), role: "user"});
     } else if (message.role === HARNESS_MESSAGE_ROLES.system) {
       messages.push({content: textOf(message.parts), role: "system"});
@@ -240,7 +275,50 @@ const toModelMessages = (
       }
     }
   }
-  return messages;
+  return dropUnpairedToolParts(messages);
+};
+
+/**
+ * A request must not carry a tool call without its result or a result without its call; a
+ * provider rejects it. A fork cut at a tool call (or between parallel results) leaves such
+ * pairs, so the unpaired parts are left out of what the model sees.
+ */
+const dropUnpairedToolParts = (messages: ModelMessage[]): ModelMessage[] => {
+  const called = new Set<string>();
+  const answered = new Set<string>();
+  for (const message of messages) {
+    if (!Array.isArray(message.content)) {
+      continue;
+    }
+    for (const part of message.content) {
+      if (part.type === "tool-call") {
+        called.add(part.toolCallId);
+      } else if (part.type === "tool-result") {
+        answered.add(part.toolCallId);
+      }
+    }
+  }
+  const kept: ModelMessage[] = [];
+  for (const message of messages) {
+    if (message.role === "assistant" && Array.isArray(message.content)) {
+      const content = message.content.filter(
+        (part) => part.type !== "tool-call" || answered.has(part.toolCallId)
+      );
+      if (content.length > 0) {
+        kept.push({...message, content});
+      }
+    } else if (message.role === "tool") {
+      const content = message.content.filter(
+        (part) => part.type !== "tool-result" || called.has(part.toolCallId)
+      );
+      if (content.length > 0) {
+        kept.push({...message, content});
+      }
+    } else {
+      kept.push(message);
+    }
+  }
+  return kept;
 };
 
 /** AI SDK tools without `execute`: the model's calls come back to the turn, which runs them. */
@@ -258,50 +336,6 @@ const buildToolSet = (
       aiTool({description: tool.description, inputSchema: tool.parameters as never}),
     ])
   );
-};
-
-const costUsd = ({
-  inputTokens,
-  modelId,
-  outputTokens,
-  priceMap,
-}: {
-  inputTokens?: number;
-  modelId: string;
-  outputTokens?: number;
-  priceMap?: Record<string, ModelPrice>;
-}): number | undefined => {
-  const price = priceMap?.[modelId];
-  if (!price || inputTokens === undefined || outputTokens === undefined) {
-    return undefined;
-  }
-  return (price.inputPerMTok * inputTokens + price.outputPerMTok * outputTokens) / 1_000_000;
-};
-
-/** Hand out `count` consecutive message seqs for a conversation inside a transaction. */
-const allocateSeqs = async ({
-  conversationId,
-  count,
-  models,
-  session,
-}: {
-  conversationId: string;
-  count: number;
-  models: HarnessModels;
-  session: mongoose.ClientSession;
-}): Promise<number> => {
-  const updated = await models.conversation.findOneAndUpdate(
-    {_id: conversationId},
-    {$inc: {seq: count}},
-    {returnDocument: "after", session}
-  );
-  if (!updated) {
-    throw harnessError({
-      detail: `Conversation ${conversationId} no longer exists`,
-      kind: "notFound",
-    });
-  }
-  return updated.seq - count + 1;
 };
 
 /** How an `LLM` span names the system prompt it sent. */
@@ -556,6 +590,23 @@ const streamModelRequest = async ({
  */
 export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
   const {models} = context;
+  const compaction = createCompactionTask(context);
+
+  /** Start a conversation-owned compaction without waiting, unless one is already running. */
+  const startBackgroundCompaction = async ({
+    conversationId,
+    userId,
+  }: {
+    conversationId: string;
+    userId?: mongoose.Types.ObjectId;
+  }): Promise<void> => {
+    await startConversationCompaction({
+      definition: compaction as unknown as HarnessTaskDefinition,
+      input: {conversationId} satisfies CompactionInput,
+      models,
+      userId,
+    });
+  };
 
   /**
    * Free the conversation inside a turn's terminal commit, so `idle` lands with the
@@ -597,6 +648,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     return {
       conversationId,
       memo: internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).memoFor(turnTaskId),
+      readDoc: createDocReader({docs: context.docs, models}),
       signal: rt.signal,
       taskId: rt.taskId,
       turnTaskId,
@@ -631,6 +683,8 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       return;
     }
     const streamed: string[] = [];
+    const stager = createDocStager({docs: context.docs, models});
+    let handoff: string | undefined;
     let value: unknown;
     try {
       const api = await toolHookApi({conversationId, extensions, rt});
@@ -656,22 +710,29 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         // `args.data` was parsed by this tool's own `parameters`, which match its `execute` args.
         returned = await tool.execute(args.data as never, {
           conversationId,
+          doc: stager.doc,
           env: rt.env,
+          loadDoc: stager.load,
           output: (text: string) => {
             streamed.push(String(text));
           },
+          readDoc: api.readDoc,
           signal: rt.signal,
           taskId: rt.taskId,
         });
       } catch (error: unknown) {
         throw new ToolExecuteError(toolName, error);
       }
+      const control = returned instanceof ToolControl ? returned : undefined;
+      if (control?.handoff?.trim()) {
+        handoff = control.handoff;
+      }
       value = toJsonValue(
         await runAfterTool({
           api,
           call: {args: args.data, toolCallId, toolName},
           extensions,
-          result: toJsonValue(returned),
+          result: toJsonValue(control ? control.result : returned),
         })
       );
     } catch (error: unknown) {
@@ -688,10 +749,25 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       return;
     }
     const result: AgentToolResult = {value};
+    const docWrites = stager.writes();
+    if (docWrites.length > 0) {
+      result.docs = docWrites;
+    }
+    if (handoff) {
+      result.handoff = handoff;
+    }
     if (streamed.length > 0) {
       result.streamedOutput = streamed.join("");
     }
-    await rt.commit({terminal: {result, status: "completed"}});
+    // The task's span shows what the tool returned; staged document values stay in the
+    // stored outcome only, since they may hold data the trace should not carry.
+    const traced: AgentToolResult = {...result};
+    delete traced.docs;
+    await internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites(
+      {terminal: {result, status: "completed"}},
+      undefined,
+      {traceOutput: traced}
+    );
   };
 
   const tool = defineTask<AgentToolInput, unknown, AgentToolResult>({
@@ -715,6 +791,10 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     rt: HarnessTaskRuntime<AgentTurnState, HarnessTurnResult>
   ): Promise<void> => {
     const {conversationId} = task.input;
+    // Set after a context-overflow error: this request is the single retry, so a second
+    // overflow fails the turn. Kept in task state because waiting on the compaction replays
+    // this phase from its start.
+    const overflowRetried = task.state.overflowCompaction === true;
     const conversation = await loadConversation(models, conversationId);
     const agent = requireAgent(context, conversation.agent.name);
     if (!context.resolveModel) {
@@ -724,12 +804,83 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       });
     }
     const extensions = conversationExtensions(conversation);
-    const history = await models.message.find({conversationId}).sort({seq: 1});
+    // A finished compaction becomes the history's boundary before this request reads it.
+    await placeCompaction({conversationId, models});
+    if (overflowRetried) {
+      const compactionId = await rt.createTask(
+        compaction as unknown as HarnessTaskDefinition<never, unknown, unknown>,
+        {conversationId} as never,
+        {key: `overflow-compaction:${task.state.step}`}
+      );
+      const [outcome] = await rt.waitForTasks([compactionId]);
+      const compacted = outcome?.result as CompactionResult | undefined;
+      if (outcome?.status === "completed" && compacted) {
+        await placeCompaction({
+          candidate: {result: compacted, taskId: compactionId},
+          conversationId,
+          models,
+        });
+      } else {
+        logger.warn("Compaction after a context overflow did not complete", {conversationId});
+      }
+    }
+    let {boundary, messages: history} = await loadContextHistory({conversationId, models});
+    const thresholds = contextThresholds(agent.context);
+    if (thresholds) {
+      const estimate = await estimateHistoryTokens({boundary, history, models});
+      if (estimate >= thresholds.blockingAt) {
+        // Too close to the window to send: wait for a compaction, place it, and reload.
+        const compactionId = await rt.createTask(
+          compaction as unknown as HarnessTaskDefinition<never, unknown, unknown>,
+          {conversationId} as never,
+          {key: `budget-compaction:${task.state.step}`}
+        );
+        const [outcome] = await rt.waitForTasks([compactionId]);
+        const result = outcome?.result as CompactionResult | undefined;
+        if (outcome?.status === "completed" && result) {
+          await placeCompaction({
+            candidate: {result, taskId: compactionId},
+            conversationId,
+            models,
+          });
+        } else {
+          logger.warn("Compaction before the request did not complete", {conversationId});
+        }
+        ({boundary, messages: history} = await loadContextHistory({conversationId, models}));
+        // Compaction cannot shrink the turn's own messages. A request that is still estimated
+        // past the window would only be rejected by the provider, so stop here.
+        const contextWindow = agent.context?.contextWindow ?? 0;
+        if ((await estimateHistoryTokens({boundary, history, models})) >= contextWindow) {
+          await internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites(
+            {
+              terminal: {
+                error: errorMessage(
+                  harnessError({
+                    detail: `The request is estimated past the ${contextWindow}-token context window even after compaction, so the turn was stopped`,
+                    kind: "contextOverflow",
+                  })
+                ),
+                status: "failed",
+              },
+            },
+            releaseConversationIn
+          );
+          return;
+        }
+      } else if (estimate >= thresholds.backgroundAt) {
+        await startBackgroundCompaction({conversationId, userId: conversation.userId});
+      }
+    }
+    // The prompt record may predate the boundary, so look it up across the whole transcript.
+    const [lastPromptRecord] = await models.message
+      .find({conversationId, "parts.type": "system-prompt"})
+      .sort({seq: -1})
+      .limit(1);
     const tools = buildToolSet(resolveTools(agent, extensions), conversation.agent.tools);
     const steering = await pendingSteering({conversation, models});
     // Steering messages join this request after the stored transcript; the commit stores them.
     const transcript = [
-      ...toModelMessages(history),
+      ...toModelMessages(boundary ? [boundary, ...history] : history),
       ...steering.entries.map(
         (entry): ModelMessage => ({content: String(entry.content ?? ""), role: "user"})
       ),
@@ -739,6 +890,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     const api: HarnessHookApi = {
       conversationId,
       memo: rt.memo,
+      readDoc: createDocReader({docs: context.docs, models}),
       signal: rt.signal,
       taskId: rt.taskId,
       turnTaskId: rt.taskId,
@@ -762,7 +914,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     const {messages, system} = modelRequest;
     const prompt = promptRecord({
       conversation,
-      history,
+      history: lastPromptRecord ? [lastPromptRecord] : [],
       models,
       sections: built.sections,
       system,
@@ -772,7 +924,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       // its size stays bounded however long the conversation grows.
       messages: {
         count: messages.length,
-        fromSeq: history[0]?.seq,
+        fromSeq: (boundary ?? history[0])?.seq,
         // A hook replaced the messages: name exactly what was sent by hash.
         ...(rewrittenBy.length > 0 ? {hash: hashText(JSON.stringify(messages))} : {}),
         toSeq: history.at(-1)?.seq,
@@ -851,9 +1003,29 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       if (!(error instanceof HarnessModelCallError) || rt.signal.aborted) {
         throw error;
       }
+      const overflowed = isContextOverflowError(error.cause);
+      if (overflowed && !overflowRetried) {
+        // The provider rejected the request as too large: record that, and the next
+        // request compacts first and is the only retry.
+        await commit(
+          {phase: "request", state: {...task.state, overflowCompaction: true}},
+          async () => {}
+        );
+        return;
+      }
+      const failure = overflowed
+        ? errorMessage(
+            harnessError({
+              cause: error,
+              detail:
+                "The conversation is too long for the model even after compaction, so the turn was stopped",
+              kind: "contextOverflow",
+            })
+          )
+        : error.message;
       // Record every failed attempt on an error LLM span with the failed outcome.
       const last = error.attempts.at(-1);
-      await commit({terminal: {error: error.message, status: "failed"}}, async (context) => {
+      await commit({terminal: {error: failure, status: "failed"}}, async (context) => {
         await prompt.write(context);
         const endedAt = DateTime.now();
         await models.span.create(
@@ -861,11 +1033,14 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
             {
               durationMs: endedAt.diff(startedAt).toMillis(),
               endedAt: endedAt.toJSDate(),
-              error: error.message,
+              error: failure,
               input: spanInput,
               kind: "LLM",
               name: last ? `${last.provider}/${last.modelId}` : "model",
-              output: {attempts: error.attempts},
+              output: {
+                attempts: error.attempts,
+                ...(overflowed ? {code: HARNESS_ERRORS.contextOverflow.code} : {}),
+              },
               parentSpanId: context.task.rootSpanId,
               startedAt: startedAt.toJSDate(),
               startOffsetMs: startedAt.diff(context.traceStartedAt).toMillis(),
@@ -1028,8 +1203,34 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
         return;
       }
       const first = await allocateSeqs({conversationId, count: results.length, models, session});
+      // A tool's staged documents land with its result message, stamped with its seq. A
+      // document another writer changed after the tool loaded it is not overwritten: that
+      // tool's result becomes an error the model can act on.
+      const parts = [...results];
+      for (const [index, outcome] of outcomes.entries()) {
+        const staged = (outcome as HarnessChildOutcome).result as AgentToolResult | undefined;
+        if (outcome?.status !== "completed" || !staged?.docs?.length) {
+          continue;
+        }
+        if ((await findStaleDocWrites({models, session, writes: staged.docs})).length > 0) {
+          parts[index] = {
+            ...(parts[index] as HarnessToolResultPart),
+            isError: true,
+            output: `${HARNESS_ERRORS.docConflict.code}: a document this tool changed was changed by another call since the tool read it, so nothing it wrote was saved; call it again`,
+          };
+          continue;
+        }
+        await applyDocWrites({
+          docs: context.docs,
+          models,
+          seq: first + index,
+          session,
+          task: turn,
+          writes: staged.docs,
+        });
+      }
       await insertMessages({
-        messages: results.map((part, index) => ({
+        messages: parts.map((part, index) => ({
           conversationId: conversation._id,
           parts: [part],
           role: HARNESS_MESSAGE_ROLES.tool,
@@ -1045,6 +1246,25 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     };
 
     const commit = internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites;
+    const notes = outcomes
+      .map((outcome) => (outcome as HarnessChildOutcome).result as AgentToolResult | undefined)
+      .map((result) => result?.handoff)
+      .filter((note): note is string => Boolean(note));
+    if (notes.length > 0) {
+      // The tool results, boundary and event commit together; the "handoff" phase then
+      // queues the continue and ends the turn, so a crash between them replays only that.
+      await commit({phase: "handoff", state: {step, text}}, async (writeContext) => {
+        await writes(writeContext);
+        await writeResetBoundary({
+          boundaryRequestId: `handoff-boundary:${writeContext.task._id}`,
+          conversationId,
+          models,
+          note: notes.join("\n\n"),
+          session: writeContext.session,
+        });
+      });
+      return;
+    }
     if (step >= conversation.agent.maxSteps) {
       await commit(
         {terminal: {result: {finishReason: "max-steps", steps: step, text}, status: "completed"}},
@@ -1056,6 +1276,28 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
       return;
     }
     await commit({phase: "request", state: {step, text}}, writes);
+  };
+
+  /** Second half of a handoff: queue "Continue." and end the turn. Safe to replay. */
+  const handoff = async (
+    task: HarnessTaskView<AgentTurnInput, AgentTurnState>,
+    rt: HarnessTaskRuntime<AgentTurnState, HarnessTurnResult>
+  ): Promise<void> => {
+    const {conversationId} = task.input;
+    const {step, text} = task.state;
+    const commit = internalRuntime(rt as HarnessTaskRuntime<unknown, unknown>).commitWithWrites;
+    await commit(
+      {terminal: {result: {finishReason: "handoff", steps: step, text}, status: "completed"}},
+      async (writeContext) => {
+        await queueResetContinue({
+          conversationId,
+          models,
+          requestId: `handoff:${writeContext.task._id}`,
+          session: writeContext.session,
+        });
+        await releaseConversationIn(writeContext);
+      }
+    );
   };
 
   const turn = defineTask<AgentTurnInput, AgentTurnState, HarnessTurnResult>({
@@ -1070,6 +1312,7 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     name: AGENT_TURN_TASK_NAME,
     phases: {
       // A model request has no side effect, so an interrupted one is simply re-requested.
+      handoff: {replay: "safe", run: handoff},
       request: {replay: "safe", run: request},
       // Tool children are idempotent per phase visit, so re-running the fan-out is safe.
       tools: {replay: "safe", run: runTools},
@@ -1079,5 +1322,5 @@ export const createAgentTasks = (context: AgentLoopContext): AgentTasks => {
     version: 1,
   });
 
-  return {tool, turn};
+  return {compact: compaction, tool, turn};
 };

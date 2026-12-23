@@ -218,7 +218,19 @@ describe("AiTracesListView table", () => {
     assert.deepEqual(
       (table.props.additionalFilters as Array<{field: string}>).map((filter) => filter.field),
       // T10 (ai-user-feedback) adds the end-user feedback filters.
-      ["sensitive", "userId", "sessionId", "tag", "thumbs", "signal", "hasComment"]
+      [
+        "sensitive",
+        "userId",
+        "sessionId",
+        "tag",
+        "thumbs",
+        "signal",
+        "hasComment",
+        "cost",
+        "latencyMs",
+        "inputTokens",
+        "outputTokens",
+      ]
     );
 
     // 32px cell padding plus about 9px per character keeps these values on one line.
@@ -260,6 +272,20 @@ describe("AiTracesListView table", () => {
     expect(getByText("model timeout")).toBeTruthy();
     expect(getByTestId("ai-traces-sensitive-badge")).toBeTruthy();
     expect(getByTestId("ai-traces-status-error")).toBeTruthy();
+  });
+
+  it("shows the session id on a row whose trace has one", () => {
+    const {getByTestId} = renderWithTheme(
+      <AiTracesListView {...viewProps({traces: [trace({sessionId: "sess-9"})]})} />
+    );
+    expect(getByTestId("ai-traces-row-session-trace-1")).toHaveTextContent("sess-9", {
+      exact: false,
+    });
+  });
+
+  it("shows no session on a row whose trace has none", () => {
+    const {queryByTestId} = renderWithTheme(<AiTracesListView {...viewProps()} />);
+    expect(queryByTestId("ai-traces-row-session-trace-1")).toBeNull();
   });
 
   it("keeps the table and its filters when no traces match", () => {

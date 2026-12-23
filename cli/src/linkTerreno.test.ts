@@ -123,6 +123,17 @@ describe("checkout packages for bootstrap", (): void => {
     }
   };
 
+  // The generated root package depends on @terreno/cli, which pulls in the MCP server and the generator.
+  const CLI_CLOSURE = ["@terreno/cli", "@terreno/mcp", "create-terreno-app"];
+  const addCliClosure = async (): Promise<void> => {
+    await addPackage("cli", {
+      dependencies: {"@terreno/mcp": "*", "create-terreno-app": "*"},
+      name: "@terreno/cli",
+    });
+    await addPackage("mcp-server", {name: "@terreno/mcp"});
+    await addPackage("create-terreno-app", {name: "create-terreno-app"});
+  };
+
   const pack = mock(
     async ({
       destination,
@@ -382,6 +393,7 @@ describe("checkout packages for bootstrap", (): void => {
     for (const name of names) {
       await addPackage(name, {name: `@terreno/${name}`}, name !== "api");
     }
+    await addCliClosure();
     const stderrLines: string[] = [];
     const parsed = parseArgs([
       "bootstrap",
@@ -405,6 +417,10 @@ describe("checkout packages for bootstrap", (): void => {
     for (const name of names) {
       await addPackage(name, {name: `@terreno/${name}`});
     }
+    await addCliClosure();
+    const linked = [...names.map((name): string => `@terreno/${name}`), ...CLI_CLOSURE].sort(
+      (left, right): number => left.localeCompare(right)
+    );
     for (const json of [true, false]) {
       const lines: string[] = [];
       const dir = json ? "json-app" : "text-app";
@@ -420,13 +436,9 @@ describe("checkout packages for bootstrap", (): void => {
       ]);
       expect(await runBootstrapCommand(parsed, createIo(lines), json, pack)).toBe(0);
       if (json) {
-        expect(JSON.parse(lines[0]).linkedPackages).toEqual(
-          names.map((name): string => `@terreno/${name}`)
-        );
+        expect(JSON.parse(lines[0]).linkedPackages).toEqual(linked);
       } else {
-        expect(lines[1]).toBe(
-          `Linked Terreno packages: ${names.map((name): string => `@terreno/${name}`).join(", ")}`
-        );
+        expect(lines[1]).toBe(`Linked Terreno packages: ${linked.join(", ")}`);
       }
       for (const file of generateAllFiles({appDisplayName: "demo-app", appName: "demo-app"})) {
         expect(await readFile(join(root, dir, file.path), "utf8")).not.toContain(checkout);

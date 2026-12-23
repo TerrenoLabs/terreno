@@ -73,11 +73,37 @@ export const PasskeysCardConfiguration: DemoConfiguration = {
   demoOptions: {size: "lg"},
   stories: {
     "Add, rename and remove": {
+      interactions: [
+        {action: "expectText", value: "Passkeys"},
+        {action: "expectText", value: "Sign in with your fingerprint, face, or"},
+        {action: "expectRole", name: "Rename passkey Work laptop", role: "button"},
+      ],
       description: "Each action updates the list after a short delay.",
       render: () => <PasskeysCardDemo />,
     },
-    Empty: {render: () => <PasskeysCardEmpty />},
-    "Unsupported device": {render: () => <PasskeysCardUnsupported />},
-    Error: {render: () => <PasskeysCardError />},
+    Empty: {
+      interactions: [
+        {action: "expectText", value: "Passkeys"},
+        {action: "expectText", value: "Sign in with your fingerprint, face, or"},
+        {action: "expectRole", name: "Add a passkey", role: "button"},
+      ],
+      render: () => <PasskeysCardEmpty />,
+    },
+    "Unsupported device": {
+      interactions: [
+        {action: "expectText", value: "Passkeys"},
+        {action: "expectText", value: "Sign in with your fingerprint, face, or"},
+        {action: "expectRole", name: "Rename passkey Work laptop", role: "button"},
+      ],
+      render: () => <PasskeysCardUnsupported />,
+    },
+    Error: {
+      interactions: [
+        {action: "expectText", value: "Passkeys"},
+        {action: "expectText", value: "Sign in with your fingerprint, face, or"},
+        {action: "expectRole", name: "Remove passkey YubiKey", role: "button"},
+      ],
+      render: () => <PasskeysCardError />,
+    },
   },
 };

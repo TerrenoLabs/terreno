@@ -31,6 +31,7 @@ export interface AnnouncementDocument {
   audience: unknown;
   audienceType?: AnnouncementAudienceType;
   displayMode?: AnnouncementDisplayMode;
+  minAppVersion?: string;
   minBuildNumber?: number;
   publishAt?: Date;
   expiresAt?: Date;

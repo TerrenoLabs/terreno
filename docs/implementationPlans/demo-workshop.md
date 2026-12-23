@@ -1,6 +1,6 @@
 # Implementation Plan: Demo workshop
 
-**Status:** In progress — Phase 1 (catalog contract, search, usage snippets, preview toolbar) shipped in #1401; Phases 2–5 (web/Android proof, story health, versioned majors, MCP tools) not started (verified 2026-11-30)
+**Status:** In progress — Phase 1 shipped in #1401; Phases 2–5 code shipped in #1769; Android goldens completion and one-time v57/v56 alias deploys are pending
 **Branch:** `cursor/demo-workshop-cc39`
 **Owner:** —
 **Created:** 2026-09-26
@@ -47,6 +47,8 @@ Released demo majors stay online. The site opens on the newest released major (5
 | Docs embeds | A docs version embeds the demo major it documents. The next docs version embeds `preview/<major>` when that deploy exists. |
 | Accessibility | Web uses axe and fails a story on serious or critical violations. Android asserts the accessibility tree from the same step list. Moderate axe findings are warnings in the health report. |
 | Interaction source | One declarative step list per story. Playwright runs it on web. A generated Maestro flow runs it on Android. |
+| Master reached 58 before Phase 4, so 57 was never frozen. How should majors work? (asked 2026-11-30) | Shift by one. Production is 58. The freeze and backfill tooling covers `v57` and `v56` from their last master commits, and `preview/59` shows as "59 preview". Unit-test fixtures keep the 57/58 numbers above. The one-time alias deploys are written as commands that a person with Netlify credentials runs. |
+| One pull request or one per phase? (asked 2026-11-30) | One pull request for the remaining tasks (2.1 to 5.1). |
 
 ## Architecture
 

@@ -1,9 +1,5 @@
-import {Caveat_400Regular} from "@expo-google-fonts/caveat";
-import {DancingScript_400Regular} from "@expo-google-fonts/dancing-script";
-import {GreatVibes_400Regular} from "@expo-google-fonts/great-vibes";
-import {Sacramento_400Regular} from "@expo-google-fonts/sacramento";
 import {useFonts} from "expo-font";
-import type {ReactElement} from "react";
+import {type FC, memo, type ReactElement, useCallback} from "react";
 import {Text as NativeText, Pressable, View} from "react-native";
 
 import type {SignatureFont, TypedSignatureFieldProps, TypedSignatureValue} from "./Common";
@@ -12,18 +8,9 @@ import {FieldHelperText} from "./fieldElements/FieldHelperText";
 import {FieldTitle} from "./fieldElements/FieldTitle";
 import {TextField} from "./TextField";
 import {useTheme} from "./Theme";
+import {TERRENO_SIGNATURE_FONTS} from "./terrenoFonts";
 import {resolveFieldTestIDsFromProps} from "./testing/resolveTestId";
-
-/**
- * Font families registered by this component via expo-font. Prefixed with "signature-" to
- * avoid colliding with the app's text/heading font families.
- */
-const SIGNATURE_FONT_MODULES = {
-  "signature-caveat": Caveat_400Regular,
-  "signature-dancing-script": DancingScript_400Regular,
-  "signature-great-vibes": GreatVibes_400Regular,
-  "signature-sacramento": Sacramento_400Regular,
-} as const;
+import {useStableCallback} from "./useStableCallback";
 
 /**
  * The default set of signature typefaces bundled with the library. Consumers persist the
@@ -46,6 +33,52 @@ const resolveSelectedFont = (
 ): SignatureFont => {
   return fonts.find((font) => font.key === fontKey) ?? fonts[0];
 };
+
+interface SignatureFontOptionProps {
+  disabled: boolean;
+  fontFamily: string;
+  fontKey: string;
+  isSelected: boolean;
+  label: string;
+  onSelect: (fontKey: string) => void;
+}
+
+// Memoized so typing the name re-renders the input and preview, not every font option.
+const SignatureFontOption: FC<SignatureFontOptionProps> = memo(
+  ({disabled, fontFamily, fontKey, isSelected, label, onSelect}) => {
+    const {theme} = useTheme();
+    const handlePress = useCallback((): void => {
+      onSelect(fontKey);
+    }, [onSelect, fontKey]);
+
+    return (
+      <Pressable
+        accessibilityHint="Sets the style of your signature"
+        accessibilityLabel={`Signature font ${label}`}
+        accessibilityState={{disabled, selected: isSelected}}
+        aria-role="button"
+        disabled={disabled}
+        hitSlop={8}
+        onPress={handlePress}
+        style={{
+          backgroundColor: isSelected ? theme.surface.neutralLight : theme.surface.base,
+          borderColor: isSelected ? theme.border.activeAccent : theme.border.default,
+          borderRadius: 8,
+          borderWidth: isSelected ? 2 : 1,
+          minWidth: 96,
+          opacity: disabled ? 0.5 : 1,
+          paddingHorizontal: 12,
+          paddingVertical: 8,
+        }}
+      >
+        <NativeText numberOfLines={1} style={{color: theme.text.primary, fontFamily, fontSize: 22}}>
+          {label}
+        </NativeText>
+      </Pressable>
+    );
+  }
+);
+SignatureFontOption.displayName = "SignatureFontOption";
 
 /**
  * A cross-platform typed signature field. The signer types their name and picks a font from a
@@ -73,7 +106,7 @@ export const TypedSignatureField = ({
   const {theme} = useTheme();
   // Load the bundled signature fonts. Rendering is not blocked on load — previews fall back to
   // the system font briefly, then re-render once the families are available.
-  useFonts(SIGNATURE_FONT_MODULES);
+  useFonts(TERRENO_SIGNATURE_FONTS);
 
   const fieldTestIDs = resolveFieldTestIDsFromProps({testID, testIDs});
 
@@ -92,6 +125,10 @@ export const TypedSignatureField = ({
       typedName: next.typedName ?? typedName,
     });
   };
+
+  const handleFontSelect = useStableCallback((fontKey: string): void => {
+    emitChange({fontKey});
+  });
 
   return (
     <View style={{flexDirection: "column", width: "100%"}} {...(testID ? {testID} : {})}>
@@ -113,38 +150,17 @@ export const TypedSignatureField = ({
       {/* Font picker: each option renders its own label in its own typeface so the signer can
           compare styles before selecting. */}
       <View style={{flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12}}>
-        {resolvedFonts.map((font) => {
-          const isSelected = font.key === selectedFont.key;
-          return (
-            <Pressable
-              accessibilityHint="Sets the style of your signature"
-              accessibilityLabel={`Signature font ${font.label}`}
-              accessibilityState={{disabled, selected: isSelected}}
-              aria-role="button"
-              disabled={disabled}
-              hitSlop={8}
-              key={font.key}
-              onPress={() => emitChange({fontKey: font.key})}
-              style={{
-                backgroundColor: isSelected ? theme.surface.neutralLight : theme.surface.base,
-                borderColor: isSelected ? theme.border.activeAccent : theme.border.default,
-                borderRadius: 8,
-                borderWidth: isSelected ? 2 : 1,
-                minWidth: 96,
-                opacity: disabled ? 0.5 : 1,
-                paddingHorizontal: 12,
-                paddingVertical: 8,
-              }}
-            >
-              <NativeText
-                numberOfLines={1}
-                style={{color: theme.text.primary, fontFamily: font.fontFamily, fontSize: 22}}
-              >
-                {font.label}
-              </NativeText>
-            </Pressable>
-          );
-        })}
+        {resolvedFonts.map((font) => (
+          <SignatureFontOption
+            disabled={disabled}
+            fontFamily={font.fontFamily}
+            fontKey={font.key}
+            isSelected={font.key === selectedFont.key}
+            key={font.key}
+            label={font.label}
+            onSelect={handleFontSelect}
+          />
+        ))}
       </View>
 
       {/* Live preview of the finished signature in the selected font. */}

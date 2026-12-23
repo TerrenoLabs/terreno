@@ -20,6 +20,18 @@ bun run announcements:pack announcements/releases/1.14.0 --upload http://localho
 Add `--publish` to import live instead of as drafts. See
 [Announcement release packs](../../../docs/reference/announcement-release-packs.md).
 
+## Graphics
+
+[`generateGraphic.ts`](./generateGraphic.ts) draws a graphic with Nano Banana 2.1 and
+improves it with critiques from Gemini 4 Neon. It needs `GEMINI_API_KEY`.
+
+```bash
+bun run graphic --brief "Square app icon: a teal mountain on cream" --rounds 2
+bun run graphic --brief "<same brief>" --from .graphics/<dir>/round-2.png --feedback "Sharper peak"
+```
+
+See [Generate and iterate on a graphic](../../../docs/how-to/generate-graphics.md).
+
 ## Admin scripts as a CLI
 
 Every script registered on the admin panel (see [`../adminScripts.ts`](../adminScripts.ts))

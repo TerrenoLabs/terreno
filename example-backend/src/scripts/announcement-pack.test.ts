@@ -97,6 +97,8 @@ describe("loadAnnouncementPack", () => {
     assert.equal(staff?.primaryAction?.label, "Read the release notes");
     assert.isTrue(staff?.body.startsWith("## What changed in 1.14.0"));
     assert.equal(body.defaults?.displayMode, "feed");
+    // The example app ships as 1.0.0, so the pack overrides the 1.14.0 release gate.
+    assert.equal(body.defaults?.minAppVersion, "1.0.0");
   });
 
   it("sets publish only when requested", async () => {

@@ -1,4 +1,5 @@
 import type {
+  AnyHarnessDocDefinition,
   HarnessAgentDefinition,
   HarnessExtensionDefinition,
   HarnessTaskDefinition,
@@ -13,9 +14,13 @@ export type AnyHarnessTaskDefinition = HarnessTaskDefinition<never, unknown, unk
 
 /** Anything `Harness.open({registry})` accepts. */
 export type HarnessRegistryEntry =
+  | AnyHarnessDocDefinition
   | AnyHarnessTaskDefinition
   | HarnessAgentDefinition
   | HarnessExtensionDefinition;
+
+const isDocEntry = (entry: HarnessRegistryEntry): entry is AnyHarnessDocDefinition =>
+  "entryKind" in entry && entry.entryKind === "doc";
 
 /**
  * Separate agents and extensions (each by unique name) from task definitions, and check
@@ -25,13 +30,26 @@ export const splitRegistry = (
   registry: ReadonlyArray<HarnessRegistryEntry>
 ): {
   agents: Map<string, HarnessAgentDefinition>;
+  docs: Map<string, AnyHarnessDocDefinition>;
   extensions: Map<string, HarnessExtensionDefinition>;
   tasks: AnyHarnessTaskDefinition[];
 } => {
   const agents = new Map<string, HarnessAgentDefinition>();
   const extensions = new Map<string, HarnessExtensionDefinition>();
+  const docs = new Map<string, AnyHarnessDocDefinition>();
   const tasks: AnyHarnessTaskDefinition[] = [];
   for (const entry of registry) {
+    // A document's own `kind` names it, so documents are told apart by `entryKind`.
+    if (isDocEntry(entry)) {
+      if (docs.has(entry.kind)) {
+        throw harnessError({
+          detail: `Harness registry lists document "${entry.kind}" more than once`,
+          kind: "configInvalid",
+        });
+      }
+      docs.set(entry.kind, entry);
+      continue;
+    }
     if (entry.kind === "extension") {
       if (extensions.has(entry.name)) {
         throw harnessError({
@@ -63,7 +81,7 @@ export const splitRegistry = (
       });
     }
   }
-  return {agents, extensions, tasks};
+  return {agents, docs, extensions, tasks};
 };
 
 /**

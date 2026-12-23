@@ -1,5 +1,6 @@
 import {describe, expect, it, mock} from "bun:test";
 import {act, fireEvent, waitFor} from "@testing-library/react-native";
+import {ActivityIndicator} from "react-native";
 import type {ReactTestInstance} from "react-test-renderer";
 
 import {IconButton} from "./IconButton";
@@ -89,6 +90,18 @@ describe("IconButton", () => {
       <IconButton accessibilityLabel="Test" iconName="check" loading onClick={() => {}} />
     );
     expect(toJSON()).toMatchSnapshot();
+  });
+
+  it("names the loading indicator for screen readers", async () => {
+    // bunSetup replaces ./IconButton with a null mock; the query suffix loads the real module.
+    const actualIconButtonPath = "./IconButton.tsx?loading-label";
+    const {IconButton: ActualIconButton} = (await import(
+      actualIconButtonPath
+    )) as typeof import("./IconButton");
+    const {UNSAFE_getByType} = renderWithTheme(
+      <ActualIconButton accessibilityLabel="Test" iconName="check" loading onClick={() => {}} />
+    );
+    expect(UNSAFE_getByType(ActivityIndicator).props.accessibilityLabel).toBe("Loading");
   });
 
   it("renders with indicator", () => {

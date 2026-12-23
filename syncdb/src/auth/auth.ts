@@ -35,6 +35,7 @@ export {
   type ExpoAuthClientPlugin,
   getBetterAuthBearerToken,
   getBetterAuthClientWebAuth,
+  linkSocialWithHandoff,
   repairCookieJar,
   type StorageAdapter,
   signInSocialWithHandoff,

@@ -35,6 +35,10 @@ export const TableTextConfiguration: DemoConfiguration = {
   demoOptions: {},
   stories: {
     Variants: {
+      interactions: [
+        {action: "expectText", value: "Default"},
+        {action: "expectText", value: "Smaller Text"},
+      ],
       render: TableTextVariants,
     },
   },

@@ -78,12 +78,6 @@ export const shouldSkipRateLimit = (
   if (req.method === "GET" && (path === "/health" || path === "/healthz")) {
     return true;
   }
-  if (path === "/openapi.json" || path.startsWith("/openapi.json")) {
-    return true;
-  }
-  if (path === "/swagger" || path.startsWith("/swagger/")) {
-    return true;
-  }
   if (extraSkip?.(req)) {
     return true;
   }

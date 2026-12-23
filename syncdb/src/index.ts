@@ -144,7 +144,7 @@ export {
   createMemoryPersister,
   memoryPersisterFactory,
 } from "./persisters/memoryPersister";
-export type {DefaultPersisterFactoryConfig, PersisterFactory} from "./persisters/types";
+export type {DefaultPersisterFactoryConfig, PersisterFactory, SaveStats} from "./persisters/types";
 
 // --- Transports (only needed to override the defaults) -------------------
 

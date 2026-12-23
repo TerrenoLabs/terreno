@@ -26,7 +26,13 @@ export const PasswordRequirementsConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Unmet: {render: () => <PasswordRequirementsUnmet />},
+    Unmet: {
+      interactions: [
+        {action: "expectText", value: "At least 8 characters"},
+        {action: "expectText", value: "Contains a number"},
+      ],
+      render: () => <PasswordRequirementsUnmet />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

@@ -54,6 +54,7 @@ export const SYNCDB_OFFLINE_USER = suiteUser("syncdb-offline", "E2E SyncDB Offli
 export const SYNCDB_CONFLICTS_USER = suiteUser("syncdb-conflicts", "E2E SyncDB Conflicts User");
 export const SYNCDB_STORAGE_USER = suiteUser("syncdb-storage", "E2E SyncDB Storage User");
 export const SYNCDB_CHAOS_USER = suiteUser("syncdb-chaos", "E2E SyncDB Chaos User");
+export const SYNCDB_CROSS_TAB_USER = suiteUser("syncdb-cross-tab", "E2E SyncDB Cross Tab User");
 /**
  * Admin-capable suite user for the SyncDB Load Lab e2e (Phase F4): the admin-guarded
  * `/todos/loadtest*` collectionActions require `user.admin === true`, so this user is promoted
@@ -92,6 +93,7 @@ export const ALL_E2E_USERS: E2EUser[] = [
   SYNCDB_CONFLICTS_USER,
   SYNCDB_STORAGE_USER,
   SYNCDB_CHAOS_USER,
+  SYNCDB_CROSS_TAB_USER,
   SYNCDB_LOADLAB_USER,
   AI_FEEDBACK_USER,
   AI_CHAT_FEEDBACK_USER,

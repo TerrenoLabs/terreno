@@ -37,6 +37,7 @@ describe("email verification gating", () => {
 
     gatedApp = new TerrenoApp({
       authOptions: {
+        allowSignup: true,
         publicAppUrl: "https://app.example.com",
         requireEmailVerification: true,
         sendMail: async (message) => {
@@ -49,6 +50,7 @@ describe("email verification gating", () => {
 
     openApp = new TerrenoApp({
       authOptions: {
+        allowSignup: true,
         publicAppUrl: "https://app.example.com",
         sendMail: async (message) => {
           openMail.push(message);
@@ -102,6 +104,7 @@ describe("email verification gating", () => {
   it("does not issue an unusable verification token on signup when routes are disabled", async () => {
     const noVerificationRoutesApp = new TerrenoApp({
       authOptions: {
+        allowSignup: true,
         emailVerification: false,
         publicAppUrl: "https://app.example.com",
         sendMail: async (message) => {

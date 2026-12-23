@@ -94,7 +94,7 @@ describe("permissions", () => {
       const res2 = await server.patch(`/food/${res.body.data[0]._id}`).send({
         name: "Broccoli",
       });
-      expect(res2.status).toBe(403);
+      expect(res2.status).toBe(405);
     });
 
     it("delete", async () => {
@@ -349,6 +349,26 @@ describe("permissions module", () => {
       expect(Permissions.IsAuthenticatedOrReadOnly("update", user)).toBe(false);
       expect(Permissions.IsAuthenticatedOrReadOnly("delete", user)).toBe(false);
     });
+  });
+
+  it("limits self access to the signed-in account or an administrator", () => {
+    const account = {_id: "other"};
+    expect(Permissions.IsSelfOrAdmin("list", testUser())).toBe(false);
+    expect(Permissions.IsSelfOrAdmin("create", testUser())).toBe(false);
+    expect(Permissions.IsSelfOrAdmin("read", undefined, account)).toBe(false);
+    expect(Permissions.IsSelfOrAdmin("update", testUser(), account)).toBe(false);
+    expect(Permissions.IsSelfOrAdmin("read", testUser(), {id: "user-123"})).toBe(true);
+    expect(Permissions.IsSelfOrAdmin("read", testUser({admin: true}), account)).toBe(true);
+  });
+
+  it("denies anonymous writes before an object exists", async () => {
+    for (const user of [undefined, testUser({isAnonymous: true})]) {
+      expect(Permissions.IsAuthenticated("create", user)).toBe(false);
+      expect(Permissions.IsOwner("create", user)).toBe(false);
+      expect(Permissions.IsOwnerOrReadOnly("create", user)).toBe(false);
+      expect(Permissions.IsOwnerOrReadOnly("list", user)).toBe(true);
+      expect(await Permissions.IsOrganizationMember("create", user)).toBe(false);
+    }
   });
 
   describe("Permissions.IsOwnerOrReadOnly", () => {

@@ -429,9 +429,6 @@ const SyncTodosScreen: React.FC = () => {
         >
           <Box flex="grow">
             <Heading size="xl">My Todos</Heading>
-            <Text color="secondaryLight" size="sm">
-              Local-first via @terreno/syncdb
-            </Text>
           </Box>
           <Box alignItems="center" direction="row" gap={2} wrap>
             <Button

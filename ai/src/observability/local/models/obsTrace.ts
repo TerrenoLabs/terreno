@@ -6,6 +6,7 @@ import type {ObsTraceDocument, ObsTraceModel} from "../../../types/observability
 const obsTraceSchema = new mongoose.Schema<ObsTraceDocument, ObsTraceModel>(
   {
     endedAt: {description: "When the root trace finished", type: Date},
+    environment: {description: "Deployment environment the trace ran in", type: String},
     errorSummary: {
       description: "Short error copied from the first failed span",
       type: String,
@@ -16,6 +17,10 @@ const obsTraceSchema = new mongoose.Schema<ObsTraceDocument, ObsTraceModel>(
       type: Boolean,
     },
     input: {description: "Root trace input payload", type: mongoose.Schema.Types.Mixed},
+    metadata: {
+      description: "App-defined key/value tags for the whole trace",
+      type: mongoose.Schema.Types.Mixed,
+    },
     name: {description: "Trace display name", required: true, type: String},
     output: {description: "Root trace output payload", type: mongoose.Schema.Types.Mixed},
     prompts: {
@@ -86,6 +91,10 @@ const traceIndexSpecs: Array<Array<[string, -1 | 1]>> = [
   [
     ["sessionId", 1],
     ["created", -1],
+  ],
+  [
+    ["sessionId", 1],
+    ["startedAt", -1],
   ],
   [
     ["status", 1],

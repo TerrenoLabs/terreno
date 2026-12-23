@@ -1,0 +1,17 @@
+[
+  {
+    "path": "README.md",
+    "names": ["@terreno/rtk"],
+    "reason": "Says Terreno 58 removed the package and links the upgrade guide"
+  },
+  {
+    "path": "mcp-server/README.md",
+    "names": ["setupServer"],
+    "reason": "Describes the terreno_migrate_to_terreno_app tool, which migrates from setupServer to TerrenoApp"
+  },
+  {
+    "path": "syncdb/README.md",
+    "names": ["@terreno/rtk"],
+    "reason": "Says syncdb replaced the package in Terreno 58 and links the upgrade guide"
+  }
+]

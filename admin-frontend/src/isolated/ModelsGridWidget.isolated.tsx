@@ -57,13 +57,14 @@ describe("ModelsGridWidget", () => {
     resetAdminModelApiDouble();
   });
 
-  it("renders model cards with field and row counts", () => {
-    const {getByTestId, getByText} = renderWithTheme(
+  it("renders a row per model with its row count and no field count", () => {
+    const {getByTestId, getByText, queryByText} = renderWithTheme(
       <ModelsGridWidget models={[model]} {...homeWidgetBase} routeBase="/admin/" />
     );
 
     expect(getByTestId("admin-home-widget-modelsGrid")).toBeTruthy();
-    expect(getByText("2 fields")).toBeTruthy();
+    expect(getByTestId("admin-home-models-row-User")).toBeTruthy();
+    expect(queryByText("2 fields")).toBeNull();
     expect(getByText("12 rows")).toBeTruthy();
   });
 

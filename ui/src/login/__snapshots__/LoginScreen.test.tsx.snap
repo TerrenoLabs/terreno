@@ -612,6 +612,7 @@ exports[`LoginScreen renders correctly with all props 1`] = `
                                                   "$$typeof": Symbol(react.test.json),
                                                   "children": null,
                                                   "props": {
+                                                    "accessibilityLabel": "Loading",
                                                     "color": "#FFFFFF",
                                                     "size": "small",
                                                   },
@@ -920,7 +921,7 @@ exports[`LoginScreen v2 snapshot renders every new state together 1`] = `
                                 {
                                   "$$typeof": Symbol(react.test.json),
                                   "children": [
-                                    "Welcome back",
+                                    "Sign in",
                                   ],
                                   "props": {
                                     "numberOfLines": 0,
@@ -939,7 +940,7 @@ exports[`LoginScreen v2 snapshot renders every new state together 1`] = `
                                     {
                                       "$$typeof": Symbol(react.test.json),
                                       "children": [
-                                        "Pick up where you left off.",
+                                        "Choose an account.",
                                       ],
                                       "props": {
                                         "numberOfLines": 0,

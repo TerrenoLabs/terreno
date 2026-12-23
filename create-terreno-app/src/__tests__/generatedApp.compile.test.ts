@@ -101,6 +101,50 @@ describe.skipIf(!canCompile)("generated app compiles", () => {
   );
 });
 
+describe.skipIf(!canCompile)("generated minimal app compiles", () => {
+  let appDir = "";
+
+  beforeAll(() => {
+    appDir = mkdtempSync(join(tmpdir(), "create-terreno-app-minimal-compile-"));
+    for (const file of generateAllFiles({
+      appDisplayName: "Minimal App",
+      appName: "minimal-app",
+      minimal: true,
+    })) {
+      const target = join(appDir, file.path);
+      mkdirSync(dirname(target), {recursive: true});
+      writeFileSync(target, file.content);
+    }
+    for (const part of ["frontend", "backend"]) {
+      symlinkSync(WORKSPACE_NODE_MODULES, join(appDir, part, "node_modules"), "dir");
+    }
+  });
+
+  afterAll(() => {
+    if (appDir) {
+      rmSync(appDir, {force: true, recursive: true});
+    }
+  });
+
+  test(
+    "minimal frontend type-checks",
+    () => {
+      const {exitCode, output} = runTsc(join(appDir, "frontend"));
+      assert.equal(exitCode, 0, output);
+    },
+    COMPILE_TIMEOUT_MS
+  );
+
+  test(
+    "minimal backend type-checks",
+    () => {
+      const {exitCode, output} = runTsc(join(appDir, "backend"));
+      assert.equal(exitCode, 0, output);
+    },
+    COMPILE_TIMEOUT_MS
+  );
+});
+
 describe.skipIf(!canCompile)("generated MCP server compiles", () => {
   let appDir = "";
 

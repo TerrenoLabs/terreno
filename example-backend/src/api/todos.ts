@@ -73,7 +73,7 @@ export const todoRouter = modelRouter("/todos", Todo, {
       {field: "created", kind: "dateRange", label: "Created"},
       {field: "ownerId", kind: "ref", label: "Owner", refModel: "User"},
     ],
-    group: "Demo: shared app data",
+    group: "App data",
     listDisplay: ["title", "completed", "priority", "ownerId", "created", "tags"],
     listDisplayLinks: ["title"],
     listFields: ["title", "completed", "ownerId", "created", "priority", "tags"],

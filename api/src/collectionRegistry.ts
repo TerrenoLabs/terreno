@@ -15,6 +15,7 @@ import type {Model} from "mongoose";
 
 import type {ModelRouterOptions} from "./api";
 import {APIError} from "./errors";
+import {logger} from "./logger";
 import {
   applySyncRegistrationSideEffects,
   clearSyncIndexCreationTasks,
@@ -47,6 +48,31 @@ export interface CollectionRecord {
 }
 
 const collectionRegistry = new Map<string, CollectionRecord>();
+
+const registryListeners = new Set<() => void>();
+
+/**
+ * Subscribe to catalog changes (register, options replaced, cleared). The realtime watcher
+ * uses it to widen its change stream when a synced collection registers after startup.
+ * Returns the unsubscribe function.
+ */
+export const onCollectionRegistryChange = (listener: () => void): (() => void) => {
+  registryListeners.add(listener);
+  return (): void => {
+    registryListeners.delete(listener);
+  };
+};
+
+/** A throwing listener is logged and never breaks the registry write that triggered it. */
+const notifyRegistryChange = (): void => {
+  for (const listener of Array.from(registryListeners)) {
+    try {
+      listener();
+    } catch (error) {
+      logger.error(`[collectionRegistry] Registry change listener failed: ${error}`);
+    }
+  }
+};
 
 /** OR new option flags onto existing ones so a patch cannot disable a surface. */
 const deriveSurfaces = (
@@ -105,6 +131,7 @@ export const registerCollection = <T>({
     routePath,
     surfaces: deriveSurfaces(options as ModelRouterOptions<unknown>, existing?.surfaces),
   });
+  notifyRegistryChange();
 };
 
 /** Swap the options pointer after TerrenoApp enriches it. Unknown path is a no-op. */
@@ -118,6 +145,7 @@ export const replaceCollectionOptions = (
   }
   applyAdminBroadcastDefault(options);
   existing.options = options;
+  notifyRegistryChange();
 };
 
 /** @internal */
@@ -130,4 +158,5 @@ export const listCollections = (): CollectionRecord[] => Array.from(collectionRe
 export const clearCollectionRegistry = (): void => {
   collectionRegistry.clear();
   clearSyncIndexCreationTasks();
+  notifyRegistryChange();
 };

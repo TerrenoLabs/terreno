@@ -26,11 +26,18 @@ version, it answers from the nearest retained snapshot, so an app on an older re
 that release's guidance.
 
 Resources are the fixed entry points: `terreno://docs/overview`, `api`, `ui`, `syncdb`,
-`rtk`, `patterns`, plus one page per `@terreno/ui` component. A client can read them
+`patterns`, plus one page per `@terreno/ui` component. A client can read them
 without a tool call.
 
 Search is pull-based. The agent sees nothing until it asks. That is why the search tool's
 own description tells the agent to call it before guessing at Terreno APIs.
+
+Agents without the MCP server can read the same docs as plain text from the docs site:
+[`https://terreno-docs.netlify.app/llms.txt`](https://terreno-docs.netlify.app/llms.txt) is
+an index of every tutorial, how-to, reference, and explanation page with a one-line summary,
+and [`https://terreno-docs.netlify.app/llms-full.txt`](https://terreno-docs.netlify.app/llms-full.txt)
+is the full text of those pages in one file. `website/scripts/generate-llms-txt.ts` writes
+both on each docs build.
 
 ## Per-package `.ai/` guidelines
 
@@ -42,7 +49,6 @@ copies under `.ai/skills/`.
 | --- | --- | --- |
 | `@terreno/api` | `guidelines/core.md`, `skills/mongoose-schema-safety/` | Yes (no `files` field) |
 | `@terreno/ui` | `guidelines/core.md` | Yes (`.ai/**/*` in `files`) |
-| `@terreno/rtk` | `guidelines/core.md` | Yes (`.ai/**/*` in `files`) |
 | `@terreno/syncdb` | `guidelines/core.md`, `skills/debug-syncdb-with-mcp/` | No (`files` is `dist` and `src` only) |
 | `@terreno/admin-backend` | `guidelines/core.md` | Yes (no `files` field) |
 | `@terreno/admin-frontend` | `guidelines/core.md` | Yes (`.ai/**/*` in `files`) |
@@ -68,7 +74,7 @@ write files. It returns their contents and instructions, and the agent writes th
 
 | File | Contents |
 | --- | --- |
-| `.rulesync/rules/00-root.md` | The one root rule, for Cursor, Claude Code, Copilot, and `AGENTS.md`: app description, code style, and the merged `core.md` of `api`, `ui`, `rtk`, `syncdb` |
+| `.rulesync/rules/00-root.md` | The one root rule, for Cursor, Claude Code, Copilot, and `AGENTS.md`: app description, code style, and the merged `core.md` of `api`, `ui`, `syncdb` |
 | `backend/AGENTS.md`, `backend/CLAUDE.md` | Backend conventions, plus the `admin-backend` guidelines when requested |
 | `frontend/AGENTS.md`, `frontend/CLAUDE.md` | Frontend conventions, the MCP servers to use, plus the `admin-frontend` guidelines when requested |
 | `rulesync.jsonc` | rulesync config: `rules` feature, targets `cursor`, `claudecode`, `copilot`, `agentsmd`, `delete: true` |

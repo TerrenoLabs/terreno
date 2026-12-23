@@ -593,10 +593,14 @@ describe("DataTable", () => {
     });
     expect(onQueryChange).not.toHaveBeenCalled();
 
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    });
-    expect(onQueryChange).toHaveBeenCalledTimes(1);
+    // Wait for the debounce instead of sleeping a fixed time: a busy CI machine fires the
+    // 250ms timer well after 300ms.
+    await waitFor(
+      () => {
+        expect(onQueryChange).toHaveBeenCalledTimes(1);
+      },
+      {timeout: 2000}
+    );
     expect(onQueryChange).toHaveBeenCalledWith({
       $or: [{name: {$options: "i", $regex: "Ali\\.\\*"}}],
     });
@@ -747,6 +751,21 @@ describe("DataTable", () => {
       created_lte: undefined,
     });
     Platform.OS = originalOS;
+  });
+
+  it("bottom-aligns the toolbar so filter buttons line up with the titled search input", () => {
+    const {getByTestId} = renderWithTheme(
+      <DataTable
+        columns={sampleColumns}
+        data={sampleData}
+        onSearchChange={() => {}}
+        search=""
+        searchFields={["name"]}
+      />
+    );
+    expect(StyleSheet.flatten(getByTestId("data-table-toolbar").props.style)).toMatchObject({
+      alignItems: "flex-end",
+    });
   });
 
   it("renders the web additional filters trigger when toolbar-only filters are provided", () => {

@@ -345,3 +345,23 @@ describe("blocksPromptSection", () => {
     });
   });
 });
+
+describe("blocksPromptSection svg option", () => {
+  it("leaves svg out by default, even with rich blocks on", () => {
+    expect(blocksPromptSection()).not.toContain("svg");
+    expect(blocksPromptSection({richBlocks: false})).not.toContain("svg");
+  });
+
+  it("adds the svg block type and its two lines when svg is on", () => {
+    const base = blocksPromptSection();
+    const section = blocksPromptSection({svg: true});
+    expect(section).toContain("details, checklist, gallery, list, svg.");
+    expect(linesAdded(section, base).filter((line) => line.startsWith("svg requires"))).toEqual([
+      `svg requires svg and alt. svg is one <svg> element with a viewBox, at most ${BLOCK_LIMITS.svgMaxBytes} bytes: shapes, paths, text, and gradients only. No script, event handlers, style, foreignObject, image, or links; href and url() may only point to an #id in the same svg.`,
+    ]);
+    expect(section).toContain("Never put SVG markup in a text block.");
+    expect(blocksPromptSection({richBlocks: false, svg: true})).toContain(
+      "details, svg. Do not emit type html."
+    );
+  });
+});

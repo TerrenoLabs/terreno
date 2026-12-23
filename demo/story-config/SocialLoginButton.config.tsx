@@ -37,14 +37,27 @@ export const SocialLoginButtonConfiguration: DemoConfiguration = {
   demoOptions: {size: "md"},
   stories: {
     Providers: {
+      interactions: [
+        {action: "expectText", value: "Primary"},
+        {action: "expectText", value: "Continue with Google"},
+      ],
       description: "Google, GitHub, and Apple in the primary variant.",
       render: () => <SocialLoginButtonProviders />,
     },
     Outline: {
+      interactions: [
+        {action: "expectText", value: "Outline"},
+        {action: "expectText", value: "Continue with Google"},
+        {action: "expectRole", name: "Continue with Google", role: "button"},
+      ],
       description: "All three providers in the outline variant.",
       render: () => <SocialLoginButtonOutline />,
     },
     States: {
+      interactions: [
+        {action: "expectText", value: "Loading and disabled"},
+        {action: "expectText", value: "Loading shows a spinner. Disabled does not"},
+      ],
       description: "Loading and disabled.",
       render: () => <SocialLoginButtonStates />,
     },

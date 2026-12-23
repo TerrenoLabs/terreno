@@ -5,6 +5,7 @@ import supertest from "supertest";
 import type {McpOAuthGrant} from "../index";
 import {
   buildAuthorizationServerMetadata,
+  buildProtectedResourceMetadata,
   type McpOAuthOptions,
   redirectDestination,
   resolveMcpOAuthOption,
@@ -151,5 +152,33 @@ describe("redirectDestination", () => {
     );
     expect(redirectDestination("evil://claude.ai/cb")).toBe("evil://claude.ai");
     expect(redirectDestination("myapp:/callback")).toBe("myapp:");
+  });
+});
+
+const resolveOrThrow = (
+  ...args: Parameters<typeof resolveMcpOAuthOption>
+): NonNullable<ReturnType<typeof resolveMcpOAuthOption>> => {
+  const resolved = resolveMcpOAuthOption(...args);
+  if (!resolved) {
+    throw new Error("expected mcpOAuth to resolve");
+  }
+  return resolved;
+};
+
+describe("buildProtectedResourceMetadata resource_name", () => {
+  it("omits resource_name when no name is configured", () => {
+    const resolved = resolveOrThrow(baseOptions);
+
+    expect(resolved.resourceName).toBeUndefined();
+    expect(buildProtectedResourceMetadata(resolved)).not.toHaveProperty("resource_name");
+  });
+
+  it("serves the configured name as resource_name", () => {
+    const resolved = resolveOrThrow(baseOptions, {resourceName: "WristWorkout"});
+
+    expect(buildProtectedResourceMetadata(resolved)).toMatchObject({
+      resource: "https://api.example.com/mcp",
+      resource_name: "WristWorkout",
+    });
   });
 });

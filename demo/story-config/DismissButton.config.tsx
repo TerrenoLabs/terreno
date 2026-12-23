@@ -23,7 +23,12 @@ export const DismissButtonConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Secondary: {render: () => <DismissButtonSecondary />},
+    Secondary: {
+      interactions: [
+        {action: "press", targetTestID: "dismiss-button-secondary"},
+      ],
+      render: () => <DismissButtonSecondary />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

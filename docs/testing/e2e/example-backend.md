@@ -15,7 +15,7 @@ bun run compile && bun run --cwd example-backend smoke   # or, from the root: bu
 | E2E | User flows through example-frontend's Playwright suite and the Maestro flows against this backend | `bun run frontend:e2e`, `bun run maestro:test` |
 | Manual regression | Cases in `docs/regression/` | none |
 
-The client smokes (rtk, syncdb, admin-frontend) also boot this backend with
+The client smokes (syncdb, admin-frontend, example-frontend) also boot this backend with
 `spawnExampleBackend()`, so a backend that stops booting fails them too. This smoke is the one
 that names the backend as the cause.
 
@@ -24,7 +24,7 @@ that names the backend as the cause.
 [`example-backend/e2e/smoke.ts`](https://github.com/TerrenoLabs/terreno/blob/master/example-backend/e2e/smoke.ts)
 runs at the `http` layer. It uses its own database from `smokeMongoUri()`,
 `exampleBackendSmoke`. When `TERRENO_TEST_MONGODB_URI` points at a persistent replica set, as in
-CI and the runs below, that database outlives the run the way rtk's and syncdb's do, so later
+CI and the runs below, that database outlives the run the way the other smokes' databases do, so later
 boots skip example-backend's first-boot work. Without it, `smokeMongoUri()` starts an in-memory
 replica set that is empty every run. Then:
 
@@ -66,7 +66,7 @@ container (`TERRENO_TEST_MONGODB_URI`):
 Without `TERRENO_TEST_MONGODB_URI`, the in-memory replica set is empty every run, so two runs
 took 24 and 38 s. CI's `smoke` job sets the variable to its Mongo sidecar, which starts empty.
 Every smoke that boots example-backend uses its own database (`exampleBackendSmoke`,
-`rtkSmoke`, `syncdbSmoke`, `adminFrontendSmoke`, `exampleFrontendSmoke`), so on CI each of them
+`syncdbSmoke`, `adminFrontendSmoke`, `exampleFrontendSmoke`), so on CI each of them
 pays the empty-database first boot (about 27 s here), not the warm times above. The CircleCI
 `smoke` job's per-package times are the ones that judge the budget. Budget: 30 s.
 

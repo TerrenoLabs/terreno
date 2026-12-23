@@ -45,8 +45,74 @@ describe("TerrenoApp", () => {
       expect(app).toBeDefined();
     });
 
-    it("does not add requestId to GET /openapi.json document bodies", async () => {
+    it("requires authentication for OpenAPI in production and keeps signup closed", async () => {
+      process.env.NODE_ENV = "production";
+      process.env.ENABLE_SWAGGER = "true";
+      Reflect.deleteProperty(process.env, "SIGNUP_DISABLED");
+      const options = {skipListen: true, userModel: typedUserModel};
+      const app = new TerrenoApp(options).build();
+      await supertest(app).post("/auth/signup").send({}).expect(404);
+      for (const path of [
+        "/openapi.json",
+        "/OPENAPI.JSON/",
+        "/swagger/",
+        "/openapi.yaml",
+        "/openapi.yml",
+        "/openapi/validate",
+        "/openapi/components/schemas/User.json",
+      ]) {
+        await supertest(app).get(path).expect(401);
+      }
+      await setupDb();
+      const member = await authAsUser(app, "notAdmin");
+      const spec = await member.get("/openapi.json").expect(200);
+      expect(spec.body.openapi).toBe("3.0.0");
+      expect(spec.headers["cache-control"]).toContain("private");
+      await member.get("/openapi.yaml").expect(200);
+      await member.get("/openapi.json").set("If-None-Match", spec.headers.etag).expect(304);
+      await supertest(app).get("/openapi.json").set("If-None-Match", spec.headers.etag).expect(401);
+    });
+
+    it("rejects a guest identity before serving OpenAPI or Swagger", async () => {
+      process.env.ENABLE_SWAGGER = "true";
+      const guest: express.RequestHandler = (req, _res, next) => {
+        req.user = {_id: "guest", admin: false, id: "guest", isAnonymous: true};
+        next();
+      };
+      const app = new TerrenoApp({skipListen: true, userModel: typedUserModel})
+        .addMiddleware(guest)
+        .build();
+      await supertest(app).get("/openapi.json").expect(401);
+      await supertest(app).get("/swagger/").expect(401);
+    });
+
+    it("can limit the spec and Swagger to administrators or disable both", async () => {
+      await setupDb();
+      process.env.ENABLE_SWAGGER = "true";
+      const options = {skipListen: true, userModel: typedUserModel};
+      const app = new TerrenoApp({...options, openApiAccess: "admin"}).build();
+      const member = await authAsUser(app, "notAdmin");
+      const admin = await authAsUser(app, "admin");
+      await supertest(app).get("/openapi.json").expect(401);
+      for (const path of [
+        "/openapi.json",
+        "/openapi.yml",
+        "/openapi/validate",
+        "/openapi/components/schemas/User.json",
+        "/swagger/",
+      ]) {
+        await member.get(path).expect(403);
+      }
+      await admin.get("/openapi.json").expect(200);
+      await admin.get("/swagger/").expect(200);
+      const disabled = new TerrenoApp({...options, openApiAccess: "disabled"}).build();
+      await supertest(disabled).get("/openapi.json").expect(404);
+      await supertest(disabled).get("/swagger/").expect(404);
+    });
+
+    it("can explicitly publish a pristine OpenAPI document", async () => {
       const app = new TerrenoApp({
+        openApiAccess: "public",
         skipListen: true,
         userModel: typedUserModel,
       }).build();

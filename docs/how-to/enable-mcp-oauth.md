@@ -28,6 +28,20 @@ new TerrenoApp({
 - `issuer` is the API's public origin, with no path. Every discovery URL and endpoint is built from it, so it must be the origin clients reach.
 - `consentUrl` is the page from step 2.
 
+### Name the server
+
+Without a name, clients guess one from the domain (for example "Example MCP" for `https://api.example.com/mcp`). Set `mcpServer` to name it:
+
+```typescript
+new TerrenoApp({
+  userModel: User,
+  mcpServer: {name: "notes", title: "Notes"},
+  mcpOAuth: {/* … */},
+});
+```
+
+`name` and `title` are sent as `serverInfo` in the `initialize` result, and `title` (or `name` when there is no `title`) is served as `resource_name` in the protected-resource metadata. Unset, `serverInfo.name` stays `terreno-api-mcp` and the metadata has no `resource_name`.
+
 ### Choose how clients get a `client_id`
 
 Dynamic client registration (`POST /oauth/register`) is on by default. Cursor, Shade and most desktop and web clients register themselves and cannot be given a `client_id`, so without it they stop at "doesn't let them register as a client". The endpoint is unauthenticated, so registration is limited rather than trusted: it creates public PKCE clients only (no secret), refuses redirects that run code (`javascript:`, `data:`, `file:`), URLs with credentials and plain `http` outside loopback, creates at most 20 clients an hour and 500 in total (429 past that), and the consent screen names where the user is sent back to, so a look-alike client name cannot hide a hostile redirect. Registering grants no access.

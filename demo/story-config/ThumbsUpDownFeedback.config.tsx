@@ -55,14 +55,28 @@ export const ThumbsUpDownFeedbackConfiguration: DemoConfiguration = {
   },
   stories: {
     "Binary Feedback": {
+      interactions: [
+        {action: "expectText", value: "No selection"},
+        {action: "expectText", value: "Positive selected"},
+        {action: "expectRole", name: "Thumbs up", role: "checkbox"},
+      ],
       description: "All states.",
       render: () => <ThumbsUpDownFeedbackStories />,
     },
     "Inline Feedback Prompt": {
+      interactions: [
+        {action: "expectText", value: "Was this helpful?"},
+        {action: "press", targetTestID: "thumbs-up-down-feedback-inline-positive"},
+        {action: "expectRole", name: "Thumbs up", role: "checkbox"},
+      ],
       description: "Paired with a static prompt and a confirmation line shown after feedback.",
       render: () => <ThumbsUpDownFeedbackWithConfirmation />,
     },
     "With Comment": {
+      interactions: [
+        {action: "expectText", value: "Was this summary helpful?"},
+        {action: "expectRole", name: "Thumbs up", role: "checkbox"},
+      ],
       description:
         "With onCommentSubmit, a comment field and Send button appear after a selection; Send shows a thank-you in place of the field.",
       render: () => <ThumbsUpDownFeedbackWithComment />,

@@ -23,7 +23,12 @@ export const AttachmentPreviewConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    Empty: {render: () => <AttachmentPreviewEmpty />},
+    Empty: {
+      interactions: [
+        {action: "expectText", value: "Empty list renders nothing."},
+      ],
+      render: () => <AttachmentPreviewEmpty />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

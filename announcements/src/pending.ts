@@ -1,4 +1,5 @@
 import {DateTime} from "luxon";
+import {passesMinAppVersion} from "./appVersion";
 import type {
   AcknowledgementPolicy,
   AnnouncementAudienceType,
@@ -123,6 +124,19 @@ export const passesMinBuildNumber = ({
   return queryVersion >= minBuildNumber;
 };
 
+/** Both client version gates: integer build number and semver app version. */
+export const passesClientVersion = ({
+  announcement,
+  appVersion,
+  queryVersion,
+}: {
+  announcement: AnnouncementDocument;
+  appVersion?: string;
+  queryVersion?: number;
+}): boolean =>
+  passesMinBuildNumber({announcement, queryVersion}) &&
+  passesMinAppVersion({announcement, appVersion});
+
 export const isInterruptDisplayMode = (announcement: AnnouncementDocument): boolean => {
   const displayMode = resolveDisplayMode(announcement);
   return displayMode === "modal" || displayMode === "banner";
@@ -215,6 +229,7 @@ export const sortAnnouncementsForQueue = (
 export const selectPendingAnnouncements = ({
   acknowledgements,
   announcements,
+  appVersion,
   defaultAcknowledgementPolicy = "dismiss-only",
   impressions,
   now,
@@ -223,6 +238,7 @@ export const selectPendingAnnouncements = ({
 }: {
   acknowledgements: AnnouncementAckState[];
   announcements: AnnouncementDocument[];
+  appVersion?: string;
   defaultAcknowledgementPolicy?: AcknowledgementPolicy;
   impressions: AnnouncementImpressionState[];
   now?: DateTime;
@@ -239,7 +255,7 @@ export const selectPendingAnnouncements = ({
     if (!isInterruptDisplayMode(announcement)) {
       return false;
     }
-    if (!passesMinBuildNumber({announcement, queryVersion})) {
+    if (!passesClientVersion({announcement, appVersion, queryVersion})) {
       return false;
     }
     return isAnnouncementPendingForUser({
@@ -255,6 +271,7 @@ export const selectPendingAnnouncements = ({
 
 export const isAnnouncementVisibleToUser = async ({
   announcement,
+  appVersion,
   isStaff,
   matchAudience,
   now,
@@ -263,6 +280,7 @@ export const isAnnouncementVisibleToUser = async ({
   user,
 }: {
   announcement: AnnouncementDocument;
+  appVersion?: string;
   isStaff: (user: unknown) => boolean;
   matchAudience: (user: unknown, announcement: AnnouncementDocument) => boolean | Promise<boolean>;
   now?: DateTime;
@@ -276,7 +294,7 @@ export const isAnnouncementVisibleToUser = async ({
   if (!matchesPlatform({announcement, platform})) {
     return false;
   }
-  if (!passesMinBuildNumber({announcement, queryVersion})) {
+  if (!passesClientVersion({announcement, appVersion, queryVersion})) {
     return false;
   }
   if (!matchAudienceByType({announcement, isStaff, user})) {

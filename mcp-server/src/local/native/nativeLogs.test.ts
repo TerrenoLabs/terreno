@@ -29,7 +29,11 @@ describe("snapshotNativeLogs", () => {
   });
 
   it("returns a status string when platform tools are unavailable", async (): Promise<void> => {
+    // Simulate a machine without adb or xcrun; a real adb waits for a device until it times out.
+    const spawnSpy = spyOn(childProcess, "spawnSync").mockImplementation((() =>
+      mockSpawnResult({error: new Error("ENOENT"), status: undefined})) as SpawnSyncMock);
     const result = await snapshotNativeLogs(10);
+    spawnSpy.mockRestore();
     expect(result.entries).toEqual([]);
     expect(result.status.length).toBeGreaterThan(0);
   });

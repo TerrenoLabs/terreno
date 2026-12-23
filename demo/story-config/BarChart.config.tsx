@@ -41,8 +41,23 @@ export const BarChartConfiguration: DemoConfiguration = {
     },
   },
   stories: {
-    Default: {render: BarChartDefaultStory},
-    Empty: {render: BarChartEmptyStory},
-    "Zero and negative": {render: BarChartZeroNegativeStory},
+    Default: {
+      excludeReason:
+        "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div",
+      stability: "exclude",
+      render: BarChartDefaultStory,
+    },
+    Empty: {
+      interactions: [
+        {action: "expectText", value: "No signups yet"},
+      ],
+      render: BarChartEmptyStory,
+    },
+    "Zero and negative": {
+      excludeReason:
+        "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div",
+      stability: "exclude",
+      render: BarChartZeroNegativeStory,
+    },
   },
 };

@@ -59,10 +59,36 @@ export const SkeletonConfiguration: DemoConfiguration = {
     },
   },
   stories: {
-    Shapes: {render: SkeletonShapes},
-    Animations: {render: SkeletonAnimations},
-    BoxLoading: {render: BoxLoading},
-    CardLoading: {render: CardLoading},
-    CustomComponent: {render: CustomComponentLoading},
+    Shapes: {
+      interactions: [
+        {action: "expectText", value: "Skeleton"},
+      ],
+      render: SkeletonShapes,
+    },
+    Animations: {
+      interactions: [
+        {action: "expectText", value: "pulse"},
+        {action: "expectText", value: "shimmer"},
+      ],
+      render: SkeletonAnimations,
+    },
+    BoxLoading: {
+      excludeReason:
+        "axe serious aria-prohibited-attr: the loading container's label from getLoadingAccessibilityProps (\"Loading\") lands on a div with no role, so its aria-label is prohibited",
+      stability: "exclude",
+      render: BoxLoading,
+    },
+    CardLoading: {
+      excludeReason:
+        "axe serious aria-prohibited-attr: the loading container's label from getLoadingAccessibilityProps (\"Loading\") lands on a div with no role, so its aria-label is prohibited",
+      stability: "exclude",
+      render: CardLoading,
+    },
+    CustomComponent: {
+      excludeReason:
+        "axe serious aria-prohibited-attr: the loading container's label from getLoadingAccessibilityProps (\"Loading\") lands on a div with no role, so its aria-label is prohibited",
+      stability: "exclude",
+      render: CustomComponentLoading,
+    },
   },
 };

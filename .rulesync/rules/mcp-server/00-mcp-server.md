@@ -47,6 +47,8 @@ src/
 | `terreno_validate_model_schema` | Validates schemas against Terreno conventions |
 | `terreno_validate_ui_blocks` | Validates a whole-reply block document; same report as `terreno-blocks validate` |
 | `terreno_install_admin` | Generates admin panel integration files and instructions |
+| `terreno_list_demo_stories` | Lists demo catalog components, filtered by `category` and/or `query` |
+| `terreno_get_demo_story` | Returns one demo component's usage snippet, route, story ids, and `versions.json` URL |
 
 Each tool returns generated code wrapped with file path instructions and additional setup steps.
 
@@ -66,7 +68,7 @@ shell need no MCP configuration. Prefer the CLI in docs, skills, and examples.
 | `get_syncdb_state` | `terreno state` | Read entities, outbox, conflicts, cursors, streams, repair markers, status, and debug events |
 | `syncdb_snapshot` | `terreno syncdb snapshot` | Capture, list, read, compare, and delete in-memory snapshots |
 | `syncdb_action` | `terreno syncdb action` | Mutate or directly edit local state, flush, reconcile/resync, resolve/retry, toggle offline, clear events, and merge snapshots |
-| `dispatch_client_action` | `terreno dispatch` | Dev client action dispatch |
+| `dispatch_client_action` | `terreno dispatch` | Send `{type, payload}` to the handler the app registered with `registerTerrenoDevClientDispatch` (`@terreno/syncdb`); needs `TERRENO_MCP_EVAL=1` |
 | `read_local_storage` / `write_local_storage` | `terreno storage read` / `write` | Dev AsyncStorage registry |
 | `list_dev_commands` / `invoke_dev_command` | `terreno dev list` / `run` | App-registered dev command handlers |
 | `navigate` / `evaluate` | `terreno navigate` / `terreno eval` | Drive the native runtime |
@@ -94,7 +96,7 @@ CLI test fails until the tool has a command.
 | `terreno_create_ui_component` | Reusable UI component (display, interactive, form, layout) |
 | `terreno_create_form_screen` | Form screen with validation |
 | `terreno_add_authentication` | Auth setup with feature selection |
-| `terreno_migrate_to_terreno_app` | Migrate from setupServer to TerrenoApp pattern |
+| `terreno_migrate_to_terreno_app` | Migrate a pre-0.21 server to `TerrenoApp` |
 | `terreno_style_guide` | Code style guide from project markdown |
 
 Prompts provide detailed requirements, example code patterns, and step-by-step setup instructions.

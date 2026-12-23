@@ -1,0 +1,89 @@
+{
+  "commands": [
+    {
+      "name": "install",
+      "run": "bun install --frozen-lockfile",
+      "local": true
+    },
+    {
+      "name": "compile",
+      "run": "bun run compile",
+      "timeout": 1800,
+      "local": true
+    },
+    {
+      "name": "test-api",
+      "run": "cd api && circleci testsuite run \"api-impacted\" --local --analyze-tests=impacted",
+      "role": "gate",
+      "timeout": 3600,
+      "local": true
+    },
+    {
+      "name": "test-blocks",
+      "run": "cd blocks && circleci testsuite run \"blocks-impacted\" --local --analyze-tests=impacted",
+      "role": "gate",
+      "timeout": 3600,
+      "local": true
+    },
+    {
+      "name": "test-ui",
+      "run": "cd ui && circleci testsuite run \"ui-impacted\" --local --analyze-tests=impacted",
+      "role": "gate",
+      "timeout": 3600,
+      "local": true
+    },
+    {
+      "name": "test-syncdb",
+      "run": "cd syncdb && circleci testsuite run \"syncdb-impacted\" --local --analyze-tests=impacted",
+      "role": "gate",
+      "timeout": 3600,
+      "local": true
+    },
+    {
+      "name": "test-admin-backend",
+      "run": "cd admin-backend && circleci testsuite run \"admin-backend-impacted\" --local --analyze-tests=impacted",
+      "role": "gate",
+      "timeout": 3600,
+      "local": true
+    },
+    {
+      "name": "test-admin-frontend",
+      "run": "cd admin-frontend && circleci testsuite run \"admin-frontend-impacted\" --local --analyze-tests=impacted",
+      "role": "gate",
+      "timeout": 3600,
+      "local": true
+    },
+    {
+      "name": "test-ai",
+      "run": "cd ai && circleci testsuite run \"ai-impacted\" --local --analyze-tests=impacted",
+      "role": "gate",
+      "timeout": 3600,
+      "local": true
+    },
+    {
+      "name": "test-comms",
+      "run": "cd comms && circleci testsuite run \"comms-impacted\" --local --analyze-tests=impacted",
+      "role": "gate",
+      "timeout": 3600,
+      "local": true
+    },
+    {
+      "name": "test-jobs",
+      "run": "cd jobs && circleci testsuite run \"jobs-impacted\" --local --analyze-tests=impacted",
+      "role": "gate",
+      "timeout": 3600,
+      "local": true
+    },
+    {
+      "name": "test-mcp-server",
+      "run": "cd mcp-server && circleci testsuite run \"mcp-server-impacted\" --local --analyze-tests=impacted",
+      "role": "gate",
+      "timeout": 3600,
+      "local": true
+    }
+  ],
+  "vcs": {
+    "org": "TerrenoLabs",
+    "repo": "terreno"
+  }
+}

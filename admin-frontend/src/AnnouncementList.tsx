@@ -1,18 +1,17 @@
 import {
   Box,
-  Button,
   type ColumnSortInterface,
   DataTable,
   type DataTableCellData,
   type DataTableColumn,
   type DataTableCustomComponentMap,
   IconButton,
-  Page,
   Spinner,
   Text,
 } from "@terreno/ui";
 import {DateTime} from "luxon";
-import React, {useCallback, useMemo, useState} from "react";
+import React, {useCallback, useMemo, useRef, useState} from "react";
+import {AdminScreenPage} from "./AdminScreenPage";
 import {resolveAdminBases} from "./types";
 import {useAdminModelApi} from "./useAdminModelApi";
 
@@ -118,10 +117,16 @@ export const AnnouncementList: React.FC<AnnouncementListProps> = ({
     sort: sortString,
   });
 
+  // Callers pass an inline `onRowClick`. The cell reads it through a ref so the cell component
+  // keeps its identity; a new component type would remount every action cell in the table.
+  const onRowClickRef = useRef(onRowClick);
+  onRowClickRef.current = onRowClick;
+  const hasRowClick = Boolean(onRowClick);
+
   const ActionsCell: React.FC<{column: DataTableColumn; cellData: DataTableCellData}> = useCallback(
     ({cellData}: {column: DataTableColumn; cellData: DataTableCellData}) => {
       const {id} = cellData.value as {id: string};
-      if (!onRowClick) {
+      if (!hasRowClick) {
         return null;
       }
       return (
@@ -129,14 +134,14 @@ export const AnnouncementList: React.FC<AnnouncementListProps> = ({
           <IconButton
             accessibilityLabel="Edit"
             iconName="pen-to-square"
-            onClick={() => onRowClick(id)}
+            onClick={() => onRowClickRef.current?.(id)}
             tooltipText="Edit"
             variant="muted"
           />
         </Box>
       );
     },
-    [onRowClick]
+    [hasRowClick]
   );
 
   const customColumnComponentMap: DataTableCustomComponentMap = useMemo(
@@ -144,45 +149,49 @@ export const AnnouncementList: React.FC<AnnouncementListProps> = ({
     [ActionsCell]
   );
 
-  const columns: DataTableColumn[] = [
-    ...DATA_COLUMNS,
-    ...(onRowClick
-      ? [{columnType: ACTIONS_COLUMN_TYPE, sortable: false, title: "", width: 60}]
-      : []),
-  ];
+  const columns: DataTableColumn[] = useMemo(
+    () => [
+      ...DATA_COLUMNS,
+      ...(hasRowClick
+        ? [{columnType: ACTIONS_COLUMN_TYPE, sortable: false, title: "", width: 60}]
+        : []),
+    ],
+    [hasRowClick]
+  );
 
-  const rows = ((listData?.data ?? []) as AnnouncementListItem[]).map((item) => {
-    const dataCells = DATA_COLUMN_KEYS.map((key) => {
-      const value = item[key];
-      if (key === "publishedAt" || key === "expiresAt") {
-        return {value: formatDateCell(value)};
-      }
-      if (key === "priority" || key === "version") {
-        return {value: typeof value === "number" ? String(value) : (value ?? "0")};
-      }
-      return {value: value ?? ""};
-    });
-    if (onRowClick) {
-      dataCells.push({value: {id: item._id}});
-    }
-    return dataCells;
-  });
+  // Built once per fetched page so the table's memoized rows and cells keep their props.
+  const listItems = listData?.data;
+  const rows = useMemo(
+    () =>
+      ((listItems ?? []) as AnnouncementListItem[]).map((item) => {
+        const dataCells = DATA_COLUMN_KEYS.map((key) => {
+          const value = item[key];
+          if (key === "publishedAt" || key === "expiresAt") {
+            return {value: formatDateCell(value)};
+          }
+          if (key === "priority" || key === "version") {
+            return {value: typeof value === "number" ? String(value) : (value ?? "0")};
+          }
+          return {value: value ?? ""};
+        });
+        if (hasRowClick) {
+          dataCells.push({value: {id: item._id}});
+        }
+        return dataCells;
+      }),
+    [hasRowClick, listItems]
+  );
 
   const totalPages = listData ? Math.ceil(listData.total / DEFAULT_LIMIT) : 1;
 
   return (
-    <Page color="transparent" maxWidth="100%" padding={0}>
-      <Box alignItems="center" direction="row" justifyContent="between" padding={3}>
-        <Text size="lg">Announcements</Text>
-        {onCreateNew && (
-          <Button
-            onClick={onCreateNew}
-            testID="announcement-list-create-button"
-            text="Create New"
-            variant="primary"
-          />
-        )}
-      </Box>
+    <AdminScreenPage
+      rightButton={onCreateNew ? "Create New" : undefined}
+      rightButtonOnClick={onCreateNew}
+      rightButtonTestID="announcement-list-create-button"
+      rightButtonVariant="primary"
+      title="Announcements"
+    >
       {isLoading ? (
         <Box alignItems="center" justifyContent="center" padding={6}>
           <Spinner />
@@ -207,6 +216,6 @@ export const AnnouncementList: React.FC<AnnouncementListProps> = ({
           totalPages={totalPages}
         />
       )}
-    </Page>
+    </AdminScreenPage>
   );
 };

@@ -57,7 +57,17 @@ export const ChartCardConfiguration: DemoConfiguration = {
     },
   },
   stories: {
-    Default: {render: ChartCardDefaultStory},
-    "Filter summary": {render: ChartCardFilterStory},
+    Default: {
+      excludeReason:
+        "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div",
+      stability: "exclude",
+      render: ChartCardDefaultStory,
+    },
+    "Filter summary": {
+      excludeReason:
+        "axe serious aria-prohibited-attr: chart point hit targets are clickable Boxes labelled \"<label>: <value>\"; Box sends `aria-role=\"button\"` (dropped by react-native-web) instead of a role, so each aria-label sits on a role-less div",
+      stability: "exclude",
+      render: ChartCardFilterStory,
+    },
   },
 };

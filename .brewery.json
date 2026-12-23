@@ -8,7 +8,7 @@
       "Merge release notes or roadmap"
     ],
     "rubric": "docs/approval-rubric.md",
-    "planDirs": ["docs/implementationPlans", "docs/tasks"],
+    "planDirs": ["docs/implementationPlans", "docs/tasks", "docs/plans"],
     "skipAuthors": ["dependabot[bot]"],
     "skipLabels": ["do-not-merge", "hold"],
     "maxLines": 0,

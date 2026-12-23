@@ -8,5 +8,5 @@
     }
   },
   "include": ["src/**/*", "scripts/**/*", "docusaurus.config.ts", "sidebars.ts"],
-  "exclude": ["scripts/**/*.test.ts"]
+  "exclude": ["scripts/**/*.test.ts", "src/**/*.test.ts"]
 }

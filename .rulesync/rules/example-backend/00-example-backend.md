@@ -26,7 +26,7 @@ bun run lint:fix         # Fix lint issues
 ```
 src/
   index.ts               # Entry point (imports instrument, calls start())
-  server.ts              # Express setup with setupServer()
+  server.ts              # Express setup with TerrenoApp
   conf.ts                # Configuration management
   models/
     user.ts              # User model with passport-local-mongoose
@@ -53,34 +53,17 @@ src/
 
 ## Server Setup
 
-Uses the new `TerrenoApp` pattern:
+Uses `TerrenoApp`:
 
 ```typescript
 import {TerrenoApp} from "@terreno/api";
 import {todoRouter} from "./api/todos";
-import {userRouter} from "./api/users";
+import {usersRouter} from "./api/users";
 
 const app = new TerrenoApp({userModel: User})
   .register(todoRouter)
-  .register(userRouter)
+  .register(usersRouter)
   .start();
-```
-
-**Legacy pattern (still supported):**
-
-```typescript
-import {setupServer} from "@terreno/api";
-
-setupServer({
-  userModel: User,
-  addRoutes: (router, options) => {
-    addTodoRoutes(router, options);
-    addUserRoutes(router, options);
-    addHealthRoutes(router, options);
-  },
-  loggingOptions: {logRequests: true, logSlowRequests: true},
-  sentryOptions: {...},
-});
 ```
 
 ### Startup Sequence
@@ -131,26 +114,35 @@ todoSchema.plugin(addDefaultPlugins);
 
 ### Type Definitions
 
-All types live in `types/models/`:
+All types live in `types/models/<name>Types.ts`. Follow `types/models/todoTypes.ts`:
 
 ```typescript
-export interface UserDocument extends DefaultDoc, UserMethods {
-  email: string;
-  name?: string;
-  admin: boolean;
-}
-export interface UserModel extends DefaultModel<UserDocument>, UserStatics {
-  createStrategy(): any;
-  serializeUser(): any;
-  deserializeUser(): any;
+import type {FindExactlyOnePlugin, FindOneOrNonePlugin} from "@terreno/api";
+import type mongoose from "mongoose";
+
+// biome-ignore lint/complexity/noBannedTypes: No methods.
+type TodoMethods = {};
+
+interface TodoStatics
+  extends FindExactlyOnePlugin<TodoDocument>,
+    FindOneOrNonePlugin<TodoDocument> {}
+
+export interface TodoModel extends mongoose.Model<TodoDocument, object, TodoMethods>, TodoStatics {}
+
+export interface TodoDocument extends mongoose.Document<string>, TodoMethods {
+  _id: string;
+  title: string;
+  completed: boolean;
+  ownerId: mongoose.Types.ObjectId;
+  created: Date;
+  updated: Date;
+  deleted: boolean;
 }
 ```
 
 ## Route Patterns
 
 ### Owner-based CRUD (Todo)
-
-**TerrenoApp pattern:**
 
 ```typescript
 export const todoRouter = modelRouter("/todos", Todo, {
@@ -163,7 +155,7 @@ export const todoRouter = modelRouter("/todos", Todo, {
   },
   preCreate: (body, req) => ({
     ...body,
-    ownerId: (req.user as UserDocument)?._id,
+    ownerId: req.user?._id,
   }),
   queryFilter: OwnerQueryFilter,
   queryFields: ["completed", "ownerId"],
@@ -171,51 +163,24 @@ export const todoRouter = modelRouter("/todos", Todo, {
 });
 ```
 
-**Legacy pattern:**
-
-```typescript
-export const addTodoRoutes = (router, options?) => {
-  router.use("/todos", modelRouter(Todo, {
-    ...options,
-    permissions: {
-      create: [Permissions.IsAuthenticated],
-      list: [Permissions.IsAuthenticated],
-      read: [Permissions.IsOwner],
-      update: [Permissions.IsOwner],
-      delete: [Permissions.IsOwner],
-    },
-    preCreate: (body, req) => ({
-      ...body,
-      ownerId: (req.user as UserDocument)?._id,
-    }),
-    queryFilter: OwnerQueryFilter,     // Restricts list to user's own
-    queryFields: ["completed", "ownerId"],
-    sort: "-created",
-  }));
-};
-```
-
 ### Admin-only CRUD (User)
 
 ```typescript
-export const addUserRoutes = (router, options?) => {
-  router.use("/users", modelRouter(User, {
-    ...options,
-    permissions: {
-      create: [Permissions.IsAdmin],
-      list: [Permissions.IsAdmin],
-      read: [Permissions.IsAdmin],
-      update: [Permissions.IsAdmin],
-      delete: [],  // Disabled
-    },
-    responseHandler: async (value, method) => {
-      // Strip sensitive fields
-      const clean = (u) => {const {hash, salt, ...rest} = serialize(u); return rest;};
-      return Array.isArray(value) ? value.map(clean) : clean(value);
-    },
-    queryFields: ["email", "name"],
-  }));
-};
+export const usersRouter = modelRouter("/users", User, {
+  permissions: {
+    create: [Permissions.IsAdmin],
+    list: [Permissions.IsAdmin],
+    read: [Permissions.IsAdmin],
+    update: [Permissions.IsAdmin],
+    delete: [Permissions.IsAdmin],
+  },
+  responseHandler: async (value, method) => {
+    // Strip sensitive fields
+    const clean = (u) => {const {hash, salt, ...rest} = serialize(u); return rest;};
+    return Array.isArray(value) ? value.map(clean) : clean(value);
+  },
+  queryFields: ["email", "name"],
+});
 ```
 
 ### Custom endpoints (modelRouter actions)
@@ -239,7 +204,7 @@ await Configuration.set("FEATURE_FLAG", "true");  // Persists to DB + updates ca
 ## Conventions
 
 - Error handling: `throw new APIError({status: 400, title: "..."})` — check conditions early, return fast
-- Mongoose: Use `Model.findExactlyOne` or `Model.findOneOrThrow` — never `Model.findOne`
+- Mongoose: Use `Model.findExactlyOne` or `Model.findOneOrNone` — never `Model.findOne`
 - Methods: `schema.methods = {...}` and `schema.statics = {...}` (direct assignment)
 - User typing: `TerrenoRegister` registers `UserDocument` once, so `user` in callbacks and `req.user` are typed with no cast
 - Logging: Use `logger` or `createScopedLogger` from `@terreno/api` for traceable workflows — never `console.log`. See `.cursor/rules/api/02-logging-tracing.mdc`.

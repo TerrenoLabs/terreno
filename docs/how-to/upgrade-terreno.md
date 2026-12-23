@@ -6,6 +6,8 @@ Bump every `@terreno/*` package together. Mixing versions is unsupported ([versi
 
 EAS build profiles in this repository stay on Bun 1.3.10. That pin is part of the Expo fingerprint, so changing it forces a native rebuild. Those profiles remain on an affected Bun release until that rebuild is scheduled.
 
+From 58.4.0, read the first production boot log after upgrading for `[secure-defaults]` lines and grep for `list: [Permissions.IsOwner]` routers without a `queryFilter`; both are listed in the upgrade note. See [secure defaults](../explanation/secure-defaults.md).
+
 ## 1. Check current versions
 
 From the app root:
@@ -68,6 +70,16 @@ If the range includes the release that removes Langfuse, move off it before or w
 4. Drop `TOKEN_SECRET` and `REFRESH_TOKEN_SECRET` from `legacyAuth: false` environments.
 
 See [authentication](../explanation/authentication.md#turning-legacy-auth-off-legacyauth-false).
+
+## 6. Release packs gate notes on `release.version`
+
+Imported release packs now set each note's `minAppVersion` from `release.version` when it is semver. Pending, feed, and the event routes hide a gated note from clients that send no `appVersion`, an invalid one, or a lower one. This happens on the next import, including a re-import of a pack that is already published.
+
+1. Upgrade the app's `@terreno/ui` first, so clients send `appVersion` (`expo.version`).
+2. If `expo.version` does not follow the same scheme as `release.version`, set `defaults.minAppVersion` in `pack.yaml` (for example `"1.0.0"`) before re-importing.
+3. After the import, open the feed on the current app build and confirm the notes still show.
+
+See [Release packs](../reference/announcement-release-packs.md) and [Query `appVersion`](../reference/announcements.md#query-appversion).
 
 ## 6. Manual steps
 

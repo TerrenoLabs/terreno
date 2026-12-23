@@ -6,6 +6,7 @@ const constantsState = {
     extra: {
       buildNumber: undefined as number | string | undefined,
     },
+    version: undefined as string | undefined,
   },
 };
 
@@ -13,11 +14,14 @@ mock.module("expo-constants", () => ({
   default: constantsState,
 }));
 
-const {getAnnouncementBuildVersion} = await import("./announcementBuildVersion");
+const {getAnnouncementAppVersion, getAnnouncementBuildVersion} = await import(
+  "./announcementBuildVersion"
+);
 
 describe("getAnnouncementBuildVersion", () => {
   afterEach(() => {
     constantsState.expoConfig.extra.buildNumber = undefined;
+    constantsState.expoConfig.version = undefined;
   });
 
   it("returns a finite integer build number from Expo config", () => {
@@ -39,5 +43,22 @@ describe("getAnnouncementBuildVersion", () => {
 
     constantsState.expoConfig.extra.buildNumber = Number.NaN;
     assert.isUndefined(getAnnouncementBuildVersion());
+  });
+});
+
+describe("getAnnouncementAppVersion", () => {
+  afterEach(() => {
+    constantsState.expoConfig.version = undefined;
+  });
+
+  it("returns the trimmed expo.version", () => {
+    constantsState.expoConfig.version = " 2.4.0 ";
+    assert.strictEqual(getAnnouncementAppVersion(), "2.4.0");
+  });
+
+  it("omits a missing or blank version", () => {
+    assert.isUndefined(getAnnouncementAppVersion());
+    constantsState.expoConfig.version = "  ";
+    assert.isUndefined(getAnnouncementAppVersion());
   });
 });

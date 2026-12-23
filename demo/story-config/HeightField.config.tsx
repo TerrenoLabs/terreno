@@ -46,18 +46,35 @@ export const HeightFieldConfiguration: DemoConfiguration = {
   demoOptions: {},
   stories: {
     "Basic Height Field": {
+      interactions: [
+        {action: "expectText", value: "Height"},
+      ],
       render: HeightFieldDemo,
     },
     "Height Field with Value": {
+      interactions: [
+        {action: "expectText", value: "Height"},
+      ],
       render: HeightFieldWithValueDemo,
     },
     "Height Field with Helper Text": {
+      interactions: [
+        {action: "expectText", value: "Height"},
+        {action: "expectText", value: "Enter your height in feet and inches"},
+      ],
       render: HeightFieldWithHelperTextDemo,
     },
     "Height Field with Error": {
+      interactions: [
+        {action: "expectText", value: "Height"},
+      ],
       render: HeightFieldWithErrorDemo,
     },
     "Disabled Height Field": {
+      interactions: [
+        {action: "expectText", value: "Height"},
+        {action: "expectText", value: "This field is disabled"},
+      ],
       render: HeightFieldDisabledDemo,
     },
   },

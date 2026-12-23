@@ -18,6 +18,7 @@ export const PUBLISHED_PACKAGES = [
   "feature-flags",
   "jobs",
   "mcp-server",
+  "syncdb",
   "cli",
 ] as const;
 
@@ -46,6 +47,29 @@ const readRootLicense = (repoRoot: string): string | undefined => {
 
   const rootPackageJson = JSON.parse(readFileSync(rootPackageJsonPath, "utf8")) as PackageJson;
   return rootPackageJson.license;
+};
+
+/** Text a LICENSE file contains when it is the full text of the SPDX license. */
+const LICENSE_TEXT_MARKERS: Record<string, string> = {
+  "Apache-2.0": "Apache License",
+};
+
+/**
+ * A package may declare a license other than the root's (for example a package published
+ * as Apache-2.0) when its own LICENSE file is that license's text.
+ */
+const declaresOwnLicense = ({
+  licensePath,
+  packageJson,
+}: {
+  licensePath: string;
+  packageJson: PackageJson;
+}): boolean => {
+  const marker = packageJson.license ? LICENSE_TEXT_MARKERS[packageJson.license] : undefined;
+  if (!marker || !existsSync(licensePath)) {
+    return false;
+  }
+  return readFileSync(licensePath, "utf8").includes(marker);
 };
 
 export const checkLicenseCoverage = ({
@@ -78,7 +102,7 @@ export const checkLicenseCoverage = ({
 
     const packageJson = readPackageJson(repoRoot, packageDir);
 
-    if (packageJson.license !== rootLicense) {
+    if (packageJson.license !== rootLicense && !declaresOwnLicense({licensePath, packageJson})) {
       failures.push({
         message: `package.json license "${packageJson.license ?? "(missing)"}" does not match root license "${rootLicense}"`,
         packageDir,

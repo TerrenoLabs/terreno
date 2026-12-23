@@ -322,6 +322,15 @@ describe("ConfigurationApp routes", () => {
       expect(generalSection?.fields.appName.type).toBe("string");
     });
 
+    it("reports the schema default of each field in a nested section", async () => {
+      const res = await adminAgent.get("/configuration/meta").expect(200);
+      const generalSection = findSection(res.body, "general");
+      // The form falls back to these when a value is unset; a missing default would save
+      // false/empty over the schema's own default.
+      expect(generalSection?.fields.appName.default).toBe("Test App");
+      expect(generalSection?.fields.maintenanceMode.default).toBe(false);
+    });
+
     it("marks secret fields in metadata", async () => {
       const res = await adminAgent.get("/configuration/meta").expect(200);
       const intSection = findSection(res.body, "integrations");

@@ -262,22 +262,24 @@ Admin-only endpoint at `GET /aiRequestsExplorer`:
 
 ## Integration
 
-Consuming apps wire up routes in their `setupServer` call:
+Consuming apps register `AiApp` (a `TerrenoPlugin`) on `TerrenoApp`. It mounts the GPT chat,
+history, AI request explorer, and project routes, plus file and MCP routes when configured:
 
 ```typescript
-import {AIService, addGptRoutes, addGptHistoryRoutes, addAiRequestsExplorerRoutes} from "@terreno/ai";
+import {AiApp, AIService} from "@terreno/ai";
+import {TerrenoApp} from "@terreno/api";
 import {google} from "@ai-sdk/google";
 
 const aiService = new AIService({model: google("gemini-3.8-flash")});
 
-setupServer({
-  addRoutes: (router, options) => {
-    addGptHistoryRoutes(router, options);
-    addGptRoutes(router, {aiService, openApiOptions: options});
-    addAiRequestsExplorerRoutes(router, {openApiOptions: options});
-  },
-});
+new TerrenoApp({userModel: User})
+  .register(new AiApp({aiService}))
+  .start();
 ```
+
+To mount only some routes, call the registrars (`addGptHistoryRoutes`, `addGptRoutes`,
+`addAiRequestsExplorerRoutes`) from your own plugin's `register(app, openApi)` and pass
+`openApiOptions: {openApi}`.
 
 ## Conventions
 

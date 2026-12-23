@@ -51,21 +51,43 @@ export const BooleanFieldConfiguration: DemoConfiguration = {
   demoOptions: {},
   stories: {
     "Boolean Field": {
+      interactions: [
+        {action: "expectText", value: "Boolean field"},
+        {action: "press", targetTestID: "boolean-field-demo.switch"},
+      ],
       render: () => <BooleanFieldDemo />,
     },
     "Boolean Field with Title": {
+      interactions: [
+        {action: "expectText", value: "Boolean field"},
+      ],
       render: () => <BooleanFieldWithTitleDemo />,
     },
     "Disabled Boolean Field": {
+      interactions: [
+        {action: "expectText", value: "Boolean field"},
+        {action: "expectText", value: "Here's some help text"},
+      ],
       render: () => <BooleanFieldDisabledDemo />,
     },
     "Disabled Boolean Field with Title": {
+      interactions: [
+        {action: "expectText", value: "Boolean field"},
+        {action: "expectText", value: "Here's some help text"},
+      ],
       render: () => <BooleanFieldDisabledWithTitleDemo />,
     },
     "Boolean Field without label": {
+      interactions: [
+        {action: "press", targetTestID: "boolean-field-no-label.switch"},
+      ],
       render: () => <BooleanFieldNoLabelDemo />,
     },
     "Boolean Field with Stored State": {
+      interactions: [
+        {action: "expectText", value: "Persistent Boolean Field"},
+        {action: "expectText", value: "This value persists after page refresh. Try"},
+      ],
       render: () => <BooleanFieldWithStoredStateDemo />,
     },
   },

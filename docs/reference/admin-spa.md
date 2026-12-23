@@ -68,8 +68,7 @@ request client (`createApiClient({credentials: "same-origin"})` from
 `ApiClientProvider` → `AdminGate` reads `useSession()` and redirects anonymous
 users to `/login` and non-admins to `/forbidden` → the authorized provider reads
 `/admin/config`. The SPA loads the signed-in profile (`/auth/me`, for operator
-roles) with `useApiQuery` over that request client. It has no Redux store and no
-`@terreno/rtk` dependency. When config contains String-`_id` models with `adminBroadcast`
+roles) with `useApiQuery` over that request client. It has no Redux store. When config contains String-`_id` models with `adminBroadcast`
 and `syncCollection`, it starts a same-origin cookie-authenticated syncdb client
 with those collections in window mode and forwards `useConflicts()` to the admin.
 ObjectId and non-broadcast models use the cookie-bound `AdminProvider` fetch client.

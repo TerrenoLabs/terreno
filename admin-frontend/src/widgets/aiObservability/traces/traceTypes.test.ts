@@ -220,3 +220,32 @@ describe("traceTypes helpers", () => {
     expect(roundTripped.hasComment).toBe(false);
   });
 });
+
+describe("numeric range filters", () => {
+  it("round-trips cost, latency, and token ranges through the DataTable values", () => {
+    const filters = {
+      ...emptyTraceFilters(),
+      cost: {min: 0.05},
+      inputTokens: {max: 5000},
+      latencyMs: {max: 2000, min: 10},
+      outputTokens: {min: 100},
+    };
+    const values = traceFiltersToFilterValues(filters);
+    expect(values[TRACE_FILTER_FIELDS.cost]).toEqual({$gte: 0.05});
+    expect(values[TRACE_FILTER_FIELDS.latencyMs]).toEqual({$gte: 10, $lte: 2000});
+    const roundTripped = filterValuesToTraceFilters(values);
+    expect(roundTripped.cost).toEqual({min: 0.05});
+    expect(roundTripped.inputTokens).toEqual({max: 5000});
+    expect(roundTripped.latencyMs).toEqual({max: 2000, min: 10});
+    expect(roundTripped.outputTokens).toEqual({min: 100});
+  });
+
+  it("drops an empty range and a non-numeric bound", () => {
+    const filters = filterValuesToTraceFilters({
+      [TRACE_FILTER_FIELDS.cost]: {},
+      [TRACE_FILTER_FIELDS.inputTokens]: {$gte: "lots"},
+    });
+    expect(filters.cost).toBeUndefined();
+    expect(filters.inputTokens).toBeUndefined();
+  });
+});

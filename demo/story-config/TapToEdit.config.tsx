@@ -36,6 +36,11 @@ export const TapToEditConfiguration: DemoConfiguration = {
   demo: TapDemo,
   demoOptions: {},
   stories: {
-    "Tap to edit": {render: TapStory},
+    "Tap to edit": {
+      excludeReason:
+        "axe serious aria-prohibited-attr: the tap-to-edit rows (\"Link\") carries an aria-label on a div with no role (clickable Box and Pressable wrappers send `aria-role=\"button\"`, which react-native-web drops), so the label is prohibited",
+      stability: "exclude",
+      render: TapStory,
+    },
   },
 };

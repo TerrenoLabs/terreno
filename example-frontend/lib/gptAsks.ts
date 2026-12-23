@@ -26,15 +26,29 @@ export interface AskStreamEvent {
 
 /**
  * The transcript without assistant rows that hold nothing to show. A row with only an image or a
- * file is kept: its text is empty but its attachments are the reply.
+ * file is kept: its text is empty but its attachments are the reply. A reply the user stopped is
+ * kept even when empty, so its "Stopped" caption stays.
  */
 export const withoutEmptyAssistant = (messages: GPTChatMessage[]): GPTChatMessage[] =>
   messages.filter(
     (message) =>
       message.role !== "assistant" ||
       Boolean(message.content) ||
+      Boolean(message.isInterrupted) ||
       (message.contentParts?.length ?? 0) > 0
   );
+
+/**
+ * Marks the reply that was streaming as stopped (Send now). When no reply row exists yet, because
+ * no text had arrived, an empty stopped reply is added so the transcript matches the stored rows.
+ */
+export const withInterruptedReply = (messages: GPTChatMessage[]): GPTChatMessage[] => {
+  const last = messages[messages.length - 1];
+  if (last?.role === "assistant") {
+    return [...messages.slice(0, -1), {...last, isInterrupted: true}];
+  }
+  return [...messages, {content: "", isInterrupted: true, role: "assistant"}];
+};
 
 /**
  * Applies a `{toolResult}` event. A tool call opens an empty reply for the text that follows its

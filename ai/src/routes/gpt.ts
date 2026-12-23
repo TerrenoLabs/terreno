@@ -113,6 +113,11 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
             type: "array",
           },
           historyId: {type: "string"},
+          interrupt: {
+            description:
+              "Stop the reply this conversation is still streaming, keeping its partial text, before running this prompt",
+            type: "boolean",
+          },
           model: {type: "string"},
           projectId: {type: "string"},
           prompt: {type: "string"},
@@ -193,9 +198,14 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
         throw new APIError({status: 403, title: "Not authorized to access this history"});
       }
 
+      // Without a streamId, follow the reply still streaming, or the latest reply when the user
+      // stopped it and nothing replaced it (an interrupt whose new turn failed), so a reconnecting
+      // client still gets its final text.
+      const latestReply = history.prompts.findLast((p) => p.type === "assistant");
       const reply = requestedStreamId
         ? history.prompts.find((p) => p.streamId === requestedStreamId)
-        : history.prompts.findLast((p) => p.status === "streaming");
+        : (history.prompts.findLast((p) => p.status === "streaming") ??
+          (latestReply?.status === "interrupted" ? latestReply : undefined));
       const streamId = reply?.streamId;
 
       res.setHeader("Content-Type", "text/event-stream");
@@ -260,6 +270,9 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
           }
           if (currentReply?.status === "error") {
             res.write(sseEvent({error: "The reply was interrupted before it finished"}));
+          }
+          if (currentReply?.status === "interrupted") {
+            res.write(sseEvent({interrupted: true}));
           }
           res.write(
             sseEvent({done: true, historyId: id, ...(current.title ? {title: current.title} : {})})

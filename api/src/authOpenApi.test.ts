@@ -30,7 +30,7 @@ interface OpenApiOperation {
 type OpenApiPaths = Record<string, Record<string, OpenApiOperation>>;
 
 const fetchPaths = async (app: express.Application): Promise<OpenApiPaths> => {
-  const res = await supertest(app).get("/openapi.json").expect(200);
+  const res = await (await authAsUser(app, "notAdmin")).get("/openapi.json").expect(200);
   return res.body.paths as OpenApiPaths;
 };
 
@@ -227,7 +227,7 @@ describe("auth OpenAPI documentation", () => {
         skipListen: true,
         userModel: typedUserModel,
       }).build();
-      spec = (await supertest(app).get("/openapi.json").expect(200)).body;
+      spec = (await (await authAsUser(app, "notAdmin")).get("/openapi.json").expect(200)).body;
     });
 
     it("GET and PATCH /auth/me return bodies that match their schemas", async () => {

@@ -164,7 +164,7 @@ describe("ConflictSheet", () => {
     const {getByText} = renderWithTheme(
       <ConflictSheet conflicts={[]} onDismiss={() => {}} onResolve={() => {}} visible={true} />
     );
-    expect(getByText("Nothing left to choose — you're all set.")).toBeTruthy();
+    expect(getByText("No conflicts left.")).toBeTruthy();
   });
 
   it("keeps overflowing conflict content inside a bounded scroll view", () => {

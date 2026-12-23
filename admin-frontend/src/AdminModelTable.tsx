@@ -10,10 +10,10 @@ import {
   type DataTableCustomComponentMap,
   IconButton,
   Link,
-  Page,
   printDateAndTime,
   Spinner,
   Text,
+  useStableCallback,
   useToast,
 } from "@terreno/ui";
 import type {Href} from "expo-router";
@@ -31,6 +31,7 @@ import {Pressable} from "react-native";
 import {AdminActionMenu} from "./AdminActionMenu";
 import {AdminConflictSheet} from "./AdminConflictSheet";
 import {AdminRefField} from "./AdminRefField";
+import {AdminScreenPage} from "./AdminScreenPage";
 import {useAdminContext} from "./adminContext";
 import {
   ADMIN_LIST_MAX_SELECTION,
@@ -67,9 +68,10 @@ interface AdminModelTableProps {
   columns?: string[];
   /**
    * Optional pixel widths for individual list columns, keyed by field name. Falls
-   * back to {@link AdminModelConfig.listColumnWidths} from the backend, then to the
-   * built-in column-type defaults. Useful when the default heuristics pick the wrong
-   * width for a given model.
+   * back to {@link AdminModelConfig.listColumnWidths} from the backend. Columns without a
+   * width auto-size from their header and content and are fitted to the table's width
+   * (growing to fill it, or shrinking toward their header width so text wraps). A set
+   * width is kept as is.
    */
   columnWidths?: Record<string, number>;
 }
@@ -147,6 +149,13 @@ const toColumnFilter = (
 const MEMBERSHIP_SETTLE_ATTEMPTS = 3;
 const MEMBERSHIP_SETTLE_RETRY_MS = 700;
 
+/** One table row prebuilt for both checkbox states; the rest of its cells are shared. */
+interface AdminTableRowVariants {
+  id: string;
+  selected: DataTableCellData[];
+  unselected: DataTableCellData[];
+}
+
 interface AdminListEnvelope {
   data: Array<Record<string, AdminFieldValue>>;
   total: number;
@@ -170,24 +179,8 @@ const getColumnType = (fieldKey: string, fieldConfig?: AdminFieldConfig): string
   return "text";
 };
 
-const getColumnWidth = (fieldKey: string, columnType: string): number => {
-  if (columnType === "boolean") {
-    return 130;
-  }
-  if (columnType === "number") {
-    return 130;
-  }
-  if (columnType === "date") {
-    return 210;
-  }
-  if (fieldKey === "_id") {
-    return 260;
-  }
-  if (fieldKey.toLowerCase().endsWith("id")) {
-    return 240;
-  }
-  return 200;
-};
+/** Content width of the inline toggle drawn by {@link AdminInlineBoolCell}. */
+const INLINE_BOOL_CONTENT_WIDTH = 24;
 
 const formatCellValue = (value: AdminFieldValue, columnType: string): string => {
   if (value == null) {
@@ -329,6 +322,22 @@ const EmptyContent: React.FC = () => (
   </Box>
 );
 
+/** Each declared filter at its starting value: a boolean's `defaultValue`, otherwise empty. */
+const buildDefaultFilterState = (modelConfig: AdminModelConfig): AdminListFilterState => {
+  const state: AdminListFilterState = {};
+  for (const f of modelConfig.filters ?? []) {
+    if (f.kind === "boolean") {
+      state[f.field] = f.defaultValue;
+    } else if (f.kind === "dateRange") {
+      state[`${f.field}_gte`] = "";
+      state[`${f.field}_lte`] = "";
+    } else {
+      state[f.field] = "";
+    }
+  }
+  return state;
+};
+
 /**
  * Table view for a specific admin model with pagination, sorting, filters, search,
  * optional bulk actions, and CRUD row actions.
@@ -356,6 +365,9 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
   const [searchText, setSearchText] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [filterState, setFilterState] = useState<AdminListFilterState>({});
+  // The model whose filters filterState holds. Until the reset effect catches up, the table
+  // uses that model's default filters, so the first request already has e.g. archived=false.
+  const [filtersModelName, setFiltersModelName] = useState<string | undefined>();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const navigation = useNavigation();
 
@@ -402,18 +414,8 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
     if (!modelConfig) {
       return;
     }
-    const next: AdminListFilterState = {};
-    for (const f of modelConfig.filters ?? []) {
-      if (f.kind === "boolean") {
-        next[f.field] = undefined;
-      } else if (f.kind === "dateRange") {
-        next[`${f.field}_gte`] = "";
-        next[`${f.field}_lte`] = "";
-      } else {
-        next[f.field] = "";
-      }
-    }
-    setFilterState(next);
+    setFilterState(buildDefaultFilterState(modelConfig));
+    setFiltersModelName(modelConfig.name);
     setSelectedIds(new Set());
     setPage(1);
     setSearchText("");
@@ -449,19 +451,26 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
     [sortColumn, displayFields, modelConfig]
   );
 
+  const activeFilterState = useMemo((): AdminListFilterState => {
+    if (!modelConfig || filtersModelName === modelConfig.name) {
+      return filterState;
+    }
+    return buildDefaultFilterState(modelConfig);
+  }, [filterState, filtersModelName, modelConfig]);
+
   const listParams = useMemo(() => {
     if (!modelConfig) {
       return undefined;
     }
     return buildAdminListQueryParams({
-      filterState,
+      filterState: activeFilterState,
       limit: pageLimit,
       modelConfig,
       page,
       searchDebounced: debouncedSearch,
       sort: sortString,
     });
-  }, [debouncedSearch, filterState, modelConfig, page, pageLimit, sortString]);
+  }, [activeFilterState, debouncedSearch, modelConfig, page, pageLimit, sortString]);
 
   const {useListQuery, useDeleteMutation, useUpdateMutation, useBulkPatchMutation} =
     useAdminModelApi(modelConfig?.routePath ?? "", modelName);
@@ -475,6 +484,9 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
   listParamsRef.current = listParams;
   const refreshGenerationRef = useRef(0);
   const [deleteItem] = useDeleteMutation();
+  // The mutation triggers are new functions on every render. Stable wrappers keep the row
+  // handlers' identity, and so the memoized row cells, the same across renders.
+  const stableDeleteItem = useStableCallback(deleteItem);
 
   // Invalidate in-flight Refresh when membership query params change or the table unmounts.
   useEffect(() => {
@@ -483,8 +495,11 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
     };
   }, [listParams]);
   const [patchItem] = useUpdateMutation();
+  const stablePatchItem = useStableCallback(patchItem);
   const [bulkPatch] = useBulkPatchMutation();
+  const stableBulkPatch = useStableCallback(bulkPatch);
   const [enqueueBackground] = useAdminBackgroundTaskMutation(resolvedApiBase);
+  const stableEnqueueBackground = useStableCallback(enqueueBackground);
 
   const membershipRows = useMemo((): Array<Record<string, AdminFieldValue>> => {
     const envelope = listData as AdminListEnvelope | undefined;
@@ -709,35 +724,29 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
     void settleMembership();
   }, [isWindowed, membershipStale, syncCollection]);
 
-  const handleDelete = useCallback(
-    async (id: string) => {
-      try {
-        await deleteItem(id).unwrap();
-      } catch (err) {
-        console.error("Failed to delete:", err);
-      }
-    },
-    [deleteItem]
-  );
+  const handleDelete = useCallback(async (id: string): Promise<void> => {
+    try {
+      await stableDeleteItem(id).unwrap();
+    } catch (err) {
+      console.error("Failed to delete:", err);
+    }
+  }, []);
 
-  const toggleSelected = useCallback(
-    (id: string, next: boolean) => {
-      setSelectedIds((prev) => {
-        const n = new Set(prev);
-        if (next) {
-          if (n.size >= ADMIN_LIST_MAX_SELECTION) {
-            toast.warn(`You can select at most ${ADMIN_LIST_MAX_SELECTION} rows.`);
-            return prev;
-          }
-          n.add(id);
-        } else {
-          n.delete(id);
+  const toggleSelected = useCallback((id: string, next: boolean): void => {
+    setSelectedIds((prev) => {
+      const n = new Set(prev);
+      if (next) {
+        if (n.size >= ADMIN_LIST_MAX_SELECTION) {
+          toastRef.current.warn(`You can select at most ${ADMIN_LIST_MAX_SELECTION} rows.`);
+          return prev;
         }
-        return n;
-      });
-    },
-    [toast]
-  );
+        n.add(id);
+      } else {
+        n.delete(id);
+      }
+      return n;
+    });
+  }, []);
 
   const toggleSelectPage = useCallback(() => {
     const ids = tableItems.map((row) => String(row._id));
@@ -783,6 +792,8 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
     });
   }, [membershipRows, tableItems]);
 
+  // Reads the mutation triggers and toast through refs so the memoized action menu only
+  // re-renders when the selection or the model changes, not on every search keystroke.
   const runBulkAction = useCallback(
     async (actionId: string) => {
       if (!modelConfig) {
@@ -797,44 +808,46 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
         return;
       }
       if (action.background) {
-        await enqueueBackground({
+        await stableEnqueueBackground({
           ids,
           kind: action.id,
           metadata: {actionId: action.id},
           resourceRoute: modelConfig.routePath,
         }).unwrap();
-        toast.success("Background task queued");
+        toastRef.current.success("Background task queued");
       } else if (action.patchKeys && action.patchKeys.length > 0) {
         const patch: Record<string, unknown> = {};
         for (const k of action.patchKeys) {
           patch[k] = true;
         }
-        const result = (await bulkPatch({ids, patch}).unwrap()) as {
+        const result = (await stableBulkPatch({ids, patch}).unwrap()) as {
           failures?: {id: string; title: string}[];
           updated?: number;
         };
         if (Array.isArray(result.failures) && result.failures.length > 0) {
-          toast.error(`Updated ${result.updated ?? 0}; ${result.failures.length} failed`);
+          toastRef.current.error(
+            `Updated ${result.updated ?? 0}; ${result.failures.length} failed`
+          );
           return;
         }
-        toast.success("Bulk update applied");
+        toastRef.current.success("Bulk update applied");
       } else {
-        toast.warn("This action has no bulk handler configured.");
+        toastRef.current.warn("This action has no bulk handler configured.");
       }
       setSelectedIds(new Set());
     },
-    [bulkPatch, enqueueBackground, modelConfig, selectedIds, toast, visibleActions]
+    [modelConfig, selectedIds, visibleActions]
   );
 
   const handleInlineBooleanToggle = useCallback(
-    async (rowId: string, fieldKey: string, next: boolean) => {
+    async (rowId: string, fieldKey: string, next: boolean): Promise<void> => {
       try {
-        await patchItem({body: {[fieldKey]: next}, id: rowId}).unwrap();
+        await stablePatchItem({body: {[fieldKey]: next}, id: rowId}).unwrap();
       } catch (err) {
-        toast.catch(err, "Update failed");
+        toastRef.current.catch(err, "Update failed");
       }
     },
-    [patchItem, toast]
+    []
   );
 
   useEffect(() => {
@@ -862,111 +875,166 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
       .filter((filter): filter is DataTableColumnFilter => Boolean(filter));
   }, [displayFields, modelConfig, modelConfigs]);
 
-  if (isConfigLoading || !modelConfig) {
-    return (
-      <Page color="transparent" maxWidth="100%" padding={0}>
-        <LoadingContent />
-      </Page>
-    );
-  }
-
-  const adminFilters = modelConfig.filters ?? [];
-  const dataColumns: DataTableColumn[] = displayFields.map((fieldKey) => {
-    const fieldConfig = modelConfig.fields[fieldKey];
-    const columnType = getColumnType(fieldKey, fieldConfig);
-    const widthOverride = columnWidths?.[fieldKey] ?? modelConfig.listColumnWidths?.[fieldKey];
-    const sortable =
-      sortableFieldSet === undefined ? true : Boolean(sortableFieldSet.has(fieldKey));
-    const isLink = linkFieldSet.has(fieldKey);
-    const isInlineBool =
-      fieldConfig?.type === "boolean" && modelConfig.permissions?.update !== false;
-    const declaredFilter = adminFilters.find((filter) => filter.field === fieldKey);
-    const filter = declaredFilter
-      ? toColumnFilter(declaredFilter, modelConfig.fields, modelConfigs)
-      : undefined;
-    return {
-      columnType: isInlineBool ? INLINE_BOOL_COLUMN_TYPE : isLink ? LINK_COLUMN_TYPE : columnType,
-      filter,
-      sortable,
-      title: startCase(fieldKey),
-      width: Math.max(
-        widthOverride ?? getColumnWidth(fieldKey, columnType),
-        declaredFilter ? 180 : 0
-      ),
-    };
-  });
-
-  const selectColumn: DataTableColumn | null = showSelectColumn
-    ? {
-        columnType: SELECT_COLUMN_TYPE,
-        sortable: false,
-        title: "",
-        width: 48,
-      }
-    : null;
-
-  const columns: DataTableColumn[] = [
-    ...(selectColumn ? [selectColumn] : []),
-    ...dataColumns,
-    {
-      columnType: ACTIONS_COLUMN_TYPE,
-      sortable: false,
-      title: "",
-      width: deleteEnabled ? 140 : 100,
-    },
-  ];
-
-  const listItems = tableItems;
-  const data = listItems.map((item) => {
-    const id = String(item._id ?? "");
-    const selected = selectedIds.has(id);
-    const selectCell = selectColumn ? [{value: {id, onToggle: toggleSelected, selected}}] : [];
-
-    const fieldCells = displayFields.map((fieldKey) => {
+  // Memoized so typing in the search box or selecting a row hands DataTable the same columns,
+  // which keeps its header and every untouched row from re-rendering.
+  const columns = useMemo((): DataTableColumn[] => {
+    if (!modelConfig) {
+      return [];
+    }
+    const adminFilters = modelConfig.filters ?? [];
+    const dataColumns: DataTableColumn[] = displayFields.map((fieldKey) => {
       const fieldConfig = modelConfig.fields[fieldKey];
       const columnType = getColumnType(fieldKey, fieldConfig);
-      const formatted = formatCellValue(item[fieldKey], columnType);
+      const widthOverride = columnWidths?.[fieldKey] ?? modelConfig.listColumnWidths?.[fieldKey];
+      const sortable =
+        sortableFieldSet === undefined ? true : Boolean(sortableFieldSet.has(fieldKey));
       const isLink = linkFieldSet.has(fieldKey);
       const isInlineBool =
         fieldConfig?.type === "boolean" && modelConfig.permissions?.update !== false;
-
-      if (isInlineBool) {
-        const recordCapabilities = item._adminCapabilities as {update?: boolean} | undefined;
-        return {
-          value: {
-            disabled:
-              recordCapabilities?.update === false || modelConfig.permissions?.update === false,
-            onToggle: () => handleInlineBooleanToggle(id, fieldKey, !item[fieldKey]),
-            value: Boolean(item[fieldKey]),
-          },
-        };
-      }
-
-      if (isLink) {
-        return {
-          value: {
-            href: `${resolvedRouteBase}/${modelName}/${item._id}`,
-            text: formatted,
-          },
-        };
-      }
-
+      const declaredFilter = adminFilters.find((filter) => filter.field === fieldKey);
+      const filter = declaredFilter
+        ? toColumnFilter(declaredFilter, modelConfig.fields, modelConfigs)
+        : undefined;
+      // Without an override the column auto-sizes from its header (filter icon included) and
+      // content, then DataTable fits every auto column to the table's width.
       return {
-        value: formatted,
+        columnType: isInlineBool ? INLINE_BOOL_COLUMN_TYPE : isLink ? LINK_COLUMN_TYPE : columnType,
+        contentWidth: isInlineBool ? INLINE_BOOL_CONTENT_WIDTH : undefined,
+        filter,
+        sortable,
+        title: startCase(fieldKey),
+        width: widthOverride,
       };
     });
 
-    const actionsCell = {
-      value: {
-        baseUrl: resolvedRouteBase,
-        deleteEnabled,
-        id,
-        modelName,
-        onDelete: handleDelete,
+    const selectColumns: DataTableColumn[] = showSelectColumn
+      ? [
+          {
+            columnType: SELECT_COLUMN_TYPE,
+            sortable: false,
+            title: "",
+            width: 48,
+          },
+        ]
+      : [];
+
+    return [
+      ...selectColumns,
+      ...dataColumns,
+      {
+        columnType: ACTIONS_COLUMN_TYPE,
+        sortable: false,
+        title: "",
+        width: deleteEnabled ? 140 : 100,
       },
-    };
-    return [...selectCell, ...fieldCells, actionsCell];
-  });
+    ];
+  }, [
+    columnWidths,
+    deleteEnabled,
+    displayFields,
+    linkFieldSet,
+    modelConfig,
+    modelConfigs,
+    showSelectColumn,
+    sortableFieldSet,
+  ]);
+
+  // Each row is built once per list load in both selection states, so toggling one checkbox
+  // swaps a single row array and DataTable re-renders only that row.
+  const rowVariants = useMemo((): AdminTableRowVariants[] => {
+    if (!modelConfig) {
+      return [];
+    }
+    return tableItems.map((item) => {
+      const id = String(item._id ?? "");
+
+      const fieldCells = displayFields.map((fieldKey) => {
+        const fieldConfig = modelConfig.fields[fieldKey];
+        const columnType = getColumnType(fieldKey, fieldConfig);
+        const formatted = formatCellValue(item[fieldKey], columnType);
+        const isLink = linkFieldSet.has(fieldKey);
+        const isInlineBool =
+          fieldConfig?.type === "boolean" && modelConfig.permissions?.update !== false;
+
+        if (isInlineBool) {
+          const recordCapabilities = item._adminCapabilities as {update?: boolean} | undefined;
+          return {
+            value: {
+              disabled:
+                recordCapabilities?.update === false || modelConfig.permissions?.update === false,
+              onToggle: () => handleInlineBooleanToggle(id, fieldKey, !item[fieldKey]),
+              value: Boolean(item[fieldKey]),
+            },
+          };
+        }
+
+        if (isLink) {
+          return {
+            text: formatted,
+            value: {
+              href: `${resolvedRouteBase}/${modelName}/${item._id}`,
+              text: formatted,
+            },
+          };
+        }
+
+        return {
+          value: formatted,
+        };
+      });
+
+      const actionsCell = {
+        value: {
+          baseUrl: resolvedRouteBase,
+          deleteEnabled,
+          id,
+          modelName,
+          onDelete: handleDelete,
+        },
+      };
+      const cells: DataTableCellData[] = [...fieldCells, actionsCell];
+      if (!showSelectColumn) {
+        return {id, selected: cells, unselected: cells};
+      }
+      return {
+        id,
+        selected: [{value: {id, onToggle: toggleSelected, selected: true}}, ...cells],
+        unselected: [{value: {id, onToggle: toggleSelected, selected: false}}, ...cells],
+      };
+    });
+  }, [
+    deleteEnabled,
+    displayFields,
+    handleDelete,
+    handleInlineBooleanToggle,
+    linkFieldSet,
+    modelConfig,
+    modelName,
+    resolvedRouteBase,
+    showSelectColumn,
+    tableItems,
+    toggleSelected,
+  ]);
+
+  const data = useMemo(
+    (): DataTableCellData[][] =>
+      rowVariants.map((row) => (selectedIds.has(row.id) ? row.selected : row.unselected)),
+    [rowVariants, selectedIds]
+  );
+
+  const handleCreate = useCallback((): void => {
+    router.push(`${resolvedRouteBase}/${modelName}/create` as Href);
+  }, [modelName, resolvedRouteBase]);
+
+  if (isConfigLoading || !modelConfig) {
+    return (
+      <AdminScreenPage backHref={resolvedRouteBase}>
+        <LoadingContent />
+      </AdminScreenPage>
+    );
+  }
+
+  const listItems = tableItems;
 
   const totalPages = membershipTotal ? Math.ceil(membershipTotal / pageLimit) : 1;
 
@@ -974,7 +1042,14 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
   const allPageSelected = pageIds.length > 0 && pageIds.every((id: string) => selectedIds.has(id));
 
   return (
-    <Page color="transparent" maxWidth="100%" padding={0}>
+    <AdminScreenPage
+      backHref={resolvedRouteBase}
+      rightButton={createEnabled ? "Create" : undefined}
+      rightButtonOnClick={handleCreate}
+      rightButtonTestID="admin-create-button"
+      rightButtonVariant="primary"
+      title={modelConfig.displayName}
+    >
       {isWindowed && syncCollection && adminContext?.syncConflicts ? (
         <AdminConflictSheet
           collection={syncCollection}
@@ -984,26 +1059,16 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
         />
       ) : null}
       <Box gap={3} padding={0} testID={`admin-list-${modelName}`}>
-        {createEnabled || isWindowed ? (
+        {isWindowed ? (
           <Box alignItems="center" direction="row" gap={2} wrap>
-            {createEnabled ? (
-              <Button
-                onClick={() => router.push(`${resolvedRouteBase}/${modelName}/create` as Href)}
-                testID="admin-create-button"
-                text="Create"
-                variant="primary"
-              />
-            ) : null}
-            {isWindowed ? (
-              <Button
-                onClick={() => {
-                  void handleRefresh();
-                }}
-                testID="admin-table-refresh"
-                text="Refresh"
-                variant="outline"
-              />
-            ) : null}
+            <Button
+              onClick={() => {
+                void handleRefresh();
+              }}
+              testID="admin-table-refresh"
+              text="Refresh"
+              variant="outline"
+            />
           </Box>
         ) : null}
 
@@ -1041,7 +1106,7 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
                 customColumnComponentMap={customColumnComponentMap}
                 data={isListLoading ? [] : data}
                 emptyContent={isListLoading ? <LoadingContent /> : <EmptyContent />}
-                filterValues={filterState}
+                filterValues={activeFilterState}
                 onFilterValuesChange={handleFilterValuesChange}
                 onSearchChange={
                   modelConfig.searchFields && modelConfig.searchFields.length > 0
@@ -1049,7 +1114,7 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
                     : undefined
                 }
                 page={page}
-                pinnedColumns={selectColumn ? 1 : 0}
+                pinnedColumns={showSelectColumn ? 1 : 0}
                 search={searchText}
                 searchFields={modelConfig.searchFields}
                 setPage={setPage}
@@ -1061,6 +1126,6 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
           </Box>
         </Box>
       </Box>
-    </Page>
+    </AdminScreenPage>
   );
 };

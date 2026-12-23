@@ -97,7 +97,9 @@ export const OutlinePill: FC<OutlinePillProps> = ({
           minWidth: isLastUsed || loading ? undefined : 28,
         }}
       >
-        {loading ? <ActivityIndicator color={textColor} size="small" /> : null}
+        {loading ? (
+          <ActivityIndicator accessibilityLabel="Loading" color={textColor} size="small" />
+        ) : null}
         {isLastUsed && !loading ? (
           <LastUsedPill
             label={lastUsedLabel ?? ""}

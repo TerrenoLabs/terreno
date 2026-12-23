@@ -36,6 +36,14 @@ describe("isSharedSuiteTestFile", () => {
     expect(isSharedSuiteTestFile("test/src/cli/testHygieneRules.test.ts")).toBe(false);
     expect(isSharedSuiteTestFile("test/src/expo/authTokenStorage.test.ts")).toBe(true);
   });
+
+  it("treats render audits as isolated, since each runs in its own process", () => {
+    expect(
+      isSharedSuiteTestFile("admin-frontend/benchmarks/renderAudit/AdminShell.audit.test.tsx")
+    ).toBe(false);
+    expect(isSharedSuiteTestFile("ui/benchmarks/renderAudit/Button.audit.test.tsx")).toBe(false);
+    expect(isSharedSuiteTestFile("ui/benchmarks/renderAudit/renderAudit.test.ts")).toBe(true);
+  });
 });
 
 describe("addedLinesFromDiff", () => {

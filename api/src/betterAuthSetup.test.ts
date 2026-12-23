@@ -28,6 +28,7 @@ import {
   syncBetterAuthUser,
   verifyBetterAuthCredentialPassword,
 } from "./betterAuthSetup";
+import {APIError} from "./errors";
 
 type SessionRequest = Request & {betterAuthSession?: BetterAuthSessionData};
 const makeReq = (overrides: Partial<SessionRequest> = {}): SessionRequest =>
@@ -118,7 +119,7 @@ const getClient = (): MongoClientLike => conn.getClient();
 afterAll(async () => {
   await conn?.close();
   await mongod?.stop();
-});
+}, 120_000);
 
 afterEach(async () => {
   await setup;
@@ -138,11 +139,42 @@ describe("createBetterAuth", () => {
       enabled: true,
     };
 
-    expect(() => createBetterAuth({config, mongoClient: getClient()})).toThrow(
-      "BETTER_AUTH_SECRET must be set"
-    );
+    try {
+      expect(() => createBetterAuth({config, mongoClient: getClient()})).toThrow(
+        "BETTER_AUTH_SECRET must be set"
+      );
+      expect(() => createBetterAuth({config, mongoClient: getClient()})).not.toThrow(
+        "BETTER_AUTH_URL"
+      );
+    } finally {
+      process.env.BETTER_AUTH_SECRET = originalSecret;
+    }
+  });
 
-    process.env.BETTER_AUTH_SECRET = originalSecret;
+  it("reports both missing variables in one error", async () => {
+    await setup;
+    const originalSecret = process.env.BETTER_AUTH_SECRET;
+    const originalUrl = process.env.BETTER_AUTH_URL;
+    delete process.env.BETTER_AUTH_SECRET;
+    delete process.env.BETTER_AUTH_URL;
+
+    try {
+      const config: BetterAuthConfig = {enabled: true};
+      let thrown: unknown;
+      try {
+        createBetterAuth({config, mongoClient: getClient()});
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(APIError);
+      expect((thrown as APIError).status).toBe(500);
+      expect((thrown as APIError).title).toBe(
+        "BETTER_AUTH_SECRET and BETTER_AUTH_URL must be set in env (or pass config.secret and config.baseURL)."
+      );
+    } finally {
+      process.env.BETTER_AUTH_SECRET = originalSecret;
+      process.env.BETTER_AUTH_URL = originalUrl;
+    }
   });
 
   it("throws if baseURL is not provided", async () => {
@@ -155,11 +187,16 @@ describe("createBetterAuth", () => {
       secret: "test-secret-at-least-32-characters-long",
     };
 
-    expect(() => createBetterAuth({config, mongoClient: getClient()})).toThrow(
-      "BETTER_AUTH_URL must be set"
-    );
-
-    process.env.BETTER_AUTH_URL = originalUrl;
+    try {
+      expect(() => createBetterAuth({config, mongoClient: getClient()})).toThrow(
+        "BETTER_AUTH_URL must be set"
+      );
+      expect(() => createBetterAuth({config, mongoClient: getClient()})).not.toThrow(
+        "BETTER_AUTH_SECRET"
+      );
+    } finally {
+      process.env.BETTER_AUTH_URL = originalUrl;
+    }
   });
 
   it("creates a Better Auth instance with valid config", async () => {
@@ -183,6 +220,7 @@ describe("createBetterAuth", () => {
       disableRateLimit: true,
       enabled: true,
       secret: "test-secret-at-least-32-characters-long",
+      signUp: {mode: "open"},
     };
     const auth = createBetterAuth({config, mongoClient: getClient()});
 
@@ -211,6 +249,7 @@ describe("createBetterAuth", () => {
       crossDomainCookies: true,
       enabled: true,
       secret: "test-secret-at-least-32-characters-long",
+      signUp: {mode: "open"},
       trustedOrigins: [origin],
     };
     const auth = createBetterAuth({config, mongoClient: getClient()});
@@ -402,6 +441,7 @@ describe("applyJwtPasswordResetToBetterAuth", () => {
         baseURL: "http://localhost:3000",
         enabled: true,
         secret: "test-secret-at-least-32-characters-long",
+        signUp: {mode: "open"},
       },
       mongoClient: getClient(),
     });
@@ -705,6 +745,7 @@ describe("verifyBetterAuthCredentialPassword", () => {
         baseURL: "http://localhost:3000",
         enabled: true,
         secret: "test-secret-at-least-32-characters-long",
+        signUp: {mode: "open"},
       },
       mongoClient: getClient(),
     });
@@ -742,6 +783,7 @@ describe("applyJwtPasswordResetToBetterAuth lookups", () => {
         baseURL: "http://localhost:3000",
         enabled: true,
         secret: "test-secret-at-least-32-characters-long",
+        signUp: {mode: "open"},
       },
       mongoClient: getClient(),
     });
@@ -1198,6 +1240,7 @@ describe("createBetterAuth options and plugins passthrough", () => {
     baseURL: "http://localhost:3000",
     enabled: true,
     secret: "test-secret-at-least-32-characters-long",
+    signUp: {mode: "open"},
   };
 
   const signInRequest = (email: string): globalThis.Request =>
@@ -1221,17 +1264,17 @@ describe("createBetterAuth options and plugins passthrough", () => {
     expect(response.status).toBe(403);
     expect(auth.options.emailAndPassword?.enabled).toBe(true);
     expect(auth.options.emailAndPassword?.revokeSessionsOnPasswordReset).toBe(true);
-    expect(auth.options.session?.cookieCache).toEqual({enabled: true, maxAge: 300});
+    expect(auth.options.session?.cookieCache).toEqual({enabled: false, maxAge: 300});
   });
 
   it("lets an explicit option override a Terreno default", async () => {
     await setup;
     const auth = createBetterAuth({
-      config: {...config, options: {session: {cookieCache: {enabled: false}}}},
+      config: {...config, options: {session: {cookieCache: {enabled: true}}}},
       mongoClient: getClient(),
     });
 
-    expect(auth.options.session?.cookieCache).toEqual({enabled: false, maxAge: 300});
+    expect(auth.options.session?.cookieCache).toEqual({enabled: true, maxAge: 300});
   });
 
   it("replaces arrays instead of merging them by index", async () => {
@@ -1338,6 +1381,7 @@ describe("createBetterAuthSessionMiddleware with disabled users", () => {
     baseURL: "http://localhost:3000",
     enabled: true,
     secret: "test-secret-at-least-32-characters-long",
+    signUp: {mode: "open"},
   };
 
   // A real bearer session for a Better Auth user linked to an app user.
@@ -1415,6 +1459,7 @@ describe("createBetterAuthSessionMiddleware with an existing app user's email", 
     baseURL: "http://localhost:3000",
     enabled: true,
     secret: "test-secret-at-least-32-characters-long",
+    signUp: {mode: "open"},
   };
 
   it("does not resolve an unverified sign-up to the existing app user", async () => {

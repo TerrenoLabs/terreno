@@ -23,7 +23,14 @@ export const InfoModalIconConfiguration: DemoConfiguration = {
     web: "ready",
   },
   stories: {
-    WithSubtitle: {render: () => <InfoModalIconWithSubtitle />},
+    WithSubtitle: {
+      interactions: [
+        {action: "press", targetTestID: "info-icon"},
+        {action: "expectText", value: "Optional subtitle"},
+        {action: "expectText", value: "Open the icon, then Close."},
+      ],
+      render: () => <InfoModalIconWithSubtitle />,
+    },
   },
   usage: {
     do: ["Use this component for the pattern it documents in the demo."],

@@ -4,13 +4,14 @@ import {assert} from "chai";
 import {createRef, forwardRef, useImperativeHandle, useRef} from "react";
 import {Platform, Modal as RNModal, Text, View, type ViewInstance} from "react-native";
 
-import {SimpleContent, useCombinedRefs} from "./ModalSheet";
-import {renderWithTheme} from "./test-utils";
-import * as Utilities from "./Utilities";
+import {SimpleContent, useCombinedRefs} from "../ModalSheet";
+import {renderWithTheme} from "../test-utils";
+import * as Utilities from "../Utilities";
 
 const openMock = mock(() => {});
 const closeMock = mock(() => {});
 
+// This file runs in its own process (src/isolated), so the native bottom sheet double stays local.
 mock.module("@expo/ui/community/bottom-sheet", () => {
   const BottomSheet = forwardRef<React.ElementRef<typeof View>, {children: React.ReactNode}>(
     ({children}, ref) => {

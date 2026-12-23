@@ -54,14 +54,17 @@ export const ArtifactCard: React.FC<ArtifactCardProps> = ({
       <Box
         border="default"
         gap={2}
+        overflow="hidden"
         padding={3}
         rounding="md"
         testID={`gpt-artifact-card-${artifactId}`}
       >
         <Box direction="row" gap={1} wrap>
-          <Text bold size="sm">
-            {name}
-          </Text>
+          <Box flex="shrink" maxWidth="100%">
+            <Text bold size="sm">
+              {name}
+            </Text>
+          </Box>
           {meta ? (
             <Text color="secondaryLight" size="sm">
               {meta}

@@ -171,10 +171,19 @@ const serializeVersion = async (
     try {
       displayUrl = await fileStorageService.getSignedUrl(version.gcsKey);
     } catch (error) {
-      logger.warn("Failed to sign an artifact URL", {
+      logger.warn("Failed to sign an artifact URL; falling back to inline data URL", {
         error,
         versionId: String(version._id),
       });
+      try {
+        const bytes = await fileStorageService.download(version.gcsKey);
+        displayUrl = `data:${version.mimeType};base64,${bytes.toString("base64")}`;
+      } catch (downloadError) {
+        logger.warn("Failed to download artifact for fallback displayUrl", {
+          error: downloadError,
+          versionId: String(version._id),
+        });
+      }
     }
   }
   return {

@@ -401,3 +401,71 @@ describe("mcpOAuth.isEnabled runtime switch", () => {
     });
   });
 });
+
+describe("switching mcpOAuth.grants from readWrite to perTool", () => {
+  beforeEach(async () => {
+    await setupDb();
+    await Promise.all([
+      McpOAuthAuthorization.deleteMany({}),
+      McpOAuthClient.deleteMany({}),
+      McpOAuthToken.deleteMany({}),
+    ]);
+    clearMCPRegistry();
+  });
+
+  it("keeps tokens issued before the switch working, through a refresh", async () => {
+    const before = buildApp({...oauthOptions, grants: "readWrite"});
+    const minted = await mintAccessToken(before, await authAsUser(before, "notAdmin"));
+
+    // Restart on per-tool grants against the same database.
+    clearMCPRegistry();
+    const after = buildApp({...oauthOptions, grants: "perTool"});
+    const listed = await postMcp(after, minted.accessToken);
+    expect(listed.status).toBe(200);
+    expect(listed.text).toContain("oauth_runtime_ping");
+
+    const refreshed = await supertest(after).post("/oauth/token").type("form").send({
+      client_id: minted.clientId,
+      grant_type: "refresh_token",
+      refresh_token: minted.refreshToken,
+    });
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.body.scope).toBe("mcp:read mcp:write");
+    const relisted = await postMcp(after, refreshed.body.access_token);
+    expect(relisted.text).toContain("oauth_runtime_ping");
+
+    // New connections ask tool by tool; the old umbrella scopes are no longer offered.
+    const {challenge} = createPkce();
+    const umbrella = await authorize(after, minted.clientId, challenge).query({scope: "mcp:read"});
+    expect(umbrella.headers.location ?? "").not.toContain("/oauth/consent");
+  });
+
+  it("serves a per-tool token only the tools it was granted", async () => {
+    const app = buildApp({...oauthOptions, grants: "perTool"});
+    const agent = await authAsUser(app, "notAdmin");
+    const clientId = await registerClient(app);
+    const {challenge, verifier} = createPkce();
+    const start = await authorize(app, clientId, challenge);
+    const requestId = requestIdFrom(start.headers.location);
+    const pending = await agent.get(`/oauth/authorize/${requestId}`);
+    expect(pending.body.data.grants).toContainEqual({
+      access: "read",
+      description: expect.any(String),
+      label: "oauth_runtime_ping",
+      scope: "mcp:tool:oauth_runtime_ping",
+    });
+    const approve = await agent
+      .post(`/oauth/authorize/${requestId}/approve`)
+      .send({scope: "mcp:tool:oauth_runtime_ping"});
+    const code = new URL(approve.body.data.redirectUrl).searchParams.get("code") as string;
+    const token = await supertest(app).post("/oauth/token").type("form").send({
+      client_id: clientId,
+      code,
+      code_verifier: verifier,
+      grant_type: "authorization_code",
+      redirect_uri: REDIRECT_URI,
+    });
+    expect(token.body.scope).toBe("mcp:tool:oauth_runtime_ping");
+    expect((await postMcp(app, token.body.access_token)).text).toContain("oauth_runtime_ping");
+  });
+});

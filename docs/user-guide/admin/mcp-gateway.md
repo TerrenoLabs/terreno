@@ -41,7 +41,7 @@ updated: mcp-gateway-upstream-sign-in
 2. Enter a **Name** and the **Server URL** (the MCP endpoint, including its path).
 3. Under **How the gateway signs in**, keep **Sign in to the server** for servers with a sign-in page, such as other Terreno MCP servers. For a server without one, choose **Access token** and paste the token the gateway should send.
 4. Optionally set a **Tool prefix**. Left blank, the gateway adds the server's name (for example `linear_`) only when another server already has one of its tool names, and the server's card says which. Set the **Read-only tools** you have confirmed cannot change data, and **Excluded tools** that must never be offered, such as relays or command runners. Separate names with commas.
-5. Select **Sign in**, or **Add server** for a token. **Sign in** opens the server's sign-in page in a new tab: sign in there and approve the gateway. The tab then says **Connected**, and Connections shows the server. If the tab didn't open, select **Open the sign-in page**.
+5. Select **Sign in**, or **Add server** for a token. **Sign in** opens the server's sign-in page in a new tab: sign in there and approve the gateway. When that page lists the server's tools with a checkbox each, uncheck any tool the gateway should never offer; the gateway only sees the tools you leave checked. The tab then says **Connected**, and Connections shows the server. If the tab didn't open, select **Open the sign-in page**.
 6. The new server's tools start paused. Enable them as in step 1 above.
 
 The gateway uses the server as the account you signed in with, for every app and service token you grant its tools. Sign in with an account that has only the access those tools need.

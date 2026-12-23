@@ -140,7 +140,13 @@ export const mountMCPServer = (app: Application, options: MCPServerOptions): voi
     // tools/list hides them and tools/call fails as for an unknown tool.
     const grants = options.mcpOAuth?.grants;
     const served = enabled.filter((tool) =>
-      canUseMcpTool({credential: auth?.credential, grants, tokenScopes: auth?.scopes, tool})
+      canUseMcpTool({
+        credential: auth?.credential,
+        grants,
+        perToolGrants: options.mcpOAuth?.perToolGrants,
+        tokenScopes: auth?.scopes,
+        tool,
+      })
     );
     const calledTool = mcpAuthStorage.getStore()?.calledTool;
     if (options.toolProvider && calledTool && !served.some((tool) => tool.name === calledTool)) {

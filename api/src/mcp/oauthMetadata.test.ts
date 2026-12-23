@@ -1,6 +1,7 @@
 import {describe, expect, it} from "bun:test";
 import express from "express";
 import supertest from "supertest";
+import {z} from "zod";
 
 import type {McpOAuthGrant} from "../index";
 import {
@@ -11,6 +12,7 @@ import {
   resolveMcpOAuthOption,
   sendProtocolJson,
 } from "./oauthMetadata";
+import {clearMCPRegistry, registerMCPTool} from "./registry";
 
 const baseOptions: McpOAuthOptions = {
   consentUrl: "https://app.example.com/oauth/consent",
@@ -126,6 +128,38 @@ describe("resolveMcpOAuthOption grants", () => {
     expect(resolved.scopesSupported).toEqual(["mcp:read"]);
     expect(resolved.grants).toEqual([READ_GRANT]);
     expect(buildAuthorizationServerMetadata(resolved).scopes_supported).toEqual(["mcp:read"]);
+  });
+
+  it("offers one grant per tool registered after it resolves with perTool", () => {
+    clearMCPRegistry();
+    try {
+      const resolved = resolveMcpOAuthOption(withGrants("perTool"));
+      if (!resolved) {
+        throw new Error("expected resolved options");
+      }
+      expect(resolved.perToolGrants).toBe(true);
+      const before = resolved.scopesSupported.length;
+      registerMCPTool({
+        access: "read",
+        description: "Weather for a city",
+        handler: async () => ({content: []}),
+        name: "weather",
+        zodSchema: z.object({city: z.string()}),
+      });
+      expect(resolved.scopesSupported).toContain("mcp:tool:weather");
+      expect(resolved.scopesSupported.length).toBe(before + 1);
+      expect(resolved.grants?.find((grant) => grant.scope === "mcp:tool:weather")).toEqual({
+        access: "read",
+        description: "Weather for a city",
+        label: "weather",
+        scope: "mcp:tool:weather",
+      });
+      expect(buildAuthorizationServerMetadata(resolved).scopes_supported).toContain(
+        "mcp:tool:weather"
+      );
+    } finally {
+      clearMCPRegistry();
+    }
   });
 
   it("keeps the last valid list when a live grant source breaks", () => {

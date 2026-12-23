@@ -50,6 +50,7 @@ A server that is itself an MCP OAuth authorization server, such as one from the 
 
 What to know:
 
+- **Choose tools on the upstream's consent page.** The gateway asks for every scope the server advertises. A server with `mcpOAuth.grants: "perTool"`, the [MCP server scaffold](../how-to/create-an-mcp-server.md)'s default, shows one checkbox per tool there, and the gateway lists and serves only the tools left checked. Tools the server adds later aren't in the grant: **Refresh tools** won't show them until you select **Sign in again** and check them. A server on the `readWrite` preset offers only **Read your data** and **Change your data**.
 - **The gateway calls the server as the account that signed in**, for every app and service token granted that server's tools. Sign in with an account, or a dedicated service account, that has only the access the tools need.
 - **Tokens are stored like pasted credentials:** encrypted with `MCP_GATEWAY_CREDENTIAL_KEY`, bound to the connection, never returned.
 - **Refreshing a token does not change scopes.** Apps keep their grants across refreshes. Signing in again, or switching between OAuth and a pasted token, counts as a new credential and needs new grants, because the new account may have different access.

@@ -45,7 +45,7 @@ const startTerrenoUpstream = async (): Promise<{app: express.Application; url: s
     mcpOAuth: {
       consentUrl: `${upstreamIssuer}/console/oauth/consent`,
       enabled: true,
-      grants: "readWrite",
+      grants: "perTool",
       issuer: upstreamIssuer,
     },
     mcpRequireAuth: true,
@@ -57,6 +57,12 @@ const startTerrenoUpstream = async (): Promise<{app: express.Application; url: s
     .register(
       modelRouter("/upstream-notes", UpstreamNote, {
         collectionActions: {
+          ping: {
+            handler: async () => ({pong: true}),
+            mcp: {name: "ping"},
+            method: "GET",
+            permissions: [Permissions.IsAuthenticated],
+          },
           whoami: {
             handler: async ({user}) => ({id: String(user?.id)}),
             mcp: {name: "whoami"},
@@ -137,7 +143,10 @@ describe("signing in to an upstream MCP server", () => {
   });
 
   /** Start a sign-in on the gateway and approve it on the upstream as its admin. */
-  const approveSignIn = async (body: Record<string, unknown> = {}) => {
+  const approveSignIn = async (
+    body: Record<string, unknown> = {},
+    approval: {scope?: string} = {}
+  ) => {
     const started = await admin
       .post("/mcp-gateway/startConnectionSignIn")
       .send({name: "Upstream", url: upstream.url, ...body});
@@ -149,14 +158,16 @@ describe("signing in to an upstream MCP server", () => {
     );
     expect(authorize.status).toBe(302);
     const requestId = new URL(authorize.headers.location).searchParams.get("request");
-    const approved = await upstreamAdmin.post(`/oauth/authorize/${requestId}/approve`);
+    const approved = await upstreamAdmin
+      .post(`/oauth/authorize/${requestId}/approve`)
+      .send(approval);
     expect(approved.status).toBe(200);
     const back = new URL(approved.body.data.redirectUrl);
     expect(back.href.startsWith(`${gatewayIssuer}/mcp-gateway/oauthCallback`)).toBe(true);
     return {back, request: started.body.data.request as string};
   };
-  const signIn = async (body: Record<string, unknown> = {}) => {
-    const {back, request} = await approveSignIn(body);
+  const signIn = async (body: Record<string, unknown> = {}, approval: {scope?: string} = {}) => {
+    const {back, request} = await approveSignIn(body, approval);
     const callback = await supertest(host).get(`/mcp-gateway/oauthCallback${back.search}`);
     return {callback, request};
   };
@@ -187,6 +198,8 @@ describe("signing in to an upstream MCP server", () => {
     expect(result).toBeDefined();
     return result;
   };
+  const servedTools = (data: {catalog: {tools: string[]}[]}): string[] =>
+    data.catalog.flatMap((entry) => entry.tools).sort();
   /** Assert a successful whoami answer from the upstream. */
   const expectWhoami = (result: Awaited<ReturnType<typeof callTool>>): void => {
     expect(result?.isError).toBeUndefined();
@@ -210,9 +223,9 @@ describe("signing in to an upstream MCP server", () => {
     expect(status.body.data).toEqual({status: "connected"});
     const policy = await admin.get("/mcp-gateway/policy");
     const [connection] = policy.body.data.connections;
-    expect(connection).toMatchObject({authType: "oauth", hasCredential: true, toolCount: 1});
+    expect(connection).toMatchObject({authType: "oauth", hasCredential: true, toolCount: 2});
     expect(connection.error).toBeUndefined();
-    expect(policy.body.data.catalog[0].tools).toEqual(["whoami"]);
+    expect(servedTools(policy.body.data)).toEqual(["ping", "whoami"]);
     // Tokens are encrypted at rest and never leave the server.
     const stored = await storedOAuth();
     expect(JSON.stringify(stored)).not.toContain("mcpat_");
@@ -233,15 +246,30 @@ describe("signing in to an upstream MCP server", () => {
     expect(callback.status).toBe(200);
     const policy = (await admin.get("/mcp-gateway/policy")).body.data;
     const staging = policy.connections.find((c: {name: string}) => c.name === "Staging");
-    expect(staging).toMatchObject({
-      prefix: "",
-      prefixClashes: [{server: "Upstream", tool: "whoami"}],
-      toolPrefix: "staging_",
-    });
-    expect(policy.catalog.flatMap((entry: {tools: string[]}) => entry.tools).sort()).toEqual([
-      "staging_whoami",
-      "whoami",
-    ]);
+    expect(staging).toMatchObject({prefix: "", toolPrefix: "staging_"});
+    expect(
+      staging.prefixClashes.map((clash: {server: string; tool: string}) => clash.tool).sort()
+    ).toEqual(["ping", "whoami"]);
+    expect(
+      staging.prefixClashes.every((clash: {server: string}) => clash.server === "Upstream")
+    ).toBe(true);
+    expect(servedTools(policy)).toEqual(["ping", "staging_ping", "staging_whoami", "whoami"]);
+  });
+
+  it("serves only the tools the admin approved on the upstream's consent page", async () => {
+    const started = await admin
+      .post("/mcp-gateway/startConnectionSignIn")
+      .send({name: "Upstream", url: upstream.url});
+    // The gateway asks for every tool the upstream offers, one permission each.
+    const requested = new URL(started.body.data.authorizationUrl).searchParams.get("scope");
+    expect(requested?.split(" ").sort()).toEqual(["mcp:tool:ping", "mcp:tool:whoami"]);
+
+    const {callback} = await signIn({}, {scope: "mcp:tool:whoami"});
+    expect(callback.status).toBe(200);
+    const policy = (await admin.get("/mcp-gateway/policy")).body.data;
+    expect(servedTools(policy)).toEqual(["whoami"]);
+    expect(policy.connections[0].toolCount).toBe(1);
+    expectWhoami(await allowAndCall(host, admin));
   });
 
   it("signs in again after the upstream revokes the gateway's client", async () => {
@@ -337,15 +365,17 @@ describe("signing in to an upstream MCP server", () => {
     const policy = await admin.get("/mcp-gateway/policy");
     expect(policy.body.data.connections[0].error).toBe(SIGN_IN_AGAIN);
     // The server and its tools stay listed so admins see what needs attention.
-    expect(policy.body.data.catalog).toHaveLength(1);
-    const oldScope = policy.body.data.catalog[0].scope;
+    expect(policy.body.data.catalog).toHaveLength(2);
+    const scopeOf = (data: {catalog: {scope: string; tools: string[]}[]}) =>
+      data.catalog.find((entry) => entry.tools[0] === "whoami")?.scope;
+    const oldScope = scopeOf(policy.body.data);
 
     const {callback} = await signIn({id: policy.body.data.connections[0].id});
     expect(callback.status).toBe(200);
     const fixed = await admin.get("/mcp-gateway/policy");
     expect(fixed.body.data.connections[0].error).toBeUndefined();
     // The new sign-in may be another account, so its tools need new grants.
-    expect(fixed.body.data.catalog[0].scope).not.toBe(oldScope);
+    expect(scopeOf(fixed.body.data)).not.toBe(oldScope);
     expect(fixed.body.data.enabledScopes).toEqual([]);
     expectWhoami(await allowAndCall(host, admin));
   });

@@ -7,6 +7,7 @@ import type {Response} from "express";
 
 import {APIError} from "../errors";
 import {logger} from "../logger";
+import {PER_TOOL_GRANTS, registeredToolGrants} from "./toolGrants";
 
 const DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
 const DEFAULT_REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
@@ -292,10 +293,12 @@ export interface McpOAuthOptions {
   scopesSupported?: string[];
   /**
    * Enforced grants a client can request and the user can approve: the `"readOnly"` or
-   * `"readWrite"` preset, or your own list. Sets `scopesSupported` to the grants' scopes. While
-   * unset, the default `mcp` scope is accepted and not enforced.
+   * `"readWrite"` preset, `"perTool"` (one grant per MCP tool, scope `mcp:tool:<name>` or the
+   * tool's own `scope`, so consent can be given tool by tool), or your own list. Sets
+   * `scopesSupported` to the grants' scopes. While unset, the default `mcp` scope is accepted and
+   * not enforced.
    */
-  grants?: McpOAuthGrantPreset | McpOAuthGrant[] | McpOAuthGrantSource;
+  grants?: McpOAuthGrantPreset | typeof PER_TOOL_GRANTS | McpOAuthGrant[] | McpOAuthGrantSource;
   /** Access token lifetime. Default: 3600 (one hour). */
   accessTokenTtlSeconds?: number;
   /** Refresh token lifetime. Default: 30 days. */
@@ -357,6 +360,8 @@ export interface ResolvedMcpOAuthOptions {
   scopesSupported: string[];
   /** Enforced grants, or undefined while `mcpOAuth.grants` is unset. */
   grants: McpOAuthGrant[] | undefined;
+  /** True with `grants: "perTool"`: every tool needs its own scope. */
+  perToolGrants?: boolean;
 }
 
 const misconfigured = (detail: string): APIError =>
@@ -416,7 +421,7 @@ const resolveGrants = (grants: McpOAuthGrantPreset | McpOAuthGrant[]): McpOAuthG
   if (typeof grants === "string") {
     if (!Object.hasOwn(MCP_OAUTH_GRANT_PRESETS, grants)) {
       throw misconfigured(
-        `mcpOAuth.grants must be "readOnly", "readWrite", or a list of grants, got "${grants}"`
+        `mcpOAuth.grants must be "readOnly", "readWrite", "perTool", or a list of grants, got "${grants}"`
       );
     }
     return MCP_OAUTH_GRANT_PRESETS[grants].map((grant) => ({...grant}));
@@ -553,11 +558,18 @@ export const resolveMcpOAuthOption = (
   if (option.grants !== undefined && option.scopesSupported !== undefined) {
     throw misconfigured("mcpOAuth: set grants or scopesSupported, not both");
   }
-  const readGrants = typeof option.grants === "function" ? liveGrants(option.grants) : undefined;
+  const perToolGrants = option.grants === PER_TOOL_GRANTS;
+  // Tools register after options resolve, so per-tool grants are read live like a source.
+  const grantSource = perToolGrants
+    ? registeredToolGrants
+    : typeof option.grants === "function"
+      ? option.grants
+      : undefined;
+  const readGrants = grantSource ? liveGrants(grantSource) : undefined;
   const grants =
-    option.grants === undefined || typeof option.grants === "function"
+    option.grants === undefined || grantSource
       ? undefined
-      : resolveGrants(option.grants);
+      : resolveGrants(option.grants as McpOAuthGrantPreset | McpOAuthGrant[]);
   const scopesSupported =
     grants?.map((grant) => grant.scope) ?? option.scopesSupported ?? DEFAULT_SCOPES;
   if (!readGrants && scopesSupported.length === 0) {
@@ -592,6 +604,7 @@ export const resolveMcpOAuthOption = (
     dynamicClientRegistration,
     grants,
     isEnabled: option.isEnabled,
+    ...(perToolGrants ? {perToolGrants} : {}),
     issuer,
     maxRegisteredClients: positiveInteger(option.maxRegisteredClients, 500, "maxRegisteredClients"),
     maxRegistrationsPerHour: positiveInteger(

@@ -98,6 +98,7 @@ Dynamic client registration (`POST /oauth/register`) is on by default. Cursor, S
 | --- | --- | --- |
 | `"readOnly"` | `mcp:read` | **Read your data** |
 | `"readWrite"` | `mcp:read`, `mcp:write` | **Read your data** and **Change your data** |
+| `"perTool"` | `mcp:tool:<name>` per tool, or the tool's own `scope` | one checkbox per MCP tool, labelled with its name and description |
 | `McpOAuthGrant[]` | your own | your `label` and `description` per grant |
 
 ```typescript
@@ -122,6 +123,8 @@ Every tool is a `read` or a `write` tool:
 | `registerMCPTool` | `access` you pass, default `"write"` |
 
 A token sees, and can call, a `read` tool when any of its grants has `read` or `write` access, so write implies read. It can use a `write` tool only with a `write` grant. A user who unchecks **Change your data** gets a token that sees only the read tools.
+
+With `"perTool"`, every tool is its own grant, so the user approves tool by tool, and a token can use only the tools it was granted. Checking one read tool does not unlock the others. The list follows the tools registered right now, so a tool added later appears on the next consent; tokens already issued don't gain it until the user connects again. Tokens issued under `"readOnly"` / `"readWrite"` before you switch keep their `mcp:read` / `mcp:write` reach until they lapse, but new connections can't ask for those scopes. Tools that share a declared `scope` share one checkbox. An MCP gateway that signs in to this server asks for every tool, and serves only the ones its admin leaves checked.
 
 To require one specific grant for a tool, give the tool a `scope`: `mcp: {scopes: {delete: "todos:admin"}}` on modelRouter, `mcp: {name, scope}` on an action, or `registerMCPTool({..., scope})`. Such a tool needs exactly that scope, whatever the token's access level.
 

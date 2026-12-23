@@ -53,11 +53,20 @@ const onConsentVersionPublished = async (event: ConsentVersionPublishedEvent): P
 
 The example backend does this in `example-backend/src/consentNotifications.ts`.
 
-## Batches can repeat
+## A crash repeats one batch
 
-Dispatch runs in the API process with no retry. If the process dies mid-run, the event is
-reclaimed 15 minutes after its last heartbeat and every batch runs again, so a user can get a
-message twice. `event.eventId` (`<formId>:<version>`) is stable across reclaims: dedupe on it.
+Dispatch runs in the API process with no retry. Each finished batch saves its last user on the
+event. If the process dies mid-run, the event is reclaimed 15 minutes after its last heartbeat and
+resumes after that user, so only the batch in flight can run again. That batch can reach up to
+`audienceBatchSize` users twice. `event.eventId` (`<formId>:<version>`) is stable across reclaims:
+dedupe on it. The built-in `sendMail` and `sendPushToUser` cannot dedupe, so a crash can repeat
+their messages for that one batch.
+
+## The first sync notifies the hook for every user
+
+The first `syncConsents` run for a slug creates version 1 as `pending`, so
+`onConsentVersionPublished` runs once per batch for every existing user, even with `notify`
+unset. Third-party side effects must check `event.notify` before contacting anyone.
 
 ## Cloud Run and other request-only CPU
 
@@ -66,6 +75,6 @@ and call `dispatchPendingConsentVersions()` from Cloud Scheduler.
 
 ## Large user bases
 
-The audience is resolved with `resolveConsentForms` once per user, so a large user base makes
-dispatch slow. It runs in the background in batches of `audienceBatchSize` (default 500), and
-nothing waits on it.
+`resolveConsentForms` runs once per user, with up to 16 calls in flight for each page of users.
+Dispatch still runs in batches of `audienceBatchSize` (default 500), and nothing waits on it. A
+publish to a large user base takes time, and other pending versions wait their turn behind it.

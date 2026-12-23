@@ -116,6 +116,11 @@ const consentFormSchema = new mongoose.Schema<ConsentFormDocument, ConsentFormMo
       type: Number,
     },
     versionEvent: {
+      afterUserId: {
+        description: "Last user of the last finished batch; a reclaimed event resumes after it",
+        hideFromOpenApi: true,
+        type: String,
+      },
       claimedAt: {
         description:
           "Set on claim and refreshed after every batch; a processing event older than 15 minutes may be reclaimed",
@@ -130,6 +135,11 @@ const consentFormSchema = new mongoose.Schema<ConsentFormDocument, ConsentFormMo
       completedAt: {
         description: "Set when every batch ran, or when a newer version superseded this event",
         type: Date,
+      },
+      nextBatchIndex: {
+        description: "Index of the next audience batch to run, kept across reclaims",
+        hideFromOpenApi: true,
+        type: Number,
       },
       notify: {
         description: "Whether built-in notifications are sent to affected users",

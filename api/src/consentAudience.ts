@@ -11,6 +11,8 @@ import {ConsentResponse} from "./models/consentResponse";
 import type {ConsentFormDocument} from "./types/consentForm";
 
 const DEFAULT_BATCH_SIZE = 500;
+// Resolver calls for one page run in parallel, so a slow per-user lookup does not serialize a publish.
+const RESOLVE_CONCURRENCY = 16;
 
 export interface ConsentAudienceUser {
   userId: string;
@@ -26,7 +28,27 @@ export interface ListConsentAudienceOptions {
   userModel: TerrenoUserModel;
   resolveConsentForms?: ResolveConsentForms;
   batchSize?: number;
+  /** Skip users up to and including this id, so a resumed dispatch continues where it stopped. */
+  afterUserId?: string;
 }
+
+const mapWithConcurrency = async <T, R>(
+  items: T[],
+  limit: number,
+  mapper: (item: T) => Promise<R>
+): Promise<R[]> => {
+  const results: R[] = Array.from({length: items.length});
+  let nextIndex = 0;
+  const worker = async (): Promise<void> => {
+    while (nextIndex < items.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      results[index] = await mapper(items[index]);
+    }
+  };
+  await Promise.all(Array.from({length: Math.min(limit, items.length)}, worker));
+  return results;
+};
 
 interface LastAnswer {
   version: number | null;
@@ -91,6 +113,7 @@ export async function* listConsentAudience({
   userModel,
   resolveConsentForms,
   batchSize = DEFAULT_BATCH_SIZE,
+  afterUserId,
 }: ListConsentAudienceOptions): AsyncGenerator<ConsentAudienceUser[]> {
   // Soft-deleted versions still carry answers the user gave, so include them.
   const slugFormDocs = await ConsentForm.find({
@@ -107,7 +130,7 @@ export async function* listConsentAudience({
     ? await ConsentForm.find({active: true}).sort({order: 1})
     : [];
 
-  let afterId: unknown;
+  let afterId: unknown = afterUserId;
   let batch: ConsentAudienceUser[] = [];
   let scanned = 0;
   let yielded = 0;
@@ -134,17 +157,20 @@ export async function* listConsentAudience({
       userIds: page.map((user) => user._id.toString()),
     });
 
-    for (const user of page) {
-      const userId = user._id.toString();
-      if (answered.has(userId)) {
+    const unanswered = page.filter((user) => !answered.has(user._id.toString()));
+    const isOwed = await mapWithConcurrency(unanswered, RESOLVE_CONCURRENCY, async (user) => {
+      if (!resolveConsentForms) {
+        return true;
+      }
+      const resolved = await resolveConsentForms(user as unknown as User, activeForms);
+      return resolved.some((resolvedForm) => resolvedForm._id.toString() === form._id.toString());
+    });
+
+    for (const [pageIndex, user] of unanswered.entries()) {
+      if (!isOwed[pageIndex]) {
         continue;
       }
-      if (resolveConsentForms) {
-        const resolved = await resolveConsentForms(user as unknown as User, activeForms);
-        if (!resolved.some((resolvedForm) => resolvedForm._id.toString() === form._id.toString())) {
-          continue;
-        }
-      }
+      const userId = user._id.toString();
       const last = latest.get(userId);
       batch.push({
         email: user.email,

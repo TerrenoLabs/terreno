@@ -357,6 +357,40 @@ describe("dispatchPendingConsentVersions", () => {
 
     expect(events[0].users.map((user) => user.userId)).toEqual([userIds[0]]);
   });
+  it("resumes a reclaimed event after the last batch it finished", async () => {
+    await createUsers(3);
+    const v2 = await pendingV2();
+    const losesClaimAfterSecondBatch = async (event: RecordedEvent): Promise<void> => {
+      events.push(event);
+      if (events.length === 2) {
+        await ConsentForm.updateOne(
+          {_id: v2._id},
+          {$set: {"versionEvent.claimToken": "another-worker"}}
+        );
+      }
+    };
+    await run({audienceBatchSize: 1, onConsentVersionPublished: losesClaimAfterSecondBatch});
+    expect(events.map((event) => event.batch.index)).toEqual([0, 1]);
+    const interrupted = await ConsentForm.findById(v2._id);
+    expect(interrupted?.versionEvent?.afterUserId).toBe(userIds[0]);
+    expect(interrupted?.versionEvent?.nextBatchIndex).toBe(1);
+
+    await ConsentForm.updateOne(
+      {_id: v2._id},
+      {$set: {"versionEvent.claimedAt": DateTime.now().minus({minutes: 20}).toJSDate()}}
+    );
+    events = [];
+    const result = await run({audienceBatchSize: 1});
+
+    expect(result.dispatched).toEqual([v2._id.toString()]);
+    expect(events.map((event) => event.batch.index)).toEqual([1, 2]);
+    expect(events.map((event) => event.users.map((user) => user.userId))).toEqual([
+      [userIds[1]],
+      [userIds[2]],
+    ]);
+    expect(events[1].batch.isLast).toBe(true);
+  });
+
   describe("review regressions", () => {
     it("never logs recipient, consent or credential text from failing callbacks", async () => {
       await createUsers(1);

@@ -28,6 +28,10 @@ export interface ConsentVersionEvent {
   claimToken?: string;
   claimedAt?: Date;
   completedAt?: Date;
+  /** Last user of the last finished batch, so a reclaimed event resumes after it. */
+  afterUserId?: string;
+  /** Index of the next batch to run, so a resumed event keeps counting batches. */
+  nextBatchIndex?: number;
 }
 
 export interface ConsentFormDocument extends mongoose.Document {

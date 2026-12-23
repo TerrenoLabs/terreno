@@ -76,6 +76,13 @@ const DEFAULT_MESSAGE: ConsentNotificationMessage = {
   text: "We've updated a consent form. Open the app to review what changed.",
 };
 
+/**
+ * The class of a failure, such as `MissingSchemaError`. Messages and stacks are left out: app
+ * callbacks can echo recipient or credential text into them.
+ */
+export const nameOfError = (error: unknown): string =>
+  error instanceof Error ? error.name : "NonError";
+
 /** Atomically claims the oldest pending (or stale processing) event, or returns null. */
 const claimNextEvent = async (claimToken: string): Promise<ConsentFormDocument | null> => {
   const now = DateTime.now().toJSDate();
@@ -112,14 +119,31 @@ const markDone = async (form: ConsentFormDocument, claimToken: string): Promise<
   );
 };
 
+interface DispatchProgress {
+  afterUserId?: string;
+  nextBatchIndex: number;
+}
+
 /**
  * Heartbeat and fence in one step. Refreshes the claim only while this worker still owns it, and
  * rechecks that the form is still owed to users. Throws so callers stop sending immediately.
+ * Passing progress records the last finished batch so a reclaimed event resumes after it.
  */
-const checkpoint = async (form: ConsentFormDocument, claimToken: string): Promise<void> => {
+const checkpoint = async (
+  form: ConsentFormDocument,
+  claimToken: string,
+  progress?: DispatchProgress
+): Promise<void> => {
+  const progressFields: Record<string, unknown> = {};
+  if (progress) {
+    progressFields["versionEvent.nextBatchIndex"] = progress.nextBatchIndex;
+  }
+  if (progress?.afterUserId) {
+    progressFields["versionEvent.afterUserId"] = progress.afterUserId;
+  }
   const refreshed = await ConsentForm.updateOne(
     {_id: form._id, "versionEvent.claimToken": claimToken},
-    {$set: {"versionEvent.claimedAt": DateTime.now().toJSDate()}}
+    {$set: {"versionEvent.claimedAt": DateTime.now().toJSDate(), ...progressFields}}
   );
   if (refreshed.matchedCount === 0) {
     throw new ClaimLostError("claim lost");
@@ -263,15 +287,18 @@ const runDispatch = async (
     await checkpoint(form, claimToken);
   };
 
-  // Look one batch ahead so the last batch can be flagged.
+  // Look one batch ahead so the last batch can be flagged. A reclaimed event resumes after the
+  // last batch it finished, so users already notified are not notified again.
+  let resumeAfterUserId = form.versionEvent?.afterUserId;
   const audience = listConsentAudience({
+    afterUserId: resumeAfterUserId,
     batchSize: audienceBatchSize,
     form,
     resolveConsentForms,
     userModel,
   });
   let current = await audience.next();
-  let index = 0;
+  let index = form.versionEvent?.nextBatchIndex ?? 0;
   let sawBatch = false;
   while (!current.done || !sawBatch) {
     const next = current.done ? current : await audience.next();
@@ -293,9 +320,10 @@ const runDispatch = async (
           previousForm,
           users,
         });
-      } catch {
+      } catch (error) {
         logger.error("onConsentVersionPublished hook failed", {
           batch: index,
+          errorName: nameOfError(error),
           eventId,
           reason: "hook_failed",
         });
@@ -307,8 +335,12 @@ const runDispatch = async (
       await checkpoint(form, claimToken);
       await notifyBatch({form, guard, notifications, users});
     }
+    resumeAfterUserId = users.at(-1)?.userId ?? resumeAfterUserId;
     lastCheckpoint = DateTime.now().toMillis();
-    await checkpoint(form, claimToken);
+    await checkpoint(form, claimToken, {
+      afterUserId: resumeAfterUserId,
+      nextBatchIndex: index + 1,
+    });
 
     index += 1;
     if (isLast) {
@@ -356,7 +388,11 @@ export const dispatchPendingConsentVersions = async (
         continue;
       }
       // Leave the event processing; it is reclaimed once its heartbeat goes stale.
-      logger.error("Consent version dispatch failed", {formId, reason: "dispatch_failed"});
+      logger.error("Consent version dispatch failed", {
+        errorName: nameOfError(error),
+        formId,
+        reason: "dispatch_failed",
+      });
       return result;
     }
   }

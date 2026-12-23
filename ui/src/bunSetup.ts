@@ -1537,6 +1537,13 @@ mock.module("@react-native-community/datetimepicker", () => ({
   default: (props: MockComponentProps) => React.createElement("DateTimePicker", props),
 }));
 
+// Mock @expo/ui's community bottom sheet: its native views need a Host and its web build
+// needs react-native-web internals the bun environment does not provide.
+mock.module("@expo/ui/community/bottom-sheet", () => ({
+  BottomSheetView: (props: MockComponentProps) => React.createElement("BottomSheetView", props),
+  default: (props: MockComponentProps) => React.createElement("BottomSheet", props),
+}));
+
 // Mock react-native-calendars
 mock.module("react-native-calendars", () => ({
   Agenda: (props: MockComponentProps) => React.createElement("Agenda", props),

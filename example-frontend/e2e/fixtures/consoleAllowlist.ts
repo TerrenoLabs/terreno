@@ -7,7 +7,7 @@ export const GLOBAL_CONSOLE_ALLOWLIST: ReadonlyArray<string | RegExp> = [
   // React Native Web deprecation: pointerEvents prop. @terreno/ui no longer
   // passes it, but unmaintained third-party components still do
   // (@react-native-community/slider, react-native-actions-sheet,
-  // react-native-modalize, react-native-calendars).
+  // react-native-calendars).
   "props.pointerEvents is deprecated. Use style.pointerEvents",
 
   // @terreno/syncdb is started globally by the root layout on every authenticated

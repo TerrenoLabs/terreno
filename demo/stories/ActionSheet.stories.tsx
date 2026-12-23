@@ -24,12 +24,17 @@ export const ActionSheetDemo: React.FC = (): React.ReactElement => {
 
   return (
     <Box gap={3}>
-      <Button onClick={openSheet} text="Open action sheet" />
+      <Button onClick={openSheet} testID="action-sheet-open-button" text="Open action sheet" />
       <ActionSheet ref={sheetRef as never}>
         <Box gap={2} padding={4}>
           <Heading size="sm">Sheet title</Heading>
           <Text>Choose an option, then dismiss.</Text>
-          <Button onClick={closeSheet} text="Close" variant="outline" />
+          <Button
+            onClick={closeSheet}
+            testID="action-sheet-close-button"
+            text="Close"
+            variant="outline"
+          />
         </Box>
       </ActionSheet>
     </Box>

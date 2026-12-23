@@ -462,6 +462,7 @@
         "@expo-google-fonts/comfortaa": "^0.4.1",
         "@expo-google-fonts/nunito": "catalog:",
         "@expo-google-fonts/titillium-web": "catalog:",
+        "@expo/ui": "catalog:",
         "@expo/vector-icons": "catalog:",
         "@react-native-async-storage/async-storage": "catalog:",
         "@react-native-community/datetimepicker": "catalog:",
@@ -507,7 +508,6 @@
         "react-native-gesture-handler": "catalog:",
         "react-native-haptic-feedback": "^3.0.0",
         "react-native-hyperlink": "^0.1.0",
-        "react-native-modalize": "catalog:",
         "react-native-purchases": "catalog:",
         "react-native-purchases-ui": "catalog:",
         "react-native-reanimated": "catalog:",
@@ -874,6 +874,7 @@
         "@expo-google-fonts/nunito": "catalog:",
         "@expo-google-fonts/sacramento": "^0.4.1",
         "@expo-google-fonts/titillium-web": "catalog:",
+        "@expo/ui": "catalog:",
         "@expo/vector-icons": "catalog:",
         "@react-native-async-storage/async-storage": "catalog:",
         "@react-native-community/datetimepicker": "catalog:",
@@ -915,7 +916,6 @@
         "react-native-gesture-handler": "catalog:",
         "react-native-google-places-autocomplete": "^2.6.4",
         "react-native-markdown-display": "catalog:",
-        "react-native-modalize": "catalog:",
         "react-native-permissions": "^5.6.2",
         "react-native-qrcode-svg": "6.3.26",
         "react-native-reanimated": "catalog:",
@@ -981,7 +981,6 @@
     },
   },
   "patchedDependencies": {
-    "react-native-modalize@2.1.1": "patches/react-native-modalize@2.1.1.patch",
     "react-native-actions-sheet@0.9.8": "patches/react-native-actions-sheet@0.9.8.patch",
   },
   "overrides": {
@@ -1021,6 +1020,7 @@
     "@expo-google-fonts/titillium-web": "^0.4.1",
     "@expo/config-plugins": "~58.0.9",
     "@expo/metro-runtime": "~58.0.14",
+    "@expo/ui": "~58.0.29",
     "@expo/vector-icons": "^15.1.1",
     "@google-cloud/storage": "^7.15.0",
     "@google-cloud/tasks": "^7.1.0",
@@ -1118,7 +1118,6 @@
     "react-native-drawer-layout": "4.2.10",
     "react-native-gesture-handler": "~3.3.0",
     "react-native-markdown-display": "^7.0.2",
-    "react-native-modalize": "^2.1.1",
     "react-native-purchases": "10.12.2",
     "react-native-purchases-ui": "10.12.2",
     "react-native-reanimated": "4.7.1",
@@ -1738,6 +1737,8 @@
     "@expo/spawn-async": ["@expo/spawn-async@1.8.0", "", { "dependencies": { "cross-spawn": "^7.0.6" } }, "sha512-eb9xxd/LbuEGSdua4NumCu/McVB9EM+F/JxB9pWgnERw4HQ9XyTNH1KapG6oqLWR8TuRK2LQfzJlmNi94CVobw=="],
 
     "@expo/sudo-prompt": ["@expo/sudo-prompt@9.3.2", "", {}, "sha512-HHQigo3rQWKMDzYDLkubN5WQOYXJJE2eNqIQC2axC2iO3mHdwnIR7FgZVvHWtBwAdzBgAP0ECp8KqS8TiMKvgw=="],
+
+    "@expo/ui": ["@expo/ui@58.0.30", "", { "dependencies": { "sf-symbols-typescript": "^2.1.0" }, "peerDependencies": { "@babel/core": "*", "expo": "*", "react": "*", "react-dom": "*", "react-native": "*", "react-native-worklets": "*" }, "optionalPeers": ["@babel/core", "react-dom", "react-native-worklets"] }, "sha512-b31dbJSKyMTylptXbb3Dx+XG57ehvYa+JVIkkoBwY6zLIAePNGlgQKzlFUyWF5jsgzqNZUXKJTjw0roY4MicZA=="],
 
     "@expo/vector-icons": ["@expo/vector-icons@15.1.1", "", { "peerDependencies": { "expo-font": ">=14.0.4", "react": "*", "react-native": "*" } }, "sha512-Iu2VkcoI5vygbtYngm7jb4ifxElNVXQYdDrYkT7UCEIiKLeWnQY0wf2ZhHZ+Wro6Sc5TaumpKUOqDRpLi5rkvw=="],
 
@@ -4740,8 +4741,6 @@
     "react-native-is-edge-to-edge": ["react-native-is-edge-to-edge@1.3.1", "", { "peerDependencies": { "react": "*", "react-native": "*" } }, "sha512-NIXU/iT5+ORyCc7p0z2nnlkouYKX425vuU1OEm6bMMtWWR9yvb+Xg5AZmImTKoF9abxCPqrKC3rOZsKzUYgYZA=="],
 
     "react-native-markdown-display": ["react-native-markdown-display@7.0.2", "", { "dependencies": { "css-to-react-native": "^3.0.0", "markdown-it": "^10.0.0", "prop-types": "^15.7.2", "react-native-fit-image": "^1.5.5" }, "peerDependencies": { "react": ">=16.2.0", "react-native": ">=0.50.4" } }, "sha512-Mn4wotMvMfLAwbX/huMLt202W5DsdpMO/kblk+6eUs55S57VVNni1gzZCh5qpznYLjIQELNh50VIozEfY6fvaQ=="],
-
-    "react-native-modalize": ["react-native-modalize@2.1.1", "", { "peerDependencies": { "react": "> 15.0.0", "react-native": "> 0.50.0", "react-native-gesture-handler": "> 1.0.0" } }, "sha512-4/7EZWsrUqAAkkAVEnOsSdpAPQaEBewX7TvwFuzgvGDzxKpq3O58I9SnSeU8QtG/r91XYHJNaU5dAuDrcLjUaQ=="],
 
     "react-native-permissions": ["react-native-permissions@5.6.3", "", { "peerDependencies": { "react": "*", "react-native": "*", "react-native-windows": "*" }, "optionalPeers": ["react-native-windows"] }, "sha512-jCl5TCbRsgBr3kgJdLmdyLa+QMW/jiTjKdQqXGrm7x1XMUwKlumnQWx1BRRcIv7eclnLN1NZud3KVaCkp8+wHA=="],
 

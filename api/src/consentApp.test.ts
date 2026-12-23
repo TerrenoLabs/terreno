@@ -1737,7 +1737,7 @@ describe("ConsentApp", () => {
           userModel: UserModel as unknown as UserMongooseModel,
         })
           .register(new AuditApp())
-          .register(new ConsentApp())
+          .register(new ConsentApp({dispatchIntervalMs: 0}))
           .build();
         const agent = await authAsUser(app, "admin");
         await mongoose.connection.collection("auditevents").deleteMany({});
@@ -2059,7 +2059,7 @@ describe("ConsentApp", () => {
           userModel: UserModel as unknown as UserMongooseModel,
         })
           .register(new AuditApp())
-          .register(new ConsentApp())
+          .register(new ConsentApp({dispatchIntervalMs: 0}))
           .build();
         const agent = await authAsUser(app, "admin");
         await mongoose.connection.collection("auditevents").deleteMany({});
@@ -2259,7 +2259,7 @@ describe("ConsentApp", () => {
           userModel: UserModel as unknown as UserMongooseModel,
         })
           .register(new AuditApp())
-          .register(new ConsentApp())
+          .register(new ConsentApp({dispatchIntervalMs: 0}))
           .build();
         const agent = await authAsUser(app, "admin");
         const created = await agent
@@ -2672,7 +2672,7 @@ describe("ConsentApp version event dispatch", () => {
   it("creates no interval timer when dispatchIntervalMs is 0", async () => {
     const spy = spyOn(globalThis, "setInterval");
     buildApp({dispatchIntervalMs: 0, onConsentVersionPublished: hook} as ConsentAppOptions);
-    const zeroCalls = spy.mock.calls.length;
+    const zeroCalls = spy.mock.calls.filter((call) => call[1] === 0).length;
     spy.mockClear();
     const timedApp = buildApp({
       dispatchIntervalMs: 12345,

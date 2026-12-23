@@ -28,6 +28,7 @@ import {
   type ConsentNotificationsOptions,
   type ConsentVersionPublishedEvent,
   dispatchPendingConsentVersions,
+  nameOfError,
 } from "./consentVersionDispatch";
 import {APIError} from "./errors";
 import {logger} from "./logger";
@@ -566,8 +567,11 @@ export class ConsentApp implements TerrenoPlugin {
             userModel: terrenoApp?.getUserModel() ?? mongoose.model("User"),
           })
         )
-        .catch(() => {
-          logger.error("Consent version sweep failed", {reason: "sweep_failed"});
+        .catch((error: unknown) => {
+          logger.error("Consent version sweep failed", {
+            errorName: nameOfError(error),
+            reason: "sweep_failed",
+          });
         });
     };
     // Dispatch runs after the response so publish and create never wait on the audience.

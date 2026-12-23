@@ -218,7 +218,10 @@ export const consentGrantsFor = (
  * The scope the user approved: the full requested scope when the consent screen sends none, or a
  * non-empty subset of it. Approval can narrow a request but never widen it.
  */
-const approvedScope = (body: unknown, requested: string | undefined | null): string | undefined => {
+export const approvedScope = (
+  body: unknown,
+  requested: string | undefined | null
+): string | undefined => {
   const narrowed = (body as {scope?: unknown} | null | undefined)?.scope;
   if (narrowed === undefined) {
     return requested ?? undefined;

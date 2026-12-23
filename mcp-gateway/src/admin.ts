@@ -691,9 +691,11 @@ export const createManagedGateway = ({
     const left = clashesUnder(toolPrefix);
     if (left.length) {
       throw new APIError({
-        detail: `These tools already exist on another server: ${listClashes(left)}. ${
-          prefix || toolPrefix ? "Choose a different prefix" : "Set a prefix"
-        } or exclude them.`,
+        detail: prefix
+          ? `These tools already exist on another server: ${listClashes(left)}. Choose a different prefix or exclude them.`
+          : toolPrefix
+            ? `The gateway would add the prefix ${toolPrefix} to this server's tools, but another server already has ${listClashes(left)}. Type a prefix or exclude them.`
+            : `These tools already exist on another server: ${listClashes(left)}. Set a prefix or exclude them.`,
         status: 400,
         title: "Tool names collide",
       });

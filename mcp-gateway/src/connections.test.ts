@@ -267,7 +267,7 @@ describe("admin-managed connections", () => {
       expect(auto.status).toBe(400);
       expect(auto.body.title).toBe("Tool names collide");
       expect(auto.body.detail).toBe(
-        "These tools already exist on another server: linear_search (GitHub). Choose a different prefix or exclude them."
+        "The gateway would add the prefix linear_ to this server's tools, but another server already has linear_search (GitHub). Type a prefix or exclude them."
       );
       const typed = await save({name: "Linear", prefix: "linear_", url: startUpstream(["search"])});
       expect(typed.status).toBe(400);

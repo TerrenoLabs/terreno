@@ -2574,7 +2574,7 @@ new TerrenoApp({userModel: User})
 | Method + path | Who | Description |
 | --- | --- | --- |
 | `GET/POST/PATCH/DELETE /consent-forms` | admin | Form CRUD |
-| `POST /consent-forms/:id/publish` | admin | Copy the form to `version + 1`, activate it, deactivate other versions |
+| `POST /consent-forms/:id/publish` | admin | Copy the form to `version + 1`, activate it, deactivate other versions. Optional body `{notify?: boolean}` (default `false`). `true` sends the configured `notifications` to users who owe the new version |
 | `GET /consent-responses`, `GET /consent-responses/:id` | admin | Read responses, populated with form and user |
 | `POST /consent-responses/provisional` | sign-on-behalf | Record a provisional signature for another user |
 | `GET /consent-responses/status?userId=` | sign-on-behalf | Consent status of each form that applies to a user |

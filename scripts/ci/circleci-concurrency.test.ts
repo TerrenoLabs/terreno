@@ -101,7 +101,7 @@ describe("CircleCI concurrency", () => {
       restore,
       /attach_workspace:[\s\S]*tar -xzf e2e-source\.tar\.gz\s+tar -xzf e2e-dists\.tgz/
     );
-    for (const job of ["e2e", "e2e-cross-site", "e2e-load"]) {
+    for (const job of ["e2e", "e2e-cross-site", "e2e-gateway", "e2e-load"]) {
       const steps = jobCommandBlock(jobs, job);
       assert.ok(steps);
       assert.doesNotMatch(steps, /- checkout/);

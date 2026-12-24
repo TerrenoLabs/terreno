@@ -2911,8 +2911,7 @@ jobs:
   e2e-gateway:
     executor: node22_browsers_mongo_rs_heavy
     steps:
-      - checkout
-      - restore_e2e_dists
+      - restore_e2e_workspace
       - install_bun_and_deps
       - init_mongo_replica
       - resolve_e2e_secrets

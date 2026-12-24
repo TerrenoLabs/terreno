@@ -1,3 +1,5 @@
+import {isEscapedRegexLiteral} from "./openApiValidator";
+
 const operators = [
   "$all",
   "$eq",
@@ -44,6 +46,13 @@ export const invalidFieldFilter = (
     const isList = key === "$in" || key === "$nin" || key === "$all";
     if (isList ? !Array.isArray(operand) || !operand.every(isScalar) : !isScalar(operand)) {
       return `Invalid operand for ${key}`;
+    }
+    // Enabling $regex allows literal searches only, never caller-supplied patterns.
+    if (key === "$regex" && (typeof operand !== "string" || !isEscapedRegexLiteral(operand))) {
+      return "$regex accepts only escaped literal text";
+    }
+    if (key === "$options" && operand !== "i") {
+      return "$options accepts only i";
     }
   }
   return undefined;

@@ -20,8 +20,10 @@ pages for features that shipped without one, run the `backfill-user-guide` skill
 | account | [notification-preferences.md](account/notification-preferences.md) | user | Choose how you get notifications |
 | account | [connect-ai-assistant.md](account/connect-ai-assistant.md) | user | Connect an AI assistant to your account |
 | admin | [manage-records.md](admin/manage-records.md) | admin | Browse and edit records in the admin panel |
+| admin | [mcp-gateway.md](admin/mcp-gateway.md) | admin | Control which tools assistants can use |
 | admin | [ai-assistant-settings.md](admin/ai-assistant-settings.md) | admin | Set the AI assistant's default prompt and skills for everyone |
 | admin | [review-ai-feedback.md](admin/review-ai-feedback.md) | admin | Find what users said about AI answers |
+| admin | [review-ai-sessions.md](admin/review-ai-sessions.md) | admin | Read a user's AI conversation |
 | admin | [set-user-password.md](admin/set-user-password.md) | admin | Set a user's password |
 | ai | [chat.md](ai/chat.md) | user | Chat with the AI assistant |
 | ai | [skills.md](ai/skills.md) | user | Teach the AI assistant a skill |

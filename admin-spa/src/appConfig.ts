@@ -18,6 +18,8 @@ export interface AdminSpaAppConfig {
   authBasePath?: string;
   /** Base path of the admin API on this same origin. Default: "/admin". */
   adminApiBasePath?: string;
+  /** Set false on hosts without the organizations plugin to avoid fetching /orgs/mine. */
+  showOrganizationSwitcher?: boolean;
 }
 
 /**

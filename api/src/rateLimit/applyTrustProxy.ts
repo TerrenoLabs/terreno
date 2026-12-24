@@ -11,7 +11,8 @@ export const applyRateLimitTrustProxy = (app: Application, options: RateLimitOpt
     app.set("trust proxy", options.trustProxy);
     return;
   }
-  // Default off so client X-Forwarded-For cannot rotate unauthenticated buckets.
-  // Cloud Run / GFE: pass trustProxy: 1.
-  app.set("trust proxy", false);
+  // Cloud Run and Vercel always put one proxy in front of the app, so one hop is correct there.
+  // Elsewhere the default stays off so a client cannot rotate X-Forwarded-For to get fresh buckets.
+  const isBehindPlatformProxy = Boolean(process.env.K_SERVICE || process.env.VERCEL);
+  app.set("trust proxy", isBehindPlatformProxy ? 1 : false);
 };

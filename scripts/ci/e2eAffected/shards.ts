@@ -119,6 +119,7 @@ export const E2E_SHARDS: ShardDefinition[] = [
       "org-admin-security",
       "admin-user-security",
       "admin-ai-configuration",
+      "admin-ai-sessions",
     ],
   },
   {
@@ -173,6 +174,15 @@ export const E2E_SHARDS: ShardDefinition[] = [
       "account-security",
       "crossSiteMcpOAuthConsent",
     ],
+  },
+  {
+    // Runs only with GATEWAY_FIXTURE=1 (a loopback fake upstream and the example backend in
+    // gateway mode). CircleCI's non-required `e2e-gateway` job runs it with mcpOAuthConsent;
+    // locally: `cd example-frontend && GATEWAY_FIXTURE=1 MCP_OAUTH_ENABLED=true bunx playwright test`.
+    blocksPullRequest: false,
+    name: "gateway",
+    routes: [`${APP}/oauth/consent.tsx`, `${APP}/admin/**`],
+    specs: ["gateway"],
   },
   {
     // The package smoke: CircleCI's `smoke` job runs it through `bun run --cwd example-frontend

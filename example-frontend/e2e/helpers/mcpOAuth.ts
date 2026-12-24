@@ -20,6 +20,7 @@ export interface PendingAuthorization {
 
 export interface TokenResponse {
   access_token?: string;
+  refresh_token?: string;
   scope?: string;
 }
 
@@ -32,14 +33,31 @@ export const isOAuthDisabled = async (api: APIRequestContext): Promise<boolean> 
   return metadata.status() === 404;
 };
 
-/** Registers a public client and starts the authorization-code flow, as Claude.ai would. */
-export const startAuthorization = async (api: APIRequestContext): Promise<PendingAuthorization> => {
+/** Registers a public client and returns its ID. Pass grantTypes to ask for refresh tokens. */
+export const registerClient = async (
+  api: APIRequestContext,
+  {grantTypes}: {grantTypes?: string[]} = {}
+): Promise<string> => {
   const register = await api.post(`${OAUTH_API_URL}/oauth/register`, {
-    data: {client_name: "E2E Connector", redirect_uris: [OAUTH_REDIRECT_URI]},
+    data: {
+      client_name: "E2E Connector",
+      redirect_uris: [OAUTH_REDIRECT_URI],
+      ...(grantTypes ? {grant_types: grantTypes} : {}),
+    },
   });
   expect(register.status()).toBe(201);
-  const {client_id: clientId} = (await register.json()) as {client_id: string};
+  return ((await register.json()) as {client_id: string}).client_id;
+};
 
+/** Registers a public client and starts the authorization-code flow, as Claude.ai would. */
+export const startAuthorization = async (api: APIRequestContext): Promise<PendingAuthorization> =>
+  startAuthorizationFor(api, await registerClient(api));
+
+/** Starts another authorization for an already registered client, so one ID holds two approvals. */
+export const startAuthorizationFor = async (
+  api: APIRequestContext,
+  clientId: string
+): Promise<PendingAuthorization> => {
   const verifier = base64Url(randomBytes(32));
   const challenge = base64Url(createHash("sha256").update(verifier).digest());
   const state = base64Url(randomBytes(8));
@@ -85,6 +103,18 @@ export const exchangeCode = async (
   return {body: (await res.json().catch(() => ({}))) as TokenResponse, status: res.status()};
 };
 
+/** Exchanges a refresh token at /oauth/token (grant_type=refresh_token), as a client would. */
+export const refreshAccessToken = async (
+  api: APIRequestContext,
+  clientId: string,
+  refreshToken: string
+): Promise<{body: TokenResponse; status: number}> => {
+  const res = await api.post(`${OAUTH_API_URL}/oauth/token`, {
+    form: {client_id: clientId, grant_type: "refresh_token", refresh_token: refreshToken},
+  });
+  return {body: (await res.json().catch(() => ({}))) as TokenResponse, status: res.status()};
+};
+
 /** Calls /mcp with a JSON-RPC request and returns the parsed message (JSON or SSE framed). */
 export const callMcp = async (
   api: APIRequestContext,
@@ -108,4 +138,16 @@ export const callMcp = async (
         ?.slice(5)
         .trim() ?? "{}");
   return JSON.parse(payload);
+};
+
+/** Revokes an access token's grant at /oauth/revoke (RFC 7009), as a disconnecting client would. */
+export const revokeToken = async (
+  api: APIRequestContext,
+  clientId: string,
+  token: string
+): Promise<number> => {
+  const res = await api.post(`${OAUTH_API_URL}/oauth/revoke`, {
+    form: {client_id: clientId, token},
+  });
+  return res.status();
 };

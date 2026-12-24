@@ -29,7 +29,8 @@ import {
   setRequestContext,
   updateRequestContextFromRequest,
 } from "./requestContext";
-import {isLocalEnvironment} from "./securityDefaults";
+import type {SecureDefaultsReporter} from "./secureDefaults";
+import {filterSelfServiceBody} from "./selfServiceUserFields";
 
 export interface User {
   _id: ObjectId | string;
@@ -171,12 +172,12 @@ export const PRIVILEGED_USER_FIELDS = [
 
 /**
  * passport-local-mongoose password and lockout fields. Only the password flows (reset,
- * `setPassword`-gated actions) write them, so RBAC user-model writes through modelRouter, sync,
+ * `setPassword`-gated actions) write them, so user-model writes through modelRouter, sync,
  * MCP, and the admin panel drop them along with {@link PRIVILEGED_USER_FIELDS}.
  */
 export const USER_CREDENTIAL_FIELDS = ["hash", "salt", "attempts", "last"] as const;
 
-const USER_WRITE_BLOCKED_FIELDS = [...PRIVILEGED_USER_FIELDS, ...USER_CREDENTIAL_FIELDS];
+const ACCOUNT_WRITE_BLOCKED_FIELDS = [...PRIVILEGED_USER_FIELDS, ...USER_CREDENTIAL_FIELDS];
 
 /**
  * Fields self-service requests (anonymous signup, `PATCH /me`) must never set: the
@@ -289,6 +290,10 @@ const checkCurrentPassword = async (
   return {status: "no-password"};
 };
 
+/** Applies the same protected paths to ordinary account writes and admin bulk edits. */
+export const isProtectedAccountWriteKey = (key: string): boolean =>
+  isWriteKeyForAnyField(key, ACCOUNT_WRITE_BLOCKED_FIELDS);
+
 const omitPrivilegedFieldsFromObject = (
   item: unknown,
   allowAdminWrite: boolean,
@@ -313,17 +318,23 @@ const omitPrivilegedFieldsFromObject = (
   return next;
 };
 
-// Track the actual model so custom names work without RBAC or a process-wide name match.
-const authUserModels = new WeakSet<object>();
-export const registerAuthUserModel = (model: object): void => {
-  authUserModels.add(model);
+// Track model identity per connection, including apps that use only Better Auth.
+const accountModels = new WeakSet<object>();
+export const registerAccountModel = (model: object): void => {
+  accountModels.add(model);
 };
+
+/** Shared by generic writes and AdminApp's direct bulk updates. */
+export const isAccountModel = (model: {modelName: string}, accessControl?: unknown): boolean =>
+  accountModels.has(model) ||
+  model.modelName === "User" ||
+  isRbacUserModelName(model.modelName, accessControl);
 
 /**
  * Authority-bearing User fields must not flow through ordinary mongoose
  * writes on `/users`, sync, or MCP. AdminApp captures role assignments before this runs and
  * explicitly marks authorized legacy-admin writes after its additional checks. The user model is
- * recognized by registration, the conventional User name, or RBAC.
+ * recognized by registration, the conventional User name or the RBAC configuration.
  */
 export const omitUserRolesFromWriteBody = (
   modelName: string,
@@ -333,16 +344,17 @@ export const omitUserRolesFromWriteBody = (
   context?: {model: {modelName: string}; actor?: User; update?: boolean}
 ): unknown => {
   const model = context?.model;
-  const names = [modelName, model?.modelName ?? modelName];
-  const isRbacUser = names.some((name) => isRbacUserModelName(name, accessControl));
   if (
     body == null ||
-    !(isRbacUser || names.includes("User") || (model && authUserModels.has(model)))
+    !(isAccountModel({modelName}, accessControl) || (model && isAccountModel(model, accessControl)))
   ) {
     return body;
   }
   // Without RBAC's identity permission, keep identity changes on dedicated auth flows.
-  let blocked: readonly string[] = USER_WRITE_BLOCKED_FIELDS;
+  let blocked: readonly string[] = ACCOUNT_WRITE_BLOCKED_FIELDS;
+  const isRbacUser = [modelName, model?.modelName ?? modelName].some((name) =>
+    isRbacUserModelName(name, accessControl)
+  );
   if (!isRbacUser && !context?.actor?.admin) {
     blocked = context?.update
       ? [...SELF_SERVICE_BLOCKED_USER_FIELDS, "email"]
@@ -377,13 +389,21 @@ export const signupUser = async (
   userModel: UserModel,
   email: string,
   password: string,
-  body?: Record<string, unknown>
+  body?: Record<string, unknown>,
+  selfService?: {reporter?: SecureDefaultsReporter; writableFields?: readonly string[]}
 ) => {
-  // Public signup accepts no arbitrary model fields, including app-specific access flags.
   if (typeof email !== "string" || typeof password !== "string") {
     throw new APIError({status: 400, title: "Invalid signup credentials"});
   }
-  const profile = typeof body?.name === "string" ? {name: body.name} : {};
+  // Strip email and password from the body. They can cause mongoose to throw an error if strict is
+  // set.
+  const {email: _email, password: _password, ...rawBody} = body ?? {};
+  const bodyRest = filterSelfServiceBody({
+    body: stripPrivilegedUserFields(rawBody, "signup"),
+    configured: selfService?.writableFields,
+    reporter: selfService?.reporter,
+    route: "POST /auth/signup",
+  });
 
   try {
     const registrableModel = userModel as UserModel & {
@@ -398,13 +418,13 @@ export const signupUser = async (
       >;
     };
     const user = await registrableModel.register(
-      {email, ...profile, ...signupAccessDefaults(userModel)},
+      {email, ...bodyRest, ...signupAccessDefaults(userModel)},
       password
     );
 
     if (user.postCreate) {
       try {
-        await user.postCreate(profile);
+        await user.postCreate(bodyRest);
       } catch (error: unknown) {
         logger.error(`Error in user.postCreate: ${error}`);
         throw error;
@@ -615,14 +635,19 @@ export const generateTokens = async (
 export const isUserDisabled = (user: unknown): boolean =>
   (user as {disabled?: boolean} | null | undefined)?.disabled === true;
 
-export const setupAuth = (app: express.Application, userModel: UserModel): void => {
+export const setupAuth = (
+  app: express.Application,
+  userModel: UserModel,
+  authOptions?: AuthOptions,
+  setupOptions: {skipUrlencodedParser?: boolean} = {}
+): void => {
   if (!userModel.createStrategy) {
     throw new APIError({status: 500, title: "setupAuth userModel must have .createStrategy()"});
   }
   passportApps.add(app);
+  registerAccountModel(userModel);
 
   passport.use(new AnonymousStrategy());
-  registerAuthUserModel(userModel);
   passport.use(userModel.createStrategy());
   passport.use(
     "signup",
@@ -634,7 +659,14 @@ export const setupAuth = (app: express.Application, userModel: UserModel): void 
       },
       async (req, email, password, done) => {
         try {
-          done(undefined, await signupUser(userModel, email, password, req.body));
+          done(
+            undefined,
+            await signupUser(userModel, email, password, req.body, {
+              reporter: app.locals.secureDefaults as SecureDefaultsReporter | undefined,
+              writableFields:
+                authOptions?.signupWritableFields ?? authOptions?.profileWritableFields,
+            })
+          );
         } catch (error) {
           return done(error);
         }
@@ -780,21 +812,25 @@ export const setupAuth = (app: express.Application, userModel: UserModel): void 
     return next();
   };
   app.use(decodeJWTMiddleware);
+  // TerrenoApp mounts its own urlencoded parser after the rate limiter.
+  if (setupOptions.skipUrlencodedParser) {
+    return;
+  }
   // express 5's urlencoded() handler type doesn't match RequestHandler directly
   app.use(express.urlencoded({extended: false}) as unknown as express.RequestHandler);
 };
 
-export const isLegacySignupDisabled = (): boolean =>
-  isLocalEnvironment()
-    ? process.env.SIGNUP_DISABLED === "true"
-    : process.env.SIGNUP_DISABLED !== "false";
+/** Legacy signup is closed unless the app opts in. An explicit SIGNUP_DISABLED takes precedence. */
+export const isLegacySignupEnabled = (authOptions?: AuthOptions): boolean =>
+  process.env.SIGNUP_DISABLED === "false" ||
+  (process.env.SIGNUP_DISABLED === undefined && authOptions?.allowSignup === true);
 
 export const addAuthRoutes = (
   app: express.Application,
   userModel: UserModel,
   authOptions?: AuthOptions,
   openApi?: OpenApiMiddleware,
-  signupEnabled?: boolean
+  signupEnabled = isLegacySignupEnabled(authOptions)
 ): void => {
   const router = express.Router();
   router.post("/login", async (req, res, next) => {
@@ -888,7 +924,7 @@ export const addAuthRoutes = (
     return res.status(401).json({message: "Invalid refresh token"});
   });
 
-  if (signupEnabled ?? !isLegacySignupDisabled()) {
+  if (signupEnabled) {
     router.post(
       "/signup",
       // Custom callback instead of `failWithError` — passport's internal
@@ -1099,7 +1135,12 @@ export const addMeRoutes = (
     const {[CURRENT_PASSWORD_FIELD]: currentPassword, ...profileBody} = body;
     const previousEmail = doc.email;
     try {
-      const update = stripPrivilegedUserFields(profileBody, "PATCH /auth/me");
+      const update = filterSelfServiceBody({
+        body: stripPrivilegedUserFields(profileBody, "PATCH /auth/me"),
+        configured: authOptions?.profileWritableFields,
+        reporter: app.locals.secureDefaults as SecureDefaultsReporter | undefined,
+        route: "PATCH /auth/me",
+      });
       const isMailboxChange = isEmailUpdateChangingMailbox(doc.email, update.email);
       if (isMailboxChange) {
         // A stolen session must not be able to move the recovery address, so changing the

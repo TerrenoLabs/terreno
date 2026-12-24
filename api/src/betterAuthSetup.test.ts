@@ -220,6 +220,7 @@ describe("createBetterAuth", () => {
       disableRateLimit: true,
       enabled: true,
       secret: "test-secret-at-least-32-characters-long",
+      signUp: {mode: "open"},
     };
     const auth = createBetterAuth({config, mongoClient: getClient()});
 
@@ -248,6 +249,7 @@ describe("createBetterAuth", () => {
       crossDomainCookies: true,
       enabled: true,
       secret: "test-secret-at-least-32-characters-long",
+      signUp: {mode: "open"},
       trustedOrigins: [origin],
     };
     const auth = createBetterAuth({config, mongoClient: getClient()});
@@ -439,6 +441,7 @@ describe("applyJwtPasswordResetToBetterAuth", () => {
         baseURL: "http://localhost:3000",
         enabled: true,
         secret: "test-secret-at-least-32-characters-long",
+        signUp: {mode: "open"},
       },
       mongoClient: getClient(),
     });
@@ -742,6 +745,7 @@ describe("verifyBetterAuthCredentialPassword", () => {
         baseURL: "http://localhost:3000",
         enabled: true,
         secret: "test-secret-at-least-32-characters-long",
+        signUp: {mode: "open"},
       },
       mongoClient: getClient(),
     });
@@ -779,6 +783,7 @@ describe("applyJwtPasswordResetToBetterAuth lookups", () => {
         baseURL: "http://localhost:3000",
         enabled: true,
         secret: "test-secret-at-least-32-characters-long",
+        signUp: {mode: "open"},
       },
       mongoClient: getClient(),
     });
@@ -1235,6 +1240,7 @@ describe("createBetterAuth options and plugins passthrough", () => {
     baseURL: "http://localhost:3000",
     enabled: true,
     secret: "test-secret-at-least-32-characters-long",
+    signUp: {mode: "open"},
   };
 
   const signInRequest = (email: string): globalThis.Request =>
@@ -1375,6 +1381,7 @@ describe("createBetterAuthSessionMiddleware with disabled users", () => {
     baseURL: "http://localhost:3000",
     enabled: true,
     secret: "test-secret-at-least-32-characters-long",
+    signUp: {mode: "open"},
   };
 
   // A real bearer session for a Better Auth user linked to an app user.
@@ -1479,6 +1486,7 @@ describe("createBetterAuthSessionMiddleware with an existing app user's email", 
     baseURL: "http://localhost:3000",
     enabled: true,
     secret: "test-secret-at-least-32-characters-long",
+    signUp: {mode: "open"},
   };
 
   it("does not resolve an unverified sign-up to the existing app user", async () => {

@@ -1,9 +1,23 @@
-import type {Page} from "@playwright/test";
+import type {Locator, Page} from "@playwright/test";
 import {type E2EUser, TEST_USER} from "../fixtures/testUsers";
 import {totpCode, totpSecretFromBase32} from "./totp";
 
 const SIGNED_IN_OR_CHALLENGE =
   '[data-testid="todos-screen"], [data-testid="consent-form-footer"], [data-testid="two-factor-challenge"]';
+
+/**
+ * Navigations here wait for the DOM, not the `load` event: the helpers wait for the screen
+ * they need next, and a stalled subresource otherwise holds `goto` for the 60 s navigation
+ * timeout, the whole test's budget.
+ */
+const NAVIGATION = {timeout: 15_000, waitUntil: "domcontentloaded"} as const;
+
+/**
+ * The login screen the user can see. Expo Router can keep a hidden copy mounted, so an
+ * unfiltered match would skip a needed navigation or wait on a node that never shows.
+ */
+const visibleLoginScreen = (page: Page): Locator =>
+  page.getByTestId("login-screen").filter({visible: true});
 
 /**
  * Answers the login screen's inline two-factor challenge with the user's current TOTP code. The
@@ -46,15 +60,15 @@ export const showOtherSignInMethods = async (page: Page): Promise<void> => {
  * answered with the current code.
  */
 export const loginAs = async (page: Page, user: E2EUser = TEST_USER): Promise<void> => {
-  if ((await page.getByTestId("login-screen").count()) === 0) {
-    await page.goto("/login");
+  if ((await visibleLoginScreen(page).count()) === 0) {
+    await page.goto("/login", NAVIGATION);
   }
-  await page.getByTestId("login-screen").waitFor({state: "visible"});
+  await visibleLoginScreen(page).first().waitFor({state: "visible"});
   await showOtherSignInMethods(page);
   await page.getByTestId("login-screen-email-input").fill(user.email);
   await page.getByTestId("login-screen-password-input").fill(user.password);
   await page.getByTestId("login-screen-submit-button").click();
-  await page.getByTestId("login-screen").first().waitFor({state: "hidden"});
+  await visibleLoginScreen(page).first().waitFor({state: "hidden"});
   // A user with two-factor on gets the challenge in place of the login form.
   // Expo Router pre-renders a hidden todos screen, so wait for a visible match.
   await page.locator(SIGNED_IN_OR_CHALLENGE).filter({visible: true}).first().waitFor();
@@ -80,21 +94,23 @@ export const ensureLoggedOut = async (page: Page): Promise<void> => {
     try {
       // Do not reload `/login` while a session cookie may still be valid: Better Auth
       // rehydrates during `app-auth-loading` and the login screen never mounts.
-      if ((await page.getByTestId("login-screen").count()) > 0) {
+      if ((await visibleLoginScreen(page).count()) > 0) {
         return;
       }
-      await page.goto("/profile");
-      const authLoading = page.getByTestId("app-auth-loading");
-      if ((await authLoading.count()) > 0) {
-        await authLoading.waitFor({state: "hidden", timeout: 15_000});
-      }
-      if ((await page.getByTestId("login-screen").count()) > 0) {
+      await page.goto("/profile", NAVIGATION);
+      // A signed-out page redirects from /profile to /login after auth loading ends. Wait for
+      // whichever screen wins: checking for the login screen once, then waiting on the logout
+      // button, spent 15 s of every fresh test's budget on a button that never appears. Match
+      // only visible nodes: `.first()` is document order, and a hidden pre-rendered screen would
+      // otherwise hold the wait until it times out.
+      const loginScreen = visibleLoginScreen(page);
+      const logout = page.getByTestId("profile-logout-button").filter({visible: true});
+      await loginScreen.or(logout).first().waitFor({state: "visible", timeout: 15_000});
+      if ((await loginScreen.count()) > 0) {
         return;
       }
-      const logout = page.getByTestId("profile-logout-button");
-      await logout.waitFor({state: "visible", timeout: 15_000});
-      await logout.click();
-      await page.getByTestId("login-screen").first().waitFor({state: "visible", timeout: 15_000});
+      await logout.first().click();
+      await loginScreen.first().waitFor({state: "visible", timeout: 15_000});
       return;
     } catch (error) {
       lastError = error;

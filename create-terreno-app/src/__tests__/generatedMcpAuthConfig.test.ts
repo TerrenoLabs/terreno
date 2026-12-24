@@ -141,7 +141,7 @@ describe("generated MCP scaffold text", () => {
     // register themselves work without a host allowlist.
     assert.notInclude(server, "dynamicClientRegistration");
     assert.notInclude(server, "allowedRedirectHosts");
-    assert.include(server, 'grants: "readWrite"');
+    assert.include(server, 'grants: "perTool"');
     assert.include(server, "clientIdMetadataDocuments");
     assert.include(server, "https://claude.ai/oauth/mcp-oauth-client-metadata");
     assert.include(server, "https://claude.ai/oauth/claude-code-client-metadata");

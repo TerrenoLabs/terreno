@@ -5,7 +5,6 @@
  */
 
 import {createPrivateKey, createSign, type KeyObject} from "node:crypto";
-import {isLocalEnvironment} from "./securityDefaults";
 // Before the passkey plugin: its @peculiar/x509 dependency loads tsyringe, which needs the
 // Reflect polyfill, and `bun build --compile` can run tsyringe ahead of x509's own import.
 import "reflect-metadata";
@@ -172,8 +171,7 @@ export const buildFeatureOptions = (config: BetterAuthConfig): BetterAuthOptions
  * closed: the runtime sign-up plugin decides per request instead.
  */
 export const isSignUpClosed = (config: BetterAuthConfig): boolean =>
-  !config.signUp?.isOpen &&
-  (config.signUp?.mode ?? (isLocalEnvironment() ? "open" : "closed")) === "closed";
+  !config.signUp?.isOpen && config.signUp?.mode !== "open";
 
 /** Runs `signUp.isOpen`; a throw or rejection counts as closed. */
 export const resolveSignUpOpen = async (

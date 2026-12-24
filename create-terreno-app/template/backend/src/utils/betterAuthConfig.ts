@@ -72,7 +72,7 @@ const getAccountLinkingMode = (): BetterAuthAccountLinkingMode => {
   return mode;
 };
 
-/** `AUTH_SIGN_UP`: `open` or `closed` (default). */
+/** `AUTH_SIGN_UP`: `closed` (default) or `open`. */
 const getSignUpMode = (): "open" | "closed" => {
   const value = process.env.AUTH_SIGN_UP || "closed";
   const mode = SIGN_UP_MODES.find((candidate) => candidate === value);

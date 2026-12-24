@@ -29,7 +29,7 @@ Both systems can run in parallel during migration (`AUTH_PROVIDER` selects the p
 
 Set `signupEnabled: false` on `TerrenoApp` to close public registration across the built-in
 providers. [Registration and schema access](../reference/api.md#registration-and-schema-access)
-covers the flag and the OpenAPI permission options. Outside development and test, Better Auth closes email and social
+covers the flag and the OpenAPI permission options. In every environment, Better Auth closes email and social
 registration by default. Legacy Passport separately omits `POST /auth/signup` and
 refuses unknown GitHub identities. Existing linked users can still sign in. To accept
 new users, open only the intended provider in [the auth configuration](../how-to/configure-better-auth.md).
@@ -107,7 +107,7 @@ a strict Content-Security-Policy. See
 - `sync:auth-expired` socket event when the session is no longer valid
 
 **Endpoints (when enabled):**
-- `POST /api/auth/sign-up/email` — Email/password signup when registration is open
+- `POST /api/auth/sign-up/email` — Requires `signUp: {mode: "open"}` or an open runtime policy
 - `POST /api/auth/signin/email` — Email/password signin
 - `GET /api/auth/signin/{provider}` — Initiate OAuth flow (google, github, apple)
 - `GET /api/auth/callback/{provider}` — OAuth callback handler
@@ -132,7 +132,7 @@ Traditional username/password authentication using `passport-local-mongoose`.
 5. Frontend includes JWT in `Authorization` header for subsequent requests
 
 **Endpoints:**
-- `POST /auth/signup` — Create new user account
+- `POST /auth/signup` — Requires `authOptions.allowSignup: true` or `SIGNUP_DISABLED=false`
 - `POST /auth/login` — Authenticate and receive tokens
 
 ### Turning legacy auth off (`legacyAuth: false`)
@@ -203,11 +203,13 @@ This is not OAuth 2.1; interactive clients use MCP OAuth below. It is also not t
 
 ### MCP OAuth (opt-in, `/mcp` only)
 
+For a dedicated proxy, the [MCP gateway](../reference/mcp-gateway.md) restricts app-hosted consent by owner and client ID. The managed console groups tools by MCP server. By default admins can also add servers from the console, with credentials encrypted at rest; `MCP_GATEWAY_CONNECTIONS=config` locks servers to deployment code, which sensitive deployments should do (see [Choose who manages connections](../reference/mcp-gateway.md#choose-who-manages-connections)). Admins enable individual tools on each server, then assign permissions to apps or service tokens. Tool access requires the current policy and the exact scopes of the verified connection. Service tokens have separate explicit grants.
+
 Claude.ai connectors and ChatGPT apps cannot paste a static key; they run OAuth 2.1 discovery, get a client id (pre-created by the app, or through dynamic client registration), and run the authorization-code flow with PKCE. With `mcpOAuth` on `TerrenoApp`, Terreno is that authorization server for a JWT app. The app hosts the consent screen and approves or denies as the signed-in user. The client then gets opaque, short-lived `mcpat_` access tokens and rotating `mcprt_` refresh tokens, stored as hashes. On `/mcp`, `extractAuthFromHeaders` resolves `mcpat_` alongside the other credentials, and a request with none gets a `401` RFC 9728 challenge that starts discovery. OAuth access tokens are ignored on REST, like service tokens.
 
 Every part of it is opt-in. Without `mcpOAuth.enabled` there are no OAuth routes, discovery documents, or challenge. Dynamic client registration is on by default, because clients such as Cursor and Shade register themselves and cannot be handed a `client_id`. An open registration endpoint lets anyone create a client, so it makes public PKCE clients only, refuses redirects that run code, caps new clients at 20 an hour and 500 in total, and the consent screen names where the user is sent back to. Registering grants nothing: the user still approves. Set `dynamicClientRegistration: false` to serve only clients the app creates as `McpOAuthClient` documents.
 
-Scopes are enforced once the app sets `mcpOAuth.grants` (the `"readOnly"` or `"readWrite"` preset, or its own grants). Every MCP tool is a `read` or a `write` tool, and an OAuth token sees and can call only the tools its approved grants allow; write implies read, because every non-empty set of checkboxes the user leaves on must still be usable. The user can narrow the grants on the consent screen, and approve issues exactly that subset. Grants limit only OAuth tokens: the user's own session, a JWT, and a service token are not delegated access, so they keep every tool. Without `grants` the default `mcp` scope stays unenforced, so existing deployments are unchanged. The prebuilt consent page, `TerrenoOAuthConsentScreen` from `@terreno/syncdb/auth`, reuses `TerrenoLoginScreen` for signed-out visitors, so consent offers the same sign-in methods as the app.
+Scopes are enforced once the app sets `mcpOAuth.grants` (the `"readOnly"` or `"readWrite"` preset, `"perTool"`, or its own grants). With `"perTool"` each tool is its own grant, so consent is given tool by tool and one granted tool never unlocks another. Under the presets, every MCP tool is a `read` or a `write` tool, and an OAuth token sees and can call only the tools its approved grants allow; write implies read, because every non-empty set of checkboxes the user leaves on must still be usable. The user can narrow the grants on the consent screen, and approve issues exactly that subset. Grants limit only OAuth tokens: the user's own session, a JWT, and a service token are not delegated access, so they keep every tool. Without `grants` the default `mcp` scope stays unenforced, so existing deployments are unchanged. The prebuilt consent page, `TerrenoOAuthConsentScreen` from `@terreno/syncdb/auth`, reuses `TerrenoLoginScreen` for signed-out visitors, so consent offers the same sign-in methods as the app.
 
 Consent can also live in the API itself. With `mcpOAuth.consent.mode: "builtin"`, `/oauth/authorize` sends the browser to a server-rendered page at `/oauth/consent/:request` that asks for email, password, and an authenticator code on every approval. It exists for single-owner apps that have no consent SPA, and so that granting an agent access never rests on a long-lived browser session: each approval is a fresh password plus second factor. The page checks both against Better Auth in-process. The password goes through the user's credential account, as the legacy login does. Better Auth's own `verify-totp` endpoint needs a session or a sign-in challenge and creates a session, so the page instead reads the user's `twoFactor` record, decrypts its secret with Better Auth's `symmetricDecrypt`, and checks the code itself (RFC 6238, 30 s steps, one step of drift). No session is created. Lockout and used codes are stored in Mongo (`McpOAuthConsentAttempt`, expired by TTL indexes), so they hold across instances. `consent.requireAdmin` and `consent.requireTwoFactor` limit who may approve, on this page and on the JSON approve endpoint. Together with an allowlist of Claude's Client ID Metadata Documents, an app can be added to Claude.ai by URL alone, and only its owner can approve it.
 

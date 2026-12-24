@@ -3,6 +3,7 @@ import {createServer, type Server as HttpServer} from "node:http";
 import * as Sentry from "@sentry/bun";
 import cors from "cors";
 import express from "express";
+import {rateLimit} from "express-rate-limit";
 import mongoose from "mongoose";
 import qs from "qs";
 import {AccountSecurityApp} from "./accountSecurity/accountSecurityApp";
@@ -11,10 +12,13 @@ import type {ModelRouterRegistration} from "./api";
 import {
   addAuthRoutes,
   addMeRoutes,
+  authenticateMiddleware,
+  isLegacySignupEnabled,
   type PassportUserModel,
-  registerAuthUserModel,
+  registerAccountModel,
   setupAuth,
   type TerrenoUserModel,
+  type User,
 } from "./auth";
 import {findBetterAuthProvider, getProvidedBetterAuth} from "./betterAuthApp";
 import {isSignUpClosed} from "./betterAuthFeatures";
@@ -23,41 +27,53 @@ import {
   createBetterAuthSessionMiddleware,
   verifyBetterAuthCredentialPassword,
 } from "./betterAuthSetup";
+import {type BodyParserOptions, createJsonBodyParser, createRawBodyCapture} from "./bodyParsing";
 import {addTerrenoDevBrowserLogsRoute} from "./browserLogsRoute";
 import {
   ConfigurationApp,
   type ConfigurationAppOptions,
   type ConfigurationModelLike,
 } from "./configurationApp";
+import {assertSafeCorsOrigin} from "./corsDefaults";
 import {
   APIError,
   apiErrorMiddleware,
   apiFallthroughErrorMiddleware,
   apiUnauthorizedMiddleware,
 } from "./errors";
-import {type AddRoutes, type AuthOptions, logRequests} from "./expressServer";
+import {type AddRoutes, type AuthOptions, createRequestLogger, logRequests} from "./expressServer";
 import {addGitHubAuthRoutes, type GitHubAuthOptions, setupGitHubAuth} from "./githubAuth";
 import {type LoggingOptions, logger, setupLogging} from "./logger";
 import {type McpRequestLogAppOption, resolveMcpRequestLogOption} from "./mcp/adminTracking";
 import {addMcpOAuthRoutes, addOAuthCors} from "./mcp/oauth";
 import {addMcpOAuthConsentPage} from "./mcp/oauthConsentPage";
 import {type McpOAuthAppOption, resolveMcpOAuthOption} from "./mcp/oauthMetadata";
-import {type McpServerAppOption, mountMCPServer, resolveMcpServerOption} from "./mcp/server";
+import {
+  type MCPServerOptions,
+  type McpServerAppOption,
+  mountMCPServer,
+  resolveMcpServerOption,
+} from "./mcp/server";
 import {
   addMcpServiceTokenRoutes,
   type McpServiceTokensAppOption,
   resolveMcpServiceTokensOption,
 } from "./mcp/serviceTokens";
-import {jsonResponseRequestIdMiddleware} from "./middleware";
+import {jsonResponseRequestIdMiddleware, requireAdminMiddleware} from "./middleware";
 import {runStartupMigrations, type StartupMigrationsOption} from "./migrations/runner";
 import {checkMongoDeployment, describeStandaloneMongo} from "./mongoDiagnosis";
 import {openApiCompatMiddleware, patchAppUse} from "./openApiCompat";
 import {openApiEtagMiddleware} from "./openApiEtag";
 import {OrgsApp, type OrgsAppOptions} from "./orgs/orgsApp";
 import {checkPermissions, type PermissionMethod, Permissions} from "./permissions";
+import {findUnsafePopulatePaths} from "./populateDefaults";
 import {applyRateLimitTrustProxy} from "./rateLimit/applyTrustProxy";
-import {createRateLimitStore} from "./rateLimit/createStore";
-import {createRateLimitMiddleware} from "./rateLimit/middleware";
+import {createRateLimitStore, resolveRateLimitStoreKind} from "./rateLimit/createStore";
+import {
+  createIgnoredForwardedForCheck,
+  createRateLimitMiddleware,
+  memoryRateLimitOptions,
+} from "./rateLimit/middleware";
 import type {RateLimitOptions} from "./rateLimit/types";
 import {RealtimeApp} from "./realtime/realtimeApp";
 import type {RealtimeAppOptions} from "./realtime/types";
@@ -66,14 +82,20 @@ import {
   requestContextMiddleware,
   updateRequestContextFromRequest,
 } from "./requestContext";
-import {isLocalEnvironment} from "./securityDefaults";
+import {
+  checkSecretStrength,
+  createSecureDefaultsReporter,
+  resolveSecureDefaultsMode,
+  type SecureDefaultsMode,
+} from "./secureDefaults";
+import {createSecurityHeadersMiddleware, type SecurityHeadersOptions} from "./securityHeaders";
 import {ensureSyncIndexes} from "./sync/registry";
 import {SyncApp} from "./sync/syncApp";
 import type {TerrenoPlugin} from "./terrenoPlugin";
 import openapi from "./vendor/wesleytodd-openapi/index";
-import {jsonBodyParserOptions, urlencodedBodyParserOptions} from "./webhooks/rawBody";
+import {WebhooksApp} from "./webhooks/webhooksApp";
 
-type CorsOrigin =
+export type CorsOrigin =
   | string
   | boolean
   | RegExp
@@ -121,8 +143,25 @@ export interface TerrenoAppOptions {
   legacyAuth?: boolean;
   /** Control public registration across the built-in auth providers. Omit to use provider policy. */
   signupEnabled?: boolean;
-  /** Public in development and test, admin elsewhere. Custom checks require a signed-in user. */
-  openApiAccess?: "admin" | "authenticated" | "public" | "disabled" | PermissionMethod<unknown>[];
+  /**
+   * `"warn"` logs each unsafe default once; `"enforce"` applies the strict default or throws at
+   * `build()`. Falls back to `TERRENO_SECURE_DEFAULTS`, then `"warn"`. `"enforce"` becomes the
+   * default in Terreno 59.
+   */
+  secureDefaults?: SecureDefaultsMode;
+  /**
+   * Response security headers. Defaults: `X-Content-Type-Options: nosniff`,
+   * `Referrer-Policy: no-referrer`, `X-Frame-Options: SAMEORIGIN`, and
+   * `Strict-Transport-Security: max-age=15552000` in production only. Pass `false` to send none;
+   * `X-Powered-By` is never sent. A route that sets one of these headers itself wins.
+   */
+  securityHeaders?: false | SecurityHeadersOptions;
+  /**
+   * JSON body size limits. `jsonLimit` applies to every path; `routeJsonLimits` overrides it per
+   * path prefix (the longest match wins). Without `jsonLimit`, `secureDefaults: "enforce"` uses
+   * `1mb`; `"warn"` keeps `50mb` and reports the first JSON body over 1 MB under each path.
+   */
+  bodyParser?: BodyParserOptions;
   /** Skip calling app.listen() in start() method (useful for testing) */
   skipListen?: boolean;
   /**
@@ -206,12 +245,19 @@ export interface TerrenoAppOptions {
    * and tools an admin switches off are hidden from `tools/list` and rejected by `tools/call`.
    */
   mcpToolSettings?: boolean;
+  /** Replace the global tool registry with an authenticated, per-request catalog. */
+  mcpToolProvider?: MCPServerOptions["toolProvider"];
   /**
    * When true, `/mcp` answers 401 to any request without a valid credential, including
    * `initialize` and `tools/list`. With `mcpOAuth` active the 401 carries the OAuth challenge;
-   * otherwise it is a plain JSON 401. Defaults to true outside development and test.
+   * otherwise it is a plain JSON 401. Defaults to true. Set false to allow anonymous discovery.
    */
   mcpRequireAuth?: boolean;
+  /**
+   * OpenAPI documents and Swagger UI require a signed-in user by default in every environment.
+   * An array of permission checks applies to signed-in users.
+   */
+  openApiAccess?: "authenticated" | "admin" | "public" | "disabled" | PermissionMethod<unknown>[];
   /**
    * Versioned MongoDB migrations. `runOnStart` defaults to false. When true, wet `up`
    * runs after listen and `ensureSyncIndexes`. Production still requires
@@ -219,6 +265,32 @@ export interface TerrenoAppOptions {
    */
   migrations?: StartupMigrationsOption;
 }
+
+/** Apply the same access and cache policy to the spec, its subresources and Swagger. */
+const openApiAccessMiddleware = (
+  access: "authenticated" | "admin" | PermissionMethod<unknown>[]
+): express.RequestHandler[] => {
+  const requireAccount: express.RequestHandler = (req, res, next) => {
+    // A guest JWT can populate req.user without a signed-in account.
+    if (!Permissions.IsAuthenticated("read", req.user as User | undefined)) {
+      return next(new APIError({status: 401, title: "Unauthorized"}));
+    }
+    res.set("Cache-Control", "private, no-cache");
+    next();
+  };
+  const handlers: express.RequestHandler[] = [authenticateMiddleware(), requireAccount];
+  if (Array.isArray(access)) {
+    handlers.push(async (req, _res, next) => {
+      if (!(await checkPermissions("read", access, req.user as User | undefined))) {
+        throw new APIError({status: 403, title: "OpenAPI access denied"});
+      }
+      next();
+    });
+  } else if (access !== "authenticated") {
+    handlers.push(requireAdminMiddleware);
+  }
+  return handlers;
+};
 
 /**
  * Fluent API for building Express applications with Terreno framework.
@@ -231,10 +303,10 @@ export interface TerrenoAppOptions {
  * 1. CORS
  * 2. Optional `beforeJsonSetup` (configure the app before JSON parsing)
  * 3. Custom middleware (via addMiddleware)
- * 4. JSON and urlencoded body parsers (stash `req.rawBody`)
- * 5. Auth routes (/auth/login, /auth/signup, etc.)
- * 6. JWT authentication setup
- * 7. Request logging
+ * 4. JWT authentication setup (decode only)
+ * 5. HTTP rate limiting (unless `rateLimit: false`)
+ * 6. JSON and urlencoded body parsers (stash `req.rawBody` for webhook routes only in enforce)
+ * 7. Auth routes (/auth/login, /auth/signup, etc.), request logging
  * 8. Sentry scopes
  * 9. OpenAPI middleware (including JSON `requestId` on object responses)
  * 10. GitHub OAuth routes (if enabled)
@@ -456,7 +528,32 @@ export class TerrenoApp {
 
     const app = express();
     const options = this.options;
-    registerAuthUserModel(options.userModel);
+    registerAccountModel(options.userModel);
+    const secureDefaults = createSecureDefaultsReporter({
+      mode: resolveSecureDefaultsMode(options.secureDefaults),
+    });
+    app.locals.secureDefaults = secureDefaults;
+    checkSecretStrength(secureDefaults);
+    // A registration fact, not a production one, so it runs in every NODE_ENV.
+    for (const registration of this.registrations) {
+      if (!this.isModelRouterRegistration(registration)) {
+        continue;
+      }
+      const unsafePaths = findUnsafePopulatePaths({
+        modelName: registration.model.modelName,
+        populatePaths: registration.options.populatePaths,
+      });
+      for (const key of unsafePaths) {
+        secureDefaults.reportOrThrow({
+          code: "populate-without-fields",
+          key,
+          message: `populatePaths entry ${key} returns the whole referenced document, which skips that model's permissions. Add a \`fields\` allowlist (for example fields: ["name"]).`,
+        });
+      }
+    }
+    if (process.env.NODE_ENV === "production") {
+      assertSafeCorsOrigin({corsOrigin: options.corsOrigin, reporter: secureDefaults});
+    }
     const legacyAuth = options.legacyAuth !== false;
     if (options.legacyAuth === undefined) {
       logger.warn(
@@ -489,7 +586,7 @@ export class TerrenoApp {
     const legacySignup =
       authConfig && (authConfig.signUp?.isOpen || isSignUpClosed(authConfig))
         ? false
-        : options.signupEnabled;
+        : (options.signupEnabled ?? isLegacySignupEnabled(options.authOptions));
     // Resolve first so a misconfigured issuer or consent URL fails at boot.
     const mcpServer = resolveMcpServerOption(options.mcpServer);
     const mcpOAuth = resolveMcpOAuthOption(options.mcpOAuth, {
@@ -505,6 +602,10 @@ export class TerrenoApp {
     );
 
     app.use(requestContextMiddleware);
+    app.disable("x-powered-by");
+    if (options.securityHeaders !== false) {
+      app.use(createSecurityHeadersMiddleware(options.securityHeaders));
+    }
 
     // The OAuth endpoints are open to any origin and must answer preflight before the app-wide
     // cors() below, which ends OPTIONS requests with the app's own origin list.
@@ -528,13 +629,16 @@ export class TerrenoApp {
       }
     }
 
-    app.use(express.json(jsonBodyParserOptions));
-    app.use(express.urlencoded(urlencodedBodyParserOptions) as unknown as express.RequestHandler);
-
     // JWT decode before rate limiting so authenticated keys use userId.
     // Auth routes mount after the limiter so login is in the auth bucket.
+    if (!options.authOptions) {
+      options.authOptions = {};
+    }
+    const authOptions = options.authOptions;
     if (legacyAuth) {
-      setupAuth(app, passportUserModel(options.userModel));
+      setupAuth(app, passportUserModel(options.userModel), authOptions, {
+        skipUrlencodedParser: true,
+      });
     }
     app.use((req, res, next) => {
       updateRequestContextFromRequest(req, res);
@@ -553,21 +657,50 @@ export class TerrenoApp {
     if (rateLimitOptions) {
       const betterAuthBasePath =
         rateLimitOptions.betterAuthBasePath ?? betterAuthForLimiter?.getBetterAuthBasePath?.();
-      const rateLimit = {
+      const limiterOptions = {
         ...rateLimitOptions,
         ...(betterAuthBasePath ? {betterAuthBasePath} : {}),
       };
-      applyRateLimitTrustProxy(app, rateLimit);
-      const store = createRateLimitStore(rateLimit);
-      app.use(createRateLimitMiddleware(store, rateLimit));
+      applyRateLimitTrustProxy(app, limiterOptions);
+      const storeKind = resolveRateLimitStoreKind(limiterOptions, {reporter: secureDefaults});
+      if (storeKind === "memory" && !limiterOptions.storeImpl && !limiterOptions.now) {
+        const warnIgnoredForwardedFor = createIgnoredForwardedForCheck();
+        app.use((req, _res, next) => {
+          warnIgnoredForwardedFor(req);
+          next();
+        });
+        app.use(rateLimit(memoryRateLimitOptions(limiterOptions)));
+      } else {
+        // Distributed stores and injected clocks use Terreno's atomic consume operation.
+        const store = createRateLimitStore({...limiterOptions, store: storeKind});
+        app.use(createRateLimitMiddleware(store, limiterOptions));
+      }
     }
+
+    // Body parsers run after the limiter so oversized or malformed bodies are still counted.
+    const rawBodyPaths = [
+      ...this.registrations.flatMap((registration) =>
+        registration instanceof WebhooksApp ? registration.routePaths : []
+      ),
+      ...(options.bodyParser?.rawBodyPaths ?? []),
+    ];
+    const captureBody = createRawBodyCapture({paths: rawBodyPaths, reporter: secureDefaults});
+    app.use(
+      createJsonBodyParser({
+        options: options.bodyParser,
+        reporter: secureDefaults,
+        verify: captureBody,
+      })
+    );
+    app.use(
+      express.urlencoded({
+        extended: false,
+        verify: captureBody,
+      }) as unknown as express.RequestHandler
+    );
 
     addTerrenoDevBrowserLogsRoute(app);
 
-    if (!options.authOptions) {
-      options.authOptions = {};
-    }
-    const authOptions = options.authOptions;
     // The OpenAPI generator walks the router stack on each /openapi.json request, so the
     // instance can exist before it is mounted below. Auth routes need it to document themselves.
     const oapi = openapi({
@@ -582,15 +715,15 @@ export class TerrenoApp {
       addAuthRoutes(app, passportUserModel(options.userModel), authOptions, oapi, legacySignup);
     }
 
-    if (options.logRequests !== false && options.loggingOptions?.logRequests !== false) {
-      app.use(logRequests);
-    }
-
     // Store logging options on the response locals
     app.use((_req, res, next) => {
       res.locals.loggingOptions = options.loggingOptions;
       next();
     });
+
+    if (options.logRequests !== false && options.loggingOptions?.logRequests !== false) {
+      app.use(options.mcpToolProvider ? createRequestLogger({omitMcpBodies: true}) : logRequests);
+    }
 
     // Sentry scopes
     app.use((req: express.Request, _res: express.Response, next: express.NextFunction) => {
@@ -613,37 +746,22 @@ export class TerrenoApp {
     });
 
     // OpenAPI
-    const policy = options.openApiAccess ?? (isLocalEnvironment() ? "public" : "admin");
-    const publishDocs = policy !== "disabled";
-    if (publishDocs && policy !== "public") {
-      const checks = Array.isArray(policy)
-        ? policy
-        : policy === "authenticated"
-          ? undefined
-          : [Permissions.IsAdmin];
-      // Use the same Express path matching as the spec router, before ETags or Swagger assets.
-      app.use(
-        ["/openapi", "/openapi.json", "/openapi.yaml", "/openapi.yml", "/swagger"],
-        async (req, res, next) => {
-          res.set("Cache-Control", "private, no-store");
-          if (!(await checkPermissions("read", [Permissions.IsAuthenticated], req.user))) {
-            throw new APIError({status: 401, title: "Authentication required"});
-          }
-          if (checks && !(await checkPermissions("read", checks, req.user))) {
-            throw new APIError({status: 403, title: "OpenAPI access denied"});
-          }
-          next();
+    const openApiAccess = options.openApiAccess ?? "authenticated";
+    app.use(jsonResponseRequestIdMiddleware);
+    if (openApiAccess !== "disabled") {
+      const swaggerEnabled = process.env.ENABLE_SWAGGER === "true";
+      if (openApiAccess !== "public") {
+        // Authenticate before generating a spec or serving a conditional response.
+        const paths = ["/openapi.json", "/openapi.yaml", "/openapi.yml", "/openapi"];
+        if (swaggerEnabled) {
+          paths.push("/swagger");
         }
-      );
-    }
-    if (publishDocs) {
+        app.use(paths, openApiAccessMiddleware(openApiAccess));
+      }
       app.use(openApiCompatMiddleware);
       app.use(openApiEtagMiddleware);
-    }
-    app.use(jsonResponseRequestIdMiddleware);
-    if (publishDocs) {
       app.use(oapi);
-      if (process.env.ENABLE_SWAGGER === "true") {
+      if (swaggerEnabled) {
         app.use("/swagger", oapi.swaggerui());
       }
     }
@@ -727,8 +845,9 @@ export class TerrenoApp {
       mcpOAuth,
       mcpServiceTokens: mcpServiceTokens.enabled,
       requestLog: resolveMcpRequestLogOption(options.mcpRequestLog),
-      requireAuth: options.mcpRequireAuth,
+      requireAuth: options.mcpRequireAuth !== false,
       serverInfo: mcpServer,
+      toolProvider: options.mcpToolProvider,
       toolSettings: options.mcpToolSettings === true,
       userModel: options.userModel,
     });

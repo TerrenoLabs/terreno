@@ -152,7 +152,10 @@ React Native Web renders `View` as `div`, `Pressable` as `div role="button"`, `T
 `input` or `textarea`, and `Switch` as `div role="switch"` with `aria-checked`.
 
 Run the suite with `bun run frontend:e2e` (it starts the backend and the web app and needs a
-replica-set `mongod`). Run one file with `cd example-frontend && bunx playwright test
+replica-set `mongod`). The web app is a fresh static export served on 8082
+(`e2e/serveLocalWeb.ts`), as in CI, not the Metro dev server, which runs a full suite out of
+memory; `E2E_WEB_SERVER=metro` opts back in for hot reload on one spec. See
+[Run tests locally](../how-to/run-tests-locally.md#playwright-example-frontend-e2e). Run one file with `cd example-frontend && bunx playwright test
 e2e/todos.spec.ts`. CircleCI runs the specs in named shards (`auth`, `app`, `admin-core`, …),
 each a group of spec files, and skips a shard no changed file can reach. Check that verdict
 with `bun run check:e2e-affected`.

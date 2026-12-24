@@ -103,24 +103,10 @@ describe("mcpRequireAuth", () => {
     expect(res.status).toBe(401);
   });
 
-  it("requires a credential by default in production", async () => {
-    const original = process.env.NODE_ENV;
-    try {
-      process.env.NODE_ENV = "production";
-      expect((await postMcp(buildApp({}))).status).toBe(401);
-    } finally {
-      if (original === undefined) {
-        Reflect.deleteProperty(process.env, "NODE_ENV");
-      } else {
-        process.env.NODE_ENV = original;
-      }
-    }
-  });
-
-  it("keeps anonymous catalog access by default outside production", async () => {
+  it("requires credentials when mcpRequireAuth is unset", async () => {
     const res = await postMcp(buildApp({}));
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(401);
   });
 
   it("keeps anonymous access when mcpRequireAuth is false", async () => {

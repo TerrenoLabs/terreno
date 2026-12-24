@@ -52,6 +52,7 @@ describe("File Routes", () => {
           openApiOptions: options,
         });
       },
+      openApiAccess: "public",
       skipListen: true,
       userModel: terrenoUserModel,
     }).build();
@@ -319,6 +320,7 @@ describe("File Routes", () => {
             openApiOptions: options,
           });
         },
+        openApiAccess: "public",
         skipListen: true,
         userModel: terrenoUserModel,
       }).build();

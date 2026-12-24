@@ -2,6 +2,8 @@
 
 `TerrenoApp` turns on HTTP rate limiting by default (Terreno 58 and later). Omitting `rateLimit` mounts the limiter with the memory store and the default limits. The framework does **not** read `RATE_LIMIT_ENABLED`.
 
+The limiter runs before body parsing: `TerrenoApp` mounts it ahead of the JSON and urlencoded parsers, so a request with an oversized or malformed body still counts against the limit, and a `rateLimit.skip` function sees `req.body` as `undefined`. Skip on `req.path`, `req.method` or headers instead.
+
 ## Default (memory)
 
 ```typescript
@@ -12,7 +14,7 @@ That is the same as `rateLimit: {}` or `rateLimit: {store: "memory"}`: auth 20 /
 
 ## Cloud Run
 
-Cloud Run sits behind one Google Front End hop. Without `trustProxy`, every unauthenticated request shares the front end's address, so all users share one auth bucket (20 logins per 15 minutes for the whole service). Pass `trustProxy: 1`:
+Cloud Run sits behind one Google Front End hop, and the limiter trusts it by default: when `K_SERVICE` (Cloud Run) or `VERCEL` is set and `trustProxy` is unset, Express `trust proxy` is `1`. Without it, every unauthenticated request would share the front end's address and all users would share one auth bucket. Set `trustProxy` yourself to override, including `false` to turn it off, or when more proxies sit in front:
 
 ```typescript
 new TerrenoApp({
@@ -47,6 +49,12 @@ new TerrenoApp({
 
 Each `build()` creates a fresh memory store, so most suites never reach a limit. A suite that logs in more than 20 times or sends more than 600 requests against one app instance should pass `rateLimit: false` in its shared app helper, or raise `limits`.
 
+## Stores in production
+
+The memory store is per process, so with several instances each keeps its own counts. In production with `rateLimit.store` unset, `secureDefaults: "warn"` keeps the memory store and logs `rate-limit-memory-store` once; `secureDefaults: "enforce"` uses the Mongo store. An explicit `store` is used as given, with no warning. Under `enforce` every limited request writes to the `rateLimitHits` collection.
+
+`WebhooksApp` has the same issue: in production with `idempotency.store` unset it logs one warning at `register()` in both modes. Set `idempotency: {store: "mongo"}`.
+
 ## Redis on Cloud Run
 
 1. Add a Valkey or Redis instance (Memorystore or equivalent).
@@ -73,9 +81,9 @@ new TerrenoApp({
 
 ## Mongo
 
-Pass `{store: "mongo"}`. Hits live in `rateLimitHits` on the same mongoose connection as the app. A TTL index on `expiresAt` expires windows. This collection is not a `modelRouter` resource.
+Pass `{store: "mongo"}`. Hits live in `rateLimitHits` on the same mongoose connection as the app. A TTL index on `expiresAt` expires windows. This collection is not a `modelRouter` resource. A request that arrives before the connection opens waits for it, up to 10 seconds, as mongoose buffers model commands. If the connection is still closed, the request gets `503`.
 
-Unauthenticated keys use `req.ip`. Express `trust proxy` defaults to **off** so a client cannot rotate `X-Forwarded-For` to bypass the auth bucket. On Cloud Run (one hop via GFE), pass `trustProxy: 1` (see [Cloud Run](#cloud-run)). Extra proxies: hop count or a subnet list. `trustProxy: false` is the same as the default.
+Unauthenticated keys use `req.ip`. Express `trust proxy` defaults to **off** so a client cannot rotate `X-Forwarded-For` to bypass the auth bucket, except on Cloud Run and Vercel (`K_SERVICE` or `VERCEL` set), where it defaults to `1` (see [Cloud Run](#cloud-run)). With it on, `req.protocol`, `req.secure` and `req.hostname` also follow `X-Forwarded-Proto` and `X-Forwarded-Host`. With it off, the first request that carries `X-Forwarded-For` logs one error naming `rateLimit.trustProxy`. Extra proxies: hop count or a subnet list. `trustProxy: false` is the same as the default.
 
 ## Limit one route
 
@@ -109,7 +117,7 @@ const uploadLimit = createRouteRateLimitMiddleware({
 | `GET /health`, `/healthz` | skip |
 | OpenAPI and Swagger, including denied requests | api |
 
-`rateLimit.skip` adds extra skips. Only the health checks skip by default. Paths use Express `req.path` (not the raw request-target), without a trailing slash. Classification also resolves `.` and `..` segments, including `%2e` forms, the way Better Auth's router does: a request is charged to the auth bucket when either the path as sent or its resolved form is a credential route (so `/api/auth/%2e/sign-in/email` counts as sign-in), and a path that contains dot segments never gets the health check exemption.
+`rateLimit.skip` adds extra skips. Health checks always skip. OpenAPI and Swagger use the API bucket. Paths use Express `req.path` (not the raw request-target), without a trailing slash. Classification also resolves `.` and `..` segments, including `%2e` forms, the way Better Auth's router does: a request is charged to the auth bucket when either the path as sent or its resolved form is a credential route (so `/api/auth/%2e/sign-in/email` counts as sign-in), and a path that contains dot segments never gets the health check exemption.
 
 JWT login/signup/refresh and password-reset paths skip access-token verification so a stale `Authorization` header cannot block credential exchange. Other routes still 401 on an expired JWT. Path matching uses Express `req.path` and ignores trailing slashes and letter case.
 

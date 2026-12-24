@@ -666,7 +666,7 @@ export const start = async (skipListen = false): Promise<express.Application> =>
       },
       consentUrl: \`\${publicApiUrl}/console/oauth/consent\`,
       enabled: true,
-      grants: "readWrite",
+      grants: "perTool",
       isEnabled: isOAuthEnabled,
       issuer: publicApiUrl,
     },

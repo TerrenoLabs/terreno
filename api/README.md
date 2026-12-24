@@ -153,7 +153,7 @@ start().catch((error) => {
 ```
 
 With `legacyAuth: true`, `TerrenoApp` adds:
-- `POST /auth/signup` — Mounted only when legacy registration is enabled. Outside development and test, opt in with `signupEnabled: true` or `SIGNUP_DISABLED=false`. A closed or dynamic Better Auth policy keeps parallel legacy registration off.
+- `POST /auth/signup` — Mounted only when legacy registration is enabled. Opt in with `authOptions.allowSignup: true`, `signupEnabled: true` or `SIGNUP_DISABLED=false`. A closed or dynamic Better Auth policy keeps parallel legacy registration off.
 - `POST /auth/login` — Authentication
 - `POST /auth/refresh_token` — Token refresh
 - `GET /auth/me` — Get current user

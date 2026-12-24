@@ -6,6 +6,7 @@ import winston from "winston";
 
 import type {UserModel as UserModelType} from "./auth";
 import {
+  createRequestLogger,
   createRouter,
   createRouterWithAuth,
   cronjob,
@@ -197,6 +198,69 @@ describe("expressServer", () => {
       expect(req.body.password).toBe("secret123");
     });
 
+    it("omits arbitrary MCP tool arguments from request logs", () => {
+      const logged: string[] = [];
+      const original = logger.debug;
+      logger.debug = ((message: string) => {
+        logged.push(message);
+      }) as typeof logger.debug;
+      try {
+        createRequestLogger({omitMcpBodies: true})(
+          {
+            body: {params: {arguments: {search: "private-filter"}}},
+            method: "POST",
+            url: "/mcp/?test=1",
+          },
+          {locals: {loggingOptions: {logRequestBodies: true}}, on: () => {}} as never,
+          () => {}
+        );
+        expect(logged.join(" ")).toContain("/mcp");
+        expect(logged.join(" ")).not.toContain("private-filter");
+      } finally {
+        logger.debug = original;
+      }
+    });
+
+    it("keeps MCP-path bodies in request logs for ordinary apps", () => {
+      const logged: string[] = [];
+      const original = logger.debug;
+      logger.debug = ((message: string) => {
+        logged.push(message);
+      }) as typeof logger.debug;
+      try {
+        logRequests(
+          {body: {page: "visible"}, method: "POST", url: "/mcp"},
+          {locals: {loggingOptions: {logRequestBodies: true}}, on: () => {}} as never,
+          () => {}
+        );
+        expect(logged.join(" ")).toContain("visible");
+      } finally {
+        logger.debug = original;
+      }
+    });
+
+    it("omits MCP tool arguments for an absolute-form request target", () => {
+      const logged: string[] = [];
+      const original = logger.debug;
+      logger.debug = ((message: string) => {
+        logged.push(message);
+      }) as typeof logger.debug;
+      try {
+        createRequestLogger({omitMcpBodies: true})(
+          {
+            body: {params: {arguments: {search: "private-filter"}}},
+            method: "POST",
+            url: "http://gateway.example/mcp",
+          },
+          {locals: {loggingOptions: {logRequestBodies: true}}, on: () => {}} as never,
+          () => {}
+        );
+        expect(logged.join(" ")).not.toContain("private-filter");
+      } finally {
+        logger.debug = original;
+      }
+    });
+
     it("redacts token and newPassword in logged request bodies", () => {
       const logged: string[] = [];
       const originalDebug = logger.debug;
@@ -210,7 +274,7 @@ describe("expressServer", () => {
           url: "/auth/resetPassword",
         };
         const res = {
-          locals: {},
+          locals: {loggingOptions: {logRequestBodies: true}},
           on: () => {},
         };
         logRequests(req as never, res as never, () => {});
@@ -242,7 +306,11 @@ describe("expressServer", () => {
           method: "POST",
           url: "/consent-responses/provisional",
         };
-        logRequests(req as never, {locals: {}, on: () => {}} as never, () => {});
+        logRequests(
+          req as never,
+          {locals: {loggingOptions: {logRequestBodies: true}}, on: () => {}} as never,
+          () => {}
+        );
         const combined = logged.join("\n");
         expect(combined).not.toContain("Guardian Jane");
         expect(combined).not.toContain("diagnosis");
@@ -275,7 +343,11 @@ describe("expressServer", () => {
           method: "POST",
           url: "/api/auth/sign-in/social",
         };
-        logRequests(req as never, {locals: {}, on: () => {}} as never, () => {});
+        logRequests(
+          req as never,
+          {locals: {loggingOptions: {logRequestBodies: true}}, on: () => {}} as never,
+          () => {}
+        );
         const combined = logged.join("\n");
         for (const secret of [
           "dummy-client-secret",
@@ -307,7 +379,11 @@ describe("expressServer", () => {
           method: "GET",
           url: "/api/auth/callback/google?code=dummy-oauth-code&state=abc&client_secret=dummy-cs",
         };
-        logRequests(req as never, {locals: {}, on: () => {}} as never, () => {});
+        logRequests(
+          req as never,
+          {locals: {loggingOptions: {logRequestBodies: true}}, on: () => {}} as never,
+          () => {}
+        );
         const combined = logged.join("\n");
         expect(combined).not.toContain("dummy-oauth-code");
         expect(combined).not.toContain("dummy-cs");

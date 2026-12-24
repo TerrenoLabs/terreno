@@ -135,10 +135,10 @@ describe("generated buildBetterAuthConfig", () => {
     assert.include(config?.trustedOrigins as string[], "config-app://");
   });
 
-  test("AUTH_SIGN_UP=closed closes sign-up", () => {
-    setEnv({AUTH_SIGN_UP: "closed"});
+  test("AUTH_SIGN_UP=open enables sign-up", () => {
+    setEnv({AUTH_SIGN_UP: "open"});
 
-    assert.deepEqual(generatedConfig.buildBetterAuthConfig()?.signUp, {mode: "closed"});
+    assert.deepEqual(generatedConfig.buildBetterAuthConfig()?.signUp, {mode: "open"});
   });
 
   test("AUTH_ACCOUNT_LINKING=never turns linking off", () => {

@@ -106,6 +106,20 @@ const connectDb = async () => {
   process.env.SESSION_SECRET = "session";
 };
 
+// These flows create accounts, so the file opts into legacy registration.
+const originalSignupDisabled = process.env.SIGNUP_DISABLED;
+const restoreSignupDisabled = (): void => {
+  if (originalSignupDisabled === undefined) {
+    Reflect.deleteProperty(process.env, "SIGNUP_DISABLED");
+  } else {
+    process.env.SIGNUP_DISABLED = originalSignupDisabled;
+  }
+};
+beforeEach(() => {
+  process.env.SIGNUP_DISABLED = "false";
+});
+afterEach(restoreSignupDisabled);
+
 describe("githubUserPlugin", () => {
   it("adds GitHub fields to schema", () => {
     const paths = testUserSchema.paths;
@@ -529,6 +543,23 @@ describe("GitHub strategy verify callback", () => {
     const result = await invokeGitHubVerify(req, "access", "refresh", {id: "gh-other-1"});
     expect(result.err).toBeDefined();
     expect(result.err?.status).toBe(400);
+  });
+
+  it("refuses an unknown identity while registration is closed", async () => {
+    Reflect.deleteProperty(process.env, "SIGNUP_DISABLED");
+    setupGitHubAuth(testApp, GitHubTestUserModel as unknown as UserModel, {
+      callbackURL: "http://localhost:9000/auth/github/callback",
+      clientId: "id",
+      clientSecret: "secret",
+    });
+
+    const result = await invokeGitHubVerify({}, "access", "refresh", {
+      emails: [{value: "stranger@example.com"}],
+      id: "gh-closed-1",
+      username: "stranger",
+    });
+    expect(result.err?.status).toBe(403);
+    expect(await GitHubTestUserModel.countDocuments({githubId: "gh-closed-1"})).toBe(0);
   });
 
   it("requires an explicit authenticated link for an existing email", async () => {

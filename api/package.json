@@ -23,6 +23,7 @@
     "cors": "^2.8.5",
     "cron": "^4.3.4",
     "express": "catalog:",
+    "express-rate-limit": "^8.7.0",
     "http-errors": "^2.0.0",
     "jsonwebtoken": "^9.0.2",
     "lodash": "catalog:",
@@ -69,6 +70,7 @@
     "mongodb-memory-server": "catalog:",
     "mongoose": "catalog:",
     "passport-local-mongoose": "catalog:",
+    "socket.io-client": "catalog:",
     "supertest": "catalog:",
     "typescript": "catalog:",
     "zod": "catalog:"

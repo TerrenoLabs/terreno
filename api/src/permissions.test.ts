@@ -378,6 +378,26 @@ describe("permissions module", () => {
     });
   });
 
+  it("limits self access to the signed-in account or an administrator", () => {
+    const account = {_id: "other"};
+    expect(Permissions.IsSelfOrAdmin("list", testUser())).toBe(false);
+    expect(Permissions.IsSelfOrAdmin("create", testUser())).toBe(false);
+    expect(Permissions.IsSelfOrAdmin("read", undefined, account)).toBe(false);
+    expect(Permissions.IsSelfOrAdmin("update", testUser(), account)).toBe(false);
+    expect(Permissions.IsSelfOrAdmin("read", testUser(), {id: "user-123"})).toBe(true);
+    expect(Permissions.IsSelfOrAdmin("read", testUser({admin: true}), account)).toBe(true);
+  });
+
+  it("denies anonymous writes before an object exists", async () => {
+    for (const user of [undefined, testUser({isAnonymous: true})]) {
+      expect(Permissions.IsAuthenticated("create", user)).toBe(false);
+      expect(Permissions.IsOwner("create", user)).toBe(false);
+      expect(Permissions.IsOwnerOrReadOnly("create", user)).toBe(false);
+      expect(Permissions.IsOwnerOrReadOnly("list", user)).toBe(true);
+      expect(await Permissions.IsOrganizationMember("create", user)).toBe(false);
+    }
+  });
+
   describe("Permissions.IsOwnerOrReadOnly", () => {
     it("returns true when no object is provided", () => {
       expect(Permissions.IsOwnerOrReadOnly("update", testUser(), undefined)).toBe(true);

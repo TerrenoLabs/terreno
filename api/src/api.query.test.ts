@@ -151,6 +151,7 @@ describe("query and list methods", () => {
       {name: {$in: [{$ne: "x"}]}},
       {$or: [{calories: {$gt: 0}}]},
       {$and: "bad"},
+      {name: {$regex: ".*"}},
     ]) {
       await agent.get(`/food?${qs.stringify(query)}`).expect(400);
     }

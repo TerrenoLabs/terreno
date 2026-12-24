@@ -274,6 +274,20 @@ describe("AiTracesListView table", () => {
     expect(getByTestId("ai-traces-status-error")).toBeTruthy();
   });
 
+  it("shows the session id on a row whose trace has one", () => {
+    const {getByTestId} = renderWithTheme(
+      <AiTracesListView {...viewProps({traces: [trace({sessionId: "sess-9"})]})} />
+    );
+    expect(getByTestId("ai-traces-row-session-trace-1")).toHaveTextContent("sess-9", {
+      exact: false,
+    });
+  });
+
+  it("shows no session on a row whose trace has none", () => {
+    const {queryByTestId} = renderWithTheme(<AiTracesListView {...viewProps()} />);
+    expect(queryByTestId("ai-traces-row-session-trace-1")).toBeNull();
+  });
+
   it("keeps the table and its filters when no traces match", () => {
     const {getByTestId} = renderWithTheme(
       <AiTracesListView {...viewProps({filterValues: {status: ["error"]}, total: 0, traces: []})} />

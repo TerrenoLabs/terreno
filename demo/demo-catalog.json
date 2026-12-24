@@ -3425,7 +3425,7 @@
       "categories": [
         "Component"
       ],
-      "description": "Public ModalSheet export wrapping Modalize. Open and dismiss from the default demo.",
+      "description": "Public ModalSheet export: a native Expo UI bottom sheet on iOS and Android, a Modal on web. Open and dismiss from the default demo.",
       "hidden": false,
       "name": "SimpleContent",
       "route": "/demo/SimpleContent",

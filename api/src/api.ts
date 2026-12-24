@@ -7,7 +7,9 @@ import * as Sentry from "@sentry/bun";
 import express, {type NextFunction, type Request, type Response} from "express";
 import cloneDeep from "lodash/cloneDeep";
 import {DateTime} from "luxon";
-import mongoose, {type Document, type Model} from "mongoose";
+import type mongoose from "mongoose";
+import type {Document, Model} from "mongoose";
+
 import {
   assertNoActionCollisions,
   type CollectionActionConfig,
@@ -65,7 +67,13 @@ import {
   validateModelRequestBody,
   validateQueryParams,
 } from "./openApiValidator";
-import {checkPermissions, permissionMiddleware, type RESTPermissions} from "./permissions";
+import {applyOwnerListScope} from "./ownerListScope";
+import {
+  checkPermissions,
+  Permissions,
+  permissionMiddleware,
+  type RESTPermissions,
+} from "./permissions";
 import {findOneOrNoneFor} from "./plugins";
 import type {PopulatePath} from "./populate";
 import {resolveModelRouterAccess, validateAccessWriteBody} from "./rbac/modelRouterAccess";
@@ -287,6 +295,12 @@ export interface ModelRouterOptions<T> {
    * You can transform the given query params by returning different values.
    * If the query is acceptable as-is, return `query` as-is.
    */
+  /**
+   * When `permissions.list` contains `Permissions.IsOwner` and there is no `queryFilter` or
+   * `access`, list is scoped to the caller's own rows (admins see all). Set `false` to return
+   * every row. Defaults to `true`.
+   */
+  ownerScopedList?: boolean;
   queryFilter?: (
     user?: RegisteredUser,
     query?: Record<string, unknown>
@@ -612,6 +626,24 @@ const mergeDateRangeQueryParams = <T>(
   return result;
 };
 
+// This boundary also applies when optional OpenAPI schema validation is off.
+const positiveListInteger = (key: "limit" | "page", raw: unknown): number => {
+  if (
+    (typeof raw !== "string" && typeof raw !== "number") ||
+    !/^\d+$/.test(String(raw)) ||
+    !Number.isSafeInteger(Number(raw)) ||
+    Number(raw) < 1
+  ) {
+    throw new BadRequestError({
+      code: `invalid-${key}`,
+      detail: `Invalid ${key}: ${typeof raw === "object" ? "object" : String(raw)}`,
+      source: {parameter: key},
+      title: `Invalid ${key}`,
+    });
+  }
+  return Number(raw);
+};
+
 // Ensures query params are allowed. Also checks nested query params when using $and/$or.
 // The error names the field, the model, and the allowed list so a missing `queryFields`
 // entry is obvious from the client (syncdb raises it as QueryFieldNotAllowedError).
@@ -647,6 +679,9 @@ const checkQueryParamAllowed = (
     }
     return;
   }
+  if (queryParam.startsWith("$")) {
+    throw invalidFilter();
+  }
   if (!queryFields.includes(queryParam)) {
     const allowed = queryFields.length > 0 ? queryFields.join(", ") : "(none)";
     throw new BadRequestError({
@@ -663,29 +698,6 @@ const checkQueryParamAllowed = (
   if (invalidFieldFilter(queryParam, queryParamValue, operators)) {
     throw invalidFilter();
   }
-};
-
-const positiveListInteger = (
-  parameter: "limit" | "page",
-  value: unknown,
-  fallback: number
-): number => {
-  if (value === undefined) {
-    return fallback;
-  }
-  if (
-    typeof value !== "string" ||
-    !/^[1-9]\d*$/.test(value) ||
-    !Number.isSafeInteger(Number(value))
-  ) {
-    throw new BadRequestError({
-      code: `invalid-${parameter}`,
-      detail: `Invalid ${parameter}: ${typeof value === "string" ? value : "expected a positive integer"}`,
-      source: {parameter},
-      title: `Invalid ${parameter}`,
-    });
-  }
-  return Number(value);
 };
 
 // Sorting by a field discloses its order even when responses hide it, so list sorts are
@@ -923,6 +935,11 @@ export function modelRouter<T>(
     options = modelOrOptions as ModelRouterOptions<T>;
   }
 
+  options = applyOwnerListScope(model, options, {
+    isOwner: Permissions.IsOwner,
+    isOwnerOrReadOnly: Permissions.IsOwnerOrReadOnly,
+  });
+
   // Pathless MCP only — when a route path is present, registerCollection below
   // owns the catalog entry and MCP shares that routePath key.
   if (options.mcp && path === undefined) {
@@ -1146,26 +1163,17 @@ const _buildModelRouter = <T>(
 
       query = mergeDateRangeQueryParams(model, query);
 
-      // Special operators. NOTE: these request Mongo Atlas.
-      if (req.query.$search) {
-        mongoose.connection.db?.collection(model.collection.collectionName);
-      }
-
-      if (req.query.$autocomplete) {
-        mongoose.connection.db?.collection(model.collection.collectionName);
-      }
-
       const limit = Math.min(
-        positiveListInteger("limit", req.query.limit, options.defaultLimit ?? 100),
-        options.maxLimit ?? 500
+        positiveListInteger("limit", req.query.limit ?? options.defaultLimit ?? 100),
+        positiveListInteger("limit", options.maxLimit ?? 500)
       );
-      const page = positiveListInteger("page", req.query.page, 1);
+      const page = positiveListInteger("page", req.query.page ?? 1);
       const offset = (page - 1) * limit;
       if (offset > MAX_LIST_OFFSET) {
         throw new BadRequestError({
           code: "invalid-page",
           source: {parameter: "page"},
-          title: "Page exceeds maximum offset",
+          title: "Page offset exceeds 1000000. Use cursor pagination.",
         });
       }
 
@@ -1254,7 +1262,7 @@ const _buildModelRouter = <T>(
       }
 
       let builtQuery = model.find(findQuery).limit(limit + 1);
-      if (offset > 0) {
+      if (offset) {
         builtQuery = builtQuery.skip(offset);
       }
 

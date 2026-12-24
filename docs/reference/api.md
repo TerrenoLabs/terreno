@@ -31,7 +31,7 @@ REST API framework built on Express and Mongoose. Provides modelRouter (CRUD end
   `Permissions.IsOrganizationMember`, `organizationSlugFromName`
 - `AuditApp`, `createAuditEventModel`, `persistRbacAuditToAuditEvent`
 - `registerMCPTool`, `getMCPRegistry`
-- MCP OAuth grants: `McpOAuthGrant`, `McpOAuthGrantAccess`, `McpOAuthGrantPreset`, `MCP_OAUTH_GRANT_PRESETS`, `canUseMcpTool`
+- MCP OAuth grants: `McpOAuthGrant`, `McpOAuthGrantAccess`, `McpOAuthGrantPreset`, `McpOAuthGrantSource`, `MCP_OAUTH_GRANT_PRESETS`, `canUseMcpTool`, `mcpToolGrants`, `mcpToolScope`
 - `APIError`, `logger`, `asyncHandler`, `authenticateMiddleware`
 - Mongo diagnosis: `describeMongoConnectionFailure({uri, error})` returns `{kind: "standalone" | "wrongSetName" | "unreachable" | "unknown", message}` (probes the server, never throws, masks `user:pass@`); `checkMongoDeployment()` returns `{isReplicaSet, setName?}` for the current mongoose connection. `TerrenoApp.start()` logs one `error` when `SyncApp` or `RealtimeApp` is registered on a standalone server (not when `skipListen` is true) and keeps starting.
 - Logging: `logger`, `createScopedLogger`, `createFeatureFlaggedLogger`, `setupLogging`, `formatLogContextSuffix`
@@ -126,19 +126,19 @@ legacy GitHub login. Existing users can still sign in. Use `true` to open regist
 An existing Better Auth `signUp.isOpen` callback still decides at request time.
 When the callback is present or Better Auth registration is closed, the parallel
 legacy signup route stays off. Omit the flag to use provider configuration.
-Without overrides, registration is closed outside development and test.
+Without overrides, registration is closed in every environment.
 
 Public registration starts with no RBAC roles or organization IDs, overriding schema
-defaults. Legacy signup accepts only email, password and a string display name.
+defaults. Set `authOptions.profileWritableFields` to limit which other fields legacy signup accepts.
 Assign roles explicitly after approval. Review custom hooks, permission sources and
 routes with `IsAuthenticated`, which grant access independently of stored roles.
 
 | `openApiAccess` | Who can fetch the full schema |
 | --- | --- |
-| `"admin"` | Signed-in admins. Default outside development and test. |
-| `"authenticated"` | Any signed-in, non-anonymous user, including a new signup. |
+| `"admin"` | Signed-in admins. |
+| `"authenticated"` (default) | Any signed-in, non-anonymous user, including a new signup. |
 | Permission array | Signed-in users who pass every `read` check. An empty array denies access. |
-| `"public"` | Anyone. Default in development and test for local SDK generation. |
+| `"public"` | Anyone, including anonymous callers. |
 | `"disabled"` | No schema routes are mounted. |
 
 For an RBAC check, use `openApiAccess: [async (_method, user) => Boolean(user && (await access.can({user, permissions: {admin: ["access"]}})).allowed)]`.
@@ -227,9 +227,37 @@ new TerrenoApp({userModel: User, legacyAuth: false}).register(new BetterAuthApp(
 
 `legacyAuth` is a boolean. `true` mounts Passport, the JWT strategies, and the legacy auth routes. `false` mounts none of them: the user model needs no Passport plugin, `TOKEN_SECRET` and `REFRESH_TOKEN_SECRET` are not read, `githubAuth` throws at `build()`, and sockets and `POST /mcp` refuse legacy JWTs. Omitted means `true` and logs one warning; the default becomes `false` in Terreno 60. Route table and details: [authentication](../explanation/authentication.md#turning-legacy-auth-off-legacyauth-false).
 
+### Secure defaults
+
+```typescript
+new TerrenoApp({
+  userModel: User,
+  secureDefaults: "enforce",
+  bodyParser: {jsonLimit: "1mb", routeJsonLimits: {"/uploads": "10mb"}, rawBodyPaths: ["/stripe"]},
+  securityHeaders: {frameOptions: "DENY"},
+  authOptions: {profileWritableFields: ["name", "phone"]},
+});
+```
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `secureDefaults` | `TERRENO_SECURE_DEFAULTS`, else `"warn"` | `"warn"` logs `[secure-defaults] <code>` once per code and key. `"enforce"` applies the strict default or throws at `build()`. The option wins over the variable; an unknown variable value throws. Becomes `"enforce"` in Terreno 59. Table of codes: [secure defaults](../explanation/secure-defaults.md) |
+| `bodyParser.jsonLimit` | `50mb` in `warn`, `1mb` in `enforce` | JSON body limit. Over the limit is 413 |
+| `bodyParser.routeJsonLimits` | none | Limit per path prefix; the longest matching prefix wins over `jsonLimit` |
+| `bodyParser.rawBodyPaths` | none | Paths that keep `req.rawBody`. `WebhooksApp` routes always keep it. In `enforce`, `req.rawBody` is `undefined` elsewhere |
+| `securityHeaders` | on | `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: SAMEORIGIN`, and `Strict-Transport-Security` in production. `false` turns them all off; `{frameOptions, referrerPolicy, hsts, contentTypeOptions}` tunes each. `X-Powered-By` is never sent |
+| `authOptions.profileWritableFields` | all fields, with a warning | User fields `PATCH /auth/me` may write. Unset, `warn` keeps today's behaviour and warns once per field outside `name` and `email`; `enforce` applies `name` and `email` |
+| `authOptions.signupWritableFields` | `profileWritableFields` | User fields `POST /auth/signup` may write besides email and password |
+
+In production `build()` also checks `TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, `SESSION_SECRET` and `BETTER_AUTH_SECRET` (`weak-secret`), `corsOrigin` (`cors-wildcard`) and an unset `rateLimit.store` (`rate-limit-memory-store`). The secret value never appears in a log or error.
+
+#### Populate rule
+
+`populatePaths` entries are checked at `build()`. An entry with no `fields`, or with only `-` blocklist fields, returns the whole referenced document and skips that model's permissions. It reports `populate-without-fields` (a warning in `warn`, a throw in `enforce`). Give each entry a `fields` allowlist, for example `{path: "owner", fields: ["name"]}`.
+
 ### HTTP rate limiting
 
-On by default. Omitted, `undefined`, or `{}` mounts the limiter with the memory store and the defaults below. `rateLimit: false` turns it off. On Cloud Run pass `trustProxy: 1`.
+On by default. Omitted, `undefined`, or `{}` mounts the limiter with the memory store and the defaults below. `rateLimit: false` turns it off. Cloud Run and Vercel get `trustProxy: 1` by default.
 
 ```typescript
 new TerrenoApp({
@@ -250,9 +278,11 @@ new TerrenoApp({
 | `limits.authMax` | 20 / 15 min | login, signup, refresh, OTP, GitHub OAuth, Better Auth sign-in / sign-up / password reset / OAuth callback / OAuth handoff |
 | `betterAuthBasePath` | `BetterAuthApp` `config.basePath` or `/api/auth` | Prefix used to classify Better Auth credential routes |
 | `limits.apiMax` | 600 / 15 min | modelRouter and other HTTP |
-| `trustProxy` | `false` | Express `trust proxy`. Use `1` on Cloud Run. Unauthenticated key is `req.ip` |
+| `trustProxy` | `1` on Cloud Run and Vercel, else `false` | Express `trust proxy`. An explicit value, including `false`, wins. Unauthenticated key is `req.ip` |
 
-Only `GET /health` and `GET /healthz` skip by default (trailing slashes and letter case ignored). OpenAPI and Swagger count toward the API limit before authorization. 429 is `APIError` `code: "rate-limit-exceeded"` with `Retry-After` and `RateLimit` / `RateLimit-Policy`. JWT login/signup/refresh ignore a stale access token. Operator guide: [Rate limiting](../how-to/rate-limiting.md).
+The limiter runs before the JSON and urlencoded body parsers, so oversized or malformed bodies count against the limit and `rateLimit.skip` functions see no parsed `req.body`. When `trustProxy` is unset, Express `trust proxy` is `1` on Cloud Run (`K_SERVICE`) and Vercel (`VERCEL`); elsewhere an `X-Forwarded-For` header with trust proxy off logs one error naming `rateLimit.trustProxy`. In production an unset `store` reports `rate-limit-memory-store` (`enforce` uses `"mongo"`).
+
+Skip: `GET /health`, `/healthz` (trailing slashes and letter case ignored). 429 is `APIError` `code: "rate-limit-exceeded"` with `Retry-After` and `RateLimit` / `RateLimit-Policy`. JWT login/signup/refresh ignore a stale access token. Operator guide: [Rate limiting](../how-to/rate-limiting.md).
 
 #### Per-route limits
 
@@ -274,6 +304,10 @@ new TerrenoApp({
 
 `mcpServiceTokens: true` is `{enabled: true}`. When enabled, TerrenoApp mounts the self-serve routes (passing its OpenAPI bundle) and sets `mcpServiceTokens` on MCP auth. Operator steps: [Connect an MCP client with a service token](../how-to/connect-mcp-service-token.md).
 
+### Scoped MCP gateway
+
+`mcpToolProvider(auth)` replaces the global registry with an authenticated request-specific catalog. App-hosted OAuth consent can restrict the requested scopes with `mcpOAuth.consent.scopesFor({userId, clientId})`. The callback is checked at display and approval. Approval must specify a nonempty subset. See the [gateway reference](mcp-gateway.md).
+
 ### MCP server name
 
 ```typescript
@@ -294,12 +328,12 @@ new TerrenoApp({
   userModel: User,
   mcpRequestLog: {enabled: true, retentionDays: 30}, // `true` is {enabled: true, retentionDays: 30}
   mcpToolSettings: true,
-  mcpRequireAuth: true, // production default
+  mcpRequireAuth: true, // default
 });
 ```
 
 - `mcpRequestLog` writes one `McpRequestLog` row per `tools/call`: `toolName`, `userId`, `credential`, `serviceTokenId` or `oauthClientId` + `oauthFamilyId`, `durationMs`, `outcome` (`ok`, `tool_error`, `exception`), `errorName` (the error class only), and `expiresAt` (TTL index). Tool arguments, results, and error messages are never stored. Writes are fire-and-forget: a failed write is logged at debug level and never fails or delays the tool call. `retentionDays` must be positive; it applies to rows written after a change.
-- `mcpRequireAuth` makes `/mcp` answer `401` to any request without a valid credential, including `initialize` and `tools/list`. With `mcpOAuth` active the 401 is the OAuth challenge; otherwise it is JSON `{title: "Authentication required"}` with no `WWW-Authenticate` header. It defaults to `true` outside development and test. Explicit `false` permits anonymous catalog access when OAuth is off.
+- `mcpRequireAuth` makes `/mcp` answer `401` to any request without a valid credential, including `initialize` and `tools/list`. With `mcpOAuth` active the 401 is the OAuth challenge; otherwise it is JSON `{title: "Authentication required"}` with no `WWW-Authenticate` header. Set `false` to allow anonymous requests when OAuth is inactive.
 - `mcpToolSettings` upserts one `McpToolSetting` row per tool when `/mcp` mounts (`name`, `description`, `source`: `model` or `custom`, `registered`, `lastRegisteredAt`). `enabled` is set to `true` only on insert, so a restart never undoes an admin's switch. Tools no longer registered get `registered: false`; rows are never deleted. Each `/mcp` request leaves out tools with `enabled: false`, so they are missing from `tools/list` and `tools/call` answers with an unknown-tool error. A tool without a row is served. `McpToolSetting.disabledNames()` caches the disabled set per process for 5 seconds; any write through the model clears it, so other instances see a switch within 5 seconds. A failed read reuses the last known set, or fails the request when there is none.
 - `MCPAuthResult` carries `serviceTokenId`, `oauthClientId`, and `oauthFamilyId` (identifiers, never secrets) for these rows.
 
@@ -399,6 +433,12 @@ Action config supports `allowAnonymous: true` as a per-action override; it does 
 
 An action with `mcp` runs the same permission chain (including RBAC `access`) over `/mcp`. Its input is `{id, ...body}` for an instance POST, `{id, ...query}` for an instance GET, and the body or query alone for a collection action, so `body` / `query` must be a `z.object()`, and an instance action's schema cannot define `id`. A collection action's `id` field passes through to its body or query. The handler receives `req.isMCPRequest === true` and a `res` that throws if touched. See [modelRouter actions → MCP tools](../explanation/model-router-actions.md#mcp-tools).
 
+## Account routes
+
+Use `Permissions.IsSelfOrAdmin` on user detail reads and updates to compare the requested account ID with the signed-in user. It denies list and create requests. Keep directory access separate. `IsAuthenticated` alone allows any signed-in user to reach every record.
+
+Account writes through REST, sync and MCP drop `admin`, `isAdmin`, roles, organization IDs, verification and token state, password hashes, salts and lockout fields even without RBAC. Bulk edits exclude protected fields even when listed explicitly. An authorized admin can still change the legacy admin flag on a single account. Use dedicated actions for password changes and identity linking. Restrict profile updates to the editable fields your app supports. For records owned by users, set `ownerId` on the server in `preCreate` and scope lists with `OwnerQueryFilter`.
+
 ## modelRouter write scope
 
 Create and update check the document as it will be written, not only as it was loaded. REST,
@@ -420,6 +460,8 @@ check, as they skip the other modelRouter permissions.
 
 ## modelRouter list queries
 
+When `permissions.list` contains `Permissions.IsOwner` and the router has no `queryFilter` and no `access`, the list is scoped to the caller: `{ownerId: user.id}` for a signed-in user, every row for an admin. `Permissions.IsOwner` refuses an anonymous caller before the filter runs. Sync snapshots and MCP list tools read the same scope. Registration logs one `info` line naming the model. Set `ownerScopedList: false` to keep every row visible, or pass your own `queryFilter`. A model with no `ownerId` path stays unscoped with a warning. A router whose `read`, `update` or `delete` is owner-gated but whose `list` has no owner permission, `queryFilter` or `access` logs a warning that list returns every owner's rows; its behaviour does not change. `Permissions.IsOwnerOrReadOnly` on `list` is read-for-everyone and is not scoped.
+
 REST and MCP list filters accept scalar values on `queryFields` by default. To retain structured
 filters when upgrading, enable only the operators each field needs. For example,
 `?status[$in][0]=open&created[$gte]=2026-01-01` requires these router options.
@@ -431,6 +473,7 @@ queryOperators: {status: ["$in"], created: ["$gte"]},
 
 The same checks apply inside `$and` and `$or`. The operators `$in`, `$nin`, and `$all`
 take arrays of scalar values. Other enabled operators take a single scalar.
+`$regex` accepts only escaped literal text, with optional `$options: "i"`.
 Undeclared operators, nested operands and bare arrays return HTTP 400. Server-side
 `queryFilter` can still construct trusted MongoDB conditions.
 
@@ -740,7 +783,7 @@ new TerrenoApp({
 | `maxRegistrationsPerHour` / `maxRegisteredClients` | `20` / `500` | Caps on dynamic registration. At the total cap, clients over a day old that never started an authorization are deleted first |
 | `allowedRedirectSchemes` | any app scheme | Limit the app schemes (`cursor`, `vscode`) a registering client may redirect to. Needed to allow app schemes when `allowedRedirectHosts` is set. Schemes that run code (`javascript:`, `data:`, `file:`) are always refused |
 | `resource` | `${issuer}/mcp` | RFC 8707 resource identifier |
-| `grants` | — | `"readOnly"`, `"readWrite"`, or `McpOAuthGrant[]`. Enforced on every MCP tool and shown on the consent screen; sets `scopesSupported` to the grants' scopes. See [MCP OAuth grants](#mcp-oauth-grants) |
+| `grants` | — | `"readOnly"`, `"readWrite"`, `"perTool"` (one grant per registered MCP tool: scope `mcp:tool:<name>` or the tool's declared `scope`, label the tool name, `access` the tool's; each tool then needs its own scope, while `mcp:read` / `mcp:write` on older tokens still apply), `McpOAuthGrant[]`, or a live source `() => McpOAuthGrant[]`. Enforced on every MCP tool and shown on the consent screen; sets `scopesSupported` to the grants' scopes. A live source is read on every authorize, token, metadata and `/mcp` request, so a catalog that changes at runtime (the [MCP gateway](./mcp-gateway.md)'s admin-managed connections) needs no restart. It may return an empty list. If it throws or returns an invalid list, the last valid list stays in force and one `error` line is logged. See [MCP OAuth grants](#mcp-oauth-grants) |
 | `scopesSupported` | `["mcp"]` | Advertised and accepted scopes, not enforced. Cannot be combined with `grants`. Without grants a token may call every tool its user can; enforce scopes in permissions with `requireOAuthScope` (see [Request credential](#request-credential)) |
 | `isEnabled` | always on | `() => boolean \| Promise<boolean>`. Runtime switch read on every request. While it resolves `false`, discovery and every `/oauth/*` route (including the built-in consent page) answer `404`, `mcpat_` access tokens are refused on `/mcp`, and `/mcp` sends no OAuth challenge. Service tokens are unaffected. A throw counts as off and logs one `error` line. See [Turn OAuth off at runtime](../how-to/enable-mcp-oauth.md#turn-oauth-off-at-runtime) |
 | `clientIdMetadataDocuments` | — | `{allowedClientIds: string[]; fetch?; isEnabled?; consentWhileEnabled?: {requireAdmin: boolean}}`. Accept these exact https URLs as Client ID Metadata Document client ids (Claude's published identity). Adds `client_id_metadata_document_supported: true` to the metadata while the list is non-empty. `fetch` is for tests. `isEnabled` (`() => boolean \| Promise<boolean>`) switches it per request: while `false`, listed URL ids are refused at authorize and at the token route (refresh included) like an unlisted client, the metadata omits the flag, and consent goes to `consentUrl`; while `true`, every client consents on the built-in page (mounted at boot) under `consentWhileEnabled.requireAdmin` (default `true`), and the JSON approve route refuses. It needs Better Auth with `twoFactor` or boot throws. A throw counts as off and logs one `error` line. See [Enable MCP OAuth](../how-to/enable-mcp-oauth.md#choose-how-clients-get-a-client_id) |
@@ -759,8 +802,8 @@ Misconfiguration throws at boot: an issuer with a path, a non-URL `consentUrl`, 
 | POST | `/oauth/register` | none | Unless `dynamicClientRegistration` is `false`. RFC 7591 dynamic client registration. Public clients only. 201 with `client_id`; `invalid_redirect_uri` for a redirect outside `allowedRedirectHosts`, plain http (except loopback), a blocked scheme, credentials or a fragment; 429 past the registration caps |
 | GET | `/oauth/authorize` | none | Validates `client_id`, `redirect_uri`, `response_type=code`, PKCE (`S256` only), `scope`, and `resource`, stores a pending request, and redirects to `consentUrl?request=<id>` (in builtin mode, to `${issuer}/oauth/consent/<id>`). An unknown or revoked client, or an unregistered redirect, is a 400 in place; other errors redirect with `error` and `state`. An allowlisted metadata-document `client_id` is fetched (no redirects, 5 s timeout, 16 KiB cap, cached 10 minutes after a success) and upserted as a public client (`tokenEndpointAuthMethod: "none"`, `McpOAuthClient.upsertFromMetadataDocument`); a document that can't be fetched or fails validation is a 400 in place, and a revoked one stays revoked. A loopback redirect (`localhost`, `127.0.0.1`, `[::1]`) matches a registered URI with the same scheme, host, path, and query on any port (RFC 8252 §7.3). PKCE `S256` is what stops another process on that host from exchanging a code delivered to a different port. The pending request stores the redirect the client sent, so the code returns to that port. Those three hosts do not match each other. Every other redirect must match the registered string exactly |
 | GET | `/oauth/authorize/:request` | JWT, session, or `req.user` already set | What the consent screen shows: `{data: {requestId, clientId, clientName, redirectUri, redirectHost, scope, grants, resource, expiresAt}}`. `clientName` and `scope` may be `null`. `grants` is `Array<{scope, label, description: string \| null, access: "read" \| "write"}>`, one per requested scope in requested order; without `mcpOAuth.grants` each is `{scope, label: scope, description: null, access: "write"}`. 400 `The client was revoked` when the client was revoked or removed after authorize |
-| GET | `/oauth/consent/:request` | none | Only with `consent.mode: "builtin"`. HTML consent page: client name (escaped), redirect host, grants, and a form for email, password, and TOTP code. `Cache-Control: no-store`; CSP `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' <redirect origin>; frame-ancestors 'none'`. An unknown, expired, or decided request, or a revoked client, is a 400 page with no redirect |
-| POST | `/oauth/consent/:request` | email, password, TOTP in the form | Only in builtin mode. Form-encoded `decision` (`approve` or `deny`), `email`, `password`, `totp`. `deny` → 302 to the redirect with `error=access_denied`. `approve` checks lockout (5 failures per email in 15 minutes), the Better Auth password, the TOTP code (one step of drift; a used step is refused), then `consent.requireAdmin`, and answers 302 to the redirect with `code`, `state`, and `iss`. Any failure is a 400 page with no code. Records live in `McpOAuthConsentAttempt` (TTL). Per IP, per process: 10 POSTs and 60 GETs a minute, then 429 |
+| GET | `/oauth/consent/:request` | none | Only with `consent.mode: "builtin"`. HTML consent page: client name (escaped), redirect host, one checkbox per requested grant (all checked to start, each marked read only or can change data), and a form for email, password, and TOTP code. Unchecking a grant leaves it out of the token, as with `scope` on the JSON approve. `Cache-Control: no-store`; CSP `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' <redirect origin>; frame-ancestors 'none'`. An unknown, expired, or decided request, or a revoked client, is a 400 page with no redirect |
+| POST | `/oauth/consent/:request` | email, password, TOTP in the form | Only in builtin mode. Form-encoded `decision` (`approve` or `deny`), `email`, `password`, `totp`, and, when the page showed grants, `scopeChoice=1` plus one `scope` per checked grant. No checked grant is a 400 page `Choose at least one permission.` that keeps the choices; a scope the client did not request is a 400 page `Scope was not requested.` Without `scopeChoice` the whole requested scope is approved. `deny` → 302 to the redirect with `error=access_denied`. `approve` checks lockout (5 failures per email in 15 minutes), the Better Auth password, the TOTP code (one step of drift; a used step is refused), then `consent.requireAdmin`, and answers 302 to the redirect with `code`, `state`, and `iss`. Any failure is a 400 page with no code. Records live in `McpOAuthConsentAttempt` (TTL). Per IP, per process: 10 POSTs and 60 GETs a minute, then 429 |
 | POST | `/oauth/authorize/:request/approve` | JWT, session, or `req.user` already set | Optional JSON body `{scope?: string}`: a space-separated subset of the requested scope. Omitted, the full requested scope is approved. The token and every refresh carry exactly the approved scope. 400 `Choose at least one permission` (empty), 400 `Scope was not requested` (widening), 400 `Invalid scope` (not a string); the request stays pending. Returns `{data: {redirectUrl}}` carrying `code`, `state`, and `iss`. The grant is issued to `req.user._id`. 403 `Only an admin can approve this connection` (`consent.requireAdmin`) or `Turn on two-factor authentication to approve this connection` (`consent.requireTwoFactor`); the request stays pending. 400 `The client was revoked` when the client was revoked after authorize. In builtin mode it is always 403 `Approve on the built-in consent page`, so a session can't skip the password and code. 429 after 30 calls a minute from one IP (per process) |
 | POST | `/oauth/authorize/:request/deny` | JWT, session, or `req.user` already set | `{data: {redirectUrl}}` carrying `error=access_denied` and `state` |
 | POST | `/oauth/token` | public: `client_id` in the body. confidential: `client_secret_basic` or `client_secret_post`, matching the client | `authorization_code` (with `code`, `redirect_uri`, `code_verifier`), `refresh_token`, or `client_credentials`. Authorization-code and refresh responses are `{access_token, token_type: "Bearer", expires_in, refresh_token, scope}`. `client_credentials` returns the same without `refresh_token`, and the access token acts as the client's bound user. Its scope is the client's stored `scope` intersected with `scopesSupported` (all of `scopesSupported` when the client stores none); an empty intersection is `invalid_scope`. `Cache-Control: no-store` |
@@ -912,7 +955,7 @@ actor's own record and writes by legacy `admin: true` users are not checked. Cha
 user's identity fields also needs `user:updateIdentity`; see
 [RBAC user identity writes](#rbac-user-identity-writes).
 
-Request logs redact credential values at any depth in request bodies and in URL query strings:
+Request log lines do not include the request body by default; they end with ` Body: <n> bytes`. With `loggingOptions: {logRequestBodies: true}`, request logs include the JSON body, and redact credential values at any depth in request bodies and in URL query strings:
 any key whose name contains `password`, `passwd`, `passphrase`, `passcode`, `token`, `secret`,
 `verifier`, `signature`, `apikey`, `authorization`, `credential`, or `privatekey` (case and `_`/`-`
 ignored, so `currentPassword`, `refresh_token`, `client_secret`, and `idToken.token` all match), or
@@ -966,7 +1009,7 @@ and sends `${publicAppUrl}/verifyEmail?token=...` so the user can complete verif
 - `SESSION_SECRET` — Express session secret (required)
 - `TOKEN_EXPIRES_IN` — Token expiration (default: `15m`)
 - `REFRESH_TOKEN_EXPIRES_IN` — Refresh token expiration (default: `30d`)
-- `SIGNUP_DISABLED` — Set to `"false"` to opt into legacy signup in production, or `"true"` to disable it everywhere
+- `SIGNUP_DISABLED` — Legacy signup is closed by default. Set `authOptions.allowSignup: true` to enable it. An explicit `SIGNUP_DISABLED` takes precedence and only `"false"` opens registration.
 
 ### GitHub OAuth Authentication
 
@@ -1268,7 +1311,7 @@ the same name is present; other names, including session cookies, are ignored. T
 **Endpoints (when enabled):**
 - `GET /api/auth/terreno/methods` — Enabled sign-in methods (public)
 - `POST /api/auth/terreno/set-password` — Add a first password for the signed-in user
-- `POST /api/auth/sign-up/email` — Email/password signup
+- `POST /api/auth/sign-up/email` — Email/password signup when registration is enabled
 - `POST /api/auth/signin/email` — Email/password signin
 - `GET /api/auth/signin/{provider}` — Initiate OAuth (google, github, apple)
 - `GET /api/auth/callback/{provider}` — OAuth callback
@@ -1323,10 +1366,30 @@ const schema = new mongoose.Schema<Document, Model>({
 ### Benefits
 
 Field descriptions appear in:
-- OpenAPI spec at `/openapi.json`
+- [OpenAPI documents](#openapi-access)
 - Generated SDK type definitions
 - API documentation (Swagger UI if enabled)
 - IDE autocomplete hints when using the SDK
+
+## OpenAPI access
+
+`TerrenoApp` requires a signed-in user in every environment. A valid JWT or Better Auth session grants access to `/openapi.json`, `/openapi.yaml`, `/openapi.yml`, component schemas, and validation. Swagger UI follows the same policy when enabled with `ENABLE_SWAGGER=true`.
+
+To restrict the entire schema to administrators, configure the app at startup.
+
+```ts
+const app = new TerrenoApp({userModel: User, openApiAccess: "admin"});
+```
+
+| `openApiAccess` | Who can read the schema |
+| --- | --- |
+| `"authenticated"` (default) | Signed-in users. Missing credentials and anonymous accounts receive 401. |
+| `"admin"` | Signed-in users with `admin === true`. Other signed-in users receive 403. |
+| Permission array | Signed-in users who pass every `read` check. Others receive 403. |
+| `"disabled"` | Nobody. The document routes and Swagger UI are unmounted. |
+| `"public"` | Anyone, including anonymous callers. |
+
+The policy controls the whole document. Endpoint permissions still apply to each API call. For SDK generation without a browser session, download the document with an authorized request and pass the saved JSON file to `terreno-syncdb-codegen --schema`.
 
 ## Mongoose Plugins
 
@@ -2318,8 +2381,8 @@ const IsWorkspaceMemberOrAdmin: PermissionMethod<Workspace> = (method, user, obj
 
 ### Configuring transports
 
-Request logging (one debug line per request with method, URL, user, and redacted body) is on by
-default. Turn it off with `logRequests: false` on `TerrenoApp` or `loggingOptions: {logRequests: false}`;
+Request logging (one debug line per request with method, URL, user, and body size) is on by
+default. Bodies are off by default; set `loggingOptions: {logRequestBodies: true}` to log the redacted JSON body. Turn it off with `logRequests: false` on `TerrenoApp` or `loggingOptions: {logRequests: false}`;
 either one disables it.
 
 `setupLogging` is called for you by `TerrenoApp` (pass `loggingOptions`). Console
@@ -3169,7 +3232,7 @@ Complete reference of environment variables used by @terreno/api:
 | `SESSION_SECRET` | Yes | — | Express session secret |
 | `TOKEN_EXPIRES_IN` | No | `15m` | Access token expiration (e.g., "15m", "1h") |
 | `REFRESH_TOKEN_EXPIRES_IN` | No | `30d` | Refresh token expiration (e.g., "7d", "30d") |
-| `SIGNUP_DISABLED` | No | `false` in development and test, otherwise `true` | Disables legacy signup and new GitHub identities |
+| `SIGNUP_DISABLED` | No | — | Overrides `authOptions.allowSignup`. Only `"false"` opens legacy signup. |
 
 ### Server Configuration
 

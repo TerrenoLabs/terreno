@@ -25,6 +25,7 @@ import {listTodosAs} from "./helpers/todosApi";
 import {
   assertExportTargetsApi,
   rewriteApiUrl,
+  serveStaticExport,
   smokeExportPaths,
   webExportEnv,
 } from "./helpers/webExport";
@@ -99,50 +100,6 @@ const defineBrowserTest = (): void => {
   });
 };
 
-/**
- * Serves an Expo static web export, falling back to `index.html` like `serve -s`, with the baked
- * placeholder API URL swapped for `apiUrl`.
- */
-const serveExport = ({
-  apiUrl,
-  exportDir,
-}: {
-  apiUrl: string;
-  exportDir: string;
-}): ReturnType<typeof Bun.serve> => {
-  const respond = async (filePath: string): Promise<Response> => {
-    const file = Bun.file(filePath);
-    // Images and fonts are binary; only JS and HTML can carry the placeholder.
-    if (!/\.(html|js)$/.test(filePath)) {
-      return new Response(file);
-    }
-    const body = rewriteApiUrl({apiUrl, body: await file.text(), filePath});
-    return new Response(body, {headers: {"Content-Type": file.type}});
-  };
-  return Bun.serve({
-    fetch: async (request: Request): Promise<Response> => {
-      const pathname = decodeURIComponent(new URL(request.url).pathname);
-      const candidates = [pathname, `${pathname}.html`, path.join(pathname, "index.html")];
-      for (const candidate of candidates) {
-        const filePath = path.join(exportDir, candidate);
-        // Never serve outside the export, whatever the request path holds.
-        if (!filePath.startsWith(exportDir)) {
-          continue;
-        }
-        const file = Bun.file(filePath);
-        if ((await file.exists()) && fs.statSync(filePath).isFile()) {
-          return respond(filePath);
-        }
-      }
-      return respond(path.join(exportDir, "index.html"));
-    },
-    // Pages load from `localhost`; Chromium falls back from ::1 to 127.0.0.1, as it does for
-    // CI's `serve` on 8082.
-    hostname: "127.0.0.1",
-    port: 0,
-  });
-};
-
 /** Build step: the web export the smoke serves, with the placeholder API URL baked in. */
 const exportWeb = async (): Promise<void> => {
   const startedAt = performance.now();
@@ -188,7 +145,14 @@ const run = async (): Promise<void> => {
     const apiUrl = `http://localhost:${apiPort}`;
     // The page and the API share the `localhost` site, so Better Auth's session cookie flows as
     // it does in the e2e suite (8082 and 4000).
-    webServer = serveExport({apiUrl, exportDir});
+    webServer = serveStaticExport({
+      exportDir,
+      // Pages load from `localhost`; Chromium falls back from ::1 to 127.0.0.1, as it does for
+      // CI's `serve` on 8082.
+      hostname: "127.0.0.1",
+      port: 0,
+      transform: ({body, filePath}) => rewriteApiUrl({apiUrl, body, filePath}),
+    });
     const webUrl = `http://localhost:${webServer.port}`;
 
     const mongoUri = await smokeMongoUri({databaseName: "exampleFrontendSmoke"});

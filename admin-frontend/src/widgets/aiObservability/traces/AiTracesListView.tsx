@@ -383,6 +383,16 @@ const TraceNameCell: React.FC<{cellData: DataTableCellData}> = ({cellData}) => {
       <Text color="secondaryLight" numberOfLines={1} size="sm">
         {traceSubline(trace)}
       </Text>
+      {trace.sessionId ? (
+        <Text
+          color="secondaryLight"
+          numberOfLines={1}
+          size="sm"
+          testID={`ai-traces-row-session-${trace.id}`}
+        >
+          {`session ${trace.sessionId}`}
+        </Text>
+      ) : null}
     </Box>
   );
 };

@@ -13,12 +13,17 @@ export const SimpleContentDemo: React.FC = (): React.ReactElement => {
 
   return (
     <Box gap={3}>
-      <Button onClick={openSheet} text="Open bottom sheet" />
+      <Button onClick={openSheet} testID="simple-content-open-button" text="Open bottom sheet" />
       <SimpleContent ref={sheetRef}>
         <Box gap={2} padding={4}>
           <Heading size="sm">SimpleContent</Heading>
           <Text>Public ModalSheet export. Open and dismiss from this story.</Text>
-          <Button onClick={closeSheet} text="Close" variant="outline" />
+          <Button
+            onClick={closeSheet}
+            testID="simple-content-close-button"
+            text="Close"
+            variant="outline"
+          />
         </Box>
       </SimpleContent>
     </Box>

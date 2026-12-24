@@ -100,7 +100,7 @@ export const Permissions = {
   /**
    * Object-level permission for tenant-scoped documents: platform org actors must match the
    * current org context; everyone else needs an active Membership. With no object (list/create)
-   * it returns true and defers to {@link OrganizationQueryFilter}.
+   * it requires a signed-in user and defers list scoping to {@link OrganizationQueryFilter}.
    */
   IsOrganizationMember: isOrgMemberPermission,
   IsOwner: (_method: RESTMethod, user?: PermissionUser, obj?: unknown) => {
@@ -120,6 +120,18 @@ export const Permissions = {
   },
   IsOwnerOrReadOnly: (method: RESTMethod, user?: PermissionUser, obj?: unknown) => {
     return method === "list" || method === "read" || Permissions.IsOwner(method, user, obj);
+  },
+  /** For account detail routes. Never grants list or create access. */
+  IsSelfOrAdmin: (method: RESTMethod, user?: PermissionUser, obj?: unknown): boolean => {
+    if (!user?.id || user.isAnonymous || method === "create" || method === "list") {
+      return false;
+    }
+    if (obj === undefined || user.admin === true) {
+      return true;
+    }
+    const account = obj as {id?: unknown; _id?: unknown} | null;
+    const id = account?._id ?? account?.id;
+    return id != null && String(id) === String(user.id);
   },
 };
 

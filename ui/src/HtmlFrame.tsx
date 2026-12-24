@@ -42,7 +42,8 @@ export const HtmlFrame: React.FC<HtmlFrameProps> = ({height = "md", html, title}
   return (
     <Box height={pixels} testID="html-frame-native" width="100%">
       <WebView
-        dataDetectorTypes="none"
+        // dataDetectorTypes is iOS-only; Android's native props parser aborts on the string.
+        {...(Platform.OS === "ios" ? {dataDetectorTypes: "none" as const} : {})}
         incognito
         javaScriptEnabled={false}
         onShouldStartLoadWithRequest={() => {

@@ -7,7 +7,7 @@ import passport from "passport";
 import {Strategy as GitHubStrategy, type Profile} from "passport-github2";
 import {
   generateTokens,
-  isLegacySignupDisabled,
+  isLegacySignupEnabled,
   isUserDisabled,
   signupAccessDefaults,
   type User,
@@ -304,7 +304,7 @@ export const setupGitHubAuth = (
   _app: express.Application,
   userModel: UserModel,
   githubOptions: GitHubAuthOptions,
-  signupEnabled = !isLegacySignupDisabled()
+  signupEnabled = isLegacySignupEnabled()
 ): void => {
   const scope = githubOptions.scope ?? ["user:email"];
 

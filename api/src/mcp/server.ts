@@ -8,7 +8,6 @@ import {APIError} from "../errors";
 import {logger} from "../logger";
 import {MCP_OAUTH_ACCESS_TOKEN_PREFIX} from "../models/mcpOAuthToken";
 import {setRequestContext} from "../requestContext";
-import {isLocalEnvironment} from "../securityDefaults";
 import {
   filterEnabledMcpTools,
   type McpToolCallRecord,
@@ -82,7 +81,7 @@ export interface MCPServerOptions {
    */
   mcpOAuth?: ResolvedMcpOAuthOptions;
   /**
-   * When true, a request with no valid credential is answered 401 before any MCP method runs
+   * By default, a request with no valid credential is answered 401 before any MCP method runs
    * (including `initialize` and `tools/list`). With OAuth active it gets the OAuth challenge;
    * otherwise a plain JSON 401 with no `WWW-Authenticate` header.
    */
@@ -96,15 +95,16 @@ export interface MCPServerOptions {
    * are left out of `tools/list` and `tools/call`.
    */
   toolSettings?: boolean;
+  toolProvider?: (auth: MCPAuthResult) => Promise<MCPToolDefinition[]>;
 }
 
 // Auth is resolved once in the Express handler (which may answer 401) and read back by the
 // per-request MCP server factory, which only sees the request's headers.
-const mcpAuthStorage = new AsyncLocalStorage<{auth?: MCPAuthResult}>();
+const mcpAuthStorage = new AsyncLocalStorage<{auth?: MCPAuthResult; calledTool?: string}>();
 
 export const mountMCPServer = (app: Application, options: MCPServerOptions): void => {
-  const tools = getAllMCPTools();
-  if (tools.length === 0) {
+  const tools = options.toolProvider ? [] : getAllMCPTools();
+  if (!options.toolProvider && tools.length === 0) {
     return;
   }
   const authContext: MCPAuthContext = {
@@ -123,20 +123,34 @@ export const mountMCPServer = (app: Application, options: MCPServerOptions): voi
 
   logger.info(`Mounting MCP server with ${tools.length} tools at /mcp`);
 
-  if (options.toolSettings) {
+  if (options.toolSettings && !options.toolProvider) {
     void syncMcpToolSettings(tools).catch((error: unknown) => {
       logger.warn(`[mcp] Could not register tools in McpToolSetting: ${String(error)}`);
     });
   }
 
   const buildServer = async (auth: MCPAuthResult | undefined): Promise<McpServer> => {
-    const enabled = options.toolSettings ? await filterEnabledMcpTools(tools) : tools;
+    let catalog = tools;
+    if (options.toolProvider && auth) {
+      catalog = await options.toolProvider(auth);
+    }
+    const enabled = options.toolSettings ? await filterEnabledMcpTools(catalog) : catalog;
     // Tools the caller's OAuth grants do not allow are left off this request's server, so
     // tools/list hides them and tools/call fails as for an unknown tool.
     const grants = options.mcpOAuth?.grants;
     const served = enabled.filter((tool) =>
-      canUseMcpTool({credential: auth?.credential, grants, tokenScopes: auth?.scopes, tool})
+      canUseMcpTool({
+        credential: auth?.credential,
+        grants,
+        perToolGrants: options.mcpOAuth?.perToolGrants,
+        tokenScopes: auth?.scopes,
+        tool,
+      })
     );
+    const calledTool = mcpAuthStorage.getStore()?.calledTool;
+    if (options.toolProvider && calledTool && !served.some((tool) => tool.name === calledTool)) {
+      logger.warn("[mcp] Tool denied", {userId: auth?.user.id});
+    }
     const onToolCall = options.requestLog
       ? (record: Omit<McpToolCallRecord, "auth">): void => {
           recordMcpToolCall({...record, auth}, options.requestLog as ResolvedMcpRequestLogOptions);
@@ -199,13 +213,14 @@ export const mountMCPServer = (app: Application, options: MCPServerOptions): voi
       });
       return;
     }
-    if (!auth && (options.requireAuth ?? !isLocalEnvironment())) {
+    if (!auth && (options.requireAuth !== false || options.toolProvider)) {
       res.status(401).json({status: 401, title: "Authentication required"});
       return;
     }
     recordMcpAuth(auth);
     // express.json() consumed the request stream, so pass its parsed body explicitly.
-    mcpAuthStorage.run({auth}, () => {
+    const calledTool = req.body?.method === "tools/call" ? req.body.params?.name : undefined;
+    mcpAuthStorage.run({auth, calledTool}, () => {
       void nodeHandler(req, res, req.body);
     });
   });

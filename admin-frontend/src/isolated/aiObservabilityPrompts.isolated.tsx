@@ -304,6 +304,8 @@ describe("AiObservabilityChrome", () => {
         "ai-review-batch",
         "ai-review-batches",
         "ai-review-item",
+        "ai-session-detail",
+        "ai-sessions",
         "ai-trace-detail",
         "ai-traces",
       ]);

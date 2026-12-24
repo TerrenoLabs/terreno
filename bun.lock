@@ -24,7 +24,7 @@
     },
     "admin-backend": {
       "name": "@terreno/admin-backend",
-      "version": "58.3.2",
+      "version": "58.4.3",
       "dependencies": {
         "@google-cloud/storage": "catalog:",
         "@terreno/api": "workspace:*",
@@ -51,7 +51,7 @@
     },
     "admin-frontend": {
       "name": "@terreno/admin-frontend",
-      "version": "58.3.2",
+      "version": "58.4.3",
       "dependencies": {
         "@terreno/syncdb": "workspace:*",
         "@terreno/ui": "workspace:*",
@@ -86,7 +86,7 @@
     },
     "admin-spa": {
       "name": "@terreno/admin-spa",
-      "version": "58.3.2",
+      "version": "58.4.3",
       "dependencies": {
         "@better-auth/expo": "^1.6.25",
         "@expo/vector-icons": "catalog:",
@@ -138,7 +138,7 @@
     },
     "ai": {
       "name": "@terreno/ai",
-      "version": "58.3.2",
+      "version": "58.4.3",
       "dependencies": {
         "@ai-sdk/mcp": "catalog:",
         "@google-cloud/storage": "catalog:",
@@ -185,7 +185,7 @@
     },
     "announcements": {
       "name": "@terreno/announcements",
-      "version": "58.3.2",
+      "version": "58.4.3",
       "dependencies": {
         "@terreno/api": "workspace:*",
         "express": "catalog:",
@@ -208,7 +208,7 @@
     },
     "api": {
       "name": "@terreno/api",
-      "version": "58.3.2",
+      "version": "58.4.3",
       "bin": {
         "terreno-migrate": "./src/migrations/cli.ts",
       },
@@ -229,6 +229,7 @@
         "cors": "^2.8.5",
         "cron": "^4.3.4",
         "express": "catalog:",
+        "express-rate-limit": "^8.7.0",
         "http-errors": "^2.0.0",
         "jsonwebtoken": "^9.0.2",
         "lodash": "catalog:",
@@ -274,6 +275,7 @@
         "mongodb-memory-server": "catalog:",
         "mongoose": "catalog:",
         "passport-local-mongoose": "catalog:",
+        "socket.io-client": "catalog:",
         "supertest": "catalog:",
         "typescript": "catalog:",
         "zod": "catalog:",
@@ -293,7 +295,7 @@
     },
     "api-health": {
       "name": "@terreno/api-health",
-      "version": "58.3.2",
+      "version": "58.4.3",
       "dependencies": {
         "@terreno/api": "workspace:*",
         "express": "catalog:",
@@ -310,7 +312,7 @@
     },
     "blocks": {
       "name": "@terreno/blocks",
-      "version": "58.3.2",
+      "version": "58.4.3",
       "bin": {
         "terreno-blocks": "./dist/cli.js",
       },
@@ -327,7 +329,7 @@
     },
     "cli": {
       "name": "@terreno/cli",
-      "version": "58.3.2",
+      "version": "58.4.3",
       "bin": {
         "terreno": "./dist/bin.js",
       },
@@ -348,7 +350,7 @@
     },
     "comms": {
       "name": "@terreno/comms",
-      "version": "58.3.2",
+      "version": "58.4.3",
       "dependencies": {
         "@terreno/api": "workspace:*",
         "libphonenumber-js": "catalog:",
@@ -379,7 +381,7 @@
     },
     "create-terreno-app": {
       "name": "create-terreno-app",
-      "version": "58.3.2",
+      "version": "58.4.3",
       "bin": {
         "create-terreno-app": "./dist/cli.js",
       },
@@ -460,6 +462,7 @@
         "@expo-google-fonts/comfortaa": "^0.4.1",
         "@expo-google-fonts/nunito": "catalog:",
         "@expo-google-fonts/titillium-web": "catalog:",
+        "@expo/ui": "catalog:",
         "@expo/vector-icons": "catalog:",
         "@react-native-async-storage/async-storage": "catalog:",
         "@react-native-community/datetimepicker": "catalog:",
@@ -505,7 +508,6 @@
         "react-native-gesture-handler": "catalog:",
         "react-native-haptic-feedback": "^3.0.0",
         "react-native-hyperlink": "^0.1.0",
-        "react-native-modalize": "catalog:",
         "react-native-purchases": "catalog:",
         "react-native-purchases-ui": "catalog:",
         "react-native-reanimated": "catalog:",
@@ -559,6 +561,7 @@
         "@terreno/comms": "workspace:*",
         "@terreno/feature-flags": "workspace:*",
         "@terreno/jobs": "workspace:*",
+        "@terreno/mcp-gateway": "workspace:*",
         "ai": "catalog:",
         "better-auth": "catalog:",
         "expo-server-sdk": "^7.2.0",
@@ -635,6 +638,7 @@
       },
       "devDependencies": {
         "@biomejs/biome": "catalog:",
+        "@modelcontextprotocol/server": "catalog:",
         "@playwright/test": "catalog:",
         "@terreno/test": "workspace:*",
         "@types/luxon": "catalog:",
@@ -649,7 +653,7 @@
     },
     "feature-flags": {
       "name": "@terreno/feature-flags",
-      "version": "58.3.2",
+      "version": "58.4.3",
       "dependencies": {
         "@openfeature/server-sdk": "catalog:",
         "@terreno/api": "workspace:*",
@@ -676,7 +680,7 @@
     },
     "jobs": {
       "name": "@terreno/jobs",
-      "version": "58.3.2",
+      "version": "58.4.3",
       "dependencies": {
         "@terreno/api": "workspace:*",
         "cron": "^4.3.4",
@@ -704,9 +708,30 @@
         "@vercel/queue",
       ],
     },
+    "mcp-gateway": {
+      "name": "@terreno/mcp-gateway",
+      "version": "58.4.3",
+      "dependencies": {
+        "@modelcontextprotocol/client": "catalog:",
+        "@terreno/api": "workspace:*",
+        "mongoose": "catalog:",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@biomejs/biome": "catalog:",
+        "@modelcontextprotocol/server": "catalog:",
+        "@terreno/test": "workspace:*",
+        "@types/bun": "catalog:",
+        "@types/express": "catalog:",
+        "@types/supertest": "catalog:",
+        "express": "catalog:",
+        "supertest": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "mcp-server": {
       "name": "@terreno/mcp",
-      "version": "58.3.2",
+      "version": "58.4.3",
       "bin": {
         "terreno-mcp": "./dist/index.js",
         "terreno-mcp-local": "./dist/local/index.js",
@@ -736,7 +761,7 @@
     },
     "syncdb": {
       "name": "@terreno/syncdb",
-      "version": "58.3.2",
+      "version": "58.4.3",
       "bin": {
         "terreno-syncdb-codegen": "./src/codegen/cli.ts",
       },
@@ -816,7 +841,7 @@
     },
     "test": {
       "name": "@terreno/test",
-      "version": "58.3.2",
+      "version": "58.4.3",
       "bin": {
         "terreno-test-hygiene": "./dist/cli/testHygieneCli.js",
         "terreno-test-shard": "./dist/cli/testShardCli.js",
@@ -865,7 +890,7 @@
     },
     "ui": {
       "name": "@terreno/ui",
-      "version": "58.3.2",
+      "version": "58.4.3",
       "dependencies": {
         "@expo-google-fonts/caveat": "^0.4.2",
         "@expo-google-fonts/dancing-script": "^0.4.2",
@@ -873,6 +898,7 @@
         "@expo-google-fonts/nunito": "catalog:",
         "@expo-google-fonts/sacramento": "^0.4.1",
         "@expo-google-fonts/titillium-web": "catalog:",
+        "@expo/ui": "catalog:",
         "@expo/vector-icons": "catalog:",
         "@react-native-async-storage/async-storage": "catalog:",
         "@react-native-community/datetimepicker": "catalog:",
@@ -914,7 +940,6 @@
         "react-native-gesture-handler": "catalog:",
         "react-native-google-places-autocomplete": "^2.6.4",
         "react-native-markdown-display": "catalog:",
-        "react-native-modalize": "catalog:",
         "react-native-permissions": "^5.6.2",
         "react-native-qrcode-svg": "6.3.26",
         "react-native-reanimated": "catalog:",
@@ -980,7 +1005,6 @@
     },
   },
   "patchedDependencies": {
-    "react-native-modalize@2.1.1": "patches/react-native-modalize@2.1.1.patch",
     "react-native-actions-sheet@0.9.8": "patches/react-native-actions-sheet@0.9.8.patch",
   },
   "overrides": {
@@ -1020,6 +1044,7 @@
     "@expo-google-fonts/titillium-web": "^0.4.1",
     "@expo/config-plugins": "~58.0.9",
     "@expo/metro-runtime": "~58.0.14",
+    "@expo/ui": "~58.0.29",
     "@expo/vector-icons": "^15.1.1",
     "@google-cloud/storage": "^7.15.0",
     "@google-cloud/tasks": "^7.1.0",
@@ -1117,7 +1142,6 @@
     "react-native-drawer-layout": "4.2.10",
     "react-native-gesture-handler": "~3.3.0",
     "react-native-markdown-display": "^7.0.2",
-    "react-native-modalize": "^2.1.1",
     "react-native-purchases": "10.12.2",
     "react-native-purchases-ui": "10.12.2",
     "react-native-reanimated": "4.7.1",
@@ -1737,6 +1761,8 @@
     "@expo/spawn-async": ["@expo/spawn-async@1.8.0", "", { "dependencies": { "cross-spawn": "^7.0.6" } }, "sha512-eb9xxd/LbuEGSdua4NumCu/McVB9EM+F/JxB9pWgnERw4HQ9XyTNH1KapG6oqLWR8TuRK2LQfzJlmNi94CVobw=="],
 
     "@expo/sudo-prompt": ["@expo/sudo-prompt@9.3.2", "", {}, "sha512-HHQigo3rQWKMDzYDLkubN5WQOYXJJE2eNqIQC2axC2iO3mHdwnIR7FgZVvHWtBwAdzBgAP0ECp8KqS8TiMKvgw=="],
+
+    "@expo/ui": ["@expo/ui@58.0.30", "", { "dependencies": { "sf-symbols-typescript": "^2.1.0" }, "peerDependencies": { "@babel/core": "*", "expo": "*", "react": "*", "react-dom": "*", "react-native": "*", "react-native-worklets": "*" }, "optionalPeers": ["@babel/core", "react-dom", "react-native-worklets"] }, "sha512-b31dbJSKyMTylptXbb3Dx+XG57ehvYa+JVIkkoBwY6zLIAePNGlgQKzlFUyWF5jsgzqNZUXKJTjw0roY4MicZA=="],
 
     "@expo/vector-icons": ["@expo/vector-icons@15.1.1", "", { "peerDependencies": { "expo-font": ">=14.0.4", "react": "*", "react-native": "*" } }, "sha512-Iu2VkcoI5vygbtYngm7jb4ifxElNVXQYdDrYkT7UCEIiKLeWnQY0wf2ZhHZ+Wro6Sc5TaumpKUOqDRpLi5rkvw=="],
 
@@ -2503,6 +2529,8 @@
     "@terreno/jobs": ["@terreno/jobs@workspace:jobs"],
 
     "@terreno/mcp": ["@terreno/mcp@workspace:mcp-server"],
+
+    "@terreno/mcp-gateway": ["@terreno/mcp-gateway@workspace:mcp-gateway"],
 
     "@terreno/syncdb": ["@terreno/syncdb@workspace:syncdb"],
 
@@ -4739,8 +4767,6 @@
     "react-native-is-edge-to-edge": ["react-native-is-edge-to-edge@1.3.1", "", { "peerDependencies": { "react": "*", "react-native": "*" } }, "sha512-NIXU/iT5+ORyCc7p0z2nnlkouYKX425vuU1OEm6bMMtWWR9yvb+Xg5AZmImTKoF9abxCPqrKC3rOZsKzUYgYZA=="],
 
     "react-native-markdown-display": ["react-native-markdown-display@7.0.2", "", { "dependencies": { "css-to-react-native": "^3.0.0", "markdown-it": "^10.0.0", "prop-types": "^15.7.2", "react-native-fit-image": "^1.5.5" }, "peerDependencies": { "react": ">=16.2.0", "react-native": ">=0.50.4" } }, "sha512-Mn4wotMvMfLAwbX/huMLt202W5DsdpMO/kblk+6eUs55S57VVNni1gzZCh5qpznYLjIQELNh50VIozEfY6fvaQ=="],
-
-    "react-native-modalize": ["react-native-modalize@2.1.1", "", { "peerDependencies": { "react": "> 15.0.0", "react-native": "> 0.50.0", "react-native-gesture-handler": "> 1.0.0" } }, "sha512-4/7EZWsrUqAAkkAVEnOsSdpAPQaEBewX7TvwFuzgvGDzxKpq3O58I9SnSeU8QtG/r91XYHJNaU5dAuDrcLjUaQ=="],
 
     "react-native-permissions": ["react-native-permissions@5.6.3", "", { "peerDependencies": { "react": "*", "react-native": "*", "react-native-windows": "*" }, "optionalPeers": ["react-native-windows"] }, "sha512-jCl5TCbRsgBr3kgJdLmdyLa+QMW/jiTjKdQqXGrm7x1XMUwKlumnQWx1BRRcIv7eclnLN1NZud3KVaCkp8+wHA=="],
 

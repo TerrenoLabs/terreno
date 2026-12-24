@@ -59,11 +59,7 @@ The credential type that won is recorded as `getCurrentRequestContext()?.credent
 
 The resolved user is what permission checks run against, so an LLM never sees more than that user could see over REST. Mint and paste a static key with [Connect an MCP client with a service token](connect-mcp-service-token.md).
 
-Outside development and test, TerrenoApp and `mountMCPServer` require credentials for the whole `/mcp` endpoint,
-including `initialize` and `tools/list`. Set `mcpRequireAuth: true` for the same behavior in
-development. Without credentials the server returns 401. Explicit `mcpRequireAuth: false`
-allows anonymous catalog access when OAuth is off. Active OAuth always sends a challenge.
-GET `/mcp` is Streamable HTTP **405** (`Method not allowed.`) — there is no GET SSE stream; Perplexity still uses that 405 as a successful probe.
+By default, every `/mcp` request requires credentials, including `initialize` and `tools/list`. Missing credentials get a JSON 401 or the OAuth challenge when OAuth is active. Set `mcpRequireAuth: false` only for a public server. This lets unauthenticated requests reach tool handlers when OAuth is inactive. Review each tool's permissions first. Authenticated GET requests return 405 because there is no GET SSE stream.
 
 Authentication is required by default, matching REST. A tool call with no resolvable user is refused before any permission check unless the model router sets `allowAnonymous: true` — the same flag REST passes to `authenticateMiddleware`. That matters for read-only helpers like `IsAuthenticatedOrReadOnly`, which would otherwise pass for an anonymous `list`. Disabled accounts are refused too, as they are over HTTP. Service tokens are MCP-only: they are rejected on `/mcp/service-tokens` and are not accepted on REST, sync, or admin.
 

@@ -38,6 +38,7 @@ const COVERAGE_PACKAGES: Record<string, string> = {
   "run-create-terreno-app": "create-terreno-app",
   "run-feature-flags": "feature-flags",
   "run-jobs": "jobs",
+  "run-mcp-gateway": "mcp-gateway",
   "run-mcp-server": "mcp-server",
   "run-syncdb": "syncdb",
   "run-test-package": "test",

@@ -139,6 +139,7 @@ no root `/_expo/loaders/*` route and no injected config. `expo start` renders th
 | `logoUrl` | — | Optional logo URL (absolute or relative) |
 | `primaryColor` | `"#2563EB"` | Primary brand color (hex) |
 | `providers` | `["email"]` | Login providers: `"email"`, `"google"`, `"github"`, `"apple"` |
+| `showOrganizationSwitcher` | `true` | Set to `false` on a standalone host without organizations to skip the switcher and its request to `/orgs/mine`. |
 | `authBasePath` | `"/api/auth"` | Better Auth routes on this origin |
 | `adminApiBasePath` | `"/admin"` | Admin API base path on this origin |
 
@@ -246,3 +247,7 @@ ships only the `/console` export (`files` holds `src/dist/**` and `dist/**`, not
 Use **`@terreno/admin-spa`** when you want a complete admin UI served and server-rendered by the API process (same-origin Better Auth cookies, no separate static deploy). The backend image stays lean until you opt in by registering `AdminSpaServeApp`.
 
 Use **`@terreno/admin-frontend`** when admin screens live inside your main Expo app (e.g. `example-frontend/app/admin/*`). You bring your own routing, auth, and deploy; the package supplies reusable list/table/form components and hooks against `/admin` CRUD routes from `@terreno/admin-backend`.
+
+## Managed MCP gateway
+
+Register `new AdminApp({customScreens: gateway.customScreens})` alongside the gateway policy router and `AdminSpaServeApp`. The shared widget registry renders **Connections**, **Owners**, **OAuth apps** and **Service tokens** from the server's admin configuration. The default mount serves owner consent at `/console/oauth/consent`. Owners can narrow a request, with writes initially unchecked. See the [standalone gateway host](mcp-gateway.md#standalone-host).

@@ -114,6 +114,14 @@ export const todoRouter = modelRouter("/todos", Todo, {
 });
 ```
 
+### Limit populated fields
+
+A `populatePaths` entry returns the whole referenced document unless it has a `fields` allowlist, and a populated document skips the referenced model's permissions. `TerrenoApp.build()` flags an entry with no `fields`, or with only `-` blocklist fields: it warns under `secureDefaults: "warn"` and throws under `"enforce"`.
+
+```typescript
+populatePaths: [{fields: ["name"], path: "ownerId"}],
+```
+
 ## 4. Register the route in `server.ts`
 
 Import `todoRouter` and register it after `userRouter`. The generated server already registers
@@ -165,6 +173,8 @@ export const start = async (skipListen = false): Promise<express.Application> =>
 
   const terraApp = new TerrenoApp({
     accessControl: access,
+    // Self-service PATCH /auth/me may only change these fields.
+    authOptions: {profileWritableFields: ["name", "email"]},
     corsOrigin: getWebOrigins(),
     legacyAuth: false,
     loggingOptions: {
@@ -181,6 +191,7 @@ export const start = async (skipListen = false): Promise<express.Application> =>
       settingsSchema: organizationSettingsSchema,
     },
     rateLimit: isDeployed ? {trustProxy: 1} : false,
+    secureDefaults: "enforce",
     signupEnabled: betterAuthConfig?.signUp?.mode === "open",
     skipListen,
     userModel: User,

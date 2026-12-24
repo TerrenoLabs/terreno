@@ -2,6 +2,6 @@
 category: Breaking
 ---
 
-- Outside development and test, Terreno closes public registration, restricts OpenAPI to admins and requires authentication for MCP by default. Review `signupEnabled`, `openApiAccess` and `mcpRequireAuth` before upgrading.
-- Public signup starts without roles or organization memberships. Grant access explicitly after approval. Legacy signup accepts only email, password and name.
+- `TerrenoApp` accepts `signupEnabled` to open or close registration across Better Auth, Passport and GitHub together. Unknown GitHub identities are refused while signup is closed, and GitHub login no longer links to an existing account by email. `openApiAccess` also accepts an array of permission checks.
+- Public signup starts without roles or organization memberships, even when the schema sets defaults. Grant access explicitly after approval.
 - REST and MCP list filters now require per-field `queryOperators` for structured filters. Generated routes default to admin access unless you configure ownership or permissions.

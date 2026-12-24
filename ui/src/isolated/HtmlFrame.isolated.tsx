@@ -6,10 +6,12 @@ import {renderWithTheme} from "../test-utils";
 
 mock.module("react-native-webview", () => ({
   default: ({
+    dataDetectorTypes,
     javaScriptEnabled,
     onShouldStartLoadWithRequest,
     source,
   }: {
+    dataDetectorTypes?: string;
     javaScriptEnabled?: boolean;
     onShouldStartLoadWithRequest?: (request: {url: string}) => boolean;
     source?: {html?: string};
@@ -21,7 +23,7 @@ mock.module("react-native-webview", () => ({
     );
     return (
       <View
-        accessibilityLabel={`js:${String(javaScriptEnabled)};csp:${String(startsWithCsp)};first:${String(first)};second:${String(second)}`}
+        accessibilityLabel={`detectors:${String(dataDetectorTypes)};js:${String(javaScriptEnabled)};csp:${String(startsWithCsp)};first:${String(first)};second:${String(second)}`}
         testID="html-frame-webview"
       />
     );
@@ -48,7 +50,19 @@ describe("HtmlFrame", () => {
   it("turns JavaScript off and blocks navigation after the first load", () => {
     Platform.OS = "ios";
     const result = renderWithTheme(<HtmlFrame html="<p>Invoice</p>" />);
-    expect(result.getByLabelText("js:false;csp:true;first:true;second:false")).toBeTruthy();
+    expect(
+      result.getByLabelText("detectors:none;js:false;csp:true;first:true;second:false")
+    ).toBeTruthy();
+    Platform.OS = originalOS;
+  });
+
+  // Android's native WebView props parser aborts the app when it receives dataDetectorTypes.
+  it("does not pass the iOS-only dataDetectorTypes prop on Android", () => {
+    Platform.OS = "android";
+    const result = renderWithTheme(<HtmlFrame html="<p>Invoice</p>" />);
+    expect(
+      result.getByLabelText("detectors:undefined;js:false;csp:true;first:true;second:false")
+    ).toBeTruthy();
     Platform.OS = originalOS;
   });
 });

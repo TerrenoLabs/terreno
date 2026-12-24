@@ -61,7 +61,7 @@ User guide: 2 new pages, `docs/user-guide/consents/review-changes.md` (user) and
 Design: local design file `docs/specs/consent-changes-notify/design/changes-panel.html` (panel expanded, collapsed, text unchanged).
 Out of scope: diffing in the admin, durable retry through `@terreno/jobs`, notifying on in-place PATCH edits, scheduled reminders (see Expansions).
 Open risks: on Cloud Run with CPU only during requests, background dispatch and the timer stall between requests. The how-to tells such apps to set `dispatchIntervalMs: 0` and call the exported sweep from Cloud Scheduler (or pick X1). Listing the audience runs `resolveConsentForms` once per user, so a large user base makes dispatch slow. It runs in the background in batches, and nothing waits on it.
-Elephant: Dispatch runs in the API process and has no retry. If the process dies mid-run, the event is reclaimed 15 minutes after its last heartbeat and every batch runs again. Some users can then get the email or push twice. The hook gets a stable `eventId` so it can dedupe.
+Elephant: Dispatch runs in the API process and has no retry. If the process dies mid-run, the event is reclaimed 15 minutes after its last heartbeat and resumes after its last finished batch (`versionEvent.afterUserId`, `nextBatchIndex`). Users in the batch that was in flight can get the email or push twice. The hook gets a stable `eventId` so it can dedupe.
 
 ## Contracts
 
@@ -129,6 +129,9 @@ A version with no audience still gets one call with `users: []` and `isLast: tru
 | `versionEvent.status` | `"pending" \| "processing" \| "done"` | Unset on existing documents, which are never dispatched |
 | `versionEvent.notify` | `Boolean` | Opt-in built-in notifications |
 | `versionEvent.claimedAt` | `Date` | Set on claim and refreshed after every batch (heartbeat); a `processing` event whose `claimedAt` is older than 15 min may be reclaimed |
+| `versionEvent.claimToken` | `String` | Random per claim; only its holder may refresh or complete the event. Never returned to clients |
+| `versionEvent.afterUserId` | `String` | Last user of the last finished batch; a reclaimed event resumes after it |
+| `versionEvent.nextBatchIndex` | `Number` | Index of the next batch to run |
 | `versionEvent.completedAt` | `Date` | Set when every batch ran, or when the event was skipped because a newer version superseded it |
 
 Every field has a `description`. Set by publish, `syncConsents` create/update, and admin

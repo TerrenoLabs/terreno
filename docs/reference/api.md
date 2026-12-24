@@ -2041,6 +2041,10 @@ router.post("/todos", [
 
 **Learn more:** See `api/src/openApiValidator.ts` for advanced usage and `api/src/api.ts` for modelRouter integration.
 
+### Validation fields left out of request bodies
+
+Fields listed in `validation.excludeFromCreate` and `validation.excludeFromUpdate` are left out of the OpenAPI POST and PATCH request schemas of every `modelRouter`, so generated SDKs do not offer them. Use this for server-owned fields a client must not write.
+
 ## describeModel
 
 Walk a Mongoose model once and get a canonical field graph (`ModelDescription`). OpenAPI, admin config, and MCP Zod tools format that graph instead of re-walking `schema.paths`.
@@ -2076,6 +2080,8 @@ const adminFields = modelDescriptionToAdminFields(description);
 Each field includes `required`, optional `description`, `isArray`, nested `item` / `fields`, and `system` for `_id`, `__v`, `created`, `updated`, `deleted`.
 
 `describeModelForRouter(model, options)` adds `writableOnCreate` and `writableOnUpdate` using the same rules as MCP system-field exclusions and router validation / field views.
+
+Set `hideFromOpenApi: true` on a schema path to keep a server-only field out of `describeModel` output and the schema metadata built from it. It does not strip the value from responses.
 
 `getOpenApiSpecForModel` builds HTTP body schemas from `ModelDescription`; populate merging for referenced models is unchanged.
 
@@ -2608,6 +2614,11 @@ new TerrenoApp({userModel: User})
 | Option | Default | Description |
 | --- | --- | --- |
 | `accessControl` | — | RBAC access control. When set, roles granting `consentResponse:signOnBehalf` may sign provisionally for other users. When unset, only `user.admin` may, and register logs a warning |
+| `showChanges` | `true` | Add `previousVersion` (`{version, agreed, respondedAt, defaultLocale, content, checkboxes}`, from the user's latest own answer to an earlier version of the same slug) to `GET /consents/pending` items. `false` leaves the key out |
+| `onConsentVersionPublished` | none | `(event) => void \| Promise<void>`, called once per audience batch for each new version. `event`: `{eventId, form, previousForm, notify, users, batch: {index, isLast}}` |
+| `notifications` | none | `{sendMail?, sendPushToUser?, buildMessage?}`. Sends only when the version event's `notify` is true. Default copy never names the form |
+| `audienceBatchSize` | `500` | Users per hook call |
+| `dispatchIntervalMs` | `60000` | Sweep interval for pending or stale (15 min) version events. `0` turns the timer off; call `dispatchPendingConsentVersions({userModel, ...})` from a cron with the same `resolveConsentForms`, `onConsentVersionPublished`, `notifications`, and `audienceBatchSize` as `ConsentApp`. It returns `{dispatched, skipped}` (form ids). `ConsentApp.stopDispatch()` clears the timer on shutdown. A running dispatch heartbeats its claim, so a slow hook never loses it |
 | `auditTrail` | `false` | Store IP address, user agent, and content snapshots on responses, and mount `GET /consents/audit/:userId` |
 | `resolveConsentForms` | — | `(user, forms) => forms` narrows the active forms that apply to a user |
 | `supportedLocales` | — | Accepted for app configuration; `ConsentApp` does not read it |
@@ -2618,12 +2629,12 @@ new TerrenoApp({userModel: User})
 | Method + path | Who | Description |
 | --- | --- | --- |
 | `GET/POST/PATCH/DELETE /consent-forms` | admin | Form CRUD |
-| `POST /consent-forms/:id/publish` | admin | Copy the form to `version + 1`, activate it, deactivate other versions |
+| `POST /consent-forms/:id/publish` | admin | Copy the form to `version + 1`, activate it, deactivate other versions. Optional body `{notify?: boolean}` (default `false`). `true` sends the configured `notifications` to users who owe the new version |
 | `GET /consent-responses`, `GET /consent-responses/:id` | admin | Read responses, populated with form and user |
 | `POST /consent-responses/provisional` | sign-on-behalf | Record a provisional signature for another user |
 | `GET /consent-responses/status?userId=` | sign-on-behalf | Consent status of each form that applies to a user |
 | `POST /consent-responses/:id/void` | sign-on-behalf | Void a provisional signature made in error |
-| `GET /consents/pending` | user | Active forms the user has not answered themselves at the current version |
+| `GET /consents/pending` | user | Active forms the user has not answered themselves at the current version. Each item may carry `previousVersion` (see `showChanges`) |
 | `POST /consents/respond` | user | `{consentFormId, agreed, locale, checkboxValues?, signature?}` |
 | `GET /consents/my` | user | The user's own responses with form data |
 | `GET /consents/audit/:userId` | admin | Full audit history (only with `auditTrail`) |

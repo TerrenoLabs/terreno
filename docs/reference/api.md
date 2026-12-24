@@ -1986,6 +1986,10 @@ router.post("/todos", [
 
 **Learn more:** See `api/src/openApiValidator.ts` for advanced usage and `api/src/api.ts` for modelRouter integration.
 
+### Validation fields left out of request bodies
+
+Fields listed in `validation.excludeFromCreate` and `validation.excludeFromUpdate` are left out of the OpenAPI POST and PATCH request schemas of every `modelRouter`, so generated SDKs do not offer them. Use this for server-owned fields a client must not write.
+
 ## describeModel
 
 Walk a Mongoose model once and get a canonical field graph (`ModelDescription`). OpenAPI, admin config, and MCP Zod tools format that graph instead of re-walking `schema.paths`.
@@ -2021,6 +2025,8 @@ const adminFields = modelDescriptionToAdminFields(description);
 Each field includes `required`, optional `description`, `isArray`, nested `item` / `fields`, and `system` for `_id`, `__v`, `created`, `updated`, `deleted`.
 
 `describeModelForRouter(model, options)` adds `writableOnCreate` and `writableOnUpdate` using the same rules as MCP system-field exclusions and router validation / field views.
+
+Set `hideFromOpenApi: true` on a schema path to keep a server-only field out of `describeModel` output and the schema metadata built from it. It does not strip the value from responses.
 
 `getOpenApiSpecForModel` builds HTTP body schemas from `ModelDescription`; populate merging for referenced models is unchanged.
 
@@ -2557,7 +2563,7 @@ new TerrenoApp({userModel: User})
 | `onConsentVersionPublished` | none | `(event) => void \| Promise<void>`, called once per audience batch for each new version. `event`: `{eventId, form, previousForm, notify, users, batch: {index, isLast}}` |
 | `notifications` | none | `{sendMail?, sendPushToUser?, buildMessage?}`. Sends only when the version event's `notify` is true. Default copy never names the form |
 | `audienceBatchSize` | `500` | Users per hook call |
-| `dispatchIntervalMs` | `60000` | Sweep interval for pending or stale (15 min) version events. `0` turns the timer off; call `dispatchPendingConsentVersions()` from a cron. `ConsentApp.stopDispatch()` clears the timer on shutdown. A running dispatch heartbeats its claim, so a slow hook never loses it |
+| `dispatchIntervalMs` | `60000` | Sweep interval for pending or stale (15 min) version events. `0` turns the timer off; call `dispatchPendingConsentVersions({userModel, ...})` from a cron with the same `resolveConsentForms`, `onConsentVersionPublished`, `notifications`, and `audienceBatchSize` as `ConsentApp`. It returns `{dispatched, skipped}` (form ids). `ConsentApp.stopDispatch()` clears the timer on shutdown. A running dispatch heartbeats its claim, so a slow hook never loses it |
 | `auditTrail` | `false` | Store IP address, user agent, and content snapshots on responses, and mount `GET /consents/audit/:userId` |
 | `resolveConsentForms` | — | `(user, forms) => forms` narrows the active forms that apply to a user |
 | `supportedLocales` | — | Accepted for app configuration; `ConsentApp` does not read it |

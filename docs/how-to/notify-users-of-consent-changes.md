@@ -71,7 +71,23 @@ unset. Third-party side effects must check `event.notify` before contacting anyo
 ## Cloud Run and other request-only CPU
 
 Background dispatch and the sweep timer stall between requests. Set `dispatchIntervalMs: 0`
-and call `dispatchPendingConsentVersions()` from Cloud Scheduler.
+and call `dispatchPendingConsentVersions()` from Cloud Scheduler. The function does not read the
+`ConsentApp` options, so pass the same values:
+
+```typescript
+import {dispatchPendingConsentVersions} from "@terreno/api";
+
+await dispatchPendingConsentVersions({
+  userModel: User,
+  resolveConsentForms,
+  onConsentVersionPublished,
+  notifications,
+  audienceBatchSize,
+});
+```
+
+Leave out `resolveConsentForms` and the cron treats every user as owing the form. Leave out
+`onConsentVersionPublished` and the cron marks events `done` without calling your hook.
 
 ## Large user bases
 

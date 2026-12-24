@@ -106,6 +106,20 @@ const connectDb = async () => {
   process.env.SESSION_SECRET = "session";
 };
 
+// These flows create accounts, so the file opts into legacy registration.
+const originalSignupDisabled = process.env.SIGNUP_DISABLED;
+const restoreSignupDisabled = (): void => {
+  if (originalSignupDisabled === undefined) {
+    Reflect.deleteProperty(process.env, "SIGNUP_DISABLED");
+  } else {
+    process.env.SIGNUP_DISABLED = originalSignupDisabled;
+  }
+};
+beforeEach(() => {
+  process.env.SIGNUP_DISABLED = "false";
+});
+afterEach(restoreSignupDisabled);
+
 describe("githubUserPlugin", () => {
   it("adds GitHub fields to schema", () => {
     const paths = testUserSchema.paths;
@@ -531,7 +545,24 @@ describe("GitHub strategy verify callback", () => {
     expect(result.err?.status).toBe(400);
   });
 
-  it("links GitHub to existing email user when allowAccountLinking is not false", async () => {
+  it("refuses an unknown identity while registration is closed", async () => {
+    Reflect.deleteProperty(process.env, "SIGNUP_DISABLED");
+    setupGitHubAuth(testApp, GitHubTestUserModel as unknown as UserModel, {
+      callbackURL: "http://localhost:9000/auth/github/callback",
+      clientId: "id",
+      clientSecret: "secret",
+    });
+
+    const result = await invokeGitHubVerify({}, "access", "refresh", {
+      emails: [{value: "stranger@example.com"}],
+      id: "gh-closed-1",
+      username: "stranger",
+    });
+    expect(result.err?.status).toBe(403);
+    expect(await GitHubTestUserModel.countDocuments({githubId: "gh-closed-1"})).toBe(0);
+  });
+
+  it("requires an explicit authenticated link for an existing email", async () => {
     await GitHubTestUserModel.create({
       email: "emailuser@example.com",
     });
@@ -547,9 +578,9 @@ describe("GitHub strategy verify callback", () => {
       id: "gh-email-link-1",
       username: "emailuserghuser",
     });
-    expect(result.err).toBeNull();
-    expect(result.user?.githubId).toBe("gh-email-link-1");
-    expect(result.user?.email).toBe("emailuser@example.com");
+    expect(result.err).toBeDefined();
+    expect(result.user).toBeUndefined();
+    expect(await GitHubTestUserModel.countDocuments({githubId: "gh-email-link-1"})).toBe(0);
   });
 
   it("rejects email-link when allowAccountLinking=false", async () => {

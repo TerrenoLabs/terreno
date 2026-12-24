@@ -270,7 +270,7 @@ example-backend (`src/utils/betterAuthConfig.ts`) turns every feature on; `oauth
 | Env var | Sets | Default |
 | --- | --- | --- |
 | `AUTH_ACCOUNT_LINKING` | `accountLinking.mode`: `verified-email`, `explicit`, or `never` | `verified-email` |
-| `AUTH_SIGN_UP` | `signUp.mode`: `open` or `closed` | `open` |
+| `AUTH_SIGN_UP` | `signUp.mode`: `open` or `closed` | `closed` except in example tests |
 | `FRONTEND_URL` | The first `passkey.origin` (its origin) and the default `passkey.rpID` (its host); also the auth mail links | `http://localhost:8082` |
 | `PASSKEY_RP_ID` | `passkey.rpID`. Must be the `FRONTEND_URL` host or a parent domain of it, such as `example.com` for `https://app.example.com` | The `FRONTEND_URL` host |
 | `OAUTH_PROXY_PRODUCTION_URL` | `oauthProxy.productionURL` (its origin): the stable backend that owns the registered OAuth callbacks | Unset (off) |
@@ -299,6 +299,12 @@ owner. The seed still works with `AUTH_SIGN_UP=closed`: it builds its own instan
 open.
 
 #### Auth features in generated apps
+
+Generated apps default to closed registration in every environment. Set
+`AUTH_SIGN_UP=open` to allow registration. The example backend also requires
+the runtime `auth.signUpOpen` setting to permit it. The MCP-only scaffold uses
+that runtime switch directly. New users start without roles. Grant the minimum
+role required through the admin panel after approval.
 
 [create-terreno-app](../reference/create-terreno-app.md) generates the same suite in
 `backend/src/utils/betterAuthConfig.ts`, with the same env vars (`AUTH_ACCOUNT_LINKING`,

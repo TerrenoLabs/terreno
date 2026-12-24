@@ -5,6 +5,7 @@ import {assert} from "chai";
 import type express from "express";
 import supertest from "supertest";
 
+import {User} from "./models/user";
 import {start} from "./server";
 import {seedBetterAuthUserInProcess} from "./utils/betterAuthUserSeed";
 
@@ -21,6 +22,8 @@ describe("OpenAPI spec generation", () => {
     const email = "schema-reader@example.com";
     const password = "SchemaReaderTest123";
     await seedBetterAuthUserInProcess({email, name: "Schema reader", password});
+    // Outside development the example serves its spec to admins only.
+    await User.collection.updateOne({email}, {$set: {admin: true}});
     server = supertest.agent(app);
     await server.post("/api/auth/sign-in/email").send({email, password}).expect(200);
   });

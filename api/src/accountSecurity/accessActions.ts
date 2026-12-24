@@ -2,9 +2,8 @@
  * Access recovery actions: sign a user out everywhere, mail a password reset, disable or enable
  * the account, and issue a set-password link to a legacy user who has no way to sign in.
  *
- * Revoking deletes the user's Better Auth sessions. Bearer clients (native apps, bearer-mode web,
- * sockets) present the session token itself, so they fail on their next request. Cookie clients
- * can keep working for up to Better Auth's 5-minute session cookie cache (Q7).
+ * Revoking deletes the user's Better Auth sessions. Cookie and bearer clients fail on their
+ * next request by default. Opting into cookie caching delays revocation until the cache expires.
  */
 
 import {ConflictError, APIError as TerrenoAPIError} from "../errors";

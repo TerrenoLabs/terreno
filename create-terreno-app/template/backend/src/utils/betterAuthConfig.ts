@@ -149,7 +149,7 @@ export const buildBetterAuthConfig = (): BetterAuthConfig | undefined => {
   }
 
   const secret = process.env.BETTER_AUTH_SECRET;
-  if (!secret) {
+  if (!secret || (process.env.NODE_ENV === "production" && secret.endsWith("-dev-only-32chars"))) {
     throw new Error("BETTER_AUTH_SECRET is required when AUTH_PROVIDER=better-auth");
   }
 

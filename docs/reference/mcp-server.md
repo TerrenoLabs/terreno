@@ -382,6 +382,11 @@ Generate a Mongoose model with Terreno conventions (timestamps, soft delete, own
 
 ### terreno_generate_route
 
+Generated routes default to admin-only CRUD. With `ownerFiltered: true`, creation and
+listing require authentication, lists use `OwnerQueryFilter`, and reading, changing
+or deleting a document requires the owner or an admin. The create hook assigns the
+requesting user's ID. Explicit method permissions override these defaults.
+
 Generate modelRouter configuration with permissions and query options.
 
 **Parameters:**

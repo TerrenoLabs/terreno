@@ -299,12 +299,14 @@ export const start = async (
             }
           : undefined,
       mcpRequestLog: {enabled: true, retentionDays: 30},
+      mcpRequireAuth: true,
       mcpServiceTokens: {
         enabled: true,
         publicMcpUrl: process.env.PUBLIC_API_URL ?? process.env.BETTER_AUTH_URL,
       },
       mcpToolSettings: !gateway,
       migrations: {dir: resolveExampleMigrationsDir()},
+      openApiAccess: process.env.NODE_ENV === "development" ? "public" : "admin",
       organizations: {
         settingsSchema: organizationSettingsSchema,
       },
@@ -312,6 +314,9 @@ export const start = async (
       // trust it to key unauthenticated traffic by client IP. Local dev, Playwright, and
       // Maestro log in many times from one IP, so the limiter is off there.
       rateLimit: isDeployed ? {trustProxy: 1} : false,
+      signupEnabled: betterAuthConfig
+        ? betterAuthConfig.signUp?.mode === "open"
+        : process.env.AUTH_SIGN_UP === "open",
       skipListen,
       userModel: User,
     }).configure(AppConfiguration, appConfigurationOptions);

@@ -49,6 +49,7 @@ import {
   encodeListCursor,
   parseCursorSort,
 } from "./listCursor";
+import {invalidFieldFilter, MAX_LIST_OFFSET, type QueryOperators} from "./listFilters";
 import {logger} from "./logger";
 import {registerMCPActionModel, registerMCPModel, updateMCPRegistryOptions} from "./mcp/registry";
 import type {MCPConfig} from "./mcp/types";
@@ -62,7 +63,6 @@ import {
 } from "./openApi";
 import {
   buildQuerySchemaFromFields,
-  isEscapedRegexLiteral,
   type ModelRouterValidationOptions,
   validateModelRequestBody,
   validateQueryParams,
@@ -284,6 +284,8 @@ export interface ModelRouterOptions<T> {
    *  ?foo=2022-07-23T02:34:07.118Z // date query (should first be encoded for query params, not shown here)
    * Note: `limit` and `page` are automatically supported and are reserved. */
   queryFields?: string[];
+  /** REST and MCP field filters accept scalars unless operators are enabled per field. */
+  queryOperators?: QueryOperators;
   /**
    * queryFilter is a function to parse the query params and see if the query should be allowed.
    * This can be used for permissioning to make sure less privileged users are not making
@@ -625,38 +627,6 @@ const mergeDateRangeQueryParams = <T>(
 };
 
 // This boundary also applies when optional OpenAPI schema validation is off.
-const isFilterScalar = (value: unknown): boolean =>
-  value === null || ["string", "number", "boolean"].includes(typeof value);
-
-const validFieldFilter = (value: unknown): boolean => {
-  if (isFilterScalar(value)) {
-    return true;
-  }
-  if (Array.isArray(value)) {
-    return value.every(isFilterScalar);
-  }
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-  const entries = Object.entries(value);
-  if (entries.length === 1 && "$in" in value) {
-    return Array.isArray(value.$in) && value.$in.every(isFilterScalar);
-  }
-  if ("$regex" in value) {
-    return (
-      typeof value.$regex === "string" &&
-      isEscapedRegexLiteral(value.$regex) &&
-      entries.every(([key, item]) => key === "$regex" || (key === "$options" && item === "i"))
-    );
-  }
-  return (
-    entries.length > 0 &&
-    entries.every(
-      ([key, item]) => ["$gt", "$gte", "$lt", "$lte"].includes(key) && isFilterScalar(item)
-    )
-  );
-};
-
 const positiveListInteger = (key: "limit" | "page", raw: unknown): number => {
   if (
     (typeof raw !== "string" && typeof raw !== "number") ||
@@ -681,11 +651,18 @@ const checkQueryParamAllowed = (
   queryParam: string,
   queryParamValue: unknown,
   queryFields: string[] = [],
-  modelName = "this model"
-) => {
+  modelName = "this model",
+  operators?: ModelRouterOptions<unknown>["queryOperators"]
+): void => {
+  const invalidFilter = (): BadRequestError =>
+    new BadRequestError({
+      code: "invalid-query-filter",
+      source: {parameter: queryParam},
+      title: "Invalid query filter",
+    });
   if (COMPLEX_QUERY_PARAMS.includes(queryParam)) {
     if (!Array.isArray(queryParamValue) || !queryParamValue.length) {
-      throw new BadRequestError("Expected a nonempty array of filters");
+      throw invalidFilter();
     }
     for (const clause of queryParamValue) {
       if (
@@ -694,16 +671,16 @@ const checkQueryParamAllowed = (
         Array.isArray(clause) ||
         !Object.keys(clause).length
       ) {
-        throw new BadRequestError("Expected a filter object");
+        throw invalidFilter();
       }
-      for (const [field, value] of Object.entries(clause)) {
-        checkQueryParamAllowed(field, value, queryFields, modelName);
+      for (const [key, value] of Object.entries(clause)) {
+        checkQueryParamAllowed(key, value, queryFields, modelName, operators);
       }
     }
     return;
   }
-  if (queryParam.startsWith("$") || !validFieldFilter(queryParamValue)) {
-    throw new BadRequestError("Unsupported query operator or filter value");
+  if (queryParam.startsWith("$")) {
+    throw invalidFilter();
   }
   if (!queryFields.includes(queryParam)) {
     const allowed = queryFields.length > 0 ? queryFields.join(", ") : "(none)";
@@ -717,6 +694,9 @@ const checkQueryParamAllowed = (
       source: {parameter: queryParam},
       title: "Query parameter not allowed",
     });
+  }
+  if (invalidFieldFilter(queryParam, queryParamValue, operators)) {
+    throw invalidFilter();
   }
 };
 
@@ -1145,7 +1125,8 @@ const _buildModelRouter = <T>(
             queryParam,
             req.query[queryParam],
             options.queryFields,
-            model.modelName
+            model.modelName,
+            options.queryOperators
           );
         }
         next();
@@ -1166,7 +1147,8 @@ const _buildModelRouter = <T>(
           queryParam,
           req.query[queryParam],
           options.queryFields,
-          model.modelName
+          model.modelName,
+          options.queryOperators
         );
 
         // Not sure if this is necessary or if mongoose does the right thing.
@@ -1187,8 +1169,12 @@ const _buildModelRouter = <T>(
       );
       const page = positiveListInteger("page", req.query.page ?? 1);
       const offset = (page - 1) * limit;
-      if (offset > 1_000_000) {
-        throw new BadRequestError("Page offset exceeds 1000000. Use cursor pagination.");
+      if (offset > MAX_LIST_OFFSET) {
+        throw new BadRequestError({
+          code: "invalid-page",
+          source: {parameter: "page"},
+          title: "Page offset exceeds 1000000. Use cursor pagination.",
+        });
       }
 
       const isCursorMode = isListCursorRequest(req.query);
@@ -1743,7 +1729,7 @@ const _buildModelRouter = <T>(
       options.accessControl,
       body,
       (req as Request & {terrenoAllowUserAdminWrite?: boolean}).terrenoAllowUserAdminWrite === true,
-      model
+      {actor: req.user, model, update: true}
     ) as typeof body;
 
     if (options.access && options.accessControl && body && typeof body === "object") {

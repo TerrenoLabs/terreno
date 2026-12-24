@@ -403,6 +403,14 @@ const scrubAdminResponse = (
   });
 };
 
+const ADMIN_FILTER_OPERATORS = {
+  boolean: [],
+  choice: ["$in"],
+  dateRange: [],
+  ref: [],
+  text: ["$regex", "$options"],
+} as const;
+
 const buildAdminListQueryFilter = (
   config: ResolvedAdminModel,
   /** Resolved (possibly derived) search fields from `/admin/config`, not just explicit config. */
@@ -1943,6 +1951,10 @@ export class AdminApp {
           config,
           modelMeta?.searchFields,
           isOrganizationScoped
+        ),
+        // The typed admin filter parser further validates choices, dates and escaped text.
+        queryOperators: Object.fromEntries(
+          (config.filters ?? []).map(({field, kind}) => [field, ADMIN_FILTER_OPERATORS[kind]])
         ),
         responseHandler: async (value, _method, request): Promise<JSONValue> =>
           addRecordCapabilities(value, request),

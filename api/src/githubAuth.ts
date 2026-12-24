@@ -5,7 +5,14 @@ import {DateTime} from "luxon";
 import type {Schema} from "mongoose";
 import passport from "passport";
 import {Strategy as GitHubStrategy, type Profile} from "passport-github2";
-import {generateTokens, isUserDisabled, type User, type UserModel} from "./auth";
+import {
+  generateTokens,
+  isLegacySignupEnabled,
+  isUserDisabled,
+  signupAccessDefaults,
+  type User,
+  type UserModel,
+} from "./auth";
 import {APIError} from "./errors";
 import type {AuthOptions} from "./expressServer";
 import {logger} from "./logger";
@@ -24,7 +31,7 @@ export interface GitHubAuthOptions {
   /**
    * Whether to allow linking GitHub to existing accounts.
    * If true, authenticated users can link their GitHub account.
-   * Defaults to true.
+   * Requires an explicit opt-in.
    */
   allowAccountLinking?: boolean;
   /**
@@ -296,7 +303,8 @@ const isAllowedReturnTo = (value: unknown, allowed: string[] | undefined): value
 export const setupGitHubAuth = (
   _app: express.Application,
   userModel: UserModel,
-  githubOptions: GitHubAuthOptions
+  githubOptions: GitHubAuthOptions,
+  signupEnabled = isLegacySignupEnabled()
 ): void => {
   const scope = githubOptions.scope ?? ["user:email"];
 
@@ -331,6 +339,15 @@ export const setupGitHubAuth = (
             return done(new APIError({status: 404, title: "User not found"}));
           }
 
+          // A custom find-or-create callback must not provision an unknown identity while closed.
+          if (
+            !signupEnabled &&
+            !linkUser &&
+            githubOptions.findOrCreateUser &&
+            !(await findOneOrNoneFor(userModel, {githubId: profile.id}))
+          ) {
+            return done(new APIError({status: 403, title: "Sign-up is disabled"}));
+          }
           // If custom handler provided, use it
           if (githubOptions.findOrCreateUser) {
             const user = await githubOptions.findOrCreateUser(
@@ -380,6 +397,10 @@ export const setupGitHubAuth = (
             return done(null, existingGitHubUser);
           }
 
+          if (!signupEnabled) {
+            return done(new APIError({status: 403, title: "Sign-up is disabled"}));
+          }
+
           // Case 3: Create new user with GitHub credentials
           const email = profile.emails?.[0]?.value;
 
@@ -387,16 +408,7 @@ export const setupGitHubAuth = (
           if (email) {
             const existingEmailUser = await findOneOrNoneFor(userModel, {email});
             if (existingEmailUser) {
-              // If account linking is allowed, link GitHub to existing email account
-              if (githubOptions.allowAccountLinking !== false) {
-                const emailUserWithGitHub = existingEmailUser as unknown as GitHubUserFields;
-                emailUserWithGitHub.githubId = githubId;
-                emailUserWithGitHub.githubUsername = profile.username;
-                emailUserWithGitHub.githubProfileUrl = profile.profileUrl;
-                emailUserWithGitHub.githubAvatarUrl = profile.photos?.[0]?.value;
-                await existingEmailUser.save();
-                return done(null, existingEmailUser);
-              }
+              // Only the authenticated /link flow can bind an existing app account.
               return done(
                 new APIError({
                   status: 400,
@@ -409,7 +421,7 @@ export const setupGitHubAuth = (
 
           // Create new user
           const newUser = new userModel({
-            admin: false,
+            ...signupAccessDefaults(userModel),
             email,
             githubAvatarUrl: profile.photos?.[0]?.value,
             githubId,

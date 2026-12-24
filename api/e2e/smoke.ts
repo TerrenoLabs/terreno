@@ -89,6 +89,7 @@ const serve = async (): Promise<void> => {
   const app = new TerrenoApp({
     ...(isLegacyAuthDisabled ? {legacyAuth: false} : {authOptions: {allowSignup: true}}),
     loggingOptions: {logRequests: false},
+    signupEnabled: true,
     userModel: User as unknown as ConstructorParameters<typeof TerrenoApp>[0]["userModel"],
   })
     .register(widgetRouter)

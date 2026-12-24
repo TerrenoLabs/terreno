@@ -25,7 +25,6 @@ if (!SMOKE_BASE_URL) {
 // example-backend serves Better Auth at its default base path.
 const BETTER_AUTH_BASE_PATH = "/api/auth";
 const SIGN_UP_PATH = "/sign-up/email";
-const SMOKE_PASSWORD = "SmokeTestPassword123!";
 
 // A Cloud Run preview scales to zero, so the first API calls can wait on a cold start.
 const API_TIMEOUT = 60_000;
@@ -43,7 +42,7 @@ test.describe("Deployed web bearer sign-in", () => {
     await page.getByTestId("signup-screen").waitFor({state: "visible"});
     await page.getByTestId("signup-screen-name-input").fill("Smoke Test User");
     await page.getByTestId("signup-screen-email-input").fill(email);
-    await page.getByTestId("signup-screen-password-input").fill(SMOKE_PASSWORD);
+    await page.getByTestId("signup-screen-password-input").fill(randomUUID());
 
     const signUpResponse = page.waitForResponse(
       (response) =>

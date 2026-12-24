@@ -1439,6 +1439,33 @@ describe("createBetterAuthSessionMiddleware with disabled users", () => {
     expect(after.status).toBe(401);
   });
 
+  it("rejects the original browser cookies immediately after sign-out", async () => {
+    await setup;
+    const auth = createBetterAuth({config, mongoClient: getClient()});
+    const email = "cookie-signout@example.com";
+    await signUpLinkedUser(auth, email, false);
+    const server = supertest(buildApp(auth));
+    const origin = "http://localhost:3000";
+    const login = await server
+      .post("/api/auth/sign-in/email")
+      .set("origin", origin)
+      .send({email, password: "password-123456"})
+      .expect(200);
+    const setCookie: unknown = login.headers["set-cookie"];
+    const cookies = (Array.isArray(setCookie) ? setCookie : [setCookie])
+      .map((entry) => String(entry).split(";")[0])
+      .join("; ");
+    expect(cookies).toContain("session_token=");
+    await server.get("/protected").set("cookie", cookies).expect(200);
+    await server
+      .post("/api/auth/sign-out")
+      .set("origin", origin)
+      .set("cookie", cookies)
+      .send({})
+      .expect(200);
+    await server.get("/protected").set("cookie", cookies).expect(401);
+  });
+
   it("still lets a disabled user sign out", async () => {
     await setup;
     const auth = createBetterAuth({config, mongoClient: getClient()});

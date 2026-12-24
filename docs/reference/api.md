@@ -108,6 +108,44 @@ All stay exported and behave as before until removal.
 
 ## Server Setup
 
+### Registration and schema access
+
+Set these options when constructing `TerrenoApp`. They apply before any routes mount.
+
+```ts
+const app = new TerrenoApp({
+  userModel: User,
+  signupEnabled: false,
+  openApiAccess: "admin",
+  mcpRequireAuth: true,
+});
+```
+
+`signupEnabled: false` blocks new accounts through Better Auth, Passport signup and
+legacy GitHub login. Existing users can still sign in. Use `true` to open registration.
+An existing Better Auth `signUp.isOpen` callback still decides at request time.
+When the callback is present or Better Auth registration is closed, the parallel
+legacy signup route stays off. Omit the flag to use provider configuration.
+Without overrides, registration is closed in every environment.
+
+Public registration starts with no RBAC roles or organization IDs, overriding schema
+defaults. Set `authOptions.profileWritableFields` to limit which other fields legacy signup accepts.
+Assign roles explicitly after approval. Review custom hooks, permission sources and
+routes with `IsAuthenticated`, which grant access independently of stored roles.
+
+| `openApiAccess` | Who can fetch the full schema |
+| --- | --- |
+| `"admin"` | Signed-in admins. |
+| `"authenticated"` (default) | Any signed-in, non-anonymous user, including a new signup. |
+| Permission array | Signed-in users who pass every `read` check. An empty array denies access. |
+| `"public"` | Anyone, including anonymous callers. |
+| `"disabled"` | No schema routes are mounted. |
+
+For an RBAC check, use `openApiAccess: [async (_method, user) => Boolean(user && (await access.can({user, permissions: {admin: ["access"]}})).allowed)]`.
+The same policy protects JSON, YAML, component and validation endpoints, and
+Swagger when `ENABLE_SWAGGER=true`. Protected routes return 401 without authentication
+and 403 for insufficient permissions. A successful check grants the entire document.
+
 Build a Terreno API with `TerrenoApp`.
 
 ### Removed: modelRouter `realtime`
@@ -424,12 +462,24 @@ check, as they skip the other modelRouter permissions.
 
 When `permissions.list` contains `Permissions.IsOwner` and the router has no `queryFilter` and no `access`, the list is scoped to the caller: `{ownerId: user.id}` for a signed-in user, every row for an admin. `Permissions.IsOwner` refuses an anonymous caller before the filter runs. Sync snapshots and MCP list tools read the same scope. Registration logs one `info` line naming the model. Set `ownerScopedList: false` to keep every row visible, or pass your own `queryFilter`. A model with no `ownerId` path stays unscoped with a warning. A router whose `read`, `update` or `delete` is owner-gated but whose `list` has no owner permission, `queryFilter` or `access` logs a warning that list returns every owner's rows; its behaviour does not change. `Permissions.IsOwnerOrReadOnly` on `list` is read-for-everyone and is not scoped.
 
-`GET /{path}` accepts filters on fields listed in `queryFields` (qs syntax, so operators work:
-`?status[$in][0]=open&created[$gte]=2026-01-01`), plus the reserved `limit`, `page`, `sort`
-and `totalMode`. `limit` is clamped to `maxLimit` (default 500); the response echoes the
-applied `limit` with `{data, limit, more, page, total}`. Both `limit` and `page` must be positive integers. Offsets over 1,000,000 return 400. Use cursor pagination for deep lists.
+REST and MCP list filters accept scalar values on `queryFields` by default. To retain structured
+filters when upgrading, enable only the operators each field needs. For example,
+`?status[$in][0]=open&created[$gte]=2026-01-01` requires these router options.
 
-Even with schema validation off, field filters accept scalars, scalar arrays, `$in` on scalars, range comparisons and escaped literal `$regex` searches with optional `$options: "i"`. Each clause in `$and` and `$or` follows the same rules. Apply additional trusted constraints in `queryFilter`.
+```ts
+queryFields: ["status", "created"],
+queryOperators: {status: ["$in"], created: ["$gte"]},
+```
+
+The same checks apply inside `$and` and `$or`. The operators `$in`, `$nin`, and `$all`
+take arrays of scalar values. Other enabled operators take a single scalar.
+`$regex` accepts only escaped literal text, with optional `$options: "i"`.
+Undeclared operators, nested operands and bare arrays return HTTP 400. Server-side
+`queryFilter` can still construct trusted MongoDB conditions.
+
+`limit` and `page` must be positive decimal integers. The router clamps `limit` to
+`maxLimit` (default 500) and rejects offsets above 1,000,000. Use cursor pagination
+for deeper scans. The response echoes the applied limit in `{data, limit, more, page, total}`.
 
 ### List totals
 
@@ -1335,6 +1385,7 @@ const app = new TerrenoApp({userModel: User, openApiAccess: "admin"});
 | --- | --- |
 | `"authenticated"` (default) | Signed-in users. Missing credentials and anonymous accounts receive 401. |
 | `"admin"` | Signed-in users with `admin === true`. Other signed-in users receive 403. |
+| Permission array | Signed-in users who pass every `read` check. Others receive 403. |
 | `"disabled"` | Nobody. The document routes and Swagger UI are unmounted. |
 | `"public"` | Anyone, including anonymous callers. |
 
@@ -3191,7 +3242,7 @@ Complete reference of environment variables used by @terreno/api:
 | `NODE_ENV` | No | `development` | Environment: `development`, `production`, `test` |
 | `MONGO_URI` or `MONGO_CONNECTION` | Yes | — | MongoDB connection string |
 | `ALLOW_MIGRATIONS` | No | unset | Set to `"true"` plus CLI `--force` for production wet `up`/`down` |
-| `ENABLE_SWAGGER` | No | — | Set to `"true"` to enable Swagger UI at `/docs` |
+| `ENABLE_SWAGGER` | No | — | Set to `"true"` to serve Swagger UI at `/swagger` when OpenAPI is enabled |
 | `WEBSOCKET_PORT` | No | `PORT + 1` | Socket.io server port (if using WebSockets) |
 
 ### Logging & Monitoring

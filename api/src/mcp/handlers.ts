@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import {addPopulateToQuery, type JSONValue} from "../api";
 import type {User} from "../auth";
 import {isAPIError} from "../errors";
+import {MAX_LIST_OFFSET} from "../listFilters";
 import {checkPermissions} from "../permissions";
 import type {PopulatePath} from "../populate";
 import {checkSortFields, getAllowedSortFields} from "../sortFields";
@@ -300,8 +301,22 @@ export const handleList = async (
   }
 
   // Pagination
-  const limit = Math.max(1, Math.min(Number(args.limit) || maxLimit, maxLimit));
-  const page = Math.max(1, Number(args.page) || 1);
+  const requested = args.limit ?? maxLimit;
+  const page = args.page ?? 1;
+  if (
+    typeof requested !== "number" ||
+    !Number.isSafeInteger(requested) ||
+    requested < 1 ||
+    typeof page !== "number" ||
+    !Number.isSafeInteger(page) ||
+    page < 1
+  ) {
+    return errorResult("Page and limit must be positive integers");
+  }
+  const limit = Math.min(requested, maxLimit);
+  if ((page - 1) * limit > MAX_LIST_OFFSET) {
+    return errorResult("Page exceeds maximum offset");
+  }
 
   let builtQuery = model.find(query).limit(limit + 1);
   const total = await model.countDocuments(query);

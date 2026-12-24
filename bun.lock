@@ -795,6 +795,7 @@
         "expo-secure-store": "catalog:",
         "expo-sqlite": "catalog:",
         "fake-indexeddb": "^6.0.0",
+        "mongodb": "catalog:",
         "react": "catalog:",
         "react-native": "catalog:",
         "react-test-renderer": "catalog:",

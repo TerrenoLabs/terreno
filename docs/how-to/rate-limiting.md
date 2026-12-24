@@ -115,6 +115,7 @@ const uploadLimit = createRouteRateLimitMiddleware({
 | `GET`/`PATCH /auth/me` | api (600 / 15 min) |
 | modelRouter, admin, AI HTTP, `POST /mcp`, `POST /sync/mutate` | api |
 | `GET /health`, `/healthz` | skip |
+| OpenAPI and Swagger, including denied requests | api |
 
 `rateLimit.skip` adds extra skips. Health checks always skip. OpenAPI and Swagger use the API bucket. Paths use Express `req.path` (not the raw request-target), without a trailing slash. Classification also resolves `.` and `..` segments, including `%2e` forms, the way Better Auth's router does: a request is charged to the auth bucket when either the path as sent or its resolved form is a credential route (so `/api/auth/%2e/sign-in/email` counts as sign-in), and a path that contains dot segments never gets the health check exemption.
 

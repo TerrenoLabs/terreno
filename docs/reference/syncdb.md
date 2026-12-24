@@ -429,7 +429,7 @@ Server-filtered list over a `queryCollections` collection. See [Query windows](#
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `where` | `WhereFilter` | — | Sent as qs list params (`status[$in][0]=open`). Fields must be in the route's `queryFields`. |
+| `where` | `WhereFilter` | — | Sent as qs list params (`status[$in][0]=open`). Fields must be in `queryFields` and operators in [`queryOperators`](api.md#modelrouter-list-queries). |
 | `sort` | `SortSpec` | route default | Server `sort`; also orders the local view. |
 | `pageSize` | `number` | `50` | Server `limit` per page (capped by the route's `maxLimit`). |
 | `skip` | `boolean` | `false` | Do not retain or fetch (e.g. a required param is missing). |

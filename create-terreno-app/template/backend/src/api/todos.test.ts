@@ -7,6 +7,7 @@ import supertest from "supertest";
 import {access} from "../access";
 import {Todo} from "../models/todo";
 import {User} from "../models/user";
+import {DEFAULT_USER_ROLE} from "../rbacRoles";
 import {buildBetterAuthConfig} from "../utils/betterAuthConfig";
 import {todoRouter} from "./todos";
 
@@ -20,6 +21,10 @@ const createUser = async (app: express.Application, name: string): Promise<TestU
     .send({email: `${name}-${crypto.randomUUID()}@example.com`, name, password: "testpassword123"});
   expect(res.status).toBe(200);
   const user = await User.findByEmail(res.body.user.email);
+  await User.collection.updateOne(
+    {email: res.body.user.email},
+    {$addToSet: {roles: DEFAULT_USER_ROLE}}
+  );
   return {_id: user?._id, token: res.body.token as string};
 };
 
@@ -46,6 +51,7 @@ describe("template todo routes", () => {
       accessControl: access,
       legacyAuth: false,
       rateLimit: false,
+      signupEnabled: true,
       skipListen: true,
       userModel: User,
     })

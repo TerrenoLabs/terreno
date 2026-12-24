@@ -768,6 +768,7 @@ describe("MCP list tool schemas", () => {
       {
         permissions: todoPermissions,
         queryFields: ["title", "completed", "metadata.priority"],
+        queryOperators: {"metadata.priority": ["$gte", "$gt"], title: ["$ne"]},
       }
     );
   });

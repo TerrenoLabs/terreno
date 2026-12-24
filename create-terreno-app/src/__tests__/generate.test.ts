@@ -285,6 +285,9 @@ describe("generateAllFiles", () => {
 
     assert.include(backendEnv, "MONGO_URI=mongodb://127.0.0.1:27017/env_app?replicaSet=rs0");
     assert.include(backendEnv, "PORT=4000");
+    assert.match(backendEnv, /^BETTER_AUTH_SECRET=[a-f0-9]{64}$/m);
+    const regenerated = generateAllFiles({appDisplayName: "Env App", appName: "env-app"});
+    assert.notEqual(regenerated.find((file) => file.path === "backend/.env")?.content, backendEnv);
     // TerrenoApp registers POST /__terreno/browser-logs only when NODE_ENV=development.
     assert.include(backendEnv, "\nNODE_ENV=development\n");
     assert.include(backendEnvExample, "MONGO_URI=");
@@ -726,10 +729,7 @@ describe("generated auth suite", () => {
     const seed = read("backend/src/scripts/seed.ts");
 
     assert.include(userModel, 'import {rbacUserPlugin} from "@terreno/api";');
-    assert.include(
-      userModel,
-      "userSchema.plugin(rbacUserPlugin, {defaultRoles: [DEFAULT_USER_ROLE]});"
-    );
+    assert.include(userModel, "userSchema.plugin(rbacUserPlugin);");
     assert.isBelow(
       userModel.indexOf("userSchema.plugin(rbacUserPlugin"),
       userModel.indexOf("mongoose.model<UserDocument, UserModel>")

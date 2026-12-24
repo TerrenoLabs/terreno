@@ -328,13 +328,11 @@ working. JWT access tokens stay valid until they expire (default 15 minutes).
 A bearer client (native apps, bearer-mode web, socket handshakes) sends the session token
 itself, and Better Auth looks it up on every request. Its next request after a revoke gets `401`.
 
-A cookie client can keep working for up to 5 minutes. Terreno turns on Better Auth's session
-cookie cache (`session.cookieCache`, `maxAge: 300`), which lets the browser's signed
-`session_data` cookie stand in for the database lookup until it expires. Revoking cannot reach
-that cookie. This trade-off is accepted (Q7): turning the cache off costs a database read on every
-request. To close the window, set `options: {session: {cookieCache: {enabled: false}}}` in
-`BetterAuthConfig`. `disable` has no such window: the disabled check reads the app User on every
-request, whichever way the session resolved.
+Cookie sessions also check the database by default. A request with a revoked cookie
+receives `401` on protected routes. Enabling
+`options.session.cookieCache.enabled` allows a signed session cookie to remain usable
+until the cache expires (300 seconds by default). The disabled-user check still reads
+the app user on each request.
 
 ### `POST /users/:id/security/send-password-reset`
 

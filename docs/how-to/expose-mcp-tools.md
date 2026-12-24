@@ -97,13 +97,13 @@ mcp: {toolPrefix: "people"} // person_list -> people_list
 
 ## Filtering list results
 
-Only fields listed in `queryFields` can be filtered, exactly as in REST. A filter value may be an exact value or an operator object:
+Only fields listed in `queryFields` can be filtered, exactly as in REST. Scalar filters work by default. Add `queryOperators: {title: ["$in"]}` to the router to enable this example.
 
 ```json
 {"completed": false, "title": {"$in": ["Buy milk", "Walk dog"]}}
 ```
 
-Allowed operators are `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$all`, `$size`, `$exists`, and `$regex` (with `$options`). Operators that can execute code or ignore indexes — `$where`, `$expr`, `$function`, `$accumulator`, `$jsonSchema`, `$text` — are rejected with an error rather than silently dropped, so the model can correct itself.
+Operators available for explicit opt-in are `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$all`, `$size`, `$exists`, and `$regex` (with `$options`). Operators that can execute code or ignore indexes — `$where`, `$expr`, `$function`, `$accumulator`, `$jsonSchema`, `$text` — are rejected with an error rather than silently dropped, so the model can correct itself.
 
 Filters can be combined with `and` / `or` (arrays of filter objects, which may nest), whose branches are validated against `queryFields` too. The server turns them into Mongo `$and` / `$or`:
 

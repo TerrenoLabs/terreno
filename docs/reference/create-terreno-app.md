@@ -109,4 +109,12 @@ fixture test names. The dev-only `.env` and `.env.example` in the template are t
 
 ## Better Auth only
 
+The full and minimal scaffolds generate a random development signing secret and
+start with registration closed. Set `AUTH_SIGN_UP=open` to enable it. A signup has
+no roles until an operator grants one. Only the development seed grants the demo
+user Todo access, and that seed refuses to run in production. Use a separate
+production secret. App MCP requests require credentials, and OpenAPI requires an
+admin outside development. The MCP-only scaffold keeps its runtime signup
+switch off and requires an admin for OpenAPI even locally.
+
 The generated backend passes `legacyAuth: false` to `TerrenoApp`, so it mounts no Passport strategies or legacy `/auth/*` routes. Its user model has no `passport-local-mongoose` plugin, `backend/package.json` does not list it, and `.env` / `.env.example` carry no `TOKEN_SECRET`, `TOKEN_ISSUER`, `REFRESH_TOKEN_SECRET` or `SESSION_SECRET`. The seed creates the admin through Better Auth.

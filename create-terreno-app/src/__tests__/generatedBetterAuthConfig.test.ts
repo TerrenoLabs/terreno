@@ -102,6 +102,7 @@ describe("generated buildBetterAuthConfig", () => {
 
     const config = generatedConfig.buildBetterAuthConfig();
 
+    assert.deepEqual(config?.signUp, {mode: "closed"});
     assert.notProperty(config, "passkey");
     assert.deepEqual(config?.twoFactor, {issuer: "Config App", trustDeviceDays: 30});
   });

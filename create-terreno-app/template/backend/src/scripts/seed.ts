@@ -16,8 +16,15 @@ import {access} from "../access";
 import {Todo} from "../models/todo";
 // terreno:example-end
 import {User} from "../models/user";
+// terreno:example-start
+import {DEFAULT_USER_ROLE} from "../rbacRoles";
+// terreno:example-end
 import {buildBetterAuthConfig} from "../utils/betterAuthConfig";
 import {connectToMongoDB} from "../utils/database";
+
+if (process.env.NODE_ENV === "production") {
+  throw new Error("Development seed users cannot be created in production");
+}
 
 const SEED_USERS = [
   {
@@ -77,6 +84,11 @@ const seedSteps: SeedStep[] = [
         });
         user.admin = definition.admin;
         const roles = user.roles ?? [];
+        // terreno:example-start
+        if (!definition.admin && !roles.includes(DEFAULT_USER_ROLE)) {
+          user.roles = [...roles, DEFAULT_USER_ROLE];
+        }
+        // terreno:example-end
         if (definition.admin && !roles.includes("operator")) {
           user.roles = [...roles, "operator"];
         }

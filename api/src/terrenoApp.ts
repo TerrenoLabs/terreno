@@ -13,6 +13,7 @@ import {
   addAuthRoutes,
   addMeRoutes,
   authenticateMiddleware,
+  isLegacySignupEnabled,
   type PassportUserModel,
   registerAccountModel,
   setupAuth,
@@ -20,6 +21,7 @@ import {
   type User,
 } from "./auth";
 import {findBetterAuthProvider, getProvidedBetterAuth} from "./betterAuthApp";
+import {isSignUpClosed} from "./betterAuthFeatures";
 import {
   applyJwtPasswordResetToBetterAuth,
   createBetterAuthSessionMiddleware,
@@ -63,7 +65,7 @@ import {checkMongoDeployment, describeStandaloneMongo} from "./mongoDiagnosis";
 import {openApiCompatMiddleware, patchAppUse} from "./openApiCompat";
 import {openApiEtagMiddleware} from "./openApiEtag";
 import {OrgsApp, type OrgsAppOptions} from "./orgs/orgsApp";
-import {Permissions} from "./permissions";
+import {checkPermissions, type PermissionMethod, Permissions} from "./permissions";
 import {findUnsafePopulatePaths} from "./populateDefaults";
 import {applyRateLimitTrustProxy} from "./rateLimit/applyTrustProxy";
 import {createRateLimitStore, resolveRateLimitStoreKind} from "./rateLimit/createStore";
@@ -139,6 +141,8 @@ export interface TerrenoAppOptions {
    * Omitted behaves as `true` and logs a warning; the default becomes `false` in Terreno 60.
    */
   legacyAuth?: boolean;
+  /** Control public registration across the built-in auth providers. Omit to use provider policy. */
+  signupEnabled?: boolean;
   /**
    * `"warn"` logs each unsafe default once; `"enforce"` applies the strict default or throws at
    * `build()`. Falls back to `TERRENO_SECURE_DEFAULTS`, then `"warn"`. `"enforce"` becomes the
@@ -249,8 +253,11 @@ export interface TerrenoAppOptions {
    * otherwise it is a plain JSON 401. Defaults to true. Set false to allow anonymous discovery.
    */
   mcpRequireAuth?: boolean;
-  /** OpenAPI documents and Swagger UI require a signed-in user by default in every environment. */
-  openApiAccess?: "authenticated" | "admin" | "public" | "disabled";
+  /**
+   * OpenAPI documents and Swagger UI require a signed-in user by default in every environment.
+   * An array of permission checks applies to signed-in users.
+   */
+  openApiAccess?: "authenticated" | "admin" | "public" | "disabled" | PermissionMethod<unknown>[];
   /**
    * Versioned MongoDB migrations. `runOnStart` defaults to false. When true, wet `up`
    * runs after listen and `ensureSyncIndexes`. Production still requires
@@ -260,7 +267,9 @@ export interface TerrenoAppOptions {
 }
 
 /** Apply the same access and cache policy to the spec, its subresources and Swagger. */
-const openApiAccessMiddleware = (access: "authenticated" | "admin"): express.RequestHandler[] => {
+const openApiAccessMiddleware = (
+  access: "authenticated" | "admin" | PermissionMethod<unknown>[]
+): express.RequestHandler[] => {
   const requireAccount: express.RequestHandler = (req, res, next) => {
     // A guest JWT can populate req.user without a signed-in account.
     if (!Permissions.IsAuthenticated("read", req.user as User | undefined)) {
@@ -270,7 +279,14 @@ const openApiAccessMiddleware = (access: "authenticated" | "admin"): express.Req
     next();
   };
   const handlers: express.RequestHandler[] = [authenticateMiddleware(), requireAccount];
-  if (access !== "authenticated") {
+  if (Array.isArray(access)) {
+    handlers.push(async (req, _res, next) => {
+      if (!(await checkPermissions("read", access, req.user as User | undefined))) {
+        throw new APIError({status: 403, title: "OpenAPI access denied"});
+      }
+      next();
+    });
+  } else if (access !== "authenticated") {
     handlers.push(requireAdminMiddleware);
   }
   return handlers;
@@ -556,6 +572,21 @@ export class TerrenoApp {
     // instance exists, so the app User guard and sync are installed with it.
     const betterAuthProvider = findBetterAuthProvider(this.registrations);
     betterAuthProvider?.adoptUserModel?.(options.userModel);
+    if (options.signupEnabled !== undefined && betterAuthProvider) {
+      if (!betterAuthProvider.setSignupEnabled) {
+        throw new APIError({
+          status: 500,
+          title: "Better Auth provider does not support signupEnabled",
+        });
+      }
+      betterAuthProvider.setSignupEnabled(options.signupEnabled);
+    }
+    // A parallel legacy signup must never bypass a dynamic or closed Better Auth policy.
+    const authConfig = betterAuthProvider?.getBetterAuthConfig?.();
+    const legacySignup =
+      authConfig && (authConfig.signUp?.isOpen || isSignUpClosed(authConfig))
+        ? false
+        : (options.signupEnabled ?? isLegacySignupEnabled(options.authOptions));
     // Resolve first so a misconfigured issuer or consent URL fails at boot.
     const mcpServer = resolveMcpServerOption(options.mcpServer);
     const mcpOAuth = resolveMcpOAuthOption(options.mcpOAuth, {
@@ -681,7 +712,7 @@ export class TerrenoApp {
       openapi: "3.0.0",
     });
     if (legacyAuth) {
-      addAuthRoutes(app, passportUserModel(options.userModel), authOptions, oapi);
+      addAuthRoutes(app, passportUserModel(options.userModel), authOptions, oapi, legacySignup);
     }
 
     // Store logging options on the response locals
@@ -737,7 +768,7 @@ export class TerrenoApp {
 
     // GitHub OAuth
     if (options.githubAuth) {
-      setupGitHubAuth(app, passportUserModel(options.userModel), options.githubAuth);
+      setupGitHubAuth(app, passportUserModel(options.userModel), options.githubAuth, legacySignup);
       addGitHubAuthRoutes(
         app,
         passportUserModel(options.userModel),

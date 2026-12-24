@@ -1,3 +1,4 @@
+import {randomBytes} from "node:crypto";
 import packageJson from "../package.json" with {type: "json"};
 import {renderTemplateDir, renderTemplateFile} from "./template.js";
 
@@ -136,7 +137,17 @@ export const generateAllFiles = (args: BootstrapArgs): GeneratedFile[] => {
       file.path === "pier.toml" ? {content: renderPierToml(args), path: file.path} : file
     ),
     {content: mcpConfig?.content ?? "", path: ".cursor/mcp.json"},
-    ...renderTemplateDir({args, dir: "backend"}),
+    ...renderTemplateDir({args, dir: "backend"}).map((file) =>
+      file.path === "backend/.env"
+        ? {
+            ...file,
+            content: file.content.replace(
+              /^BETTER_AUTH_SECRET=.*$/m,
+              `BETTER_AUTH_SECRET=${randomBytes(32).toString("hex")}`
+            ),
+          }
+        : file
+    ),
     ...renderTemplateDir({args, dir: "frontend"}).map((file) =>
       file.path === "frontend/app.json" ? {content: renderAppJson(args), path: file.path} : file
     ),

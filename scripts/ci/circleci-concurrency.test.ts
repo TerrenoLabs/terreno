@@ -87,6 +87,28 @@ const mappingMatches = ({
 };
 
 describe("CircleCI concurrency", () => {
+  it("shares the prepared revision with every Playwright job without another checkout", () => {
+    const jobs = continueConfig.slice(continueConfig.indexOf("\njobs:\n"));
+    const prepare = jobCommandBlock(jobs, "e2e-prepare");
+    assert.ok(prepare);
+    assert.match(prepare, /- checkout:\s+method: full/);
+    assert.match(prepare, /git archive --output=e2e-source.tar.gz HEAD/);
+    assert.match(prepare, /persist_to_workspace:[\s\S]*- e2e-source\.tar\.gz/);
+
+    const restore = jobCommandBlock(continueConfig, "restore_e2e_workspace");
+    assert.ok(restore);
+    assert.match(
+      restore,
+      /attach_workspace:[\s\S]*tar -xzf e2e-source\.tar\.gz\s+tar -xzf e2e-dists\.tgz/
+    );
+    for (const job of ["e2e", "e2e-cross-site", "e2e-gateway", "e2e-load"]) {
+      const steps = jobCommandBlock(jobs, job);
+      assert.ok(steps);
+      assert.doesNotMatch(steps, /- checkout/);
+      assert.match(steps, /- restore_e2e_workspace[\s\S]*- install_bun_and_deps/);
+    }
+  });
+
   it("does not declare duplicate workflow keys (YAML last-key-wins)", () => {
     const keys = workflowKeys(continueConfig);
     const seen = new Set<string>();

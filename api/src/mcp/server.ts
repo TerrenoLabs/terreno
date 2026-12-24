@@ -2,7 +2,6 @@ import {AsyncLocalStorage} from "node:async_hooks";
 import {toNodeHandler} from "@modelcontextprotocol/node";
 import {createMcpHandler, McpServer} from "@modelcontextprotocol/server";
 import type {Application, NextFunction, Request, Response} from "express";
-
 import type {TerrenoUserModel, User} from "../auth";
 import type {BetterAuthInstance} from "../betterAuthSetup";
 import {APIError} from "../errors";

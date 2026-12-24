@@ -1,5 +1,9 @@
 # E2E testing guide
 
+The Playwright setup opens registration only on the isolated test backend and grants
+the Todo role explicitly to fixture accounts. When starting that backend yourself, use
+`AUTH_SIGN_UP=open` and point both processes at the same test-only `MONGO_URI`.
+
 Run every package smoke from the repo root, with the builds they test and Playwright Chromium:
 
 ```bash

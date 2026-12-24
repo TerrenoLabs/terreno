@@ -2,7 +2,7 @@ import type {RoleDefinition} from "@terreno/api";
 import {terrenoStatements} from "@terreno/api";
 
 /**
- * Baseline role every signed-up user receives. Terreno's shipped `member` role grants
+ * Baseline role for explicitly provisioned users. Terreno's shipped `member` role grants
  * nothing, so apps that gate resources through `access` define their own baseline.
  */
 export const DEFAULT_USER_ROLE = "todoUser";
@@ -44,7 +44,7 @@ export const observabilityOperatorPermissions = {
 
 export const appDefaultRoles: RoleDefinition[] = [
   {
-    description: "Baseline role for signed-up users: full CRUD on their own todos",
+    description: "Full CRUD on the assigned user’s own todos",
     displayName: "Todo User",
     name: DEFAULT_USER_ROLE,
     permissions: {

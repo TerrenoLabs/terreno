@@ -517,6 +517,7 @@ commands:
             export PORT=4000
             export MONGO_URI="mongodb://127.0.0.1/terreno-e2e?replicaSet=rs0"
             export TOKEN_ISSUER=terreno-e2e
+            export AUTH_SIGN_UP=open
             # harness-intake asserts the deterministic demo summarizer, never a real provider.
             export CLINIC_DEMO_MODEL=true
             # mcpOAuthConsent drives MCP OAuth consent on the example app's /oauth/consent route.
@@ -794,16 +795,19 @@ commands:
             fi
             echo "${E2E_SHARD} is affected; running Playwright"
 
-  restore_e2e_dists:
-    description: Unpack workspace dist trees produced by e2e-prepare
+  restore_e2e_workspace:
+    description: Restore the tracked source and builds from the same prepared revision
     steps:
       - attach_workspace:
           at: ~/project
       - run:
-          name: Restore compiled and exported dist
+          name: Restore source, compiled packages and exported web app
           command: |
             set -euo pipefail
+            tar -xzf e2e-source.tar.gz
             tar -xzf e2e-dists.tgz
+            # git archive omits .git, so there are no local hooks to install.
+            echo 'export SKIP_INSTALL_SIMPLE_GIT_HOOKS=1' >> "$BASH_ENV"
 
 jobs:
   config-ok:
@@ -2746,7 +2750,12 @@ jobs:
     resource_class: large
     working_directory: ~/project
     steps:
-      - checkout
+      # Fetch blobs up front. Shards need no GitHub connection to restore their source.
+      - checkout:
+          method: full
+      - run:
+          name: Archive tracked source for Playwright
+          command: git archive --output=e2e-source.tar.gz HEAD
       - install_bun_and_deps
       - resolve_affected_e2e_shards
       - run:
@@ -2777,6 +2786,7 @@ jobs:
           root: .
           paths:
             - e2e-affected.json
+            - e2e-source.tar.gz
             - e2e-dists.tgz
 
   e2e:
@@ -2785,8 +2795,7 @@ jobs:
       shard:
         type: string
     steps:
-      - checkout
-      - restore_e2e_dists
+      - restore_e2e_workspace
       # Halt before bun install: an unaffected shard costs one container start.
       - halt_if_shard_unaffected:
           shard: << parameters.shard >>
@@ -2807,8 +2816,7 @@ jobs:
   e2e-cross-site:
     executor: node22_browsers_mongo_rs_heavy
     steps:
-      - checkout
-      - restore_e2e_dists
+      - restore_e2e_workspace
       - install_bun_and_deps
       - init_mongo_replica
       - resolve_e2e_secrets
@@ -2903,8 +2911,7 @@ jobs:
   e2e-gateway:
     executor: node22_browsers_mongo_rs_heavy
     steps:
-      - checkout
-      - restore_e2e_dists
+      - restore_e2e_workspace
       - install_bun_and_deps
       - init_mongo_replica
       - resolve_e2e_secrets
@@ -2978,8 +2985,7 @@ jobs:
   e2e-load:
     executor: node22_browsers_mongo_rs_heavy
     steps:
-      - checkout
-      - restore_e2e_dists
+      - restore_e2e_workspace
       - install_bun_and_deps
       - run_example_frontend_e2e:
           spec: syncdb-loadlab
@@ -3021,6 +3027,7 @@ jobs:
             export BETTER_AUTH_URL=http://localhost:4000
             export BETTER_AUTH_SECRET="${SESSION_SECRET}"
             export TOKEN_ISSUER=terreno-admin-spa-e2e
+            export AUTH_SIGN_UP=open
             bun run src/index.ts
       - run:
           name: Wait for backend health

@@ -176,9 +176,8 @@ export const agreeToConsentForm = async (
   request: APIRequestContext,
   token: string,
   consentFormId: string,
-  {apiUrl = API_URL, locale = "en-US"}: {apiUrl?: string; locale?: string} = {}
+  {apiUrl = API_URL, locale = "en"}: {apiUrl?: string; locale?: string} = {}
 ): Promise<void> => {
-  // en-US is not a locale of the form, so the audit snapshot must fall back to its default.
   const res = await request.post(`${apiUrl}/consents/respond`, {
     data: {agreed: true, consentFormId, locale},
     headers: authHeaders(token),

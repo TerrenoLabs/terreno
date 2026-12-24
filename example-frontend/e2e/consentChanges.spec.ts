@@ -13,6 +13,9 @@ import {
 import {loginAs} from "./helpers/login";
 import {waitForSyncTodosScreen} from "./helpers/syncdbSuite";
 
+// The forms only carry "en", so an en-US browser and answer exercise the snapshot fallback.
+const BROWSER_LOCALE = "en-US";
+
 const V1 = {
   en: "Intro paragraph stays.\n\nThe clinic shares records slowly.\n\nThe old billing paragraph goes away.",
 };
@@ -24,8 +27,7 @@ const V3 = {
 };
 
 test.describe("Consent changes panel", () => {
-  // The browser asks for en-US while the forms only carry "en", exercising the snapshot fallback.
-  test.use({locale: "en-US"});
+  test.use({locale: BROWSER_LOCALE});
 
   let adminToken: string;
   let userToken: string;
@@ -54,7 +56,7 @@ test.describe("Consent changes panel", () => {
   }) => {
     const v1 = await createConsentForm(request, adminToken, {content: V1});
     formIds.push(v1);
-    await agreeToConsentForm(request, userToken, v1);
+    await agreeToConsentForm(request, userToken, v1, {locale: BROWSER_LOCALE});
     formIds.push(await publishConsentForm(request, adminToken, v1, {content: V2}));
 
     await loginAs(page, CONSENT_CHANGES_USER);
@@ -75,7 +77,7 @@ test.describe("Consent changes panel", () => {
   test("toggle hides and shows the blocks", async ({page, request}) => {
     const v1 = await createConsentForm(request, adminToken, {content: V1});
     formIds.push(v1);
-    await agreeToConsentForm(request, userToken, v1);
+    await agreeToConsentForm(request, userToken, v1, {locale: BROWSER_LOCALE});
     formIds.push(await publishConsentForm(request, adminToken, v1, {content: V2}));
 
     await loginAs(page, CONSENT_CHANGES_USER);
@@ -103,7 +105,7 @@ test.describe("Consent changes panel", () => {
   }) => {
     const v1 = await createConsentForm(request, adminToken, {content: V1});
     formIds.push(v1);
-    await agreeToConsentForm(request, userToken, v1);
+    await agreeToConsentForm(request, userToken, v1, {locale: BROWSER_LOCALE});
     const v2 = await publishConsentForm(request, adminToken, v1, {content: V2});
     formIds.push(v2);
     formIds.push(await publishConsentForm(request, adminToken, v2, {content: V3}));
@@ -118,7 +120,7 @@ test.describe("Consent changes panel", () => {
   test("agreeing clears the gate", async ({page, request}) => {
     const v1 = await createConsentForm(request, adminToken, {content: V1});
     formIds.push(v1);
-    await agreeToConsentForm(request, userToken, v1);
+    await agreeToConsentForm(request, userToken, v1, {locale: BROWSER_LOCALE});
     formIds.push(await publishConsentForm(request, adminToken, v1, {content: V2}));
 
     await loginAs(page, CONSENT_CHANGES_USER);

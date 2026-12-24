@@ -25,7 +25,7 @@
   "backend/src/scripts/seed.test.ts": "bc9105afeb8b341730de280897a94c4ce5850f76011041c12ce7c1eb04a56440",
   "backend/src/scripts/seed.ts": "b520cb3d0698112399f223224d7f8fb20d6dbee0c9ce0d58e22e03ae54804765",
   "backend/src/server.test.ts": "005effa2be481bc5a073914e4609300a5735c7e9e06f5400da3c77b512b7b20e",
-  "backend/src/server.ts": "0c61c3e8fecacf576543615c788942a2cbbe65bcca0c173eadd8573cf5c82c27",
+  "backend/src/server.ts": "a82bc1e29a405fee7b3bfc499f2ccc0def916740596210fcadd7f635ebd80a93",
   "backend/src/tests/setup.ts": "ba855c95523fed907d82876deead9bcd141221149d718bbc4fbb93e86d70e2a7",
   "backend/src/types/expressUser.ts": "096c84fc11a6cf6535f95f4b866fae615c0d7d3f054f1f9e55f2d9163cdd45a3",
   "backend/src/types/models/organizationSettingsTypes.ts": "0ace5b6da2216955c6cb91faac21a5ccbc6d3bb9bb16a41bf335283b5d8c70d0",
@@ -74,5 +74,5 @@
   "frontend/utils/errorReporting.ts": "91f310bc715fca93ff3c3a707e9c31e80f3b20e0696a6c22af3b9675a8140268",
   "package.json": "11c5229727a7d99a3b87b11d13b18aeab1efe4e9c54944b9fa69b19f83d6e7d6",
   "pier.toml": "7c4371b5c789f1e5494db1375f3c776a56b4f40d1733c5589257a9a3f4da11ea",
-  "README.md": "69b3a34b74c58a407304b748ef8b1942a03eacbd8d04446fc1c2a9a51f1799e9"
+  "README.md": "dbbc3f863f5c9f51c22bb95d1b158d48b9f637af2c5aa248119545f5b1e2e948"
 }

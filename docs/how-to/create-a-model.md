@@ -183,10 +183,7 @@ export const start = async (skipListen = false): Promise<express.Application> =>
       logRequests: !isDeployed,
     },
     mcpRequireAuth: true,
-    openApiAccess:
-      process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test"
-        ? "public"
-        : "admin",
+    openApiAccess: process.env.NODE_ENV === "development" ? "public" : "admin",
     organizations: {
       settingsSchema: organizationSettingsSchema,
     },

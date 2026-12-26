@@ -5,9 +5,11 @@ export const beginActiveJobExecution = (jobId: string, parentSignal: AbortSignal
   activeExecutions.set(jobId, controller);
 
   if (parentSignal.aborted) {
-    controller.abort();
+    controller.abort(parentSignal.reason);
   } else {
-    parentSignal.addEventListener("abort", () => controller.abort(), {once: true});
+    parentSignal.addEventListener("abort", () => controller.abort(parentSignal.reason), {
+      once: true,
+    });
   }
 
   return controller.signal;

@@ -33,6 +33,10 @@
     "./runners/vercelQueues": {
       "default": "./dist/runners/vercelQueues.js",
       "types": "./dist/runners/vercelQueues.d.ts"
+    },
+    "./testing": {
+      "default": "./dist/testing.js",
+      "types": "./dist/testing.d.ts"
     }
   },
   "files": [

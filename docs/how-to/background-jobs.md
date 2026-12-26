@@ -16,7 +16,16 @@ Peer dependency: `mongoose ^8.0.0 || ^9.0.0`.
 
 ```typescript
 import {TerrenoApp} from "@terreno/api";
-import {JobsApp, MongoJobRunner} from "@terreno/jobs";
+import {defineJob, JobsApp, MongoJobRunner} from "@terreno/jobs";
+
+export const captureInvoice = defineJob<{invoiceId: string}>({
+  name: "billing/capture",
+  handler: async (payload, ctx) => {
+    ctx.log.info("capturing", {invoiceId: payload.invoiceId});
+    // business logic
+  },
+  retry: {maxAttempts: 5, backoff: "1s", maxBackoff: "15m"},
+});
 
 const jobsApp = new JobsApp({
   accessControl, // optional — requires admin:access AND admin:jobs when set
@@ -24,22 +33,131 @@ const jobsApp = new JobsApp({
   timezone: "UTC",
 });
 
-jobsApp.define("billing/capture", {
-  handler: async (payload, ctx) => {
-    ctx.log.info("capturing", {invoiceId: (payload as {invoiceId?: string}).invoiceId});
-    // business logic
-  },
-  retry: {maxAttempts: 5, backoffMs: 1_000, maxBackoffMs: 900_000},
-});
+jobsApp.define(captureInvoice);
 
 new TerrenoApp({userModel: User})
   .register(jobsApp)
   .start();
+
+await captureInvoice.dispatch({invoiceId: "inv_123"});
 ```
+
+`defineJob` types the payload at both ends, so a wrong payload fails to compile. The string
+API, `jobsApp.define("billing/capture", {handler, retry})` with
+`getJobsService().enqueue({name, payload})`, is also supported and unchanged.
 
 `JobsApp.register()` wires admin routes and optional `POST /jobs/execute`. It does **not**
 start a worker. Call `jobsApp.startWorker()` from the API process or a dedicated worker
 entrypoint.
+
+## Typed jobs
+
+Options go on `defineJob` as defaults and on `dispatch` per call:
+
+```typescript
+export const sendReport = defineJob<{account: AccountDocument; month: string}>({
+  name: "reports/send",
+  queue: "reports",
+  priority: -5,
+  timeout: "2m",
+  retry: {backoff: ["30s", "5m", "30m"], maxAttempts: 4},
+  unique: {for: "1d", key: (payload) => `${payload.account.id}:${payload.month}`},
+  handler: async (payload, ctx) => {
+    // payload.account is a fresh AccountDocument, loaded when the job runs
+  },
+});
+
+await sendReport.dispatch({account, month: "2026-11"}, {delay: "10m", queue: "reports"});
+```
+
+- **Documents in payloads.** A top-level Mongoose document (or array of them) is stored as a
+  `{model, id}` ref and loaded fresh before the handler runs. A document nested **below** the
+  top level, such as `{meta: {account}}`, is rejected with a 400 and writes no row, so whole
+  documents never land in `Job.payload`. A deleted document fails the attempt with
+  `JobModelNotFound` and follows the normal retry path.
+- **Uniqueness.** `unique` returns the existing row for a second dispatch with the same key
+  until the first job finishes or `for` elapses. The key is stored hashed, so it is not
+  readable from the `jobs` collection.
+- **Timeouts.** `timeout` aborts `ctx.signal` and fails the attempt. Handlers must watch the
+  signal to stop their work.
+- **Backoff.** `backoff` as an array is a per-attempt schedule with no jitter; a single
+  duration is the exponential base.
+
+## Queues and workers
+
+Give jobs a `queue` and start workers for the queues they should serve:
+
+```typescript
+// emails: 2 jobs at a time; reports: 1 at a time. Other queues are not claimed.
+await jobsApp.startWorker({queues: {emails: 2, reports: 1}});
+```
+
+Each queue has its own claim loop, so a slow `reports` job never delays `emails`. Omit
+`queues` and one loop claims every queue. Within a queue, higher `priority` claims first.
+
+Limits to know:
+
+- **Push runners ignore `queue` and `priority`.** Cloud Tasks and Vercel Queues deliver in the
+  provider's order; the fields are stored on the row only.
+- **Legacy rows run after rows with an explicit priority.** Rows enqueued before an upgrade
+  have no `queue` or `priority`. They claim as `default` with priority 0, and sort after
+  explicit priorities in that queue.
+
+## Dispatch inside a transaction
+
+Pass the transaction's session, or dispatch inside `connection.transaction`, and the job row
+commits or rolls back with your data:
+
+```typescript
+await mongoose.connection.transaction(async (session) => {
+  const invoice = await Invoice.create([{total: 10}], {session});
+  await captureInvoice.dispatch({invoiceId: invoice[0].id}, {session});
+});
+```
+
+Push runners (Cloud Tasks, Vercel Queues) and `InlineRunner` are now called only **after** the
+transaction commits. Before, they were called as soon as the row was created, which could
+deliver a job whose transaction later aborted. Apps that use a push runner and dispatch inside
+a transaction will see jobs sent later than before. That is the fix, but it is a behaviour
+change; check any code that assumed the task existed before commit.
+
+## Testing
+
+Use `fakeJobs()` from `@terreno/jobs/testing` to assert dispatches without a database:
+
+```typescript
+import {fakeJobs} from "@terreno/jobs/testing";
+
+const fake = fakeJobs();
+afterEach(() => fake.restore());
+
+it("captures the invoice", async () => {
+  await checkout(invoice);
+  fake.assertDispatched(captureInvoice, (payload) => payload.invoiceId === invoice.id);
+});
+```
+
+`fakeJobs()` intercepts both typed `dispatch` and string `enqueue`, and cron ticks, and
+records them instead of writing rows. For tests that should run the handler, use
+`new JobsApp({runner: new InlineRunner()})`: it runs one attempt inside `dispatch`. Schedules
+do not tick under `InlineRunner`.
+
+## Roll out the new indexes
+
+This release adds a claim index `(status, queue, priority, runAt)`, a priority index, and a
+partial unique index for `unique` keys on the `jobs` collection. Mongoose builds missing
+indexes at startup, which on a large `jobs` collection can be slow and compete with live
+traffic. Build them **before** deploying:
+
+1. From a one-off script with the new `@terreno/jobs` installed, connect to the production
+   database and run `await Job.createIndexes()`. Or create the same indexes in Atlas.
+2. Deploy the new version.
+
+If your app sets `autoIndex: false`, Mongoose never builds them, so you must create the claim
+and unique indexes yourself. Without the unique index, `unique` does not block concurrent
+duplicates. The `jobs` collection has no retention, so it holds all history; expect index
+builds and uniqueness lookups to scale with it. The index list is in the
+[Job model reference](../reference/jobs.md#job-model-job).
 
 ## Admin scripts
 

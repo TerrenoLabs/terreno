@@ -1,8 +1,9 @@
-import {registerSimpleMongoPreload} from "@terreno/test";
+import {registerBackendPreload} from "@terreno/test";
 
-process.env.TERRENO_TEST_USE_MEMORY_MONGO = "true";
-
-registerSimpleMongoPreload({
+// A single-node replica set: the jobs service writes rows inside Mongo transactions,
+// which standalone servers reject.
+registerBackendPreload({
+  mongo: {useReplSet: true},
   testEnv: {
     tokenIssuer: "terreno-jobs.test",
   },

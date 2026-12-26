@@ -29,6 +29,10 @@ const waitForAbortOrTimeout = (signal: AbortSignal, timeoutMs: number): Promise<
     signal.addEventListener("abort", onAbort, {once: true});
   });
 
+// Legacy rows have no `queue`; they belong to `default` ($in with null also matches a missing field).
+const buildQueueMatch = (queue: string): string | {$in: (string | null)[]} =>
+  queue === "default" ? {$in: ["default", null]} : queue;
+
 export class MongoJobRunner implements JobRunner {
   readonly id = "mongo";
   private pollIntervalMs = DEFAULT_POLL_INTERVAL_MS;
@@ -43,29 +47,15 @@ export class MongoJobRunner implements JobRunner {
     this.pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
     this.running = true;
 
+    // Without `queues`, one lane claims every queue; otherwise each queue gets its own lanes.
+    const lanes: Promise<void>[] = options.queues
+      ? Object.entries(options.queues).flatMap(([queue, concurrency]) =>
+          Array.from({length: concurrency}, () => this.runLane(options, queue))
+        )
+      : [this.runLane(options)];
+
     try {
-      while (!options.signal.aborted) {
-        await options.jobs.reconcileSchedulesIfDirty();
-        await options.jobs.tickSchedules();
-
-        let processedAny = false;
-
-        while (!options.signal.aborted) {
-          const processed = await this.processNext(options);
-          if (!processed) {
-            break;
-          }
-          processedAny = true;
-        }
-
-        if (options.signal.aborted) {
-          break;
-        }
-
-        if (!processedAny) {
-          await waitForAbortOrTimeout(options.signal, this.pollIntervalMs);
-        }
-      }
+      await Promise.all([this.runScheduler(options), ...lanes]);
     } finally {
       this.running = false;
       this.stopResolve?.();
@@ -83,10 +73,38 @@ export class MongoJobRunner implements JobRunner {
     });
   }
 
-  private async processNext(options: JobRunnerStartOptions): Promise<boolean> {
+  // Schedules tick once per poll interval for the whole process, not once per queue lane.
+  private async runScheduler(options: JobRunnerStartOptions): Promise<void> {
+    while (!options.signal.aborted) {
+      try {
+        await options.jobs.reconcileSchedulesIfDirty();
+        await options.jobs.tickSchedules();
+      } catch (error: unknown) {
+        logger.error(`[jobs] Schedule tick failed: ${String(error)}`);
+      }
+      await waitForAbortOrTimeout(options.signal, this.pollIntervalMs);
+    }
+  }
+
+  private async runLane(options: JobRunnerStartOptions, queue?: string): Promise<void> {
+    while (!options.signal.aborted) {
+      let processed = false;
+      try {
+        processed = await this.processNext(options, queue);
+      } catch (error: unknown) {
+        logger.error(`[jobs] Claim failed: ${String(error)}`);
+      }
+      if (!processed) {
+        await waitForAbortOrTimeout(options.signal, this.pollIntervalMs);
+      }
+    }
+  }
+
+  private async processNext(options: JobRunnerStartOptions, queue?: string): Promise<boolean> {
     const claimed = await claimDueJob({
+      filter: queue === undefined ? {} : {queue: buildQueueMatch(queue)},
       lockTtlMs: options.jobs.getLockTtlMs(),
-      sort: {runAt: 1},
+      sort: {priority: -1, runAt: 1},
     });
 
     if (!claimed) {

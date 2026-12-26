@@ -37,4 +37,9 @@ describe("package public exports", () => {
     assert.doesNotThrow(() => mongoose.model("Job", new mongoose.Schema({})));
     assert.doesNotThrow(() => mongoose.model("JobSchedule", new mongoose.Schema({})));
   });
+
+  it("resolves @terreno/jobs/testing and exports fakeJobs", async (): Promise<void> => {
+    const testing = (await import("@terreno/jobs/testing")) as Record<string, unknown>;
+    assert.equal(typeof testing.fakeJobs, "function");
+  });
 });

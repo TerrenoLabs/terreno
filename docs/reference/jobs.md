@@ -18,7 +18,8 @@ Peers: `mongoose ^8.0.0 || ^9.0.0`; optional `@google-cloud/tasks`, `@vercel/que
 
 | Import | Contents |
 | --- | --- |
-| `@terreno/jobs` | `JobsApp`, `getJobsService`, `tryGetJobsService`, `unregisterJobsService`, `Job`, `JobSchedule`, types, `MongoJobRunner` |
+| `@terreno/jobs` | `JobsApp`, `defineJob`, `parseDuration`, `getJobsService`, `tryGetJobsService`, `unregisterJobsService`, `Job`, `JobSchedule`, `MongoJobRunner`, `InlineRunner`, types (`TerrenoJob`, `DefineJobParams`, `DispatchOptions`, `Duration`) |
+| `@terreno/jobs/testing` | `fakeJobs`, `FakeJobs`, `RecordedDispatch` |
 | `@terreno/jobs/runners/gcpCloudTasks` | `GcpCloudTasksRunner`, client seams |
 | `@terreno/jobs/runners/vercelQueues` | `VercelQueuesRunner`, `createVercelQueuesConsumer`, limits/helpers |
 
@@ -46,9 +47,10 @@ Execute route mounts when `mountExecuteRoute: true` **or** `runner.requiresExecu
 
 | Method | Description |
 | --- | --- |
-| `define(name, definition)` | Register handler, retry, and optional schedule |
+| `define(job)` | Register a job made by `defineJob` (name, handler, retry, queue, schedule all come from it) |
+| `define(name, definition)` | Register handler, retry, and optional schedule by string name (also supported) |
 | `register(app, openApi?)` | Mount admin + execute routes; register `JobsService` |
-| `startWorker()` | Start runner `start()` (fire-and-forget); reconciles schedules first |
+| `startWorker({queues}?)` | Start runner `start()` (fire-and-forget); reconciles schedules first. See [Worker queues](#worker-queues) |
 | `stopWorker()` | Abort signal + `runner.stop()` |
 | `executeQueuedJob(jobId, signal?)` | Run by id (queue consumer / tests) |
 | `adminContribution()` | Admin screen + home widget metadata |
@@ -59,18 +61,183 @@ Execute route mounts when `mountExecuteRoute: true` **or** `runner.requiresExecu
 interface JobDefinition {
   handler: (payload: unknown, ctx: JobHandlerContext) => Promise<void>;
   retry?: {
-    backoffMs?: number;      // default 1_000
-    maxAttempts?: number;    // default 5
-    maxBackoffMs?: number;   // default 900_000
+    backoffMs?: number;           // default 1_000
+    backoffScheduleMs?: number[]; // per-attempt delays; overrides exponential backoff
+    maxAttempts?: number;         // default 5
+    maxBackoffMs?: number;        // default 900_000
   };
+  priority?: number;              // higher claims first within a queue; default 0
+  queue?: string;                 // default "default"
   schedule?: {
     cron: string;
     timezone?: string;       // IANA; falls back to JobsApp timezone
   };
+  timeoutMs?: number;             // aborts ctx.signal when an attempt runs this long
 }
 ```
 
 `JobHandlerContext`: `{jobId, log: ScopedLogger, signal: AbortSignal}`.
+
+## defineJob
+
+`defineJob` declares a job once: its name, payload type, handler, and options. It returns a
+`TerrenoJob<P>`, which you register with `jobsApp.define(job)` and send with
+`job.dispatch(payload, opts?)`. The payload type `P` is checked at both ends.
+
+```typescript
+import {defineJob} from "@terreno/jobs";
+
+export const sendWelcomeEmail = defineJob<{user: UserDocument; template: string}>({
+  name: "email/welcome",
+  queue: "emails",
+  priority: 5,
+  retry: {backoff: ["10s", "1m", "10m"], maxAttempts: 4},
+  timeout: "30s",
+  unique: {for: "1h", key: (payload) => `${payload.user.id}:${payload.template}`},
+  handler: async (payload, ctx) => {
+    ctx.log.info(`sending ${payload.template}`);
+  },
+});
+
+jobsApp.define(sendWelcomeEmail);
+await sendWelcomeEmail.dispatch({template: "welcome", user}, {delay: "5m"});
+```
+
+### `DefineJobParams<P>`
+
+| Field | Description |
+| --- | --- |
+| `name` | Required. Handler name stored on the row |
+| `handler` | Required. `(payload: P, ctx: JobHandlerContext) => Promise<void>` |
+| `queue` | Default queue for dispatches; falls back to `"default"` |
+| `priority` | Default priority, an integer from -100 to 100; falls back to `0` |
+| `retry` | `{backoff?: Duration \| Duration[]; maxAttempts?: number; maxBackoff?: Duration}`. A single `backoff` is the exponential base; an array is a per-attempt schedule |
+| `timeout` | `Duration`. Aborts `ctx.signal` when one attempt runs this long |
+| `schedule` | `{cron, timezone?}`, same as `JobDefinition.schedule` |
+| `unique` | `{for: Duration; key: (payload: P) => string}`. See [Uniqueness](#uniqueness) |
+
+### `TerrenoJob<P>`
+
+```typescript
+interface TerrenoJob<P extends object> {
+  dispatch(payload: P, opts?: DispatchOptions): Promise<JobDocument>;
+  readonly name: string;
+}
+```
+
+### `DispatchOptions`
+
+| Field | Description |
+| --- | --- |
+| `delay` | `Duration`. Run after this long. Use `delay` **or** `runAt`, not both (400) |
+| `runAt` | `Date`. Earliest claim time |
+| `queue` | Overrides the job's queue for this dispatch |
+| `priority` | Overrides the job's priority for this dispatch |
+| `idempotencyKey` | Same as on `enqueue` |
+| `session` | `ClientSession`. See [Sessions and transactions](#sessions-and-transactions) |
+
+### `Duration`
+
+`number` (milliseconds) or a string `"<n>ms"`, `"<n>s"`, `"<n>m"`, `"<n>h"`, `"<n>d"` (for
+example `"250ms"`, `"10s"`, `"5m"`, `"2h"`, `"1d"`). `parseDuration(duration)` converts one
+to milliseconds. A negative, non-finite, or malformed value throws `APIError` 400
+`Invalid duration`.
+
+### Model refs
+
+A top-level payload value that is a Mongoose document, or an array of documents, is stored as
+`{$jobModelRef: {model, id}}` instead of the document. Before the handler runs, each ref is
+replaced with a fresh document from `connection.model(model).findById(id)`, so the handler
+sees current data and `payload.user instanceof User` is true. The stored row holds no other
+document fields, which keeps PHI and password hashes out of `Job.payload`.
+
+- A document nested **below** the top level (`{meta: {user}}`) is rejected: `APIError` 400
+  `Mongoose documents must be top-level payload fields`, and no row is written.
+- A ref whose document is gone throws `JobModelNotFoundError` (`name`
+  `"JobModelNotFound"`, message `"<model> <id> not found"`). It follows the normal retry
+  path and the attempt records `errorClass: "JobModelNotFound"`.
+- The admin payload view shows refs, not document fields, and `redactPayload` still applies.
+
+### Uniqueness
+
+`unique: {for, key}` blocks a second dispatch of the same job name with the same key. The
+second `dispatch` returns the existing row and writes nothing. The block lasts until the
+first job reaches a terminal status or `for` elapses, whichever comes first. `key` must return a
+non-empty string; otherwise `APIError` 400 `Invalid unique key`.
+
+The key is stored **hashed** (`uniqueKey`), never as plain text, so a key built from an email
+or an id is not readable from the `jobs` collection. Uniqueness is separate from
+`idempotencyKey`, which dedupes forever per `name`.
+
+### Sessions and transactions
+
+Pass `session` (or dispatch inside `connection.transaction`) to write the job row in the
+caller's transaction. If the transaction aborts, the row rolls back. Push runners (GCP Cloud
+Tasks, Vercel Queues) and `InlineRunner` are called only **after** the transaction commits,
+never before. An abort drops the pending dispatch. With `session` set, a uniqueness check
+looks up the holder first, because a duplicate-key error would abort the transaction.
+
+### Worker queues
+
+`startWorker({queues})` takes a map of queue name to concurrency, for example
+`{emails: 2, reports: 1}`. Each named queue gets its own claim loop with at most N jobs in
+flight, so a slow queue cannot starve a fast one. Omit `queues` and one loop claims every
+queue, as before. A queue name is lowercase letters, digits, `_` or `-`, starts with a letter or digit, and is
+at most 64 characters (otherwise `APIError` 400 `Invalid queue name`). Concurrency is an
+integer from 1 to 100, and the map must not be empty; otherwise `startWorker` throws
+`APIError` 400 `Invalid worker queues`.
+
+Within a queue, jobs claim by `priority` descending, then `runAt` ascending. Legacy rows have
+no `queue` and are claimed as `default`; they sort **after** rows with an explicit `priority`.
+Push runners ignore `queue` and `priority`: the push provider decides delivery order.
+
+### `InlineRunner`
+
+```typescript
+new JobsApp({runner: new InlineRunner()});
+```
+
+Runs one attempt of each due job inside `dispatch`, for local development and tests. It
+resolves after the attempt and never rejects for a handler failure: the executor records the
+failure on the row (pending with a later `runAt`, or dead). Jobs with a future `runAt` stay
+pending. No poll loop and no scheduler run, so `schedule` never ticks under `InlineRunner`
+(a warning is logged at `define`).
+
+### Failure and timeout
+
+`timeout` aborts `ctx.signal` when an attempt runs that long and records the attempt as a
+failure with `errorClass: "JobTimeout"`, which retries or dead-letters like any other. The
+attempt ends at the timeout even if the handler ignores the signal, but only a handler that
+watches `ctx.signal` actually stops its work.
+If the runner throws after the row is saved, dispatch compensates (deletes the row if it is
+still untouched and pending) and throws `JobDispatchError` with `jobId`, `cause`, and
+`compensationSucceeded`.
+
+## Testing helpers (`@terreno/jobs/testing`)
+
+```typescript
+import {fakeJobs} from "@terreno/jobs/testing";
+
+const fake = fakeJobs();
+await sendWelcomeEmail.dispatch({template: "welcome", user});
+fake.assertDispatched(sendWelcomeEmail, (payload) => payload.template === "welcome");
+fake.restore();
+```
+
+`fakeJobs()` records every dispatch instead of writing a row: typed `dispatch`,
+`getJobsService().enqueue` by string name, and cron ticks. It needs no database and no
+`JobsApp`. Only one fake may be active at a time (a second call throws
+`fakeJobs is already active`). Call `restore()` in `afterEach`.
+
+| Member | Description |
+| --- | --- |
+| `dispatched(job?)` | `RecordedDispatch[]` (`{name, options, payload}`), all or for one job (a `TerrenoJob` or a name string) |
+| `assertDispatched(job, predicate?)` | Throws unless at least one matching dispatch exists |
+| `assertDispatchedTimes(job, times)` | Throws unless exactly `times` dispatches exist |
+| `assertNotDispatched(job, predicate?)` | Throws if any matching dispatch exists |
+| `restore()` | Stops recording |
+
+The returned job document is a stub (`name`, `payload`, no `_id`).
 
 ## Enqueue (`EnqueueJobParams`)
 
@@ -80,6 +247,10 @@ interface JobDefinition {
 | `payload` | yes | JSON-serializable mixed |
 | `runAt` | no | Earliest claim time (default now, UTC) |
 | `idempotencyKey` | no | Dedupes per `name` |
+| `queue` | no | Queue name; defaults to the definition's queue, then `"default"` |
+| `priority` | no | Higher claims first; defaults to the definition's priority, then `0` |
+| `session` | no | Write the row in this transaction; the runner is called after commit |
+| `unique` | no | `{forMs, key}`; the key is stored hashed |
 | `scheduleId` | no | Set by scheduler for cron children |
 
 `getJobsService().enqueue(...)` after `JobsApp.register()`. `tryGetJobsService()` returns
@@ -121,6 +292,10 @@ Built-in ids: `mongo`, `gcp-cloud-tasks`, `vercel-queues`.
 | `attemptCount` | `0` | Failed or lost (lease-expired) attempts so far |
 | `attempts` | `[]` | `{at, error?, errorClass?}` |
 | `maxAttempts` | `5` | From definition at enqueue |
+| `queue` | `"default"` | Queue this row is claimed from |
+| `priority` | `0` | Higher claims first within a queue |
+| `backoffScheduleMs` | — | Per-attempt retry delays; overrides exponential backoff |
+| `uniqueKey` / `uniqueActive` / `uniqueUntil` | — | Hashed uniqueness key, whether the row holds the claim, and when the claim expires |
 | `backoffMs` | `1_000` | Retry base |
 | `maxBackoffMs` | `900_000` | Retry cap |
 | `lastError` | — | Latest failure message; `$unset` when the job completes |
@@ -130,7 +305,11 @@ Built-in ids: `mongo`, `gcp-cloud-tasks`, `vercel-queues`.
 | `retriedFromId` / `retriedById` | — | Admin retry linkage |
 | `created` / `updated` | plugins | Timestamps |
 
-Indexes: `(name, idempotencyKey)` partial unique; `(status, runAt)`; `(scheduleId, status)`.
+Indexes: `(name, idempotencyKey)` partial unique; `(name, uniqueKey)` partial unique where
+`uniqueActive` is true; `(status, queue, priority desc, runAt)` and
+`(status, priority desc, runAt)` for claims; `(status, runAt)`; `(scheduleId, status)`.
+Apps with `autoIndex: false` must create these themselves; see the rollout note in
+[Durable background jobs](../how-to/background-jobs.md#roll-out-the-new-indexes).
 
 ### Statuses
 
@@ -147,6 +326,10 @@ Indexes: `(name, idempotencyKey)` partial unique; `(status, runAt)`; `(scheduleI
 ### Retry backoff
 
 `computeRetryDelayMs`: `backoffMs * 2^(attemptCount-1)`, capped at `maxBackoffMs`, × equal jitter in `[0.5, 1.0)`.
+
+When the row has `backoffScheduleMs` (from `retry.backoff: [...]`), the delay is
+`backoffScheduleMs[attemptCount-1]` exactly, with no jitter. Attempts past the end of the
+schedule reuse its last entry.
 
 ### Claim / lock
 

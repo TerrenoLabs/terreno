@@ -23,6 +23,7 @@ const E2E_SHARDS: Record<string, string[]> = {
     "admin-user-security",
     "admin-ai-configuration",
     "admin-ai-sessions",
+    "adminConsentPublishNotify",
   ],
   "admin-table": [
     "admin-table-search-filter",
@@ -48,6 +49,7 @@ const E2E_SHARDS: Record<string, string[]> = {
     "login-form",
     "signup",
     "consents",
+    "consentChanges",
     "provisionalConsent",
     "forgot-password",
     "reset-password",

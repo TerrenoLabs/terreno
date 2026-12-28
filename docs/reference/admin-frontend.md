@@ -523,6 +523,16 @@ Renders reference fields as clickable links.
 />
 ``````
 
+### ConsentFormEditor publish
+
+The editor's **Publish New Version** button (`consent-form-publish-button`) opens a confirm
+modal (`consent-form-publish-modal`, buttons `-primary` and `-secondary`) with a **Notify
+affected users** checkbox (`consent-form-publish-notify-checkbox`), unchecked each time the
+modal opens. Confirming sends `POST {route}/{id}/publish` with `{notify: boolean}`. A checked
+box toasts "New version published. Affected users will be notified."; otherwise "New version
+published". Cancel sends nothing, and a failed request toasts "Failed to publish consent
+form".
+
 ### Consent screen back arrows
 
 `ConsentFormEditor` and `ConsentResponseViewer` assume their lists live at

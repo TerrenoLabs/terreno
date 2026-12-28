@@ -21,6 +21,7 @@ import {CardConfiguration} from "@story-config/Card.config";
 import {ChartCardConfiguration} from "@story-config/ChartCard.config";
 import {CheckBoxConfiguration} from "@story-config/CheckBox.config";
 import {ConflictSheetConfiguration} from "@story-config/ConflictSheet.config";
+import {ConsentChangesPanelConfiguration} from "@story-config/ConsentChangesPanel.config";
 import {ConsentFormScreenConfiguration} from "@story-config/ConsentFormScreen.config";
 import {CustomSelectFieldConfiguration} from "@story-config/CustomSelectField.config";
 import {DashboardGridConfiguration} from "@story-config/DashboardGrid.config";
@@ -331,6 +332,7 @@ const Config: DemoConfigurationBase[] = [
   // ChatBubbleConfiguration,
   CheckBoxConfiguration,
   ConflictSheetConfiguration,
+  ConsentChangesPanelConfiguration,
   ConsentFormScreenConfiguration,
   CustomSelectFieldConfiguration,
   DashboardGridConfiguration,

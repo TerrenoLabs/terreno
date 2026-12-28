@@ -73,6 +73,7 @@ import {registerUsersTodoStatusTool} from "./api/usersTodoStatus";
 import {bindPortEarly, closeEarlyListenHolder} from "./bindPortEarly";
 import {isDeployed, isWebsocketService, WEBSOCKETS_DEBUG} from "./conf";
 import {consentDefinitions} from "./consentDefinitions";
+import {createConsentNotificationsConfig} from "./consentNotifications";
 import {exampleAdminHome} from "./exampleAdminConfig";
 import {exampleFeatureFlagSegments} from "./featureFlagSegments";
 import {openExampleHarness, startExampleHarness} from "./harness/exampleHarness";
@@ -606,6 +607,11 @@ export const start = async (
           // Staff whose roles grant consentResponse:signOnBehalf may sign consent for others.
           accessControl: access,
           auditTrail: true,
+          // Console providers in dev, real ones when configured; resolved at send time.
+          ...createConsentNotificationsConfig({
+            sendMail: (message, options) => getCommsService().sendMail(message, options),
+            sendPushToUser: (message) => getCommsService().sendPushToUser(message),
+          }),
           resolveConsentForms: (user, forms) => (user.admin ? [] : forms),
           supportedLocales: ["en", "es"],
         })

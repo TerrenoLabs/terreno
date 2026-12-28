@@ -2081,6 +2081,27 @@ describe("AdminApp per-model queryFilter", () => {
     expect(after?.calories).toBe(12);
   });
 
+  it("runs beforeCreate on the stripped create body and afterCreate on the stored document", async () => {
+    const created: unknown[] = [];
+    const localApp = buildApp([
+      {
+        ...foodModelConfig,
+        afterCreate: (doc) => {
+          created.push(doc);
+        },
+        beforeCreate: (body) => ({...body, calories: 7}),
+        excludeFields: ["calories"],
+      },
+    ]);
+    const agent = await authAsUser(localApp, "admin");
+    const res = await agent.post("/admin/foods").send({calories: 999, name: "Hooked"}).expect(201);
+
+    // The client value is stripped first, then the hook stamps the server-owned value.
+    const stored = await FoodModel.findById(res.body.data._id).lean();
+    expect(stored?.calories).toBe(7);
+    expect(created).toHaveLength(1);
+  });
+
   describe("row scope on by-id routes and bulk-patch", () => {
     const ownerScopedConfig: AdminModelConfig = {
       ...foodModelConfig,

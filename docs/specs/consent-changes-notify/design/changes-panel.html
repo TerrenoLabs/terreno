@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Consent gate: What changed panel (D1)</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #f3f4f6; margin: 0; padding: 24px; color: #1f2937; }
+  .row { display: flex; gap: 24px; flex-wrap: wrap; }
+  .phone { width: 380px; background: #fff; border-radius: 16px; box-shadow: 0 2px 10px rgba(0,0,0,.12); overflow: hidden; display: flex; flex-direction: column; }
+  .cap { font-size: 12px; color: #6b7280; margin: 0 0 8px; }
+  header { padding: 14px 16px; font-weight: 700; font-size: 18px; border-bottom: 1px solid #e5e7eb; }
+  main { padding: 12px 16px; flex: 1; }
+  .panel { border: 1px solid #93c5fd; background: #eff6ff; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  .panel h3 { margin: 0 0 2px; font-size: 15px; }
+  .panel .sub { font-size: 12px; color: #4b5563; margin-bottom: 8px; }
+  .blk { background: #fff; border-radius: 6px; padding: 8px; margin-bottom: 6px; font-size: 13px; line-height: 1.45; }
+  .tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; margin-bottom: 2px; }
+  .tag.add { color: #166534; } .tag.rem { color: #991b1b; } .tag.mod { color: #1e40af; }
+  ins { background: #dcfce7; text-decoration: underline; color: #14532d; }
+  del { background: #fee2e2; color: #7f1d1d; }
+  .removed { text-decoration: line-through; color: #7f1d1d; }
+  .muted { font-size: 12px; color: #6b7280; margin: 4px 0 8px; }
+  .link { font-size: 13px; color: #1d4ed8; font-weight: 600; }
+  .md h4 { margin: 8px 0 4px; font-size: 14px; } .md p { font-size: 13px; margin: 0 0 8px; line-height: 1.45; }
+  .cb { font-size: 13px; margin: 8px 0; } .sig { border: 1px dashed #9ca3af; height: 60px; border-radius: 6px; margin: 8px 0; display: flex; align-items: center; justify-content: center; color: #9ca3af; font-size: 12px; }
+  footer { border-top: 1px solid #e5e7eb; padding: 12px 16px; }
+  .btn { background: #2563eb; color: #fff; text-align: center; padding: 10px; border-radius: 8px; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="row">
+  <div>
+    <p class="cap">State: changes expanded (default) — user agreed to v2, now signing v4</p>
+    <div class="phone">
+      <header>Terms of Service</header>
+      <main>
+        <div class="panel" data-testid="consent-form-changes-panel">
+          <h3>What changed since you last agreed</h3>
+          <div class="sub">Version 2, agreed Mar 3, 2026 → version 4</div>
+          <div class="blk"><div class="tag mod">Changed</div>Your account data is kept for <del>30</del> <ins>90</ins> days after you close your account.</div>
+          <div class="blk"><div class="tag add">Added</div><ins>7. Arbitration. Disputes are settled by binding arbitration…</ins></div>
+          <div class="blk"><div class="tag rem">Removed</div><span class="removed">4. Beta features may be removed without notice.</span></div>
+          <div class="blk"><div class="tag add">New checkbox</div><ins>I agree to arbitration *</ins></div>
+          <div class="muted">5 sections unchanged</div>
+          <div class="link">Hide changes</div>
+        </div>
+        <div class="md">
+          <h4>1. Introduction</h4><p>Welcome to Example App…</p>
+          <h4>2. Data retention</h4><p>Your account data is kept for 90 days…</p>
+          <p>… full form continues …</p>
+        </div>
+        <div class="cb">☐ I agree to the terms *</div>
+        <div class="cb">☐ I agree to arbitration *</div>
+        <div class="sig">Signature</div>
+      </main>
+      <footer><div class="btn">Agree</div></footer>
+    </div>
+  </div>
+  <div>
+    <p class="cap">State: changes collapsed</p>
+    <div class="phone">
+      <header>Terms of Service</header>
+      <main>
+        <div class="panel">
+          <h3>This form changed since you last agreed</h3>
+          <div class="sub">Version 2, agreed Mar 3, 2026 → version 4 · 3 changes</div>
+          <div class="link">Show changes</div>
+        </div>
+        <div class="md"><h4>1. Introduction</h4><p>Welcome to Example App…</p><p>… full form …</p></div>
+      </main>
+      <footer><div class="btn">Agree</div></footer>
+    </div>
+  </div>
+  <div>
+    <p class="cap">State: new version, text unchanged (only settings/checkboxes changed or none)</p>
+    <div class="phone">
+      <header>Terms of Service</header>
+      <main>
+        <div class="panel">
+          <h3>What changed since you last agreed</h3>
+          <div class="sub">Version 3, agreed Jun 1, 2026 → version 4</div>
+          <div class="muted">The text of this form has not changed.</div>
+        </div>
+        <div class="md"><h4>1. Introduction</h4><p>… full form …</p></div>
+      </main>
+      <footer><div class="btn">Agree</div></footer>
+    </div>
+    <p class="cap" style="margin-top:16px">No panel at all when: first time seeing the form, previous text unavailable in this language, or <code>showChanges: false</code>.</p>
+  </div>
+</div>
+</body>
+</html>

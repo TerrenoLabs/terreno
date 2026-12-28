@@ -21,6 +21,8 @@ interface ConsentNavigatorProps {
   children: React.ReactNode;
   extraScreens?: React.ReactNode[];
   onError?: (error: unknown) => void;
+  /** Show the changes panel on re-consent screens; defaults to true. */
+  showChanges?: boolean;
   variables?: Record<string, string>;
 }
 
@@ -30,6 +32,7 @@ export const ConsentNavigator: React.FC<ConsentNavigatorProps> = ({
   children,
   extraScreens,
   onError,
+  showChanges = true,
   variables,
 }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -148,6 +151,7 @@ export const ConsentNavigator: React.FC<ConsentNavigatorProps> = ({
       locale={locale}
       onAgree={handleAgree}
       onDecline={currentForm.required ? undefined : handleDecline}
+      showChanges={showChanges}
       variables={variables}
     />
   );

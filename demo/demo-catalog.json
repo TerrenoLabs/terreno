@@ -1014,6 +1014,31 @@
         "Pattern",
         "Form"
       ],
+      "description": "Shows a returning user what changed in a consent form since they last agreed or declined, with a word-level diff of changed paragraphs.",
+      "hidden": false,
+      "name": "ConsentChangesPanel",
+      "route": "/demo/ConsentChangesPanel",
+      "stories": [
+        {
+          "id": "ConsentChangesPanel / demo",
+          "name": "demo",
+          "showInDemo": true,
+          "stability": "stable"
+        },
+        {
+          "id": "ConsentChangesPanel / Text and checkbox changes",
+          "name": "Text and checkbox changes",
+          "showInDemo": true,
+          "stability": "stable"
+        }
+      ],
+      "usageExample": "import {ConsentChangesPanel} from \"@terreno/ui\";\n\n<ConsentChangesPanel\n  currentContent={current}\n  currentCheckboxes={form.checkboxes}\n  currentVersion={form.version}\n  locale=\"en-US\"\n  previousContent={previous}\n  previousVersion={form.previousVersion}\n/>"
+    },
+    {
+      "categories": [
+        "Pattern",
+        "Form"
+      ],
       "description": "The consent form screen renders consent content, required acknowledgements, signatures, and actions.",
       "hidden": false,
       "name": "ConsentFormScreen",

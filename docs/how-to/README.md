@@ -33,6 +33,7 @@ Problem-oriented, practical steps. Use these when you know what you want to do.
 - [Create a Mongoose model](create-a-model.md) — Define models with proper conventions
 - [Paginate large lists](paginate-large-lists.md) — Cursor pagination, the index it needs, and cheap list totals
 - [Enable the framework audit log](audit-log.md) — `AuditApp`, per-router `audit`, append-only events
+- [Notify users of consent changes](notify-users-of-consent-changes.md) — Hook and built-in email and push when a new consent version is published
 - [Sign consent on a user's behalf](sign-consent-on-behalf.md) — Provisional consent signatures: RBAC grant, signer screen, status checks, void, print
 - [Seed a database](seed-a-database.md) — Idempotent sync, dry runs, and guarded reset-and-reseed
 - [Run MongoDB migrations](run-mongodb-migrations.md) — Versioned `up`/`down` files, `terreno-migrate`, production gate

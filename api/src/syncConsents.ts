@@ -22,6 +22,8 @@ export interface ConsentFormDefinition {
   allowDecline?: boolean;
   declineButtonText?: string;
   defaultLocale?: string;
+  /** Send built-in notifications for the version this sync creates. Not compared for changes. Default: false */
+  notify?: boolean;
   checkboxes?: Array<{
     label: string;
     required?: boolean;
@@ -193,6 +195,7 @@ export const syncConsents = async (
           title: def.title,
           type: def.type,
           version: 1,
+          versionEvent: {notify: def.notify ?? false, status: "pending"},
         });
       }
       result.created.push(slug);
@@ -226,6 +229,7 @@ export const syncConsents = async (
         title: def.title,
         type: def.type,
         version: newVersion,
+        versionEvent: {notify: def.notify ?? false, status: "pending"},
       });
       await ConsentForm.updateMany(
         {_id: {$ne: undefined}, slug, version: {$lt: newVersion}},

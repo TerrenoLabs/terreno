@@ -398,6 +398,21 @@ export const listOpenApiMiddleware = <T>(
   );
 };
 
+/** Request-body properties: the model properties minus the fields validation excludes. */
+const writableProperties = <T>(
+  properties: Record<string, unknown>,
+  options: Partial<ModelRouterOptions<T>>,
+  operation: "create" | "update"
+): Record<string, unknown> => {
+  const validation = typeof options.validation === "object" ? options.validation : undefined;
+  const excluded =
+    (operation === "create" ? validation?.excludeFromCreate : validation?.excludeFromUpdate) ?? [];
+  if (excluded.length === 0) {
+    return properties;
+  }
+  return Object.fromEntries(Object.entries(properties).filter(([key]) => !excluded.includes(key)));
+};
+
 export const createOpenApiMiddleware = <T>(
   model: Model<T>,
   options: Partial<ModelRouterOptions<T>>
@@ -421,7 +436,7 @@ export const createOpenApiMiddleware = <T>(
           content: {
             "application/json": {
               schema: {
-                properties,
+                properties: writableProperties(properties, options, "create"),
                 type: "object",
               },
             },
@@ -473,7 +488,7 @@ export const patchOpenApiMiddleware = <T>(
           content: {
             "application/json": {
               schema: {
-                properties,
+                properties: writableProperties(properties, options, "update"),
                 type: "object",
               },
             },

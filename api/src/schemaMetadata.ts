@@ -59,6 +59,8 @@ interface MongooseSchemaPath {
   originalRequiredValue?: unknown;
   options?: {
     default?: unknown;
+    /** Server-only field: kept out of every generated OpenAPI schema and admin description. */
+    hideFromOpenApi?: boolean;
     description?: string;
     enum?: string[];
     of?: unknown;
@@ -123,6 +125,9 @@ const describeEmbeddedSchema = (
   const fields: Record<string, FieldDescription> = {};
   for (const [path, rawSchemaPath] of Object.entries(embeddedSchema.paths)) {
     if (isMapWildcardPath(path)) {
+      continue;
+    }
+    if ((rawSchemaPath as unknown as MongooseSchemaPath).options?.hideFromOpenApi === true) {
       continue;
     }
     fields[path] = describeSchemaPath(path, rawSchemaPath as MongooseSchemaPath);
@@ -333,6 +338,9 @@ export const describeModel = <T>(
 
   for (const [path, rawSchemaPath] of Object.entries(model.schema.paths)) {
     if (isMapWildcardPath(path)) {
+      continue;
+    }
+    if ((rawSchemaPath as unknown as MongooseSchemaPath).options?.hideFromOpenApi === true) {
       continue;
     }
     fields[path] = describeSchemaPath(path, rawSchemaPath as unknown as MongooseSchemaPath);

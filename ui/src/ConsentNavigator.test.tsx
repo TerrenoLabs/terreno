@@ -349,3 +349,57 @@ describe("ConsentNavigator", () => {
     expect(queryByText("App Content")).toBeNull();
   });
 });
+
+describe("ConsentNavigator showChanges", () => {
+  const previousVersion = {
+    agreed: true,
+    checkboxes: [],
+    content: {en: "Old terms"},
+    defaultLocale: "en",
+    respondedAt: "2026-06-01T12:00:00.000Z",
+    version: 1,
+  };
+
+  it("shows the changes panel by default when the server sends previousVersion", async () => {
+    const {client} = createConsentClient([makeForm({previousVersion, version: 2})]);
+    const {getByTestId} = await renderNavigator(
+      <ConsentNavigator client={client}>
+        <Text>App Content</Text>
+      </ConsentNavigator>
+    );
+    expect(getByTestId("consent-form-changes-panel")).toBeTruthy();
+  });
+
+  it("renders a screen without the panel when showChanges is false", async () => {
+    const {client} = createConsentClient([makeForm({previousVersion, version: 2})]);
+    const {getByTestId, queryByTestId} = await renderNavigator(
+      <ConsentNavigator client={client} showChanges={false}>
+        <Text>App Content</Text>
+      </ConsentNavigator>
+    );
+    expect(getByTestId("consent-form-agree-button")).toBeTruthy();
+    expect(queryByTestId("consent-form-changes-panel")).toBeNull();
+  });
+
+  it("shows the next changed form's panel expanded after the first was collapsed", async () => {
+    const {client} = createConsentClient([
+      makeForm({id: "form-1", previousVersion, version: 2}),
+      makeForm({id: "form-2", order: 2, previousVersion, slug: "privacy", version: 2}),
+    ]);
+    const {getByTestId, findByTestId, queryByTestId} = await renderNavigator(
+      <ConsentNavigator client={client}>
+        <Text>App Content</Text>
+      </ConsentNavigator>
+    );
+    await act(async () => {
+      fireEvent.press(getByTestId("consent-form-changes-toggle"));
+    });
+    expect(queryByTestId("consent-form-changes-block-0")).toBeNull();
+
+    await act(async () => {
+      fireEvent.press(getByTestId("consent-form-agree-button"));
+    });
+
+    expect(await findByTestId("consent-form-changes-block-0")).toBeTruthy();
+  });
+});

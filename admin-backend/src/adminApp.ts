@@ -127,6 +127,10 @@ export interface AdminModelConfig {
   hiddenFields?: string[];
   /** Fields stripped from admin create and update bodies. */
   excludeFields?: string[];
+  /** Runs on create bodies after protected fields are stripped; the result is stored. */
+  beforeCreate?: AdminConfig["beforeCreate"];
+  /** Runs after a create stored the document. */
+  afterCreate?: AdminConfig["afterCreate"];
   /** Optional sidebar / nav grouping label for schema v2 shells */
   group?: string;
   /** Changelist columns (defaults to listFields) */
@@ -1879,6 +1883,15 @@ export class AdminApp {
       const routerOptions: ModelRouterOptions<any> = {
         ...(openApiMw ? {openApi: openApiMw} : {}),
         ...(this.options.accessControl ? {accessControl: this.options.accessControl} : {}),
+        // Excluded fields are server-owned, so they stay out of the write schemas too.
+        ...(excludeFieldSet.size > 0
+          ? {
+              validation: {
+                excludeFromCreate: [...excludeFieldSet],
+                excludeFromUpdate: [...excludeFieldSet],
+              },
+            }
+          : {}),
         defaultLimit: config.pageSize ?? 100,
         maxLimit: 500,
         permissions: {
@@ -1890,6 +1903,7 @@ export class AdminApp {
         },
         postCreate: async (value, request) => {
           await applyPendingUserRoles(value, request, true);
+          await config.afterCreate?.(value);
           await auditHooks.postCreate?.(value, request);
         },
         postUpdate: async (value, cleanedBody, request, prev) => {
@@ -1922,7 +1936,10 @@ export class AdminApp {
           takePendingUserRoles(record, req);
           await assertCanWriteUserAdminFlag(record, req);
           markAuthorizedUserAdminWrite(record, req);
-          return stripProtectedFromBody(body) as typeof body;
+          const strippedBody = stripProtectedFromBody(body);
+          return (
+            config.beforeCreate ? await config.beforeCreate(strippedBody) : strippedBody
+          ) as typeof body;
         },
         preUpdate: async (body, req) => {
           if (!body || typeof body !== "object") {

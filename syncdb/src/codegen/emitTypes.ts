@@ -7,7 +7,7 @@ const tsTypeFromSchema = (schema: OpenApiSchema, indent: string): string => {
   }
   if (schema.type === "array") {
     const itemType = schema.items ? tsTypeFromSchema(schema.items, indent) : "unknown";
-    return `${itemType}[]`;
+    return (schema.items?.enum?.length ?? 0) > 1 ? `(${itemType})[]` : `${itemType}[]`;
   }
   if (schema.type === "object" || schema.properties) {
     if (!schema.properties || Object.keys(schema.properties).length === 0) {

@@ -79,7 +79,7 @@ const organizationIdFromPayload = (payload: unknown): string | undefined => {
  */
 
 /** Maximum distinct collection subscriptions per socket (DoS protection). */
-export const MAX_SYNC_COLLECTION_SUBSCRIPTIONS = 50;
+export const MAX_SYNC_COLLECTION_SUBSCRIPTIONS = 64;
 
 /**
  * C8: maximum entries accepted in a single `sync:subscribe`/`sync:unsubscribe`

@@ -39,6 +39,16 @@ describe("emitInterface", () => {
     ).toContain("ownerId: string;");
   });
 
+  it("groups the entire enum union inside each array dimension", () => {
+    const actions = {items: {enum: ["read", "write"]}, type: "array"};
+    expect(emitInterface({name: "Actions", schema: actions})).toBe(
+      'export type Actions = ("read" | "write")[];'
+    );
+    expect(emitInterface({name: "Groups", schema: {items: actions, type: "array"}})).toBe(
+      'export type Groups = ("read" | "write")[][];'
+    );
+  });
+
   it("emits enums, arrays, empty objects, numbers, booleans, and unknown types", () => {
     expect(
       emitInterface({

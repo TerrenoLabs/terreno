@@ -558,10 +558,14 @@ const addRegistrationRoute = (app: Application, oauth: ResolvedMcpOAuthOptions):
       }
 
       const authMethod = body.token_endpoint_auth_method ?? "none";
-      if (authMethod !== "none") {
+      if (
+        authMethod !== "none" &&
+        authMethod !== "client_secret_basic" &&
+        authMethod !== "client_secret_post"
+      ) {
         throw new OAuthProtocolError(
           "invalid_client_metadata",
-          "Only public clients are supported: token_endpoint_auth_method must be none"
+          "Unsupported token_endpoint_auth_method"
         );
       }
       const grantTypes = (body.grant_types as unknown[] | undefined) ?? PUBLIC_CLIENT_GRANT_TYPES;
@@ -592,14 +596,18 @@ const addRegistrationRoute = (app: Application, oauth: ResolvedMcpOAuthOptions):
       }
 
       await assertRegistrationCapacity(oauth);
+      // A secret authenticates the connector. It never grants a service identity or replaces PKCE.
+      const secret = authMethod === "none" ? undefined : generateMcpOAuthSecret("mcpcs_");
       const client = await McpOAuthClient.create({
         clientId: randomUUID(),
         clientName,
+        clientSecretHash: secret ? hashMcpOAuthSecret(secret) : undefined,
         dynamicallyRegistered: true,
         grantTypes: grantTypes as string[],
         redirectUris: redirectUris as string[],
         responseTypes: responseTypes as string[],
         scope,
+        tokenEndpointAuthMethod: authMethod,
       });
       logger.info("[MCPOAuth] Registered client", {clientId: client.clientId, clientName});
       res.setHeader("Cache-Control", "no-store");
@@ -611,7 +619,8 @@ const addRegistrationRoute = (app: Application, oauth: ResolvedMcpOAuthOptions):
         redirect_uris: client.redirectUris,
         response_types: client.responseTypes,
         scope: client.scope,
-        token_endpoint_auth_method: "none",
+        token_endpoint_auth_method: authMethod,
+        ...(secret ? {client_secret: secret, client_secret_expires_at: 0} : {}),
       });
     })
   );

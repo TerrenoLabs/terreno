@@ -992,6 +992,9 @@ totals over a collection that is already local. See `example-frontend/app/todo-w
 
 `terreno-syncdb-codegen` is a bin of `@terreno/syncdb`. It reads OpenAPI, discovers list operations with `x-terreno-sync`, and writes typed hooks plus `SYNC_COLLECTIONS`.
 
+For an array whose items are an enum, the SDK groups the union before applying the array
+suffix, as in `("read" | "write")[]`. Regenerate existing SDKs to pick up this correction.
+
 ```bash
 terreno-syncdb-codegen \
   --schema http://localhost:4000/openapi.json \
@@ -1188,7 +1191,11 @@ Conflict responses on mutate: **409** with `{nack}` body (`code: "conflict"`).
 | `sync:auth-expired` | server → client | `{reason: "expired" \| "disabled"}` — session re-validation sweep; client enters auth-pause |
 | any other name | server → client | App events (for example `featureFlagsChanged` `{key}`), delivered to `onSocketEvent` / `useSocketEvent` listeners |
 
-Limits: 50 collection subscriptions per socket; 100 mutations/second per socket (each batch mutation counts); batches capped at 100.
+Each socket can subscribe to 64 distinct collections across all requests. The server sends
+`sync:error` for each additional collection. Unsubscribe from an existing collection to free a slot.
+
+Each socket can send 100 mutations per second. Each mutation in a batch counts toward that limit.
+A batch can contain up to 100 mutations.
 
 A redelivered `mutationId` returns the outcome recorded for it only to the same user and only
 for the collection it was first sent to; any other replay gets an `unauthorized` nack. A

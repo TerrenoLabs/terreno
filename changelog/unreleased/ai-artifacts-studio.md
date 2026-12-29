@@ -18,7 +18,8 @@ category: Added
 - **`@terreno/ui` (opt-in):** `ArtifactViewer` (standalone or in `GPTChat`'s side panel, a sheet
   below the desktop width), `ArtifactCard`, and `ShareArtifactModal`. `GPTChat` takes optional
   `resolveArtifact`, `onArtifactShare`, `onArtifactRevise`, `artifactViewer` and
-  `onOpenArtifact` props; omitting them leaves `GPTChat` unchanged.
+  `onOpenArtifact` props; omitting them leaves `GPTChat` unchanged. `renderSidePanel`,
+  `onCloseSidePanel` and `renderArtifactDetails` put your own list and details in that panel.
 - **`@terreno/blocks` (opt-in):** the `svg` block and `svgMarkupIssues` accept `<image>` with a
   base64 PNG, JPEG or WebP data URL (every other `href` is still refused). `blocksPromptSection`
   takes `{artifacts: true}` (default `false`) to describe the artifact block.

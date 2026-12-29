@@ -44,6 +44,7 @@ const E2E_SHARDS: Record<string, string[]> = {
     "ai-artifacts-template",
     "ai-artifacts-characters",
     "ai-artifacts-workspace",
+    "ai-artifacts-refresh",
   ],
   "app-shell": ["profile", "realtime", "pdf", "notifications", "socket-flags"],
   "app-todos": ["todos", "todo-windows", "todo-browser"],

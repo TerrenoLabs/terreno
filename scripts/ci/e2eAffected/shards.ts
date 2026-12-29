@@ -110,6 +110,7 @@ export const E2E_SHARDS: ShardDefinition[] = [
       "ai-artifacts-template",
       "ai-artifacts-characters",
       "ai-artifacts-workspace",
+      "ai-artifacts-refresh",
     ],
   },
   {

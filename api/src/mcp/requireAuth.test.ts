@@ -103,10 +103,10 @@ describe("mcpRequireAuth", () => {
     expect(res.status).toBe(401);
   });
 
-  it("keeps anonymous access when mcpRequireAuth is unset", async () => {
+  it("requires credentials when mcpRequireAuth is unset", async () => {
     const res = await postMcp(buildApp({}));
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(401);
   });
 
   it("keeps anonymous access when mcpRequireAuth is false", async () => {

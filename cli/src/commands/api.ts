@@ -27,13 +27,21 @@ export const runApiCommand = async (
     io.stderr("Pass --schema <openapi.json|yaml|url> or set TERRENO_OPENAPI");
     return 1;
   }
-  const spec = await loadOpenApiDocument(resolveFromCwd(io.cwd, schema), io.fetch);
+  // A schema can live on a different host. Never forward an API token there by default.
+  const origin = /^https?:\/\//i.test(schema) ? new URL(schema).origin : undefined;
+  const configuredApi = flagString(parsed.flags, "base-url") ?? io.env.TERRENO_API_URL;
+  const explicitToken = flagString(parsed.flags, "token") ?? io.env.TERRENO_TOKEN;
+  const schemaToken =
+    origin && (!configuredApi || new URL(configuredApi).origin === origin)
+      ? ((configuredApi ? explicitToken : undefined) ?? (await readStoredToken(io, origin)))
+      : undefined;
+  const spec = await loadOpenApiDocument(resolveFromCwd(io.cwd, schema), io.fetch, schemaToken);
   // Fall back to the token saved by `terreno login` when it belongs to the API being called.
-  const hasToken = Boolean(flagString(parsed.flags, "token") ?? io.env.TERRENO_TOKEN);
+  const hasToken = Boolean(explicitToken);
   // A spec served by the API itself often lists no servers; its own origin is the API.
   const specBaseUrl =
     defaultBaseUrl(spec) || (/^https?:\/\//i.test(schema) ? new URL(schema).origin : "");
-  const baseUrl = flagString(parsed.flags, "base-url") ?? io.env.TERRENO_API_URL ?? specBaseUrl;
+  const baseUrl = configuredApi ?? specBaseUrl;
   const storedToken = hasToken || !baseUrl ? undefined : await readStoredToken(io, baseUrl);
   return runRestCommand({
     defaultBaseUrl: specBaseUrl || undefined,

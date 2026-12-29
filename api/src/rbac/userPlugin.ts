@@ -6,8 +6,8 @@ export interface RbacUser {
 
 export interface RbacUserPluginOptions {
   /**
-   * Role names assigned to newly created users. Apps that gate resources through
-   * `access` need a baseline role here, otherwise signups start with no permissions.
+   * Role names for directly constructed documents. Public signup explicitly starts with
+   * no roles, even when the model has defaults.
    */
   defaultRoles?: string[];
 }

@@ -35,6 +35,7 @@ interface Operation {
 
 const buildApp = (): express.Application =>
   new TerrenoApp({
+    openApiAccess: "public",
     rateLimit: false,
     skipListen: true,
     userModel: UserModel as unknown as UserModelType,

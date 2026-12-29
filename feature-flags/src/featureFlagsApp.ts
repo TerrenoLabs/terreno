@@ -76,9 +76,11 @@ export class FeatureFlagsApp implements TerrenoPlugin {
           admin: {
             defaultSort: "-created",
             displayName: "Feature Flags",
-            listFields: ["key", "name", "type", "enabled", "archived", "defaultVariant", "created"],
+            // Archived flags are hidden by default; the filter drawer shows them on demand.
+            filters: [{defaultValue: false, field: "archived", kind: "boolean"}],
+            listFields: ["key", "name", "type", "enabled", "defaultVariant", "created"],
             searchFields: ["key", "name"],
-            sortableFields: ["key", "name", "type", "enabled", "archived", "created"],
+            sortableFields: ["key", "name", "type", "enabled", "created"],
           },
           model: FeatureFlag as Model<FeatureFlagDocument>,
           routePath: "/feature-flags",

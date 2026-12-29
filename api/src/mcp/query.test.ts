@@ -20,6 +20,7 @@ const baseOptions: ModelRouterOptions<TestDoc> = {
     update: [Permissions.IsOwner],
   },
   queryFields: ["completed", "title"],
+  queryOperators: {completed: ["$ne"], title: ["$in"]},
 };
 
 const build = (args: MCPToolArgs, config: MCPConfig = {}, options = baseOptions) => {
@@ -100,11 +101,15 @@ describe("buildListQuery", () => {
     expect(query).toEqual({$or: [{title: {$in: ["a"]}}, {completed: {$ne: true}}]});
   });
 
-  it("allows exact matches on embedded objects", () => {
+  it("rejects objects and undeclared operators including inside logical filters", () => {
     const {error, query} = build({title: {nested: "value"}});
 
-    expect(error).toBeUndefined();
-    expect(query).toEqual({title: {nested: "value"}});
+    expect(error).toBeDefined();
+    expect(query).toBeUndefined();
+    expect(build({or: [{title: {$ne: "foo"}}]}).error).toContain("$ne");
+    expect(
+      build({title: {$in: ["x"]}}, {}, {...baseOptions, queryOperators: undefined}).error
+    ).toContain("$in");
   });
 
   it("rejects $where", () => {
@@ -117,7 +122,7 @@ describe("buildListQuery", () => {
   it("rejects $expr nested deeper in the value", () => {
     const {error} = build({title: {$in: [{$expr: 1}]}});
 
-    expect(error).toContain("$expr");
+    expect(error).toContain("Invalid operand");
   });
 
   it("rejects $function inside a logical branch", () => {
@@ -190,11 +195,11 @@ describe("buildListQuery", () => {
     expect(query).toEqual({$and: [{title: "a"}, {completed: true}]});
   });
 
-  it("leaves and/or keys inside a field value alone", () => {
+  it("rejects and/or keys inside a field value", () => {
     const {error, query} = build({title: {or: "value"}});
 
-    expect(error).toBeUndefined();
-    expect(query).toEqual({title: {or: "value"}});
+    expect(error).toContain("or is not an allowed query operator");
+    expect(query).toBeUndefined();
   });
 
   it("validates and/or branches like $and/$or", () => {

@@ -22,6 +22,7 @@ import mongoose from "mongoose";
 
 import {AIRequest} from "../models/aiRequest";
 import {getObservabilityApp} from "../observability/observabilityAppRegistry";
+import {normalizeSessionId} from "../observability/sessionId";
 import type {ModelPrice, PromptVersionRef, SpanRecord, TraceRecord} from "../observability/types";
 import type {
   AIRequestType,
@@ -304,7 +305,7 @@ export class AIService {
       priceMap: options.priceMap,
       promptRef,
       sensitive,
-      sessionId: options.sessionId,
+      sessionId: normalizeSessionId(options.sessionId),
       skipTrace: options.skipTrace === true,
       systemPrompt,
       traceId: options.traceId,

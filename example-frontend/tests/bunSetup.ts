@@ -4,6 +4,14 @@ import React from "react";
 
 // Loaded after tests/testPreload.ts registers the @terreno/test Expo environment (which mocks
 // react-native). Static imports would be evaluated too early and parse react-native's Flow entry.
+// @expo/ui's native views need a Host and its web build needs react-native-web internals the bun
+// environment does not provide, so stub the bottom sheet before @terreno/ui loads it.
+mock.module("@expo/ui/community/bottom-sheet", () => ({
+  BottomSheetView: ({children}: {children?: React.ReactNode}): React.ReactElement =>
+    React.createElement("BottomSheetView", null, children),
+  default: ({children}: {children?: React.ReactNode}): React.ReactElement =>
+    React.createElement("BottomSheet", null, children),
+}));
 const actualUi = await import("@terreno/ui");
 const actualSyncDbSdk = await import("@/store/syncDbSdk");
 

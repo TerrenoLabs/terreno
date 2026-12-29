@@ -132,7 +132,7 @@ const run = async (): Promise<void> => {
   try {
     const mongoUri = await smokeMongoUri({databaseName: "adminFrontendSmoke"});
     backend = await spawnExampleBackend({
-      env: {ADMIN_SPA_ENABLED: "true", AUTH_PROVIDER: "better-auth"},
+      env: {ADMIN_SPA_ENABLED: "true", AUTH_PROVIDER: "better-auth", AUTH_SIGN_UP: "open"},
       mongoUri,
       timeoutMs: BACKEND_READY_TIMEOUT_MS,
     });

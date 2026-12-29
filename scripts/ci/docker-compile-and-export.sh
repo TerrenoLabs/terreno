@@ -17,6 +17,7 @@ for pkg in \
   @terreno/api-health \
   @terreno/blocks \
   @terreno/jobs \
+  @terreno/mcp-gateway \
   @terreno/ai \
   @terreno/admin-backend \
   @terreno/announcements \

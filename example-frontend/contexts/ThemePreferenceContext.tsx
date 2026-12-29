@@ -18,7 +18,7 @@ const ThemePreferenceContext = createContext<ThemePreferenceContextValue>({
 
 export const AppThemeProvider: FC<{
   children: ReactNode;
-  openAPISpecUrl: string;
+  openAPISpecUrl?: string;
 }> = ({children, openAPISpecUrl}) => {
   const [storedColorScheme, setStoredColorScheme, isLoading] = useStoredState<ThemeColorScheme>(
     STORAGE_KEY,

@@ -190,8 +190,14 @@ Ships design screens: Evaluators, Evaluator detail, New evaluator, Datasets, Dat
 
 Ships design screens: Sessions, Session timeline, Users, User AI profile, Costs, plus sink health.
 
-- [ ] **Task 3.1**: Session, user, and cost aggregates + screens
-  - Delivers: `GET /sessions`, `/sessions/:id`, `/users`, `/users/:id`, `/costs`; Sessions list with the Traces/Sessions toggle and the timeline detail; Users list subtitled "AI cost and usage per user — not the user CRUD table" and the profile with masked email, **no prompt content**, and 7d/30d/all-time rollups; Costs with the KPI row, by-model table showing **tokens only** for unpriced models plus the "no $0 lie" note, and the by-prompt table
+- [x] **Task 3.1a**: Session aggregates + screens
+  - Delivers: `GET /sessions`, `/sessions/:id`; Sessions list with the Traces/Sessions toggle and the timeline detail; chat thread is the default session; `sessionId` validated at ingest; trace detail links to its session
+  - Files: `ai/src/observability/routes/sessions.ts`, `ai/src/observability/local/traceStore.ts`, `ai/src/observability/sessionId.ts`, `admin-frontend/src/widgets/aiObservability/sessions/*.tsx`, tests
+  - Docs: `docs/reference/ai.md` routes; `docs/user-guide/admin/review-ai-sessions.md`
+  - Acceptance: a two-turn chat shows as one session with both turns oldest first; no prompt or output text in session responses
+
+- [ ] **Task 3.1b**: User and cost aggregates + screens
+  - Delivers: `GET /users`, `/users/:id`, `/costs`; Users list subtitled "AI cost and usage per user — not the user CRUD table" and the profile with masked email, **no prompt content**, and 7d/30d/all-time rollups; Costs with the KPI row, by-model table showing **tokens only** for unpriced models plus the "no $0 lie" note, and the by-prompt table
   - Files: `ai/src/observability/routes/analytics.ts`, `ai/src/observability/local/traceStore.ts`, `admin-frontend/src/widgets/aiObservability/analytics/*.tsx`, tests
   - Blocked by: 1.6, 1.9
   - Docs: `docs/reference/ai.md` routes; `docs/reference/admin-frontend.md`

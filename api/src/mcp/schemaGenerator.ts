@@ -1,5 +1,6 @@
 import type {Model} from "mongoose";
 import {type ZodType, z} from "zod";
+import type {QueryOperators} from "../listFilters";
 
 import type {PopulatePath} from "../populate";
 import {
@@ -9,9 +10,6 @@ import {
   SYSTEM_FIELD_PATHS,
 } from "../schemaMetadata";
 import type {MCPConfig, MCPMethod} from "./types";
-
-const OPERATOR_HINT = `{"$in": [...]} or {"$gte": ...}`;
-const DOCUMENTED_FIELD_OPERATORS = "$eq, $ne, $gt, $gte, $lt, $lte, $in, $nin, $exists, $regex";
 
 interface ModelField {
   description?: string;
@@ -82,7 +80,8 @@ export const generateInputSchema = <T>(
   config: MCPConfig,
   queryFields?: string[],
   populatePaths?: PopulatePath[],
-  restExcludeFields: string[] = []
+  restExcludeFields: string[] = [],
+  queryOperators?: QueryOperators
 ): ZodType => {
   const excludeFields = writeExcludeFields(config, restExcludeFields);
   const populatable = (populatePaths ?? []).map((populatePath) => populatePath.path);
@@ -145,7 +144,7 @@ export const generateInputSchema = <T>(
           .any()
           .optional()
           .describe(
-            `Filter by ${field}: an exact value or an operator object, e.g. ${OPERATOR_HINT}`
+            `Filter by ${field} using a scalar. Enabled operators: ${queryOperators?.[field]?.join(", ") || "none"}.`
           );
       }
       if (filterableFields.length) {
@@ -219,7 +218,8 @@ export const generateToolDescription = <T>(
   config: MCPConfig,
   queryFields?: string[],
   populatePaths?: PopulatePath[],
-  restExcludeFields: string[] = []
+  restExcludeFields: string[] = [],
+  queryOperators?: QueryOperators
 ): string => {
   if (config.description) {
     const methodPrefix = `${method.charAt(0).toUpperCase()}${method.slice(1)}`;
@@ -237,8 +237,13 @@ export const generateToolDescription = <T>(
       if (availableQueryFields?.length) {
         parts.push(`Filterable by: ${availableQueryFields.join(", ")}.`);
         parts.push(
-          `Filters accept an exact value or an operator object (${DOCUMENTED_FIELD_OPERATORS}), and can be combined with and/or (arrays of filter objects).`
+          "Combine filters with and/or (arrays of filter objects). Use scalar values unless the field permits operators."
         );
+      }
+      for (const field of availableQueryFields ?? []) {
+        if (queryOperators?.[field]?.length) {
+          parts.push(`${field} supports ${queryOperators[field].join(", ")}.`);
+        }
       }
       parts.push(`Sortable. Paginated (max ${maxLimit}).`);
       return parts.join(" ");

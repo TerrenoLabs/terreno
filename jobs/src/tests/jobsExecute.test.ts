@@ -47,6 +47,7 @@ const buildApp = (
 ): Application =>
   new TerrenoApp({
     logRequests: options?.logRequests ?? false,
+    openApiAccess: "public",
     rateLimit: options?.rateLimit,
     skipListen: true,
     userModel: typedUserModel,

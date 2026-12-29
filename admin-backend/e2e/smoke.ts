@@ -96,7 +96,9 @@ const serve = async (): Promise<void> => {
   await Widget.create({name: process.env.SMOKE_WIDGET_NAME});
 
   const app = new TerrenoApp({
+    authOptions: {allowSignup: true},
     loggingOptions: {logRequests: false},
+    signupEnabled: true,
     userModel: User as unknown as ConstructorParameters<typeof TerrenoApp>[0]["userModel"],
   })
     .register(widgetRouter)

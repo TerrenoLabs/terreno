@@ -84,6 +84,7 @@ const buildApp = (overrides: Partial<BetterAuthConfig> = {}): HandoffApp => {
       callbackOverridePlugin,
     ],
     secret: SECRET,
+    signUp: {mode: "open"},
     trustedOrigins: [
       WEB_ORIGIN,
       "http://web.example.com",

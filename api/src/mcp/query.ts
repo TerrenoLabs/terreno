@@ -1,4 +1,5 @@
 import type {ModelRouterOptions} from "../api";
+import {invalidFieldFilter, type QueryOperators} from "../listFilters";
 import {isFieldExcluded} from "./schemaGenerator";
 import type {MCPConfig, MCPToolArgs} from "./types";
 
@@ -20,63 +21,8 @@ const LOGICAL_OPERATOR_ALIASES = new Map([
   ["or", "$or"],
 ]);
 
-/**
- * Comparison operators allowed inside a field's value, e.g. `{completed: {$ne: true}}`.
- * Deliberately excludes evaluation operators that can run arbitrary code or ignore
- * indexes ($where, $expr, $function, $accumulator, $jsonSchema, $text).
- */
-const ALLOWED_FIELD_OPERATORS = new Set([
-  "$all",
-  "$eq",
-  "$exists",
-  "$gt",
-  "$gte",
-  "$in",
-  "$lt",
-  "$lte",
-  "$ne",
-  "$nin",
-  "$options",
-  "$regex",
-  "$size",
-]);
-
 const isPlainObject = (value: unknown): value is Record<string, unknown> => {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-};
-
-/**
- * Recursively reject `$`-prefixed keys that are not in the field-operator allowlist.
- * Non-operator keys are left alone so exact matches on embedded documents still work.
- *
- * @returns The offending operator name, or undefined when the value is safe.
- */
-const findDisallowedOperator = (value: unknown): string | undefined => {
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const found = findDisallowedOperator(item);
-      if (found) {
-        return found;
-      }
-    }
-    return undefined;
-  }
-
-  if (!isPlainObject(value)) {
-    return undefined;
-  }
-
-  for (const [key, nested] of Object.entries(value)) {
-    if (key.startsWith("$") && !ALLOWED_FIELD_OPERATORS.has(key)) {
-      return key;
-    }
-    const found = findDisallowedOperator(nested);
-    if (found) {
-      return found;
-    }
-  }
-
-  return undefined;
 };
 
 /**
@@ -113,7 +59,8 @@ interface LogicalClauseResult {
  */
 const validateLogicalBranch = (
   branch: Record<string, unknown>,
-  allowedQueryFields: Set<string>
+  allowedQueryFields: Set<string>,
+  policy?: QueryOperators
 ): {branch?: Record<string, unknown>; error?: string} => {
   const rewritten: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(branch)) {
@@ -122,7 +69,7 @@ const validateLogicalBranch = (
       if (operator in rewritten) {
         return {error: `Send either ${operator.slice(1)} or ${operator} in one filter, not both`};
       }
-      const {clause, error} = validateLogicalClause(key, value, allowedQueryFields);
+      const {clause, error} = validateLogicalClause(key, value, allowedQueryFields, policy);
       if (error) {
         return {error};
       }
@@ -132,9 +79,9 @@ const validateLogicalBranch = (
     if (!allowedQueryFields.has(key)) {
       return {error: `${key} is not allowed as a filter field`};
     }
-    const disallowed = findDisallowedOperator(value);
+    const disallowed = invalidFieldFilter(key, value, policy);
     if (disallowed) {
-      return {error: `${disallowed} is not an allowed query operator`};
+      return {error: disallowed};
     }
     rewritten[key] = value;
   }
@@ -145,7 +92,8 @@ const validateLogicalBranch = (
 const validateLogicalClause = (
   operator: string,
   value: unknown,
-  allowedQueryFields: Set<string>
+  allowedQueryFields: Set<string>,
+  policy?: QueryOperators
 ): LogicalClauseResult => {
   if (!Array.isArray(value) || value.length === 0) {
     return {error: `${operator} takes a non-empty array of filter objects`};
@@ -155,7 +103,7 @@ const validateLogicalClause = (
     if (!isPlainObject(item)) {
       return {error: `${operator} takes an array of filter objects`};
     }
-    const {branch, error} = validateLogicalBranch(item, allowedQueryFields);
+    const {branch, error} = validateLogicalBranch(item, allowedQueryFields, policy);
     if (error || !branch) {
       return {error};
     }
@@ -173,7 +121,7 @@ export interface BuildListQueryResult {
  * Build a Mongo query from MCP list tool args.
  *
  * Only fields in `options.queryFields` may be filtered on, and values may use the
- * comparison operators in {@link ALLOWED_FIELD_OPERATORS}. Filters combine with `and` / `or`
+ * operators enabled in `options.queryOperators`. Filters combine with `and` / `or`
  * (or `$and` / `$or`, still accepted for older clients), translated to Mongo `$and` / `$or`.
  * Anything else is rejected rather than silently dropped so the calling LLM can correct
  * itself instead of receiving results for a query it did not ask for.
@@ -187,6 +135,7 @@ export const buildListQuery = <T>({
   config: MCPConfig;
   options: ModelRouterOptions<T>;
 }): BuildListQueryResult => {
+  const policy = options.queryOperators;
   const query: Record<string, unknown> = {...(options.defaultQueryParams ?? {})};
   const excludeFields = config.excludeFields ?? [];
   const allowedQueryFields = new Set(
@@ -205,7 +154,7 @@ export const buildListQuery = <T>({
         return {error: `Send either ${operator.slice(1)} or ${operator}, not both`};
       }
       seenLogicalOperators.add(operator);
-      const {clause, error} = validateLogicalClause(key, value, allowedQueryFields);
+      const {clause, error} = validateLogicalClause(key, value, allowedQueryFields, policy);
       if (error) {
         return {error};
       }
@@ -217,9 +166,9 @@ export const buildListQuery = <T>({
       continue;
     }
 
-    const disallowed = findDisallowedOperator(value);
+    const disallowed = invalidFieldFilter(key, value, policy);
     if (disallowed) {
-      return {error: `${disallowed} is not an allowed query operator`};
+      return {error: disallowed};
     }
 
     query[key] = value;

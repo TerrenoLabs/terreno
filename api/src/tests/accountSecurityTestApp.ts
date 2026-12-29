@@ -83,6 +83,7 @@ const baseConfig: BetterAuthConfig = {
   enabled: true,
   passkey: {origin: [API_ORIGIN], rpID: "localhost", rpName: "Terreno"},
   secret: SECRET,
+  signUp: {mode: "open"},
   twoFactor: {issuer: "Terreno"},
 };
 

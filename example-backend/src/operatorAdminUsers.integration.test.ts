@@ -58,7 +58,7 @@ describe("example-backend operator access to admin Users", () => {
   });
 
   it("lets an operator find and open a user in the admin panel", async () => {
-    // Every signup also holds todoUser, so the e2e operator does too.
+    // The e2e operator is explicitly provisioned with todo access.
     await createUserWithRoles("admin-users-operator@example.com", ["operator", DEFAULT_USER_ROLE]);
     const targetId = await createUserWithRoles("admin-users-target@example.com", [
       DEFAULT_USER_ROLE,

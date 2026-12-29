@@ -47,6 +47,7 @@ const buildApp = (overrides: Partial<BetterAuthConfig> = {}): FeatureApp => {
     baseURL: API_ORIGIN,
     enabled: true,
     secret: SECRET,
+    signUp: {mode: "open"},
     ...overrides,
   };
   const auth = createBetterAuth({config, mongoClient: getMongoClientFromMongoose()});
@@ -292,9 +293,23 @@ describe("GET {basePath}/terreno/methods with features", () => {
   });
 });
 
+it("rejects the original session cookies immediately after sign-out", async () => {
+  const {app} = buildApp();
+  const email = uniqueEmail("sign-out");
+  const signup = await supertest(app)
+    .post("/api/auth/sign-up/email")
+    .send({email, name: "Session test", password: PASSWORD})
+    .expect(200);
+  const cookies = cookieHeaderFrom(signup);
+  const session = () => supertest(app).get("/api/auth/get-session").set("cookie", cookies);
+  expect((await session()).body.user.email).toBe(email);
+  await supertest(app).post("/api/auth/sign-out").set("cookie", cookies).send({}).expect(200);
+  expect((await session()).body).toBeNull();
+});
+
 describe("signUp: closed", () => {
-  it("refuses email sign-up", async () => {
-    const {app} = buildApp({signUp: {mode: "closed"}});
+  it("refuses email sign-up by default", async () => {
+    const {app} = buildApp({signUp: undefined});
     const email = uniqueEmail("closed-email");
     const res = await supertest(app)
       .post("/api/auth/sign-up/email")
@@ -374,13 +389,11 @@ describe("signUp: closed", () => {
     expect(res.body.signUp).toBe(false);
   });
 
-  it("leaves sign-up open by default and for mode open", async () => {
-    for (const signUp of [undefined, {mode: "open" as const}]) {
-      const {app, auth} = buildApp({signUp});
-      const res = await supertest(app).get("/api/auth/terreno/methods");
-      expect(res.body.signUp).toBe(true);
-      expect(pluginIds(auth)).toEqual(["bearer", "terreno-methods", "terreno-set-password"]);
-    }
+  it("allows explicit open mode", async () => {
+    const {app, auth} = buildApp({signUp: {mode: "open"}});
+    const res = await supertest(app).get("/api/auth/terreno/methods");
+    expect(res.body.signUp).toBe(true);
+    expect(pluginIds(auth)).toEqual(["bearer", "terreno-methods", "terreno-set-password"]);
   });
 });
 

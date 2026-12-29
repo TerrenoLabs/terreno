@@ -314,6 +314,8 @@ export const createTaskRecords = async ({
             status: "ok",
             userId,
             ...traceExtras,
+            // A conversation's turns share one session so the UI can group them.
+            ...(ownership.kind === "conversation" ? {sessionId: String(ownership.id)} : {}),
           },
         ],
         {session}

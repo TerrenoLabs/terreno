@@ -45,6 +45,9 @@ React bindings live on the `@terreno/syncdb/react` subpath so the main entry sta
 
 `terreno-syncdb-codegen` lives in this package (not a separate npm package). It reads a backend OpenAPI spec and writes typed collection hooks.
 
+For an array whose items are an enum, the SDK groups the union before applying the array
+suffix, as in `("read" | "write")[]`. Regenerate existing SDKs to pick up this correction.
+
 ```bash
 terreno-syncdb-codegen \
   --schema http://localhost:4000/openapi.json \
@@ -344,7 +347,11 @@ Sequencing guarantees: validation failures never consume a seq (the claim happen
 | `sync:nack` | server → client | `{mutationId, code: "conflict"\|"unauthorized"\|"validation"\|"error"\|"rate_limited", serverDoc?, serverSeq?, message?, retryAfterMs?}` — `rate_limited` (with `retryAfterMs`, the remaining window in ms) is never terminal: the client requeues and retries with unlimited backoff, exactly like a transport failure. |
 | `sync:mutateBatch` | client → server | `{mutations: SyncMutateRequest[]}` (Socket.io ack callback carries `{results}`, same contract as the HTTP batch route) — a server with no handler for this event never invokes the ack callback, which the client treats as "batching unsupported" after a short grace timeout and falls back to single `sync:mutate` sends. |
 
-Limits: 50 collection subscriptions per socket; 100 `sync:mutate` per second per socket, shared with `sync:mutateBatch` (each mutation in a batch counts individually against the same window); batches capped at 100 mutations.
+Each socket can subscribe to 64 distinct collections across all requests. The server sends
+`sync:error` for each additional collection. Unsubscribe from an existing collection to free a slot.
+
+Each socket can send 100 mutations per second. Each mutation in a batch counts toward that limit.
+A batch can contain up to 100 mutations.
 
 ### Conflicts and idempotency
 

@@ -7,6 +7,7 @@ questions:
   - How do I see which AI answers users gave a thumbs down?
   - Where do I read the comments users left on AI answers?
   - Why is there a feedback item in the review queue?
+  - How do I see the rest of the conversation an AI answer came from?
 screens:
   - "admin-frontend/src/widgets/aiObservability/traces/AiTracesListView.tsx"
   - "admin-frontend/src/widgets/aiObservability/traces/AiTraceDetailView.tsx"
@@ -34,6 +35,11 @@ comment. Answers that get a thumbs down can also be queued for review automatica
    for something the person did, and **Human**, **Judge**, or **Code** for reviews. A comment
    shows under its rating. On an answer marked sensitive, the comment starts collapsed: open **Comment** to read it.
 
+To read the rest of the conversation, select **Session** in the answer's header. It opens the
+session timeline. To go the other way, use the **Traces / Sessions** switch above the list; see
+[Read a user's AI conversation](review-ai-sessions.md). Answers from before sessions shipped have
+no session link.
+
 When your app is set up to queue thumbs-down answers, each one appears in **Review queue** under
 **Pending**, marked **From user feedback**. Choose **Review oldest pending** to work through them.
 
@@ -45,4 +51,5 @@ them like the answers themselves. A thumbs up does not queue anything for review
 
 ## Related
 
+- [Read a user's AI conversation](review-ai-sessions.md)
 - [Browse and edit records in the admin panel](manage-records.md)

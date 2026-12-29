@@ -13,6 +13,7 @@ export interface AdminSpaAppConfig {
   providers: ReadonlyArray<"email" | "google" | "github" | "apple">;
   authBasePath?: string;
   adminApiBasePath?: string;
+  showOrganizationSwitcher?: boolean;
 }
 
 const DEFAULT_APP_CONFIG: AdminSpaAppConfig = {

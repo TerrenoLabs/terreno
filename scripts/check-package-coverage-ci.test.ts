@@ -204,6 +204,7 @@ describe("runPackagesCiMatrixCheck", () => {
       "admin-frontend",
       "api-health",
       "feature-flags",
+      "mcp-gateway",
       "test",
     ]);
   });

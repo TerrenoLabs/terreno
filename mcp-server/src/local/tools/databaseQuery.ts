@@ -2,6 +2,12 @@ import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
 import {resolveTerrenoProjectRoot} from "../projectRoot.js";
+import {
+  findForbiddenOperator,
+  findSensitiveCollection,
+  isLoopbackMongoUri,
+  redactRows,
+} from "./databaseQueryGuards.js";
 import {withLocalMongoDb} from "./localMongo.js";
 
 const readEnvValue = (envPath: string, key: string): string | undefined => {
@@ -31,55 +37,14 @@ const readEnvValue = (envPath: string, key: string): string | undefined => {
   return undefined;
 };
 
-const FORBIDDEN_AGG_KEYS = new Set(["$out", "$merge", "$function"]);
-
-/** Operators that must not appear anywhere in a `find`-style filter document. */
-const FORBIDDEN_FILTER_KEYS = new Set(["$where", "$function", "$accumulator"]);
-
 const QUERY_MAX_TIME_MS = 10_000;
-
-const aggregateContainsForbidden = (value: unknown): boolean => {
-  if (value === null || typeof value !== "object") {
-    return false;
-  }
-  if (Array.isArray(value)) {
-    return value.some(aggregateContainsForbidden);
-  }
-  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    if (FORBIDDEN_AGG_KEYS.has(key)) {
-      return true;
-    }
-    if (aggregateContainsForbidden(child)) {
-      return true;
-    }
-  }
-  return false;
-};
-
-const filterContainsForbidden = (value: unknown): boolean => {
-  if (value === null || typeof value !== "object") {
-    return false;
-  }
-  if (Array.isArray(value)) {
-    return value.some(filterContainsForbidden);
-  }
-  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    if (FORBIDDEN_FILTER_KEYS.has(key)) {
-      return true;
-    }
-    if (filterContainsForbidden(child)) {
-      return true;
-    }
-  }
-  return false;
-};
 
 const ALLOWED = new Set(["find", "aggregate", "countDocuments", "distinct"]);
 
 /** Exported for unit tests; local `database_query` rejects filters that include these operators. */
 /** @internal */
 export const databaseQueryFilterUsesForbiddenOperators = (filter: unknown): boolean => {
-  return filterContainsForbidden(filter ?? {});
+  return findForbiddenOperator(filter ?? {}) !== undefined;
 };
 
 export interface DatabaseQueryArgs {
@@ -97,10 +62,9 @@ export const databaseQuery = async (args: DatabaseQueryArgs): Promise<string> =>
     return `Unsupported operation "${op}". Allowed: ${[...ALLOWED].join(", ")}.`;
   }
 
-  if (op === "find" || op === "countDocuments" || op === "distinct") {
-    if (filterContainsForbidden(args.filter ?? {})) {
-      return "Filter rejected: `$where`, `$function`, and `$accumulator` are not allowed.";
-    }
+  const forbidden = findForbiddenOperator(args.filter ?? {});
+  if (forbidden) {
+    return `Filter rejected: \`${forbidden}\` is not allowed (denied: $where, $function, $accumulator, $out, $merge).`;
   }
 
   if (op === "distinct") {
@@ -115,8 +79,9 @@ export const databaseQuery = async (args: DatabaseQueryArgs): Promise<string> =>
     if (!Array.isArray(pipeline)) {
       return "`pipeline` must be an array of aggregation stages.";
     }
-    if (aggregateContainsForbidden(pipeline)) {
-      return "Pipeline rejected: `$out`, `$merge`, and `$function` are not allowed.";
+    const forbiddenStage = findForbiddenOperator(pipeline);
+    if (forbiddenStage) {
+      return `Pipeline rejected: \`${forbiddenStage}\` is not allowed (denied: $where, $function, $accumulator, $out, $merge).`;
     }
   }
 
@@ -131,6 +96,23 @@ export const databaseQuery = async (args: DatabaseQueryArgs): Promise<string> =>
     return "No Mongo URI found. Set `MONGO_URI` in `backend/.env` or export `MONGO_URI`.";
   }
 
+  if (!isLoopbackMongoUri(mongoUri) && process.env.TERRENO_MCP_ALLOW_REMOTE_DB !== "1") {
+    return "Refused: the Mongo URI points at a non-loopback host or uses `mongodb+srv://`. Set `TERRENO_MCP_ALLOW_REMOTE_DB=1` to query a remote database.";
+  }
+
+  const allowSensitive = process.env.TERRENO_MCP_ALLOW_SENSITIVE_DATA === "1";
+  if (!allowSensitive) {
+    const sensitive = findSensitiveCollection({
+      collection: args.collection,
+      operation: op,
+      pipeline: args.pipeline,
+    });
+    if (sensitive) {
+      return `Refused: collection \`${sensitive}\` holds credentials or sessions. Set \`TERRENO_MCP_ALLOW_SENSITIVE_DATA=1\` to query it.`;
+    }
+  }
+  const redact = (rows: unknown[]): unknown[] => (allowSensitive ? rows : redactRows(rows));
+
   return withLocalMongoDb(mongoUri, async (db) => {
     const coll = db.collection(args.collection);
     const cap = Math.min(Math.max(args.limit ?? 50, 1), 200);
@@ -138,7 +120,11 @@ export const databaseQuery = async (args: DatabaseQueryArgs): Promise<string> =>
     if (op === "find") {
       const filter = (args.filter ?? {}) as Record<string, unknown>;
       const rows = await coll.find(filter, {maxTimeMS: QUERY_MAX_TIME_MS}).limit(cap).toArray();
-      return JSON.stringify({collection: args.collection, count: rows.length, rows}, null, 2);
+      return JSON.stringify(
+        {collection: args.collection, count: rows.length, rows: redact(rows)},
+        null,
+        2
+      );
     }
 
     if (op === "aggregate") {
@@ -147,7 +133,11 @@ export const databaseQuery = async (args: DatabaseQueryArgs): Promise<string> =>
         .aggregate(pipeline as never[], {allowDiskUse: false, maxTimeMS: QUERY_MAX_TIME_MS})
         .limit(cap)
         .toArray();
-      return JSON.stringify({collection: args.collection, count: rows.length, rows}, null, 2);
+      return JSON.stringify(
+        {collection: args.collection, count: rows.length, rows: redact(rows)},
+        null,
+        2
+      );
     }
 
     if (op === "countDocuments") {
@@ -160,7 +150,11 @@ export const databaseQuery = async (args: DatabaseQueryArgs): Promise<string> =>
       const field = typeof args.field === "string" ? args.field : "";
       const filter = (args.filter ?? {}) as Record<string, unknown>;
       const values = await coll.distinct(field, filter, {maxTimeMS: QUERY_MAX_TIME_MS});
-      const trimmed = values.slice(0, cap);
+      const shown = values.slice(0, cap);
+      // Wrapping in a row applies the key-based redaction to the distinct field's own name.
+      const trimmed = allowSensitive
+        ? shown
+        : ((redactRows([{[field]: shown}])[0] as Record<string, unknown>)[field] as unknown[]);
       return JSON.stringify(
         {collection: args.collection, field, truncated: values.length > cap, values: trimmed},
         null,

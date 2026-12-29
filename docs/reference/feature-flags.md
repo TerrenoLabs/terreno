@@ -313,13 +313,18 @@ import {FeatureFlag} from "@terreno/feature-flags";
 
 {
   displayName: "Feature Flags",
-  listFields: ["key", "name", "type", "enabled", "archived", "defaultVariant", "created"],
+  filters: [{defaultValue: false, field: "archived", kind: "boolean"}],
+  listFields: ["key", "name", "type", "enabled", "defaultVariant", "created"],
   model: FeatureFlag,
   routePath: "/feature-flags",
 }
 ```
 
 The admin panel auto-generates forms from the FeatureFlag model schema, including fields for rules, variants, rollout percentage, and archiving.
+
+The list hides archived flags when it opens: an **Archived** filter starts at "No". Clear the
+filter, or set it to "Yes", to see archived flags. `FeatureFlagsApp`'s admin contribution uses
+the same filter.
 
 ## Segments
 

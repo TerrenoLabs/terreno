@@ -22,8 +22,11 @@ const testUserSchema = new Schema({
   admin: {default: false, type: Boolean},
   betterAuthId: {type: String},
   email: {required: true, type: String},
+  isAdmin: {default: true, type: Boolean},
   name: {type: String},
   oauthProvider: {type: String},
+  organizationIds: {default: ["tenant"], type: [String]},
+  roles: {default: ["operator"], type: [String]},
 });
 
 let TestUser: mongoose.Model<mongoose.InferSchemaType<typeof testUserSchema>>;
@@ -51,6 +54,48 @@ describe("BetterAuthApp", () => {
     enabled: true,
     secret: "test-secret-at-least-32-characters-long",
     ...overrides,
+  });
+
+  it("controls signup without granting schema defaults or resetting an existing user", async () => {
+    await setup;
+    const build = (signupEnabled: boolean): express.Application =>
+      new TerrenoApp({
+        legacyAuth: false,
+        openApiAccess: "admin",
+        signupEnabled,
+        userModel: TestUser,
+      })
+        .register(new BetterAuthApp({config: makeConfig()}))
+        .build();
+    const profile = {
+      email: `signup-${crypto.randomUUID()}@example.com`,
+      name: "Sam",
+      password: "password1234",
+    };
+    const closed = supertest(build(false));
+    await closed.post("/api/auth/sign-up/email").send(profile).expect(400);
+    expect(await TestUser.countDocuments({email: profile.email})).toBe(0);
+    const open = supertest(build(true));
+    const created = await open
+      .post("/api/auth/sign-up/email")
+      .send({...profile, admin: true, roles: ["operator"]})
+      .expect(200);
+    const user = await TestUser.findOne({email: profile.email});
+    expect(user?.admin).toBe(false);
+    expect(user?.isAdmin).toBe(false);
+    expect(user?.roles).toEqual([]);
+    expect(user?.organizationIds).toEqual([]);
+    await open
+      .get("/openapi.json")
+      .set("authorization", `Bearer ${created.body.token}`)
+      .expect(403);
+    await TestUser.updateOne({email: profile.email}, {$set: {admin: true, roles: ["operator"]}});
+    const login = await closed.post("/api/auth/sign-in/email").send(profile).expect(200);
+    await closed
+      .get("/openapi.json")
+      .set("authorization", `Bearer ${login.body.token}`)
+      .expect(200);
+    expect((await TestUser.findById(user?._id))?.roles).toEqual(["operator"]);
   });
 
   it("registers on an express app without throwing", async () => {
@@ -227,6 +272,7 @@ describe("BetterAuthApp on TerrenoApp with a cookie-less bearer from another sit
         // cases run against production's trustedOrigins enforcement.
         options: {advanced: {disableOriginCheck: false}},
         secret: "test-secret-at-least-32-characters-long",
+        signUp: {mode: "open"},
         trustedOrigins: [WEB_ORIGIN],
       },
       userModel: crossSiteUserModel,
@@ -396,7 +442,7 @@ describe("BetterAuthApp on TerrenoApp with a cookie-less bearer from another sit
       .send(mcpRequest("tools/call", {arguments: {}, name: "crosssitenotes_list"}));
 
     expect(notes.status).toBe(401);
-    expect(listCall.text).toContain("Permission denied: authentication required");
+    expect(listCall.status).toBe(401);
   });
 
   it("rejects a cookie-less sign-in from an origin missing from trustedOrigins", async () => {
@@ -455,6 +501,7 @@ describe("BetterAuthApp credential changes on a dual-enrolled account", () => {
         sendMail: async (message): Promise<void> => {
           mails.push({text: message.text, to: message.to});
         },
+        signUp: {mode: "open"},
       },
       userModel: DualUser as unknown as UserModel,
     });
@@ -646,6 +693,7 @@ describe("BetterAuthApp cookie sessions on cross-site writes", () => {
         crossDomainCookies: true,
         enabled: true,
         secret: "test-secret-at-least-32-characters-long",
+        signUp: {mode: "open"},
         trustedOrigins: [WEB_ORIGIN],
       },
       userModel: CsrfUser as unknown as UserModel,

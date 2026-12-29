@@ -74,6 +74,7 @@ const buildApp = (overrides: Partial<BetterAuthConfig> = {}): LinkingApp => {
     baseURL: API_ORIGIN,
     enabled: true,
     secret: SECRET,
+    signUp: {mode: "open"},
     ...overrides,
   };
   const auth = createBetterAuth({config, mongoClient: getMongoClientFromMongoose(), userModel});
@@ -518,7 +519,15 @@ describe("TerrenoApp wiring without a userModel on BetterAuthApp", () => {
       userModel,
     } as never)
       .register(
-        new BetterAuthApp({config: {baseURL: API_ORIGIN, enabled: true, secret: SECRET, ...config}})
+        new BetterAuthApp({
+          config: {
+            baseURL: API_ORIGIN,
+            enabled: true,
+            secret: SECRET,
+            signUp: {mode: "open"},
+            ...config,
+          },
+        })
       )
       .build();
 
@@ -559,7 +568,7 @@ describe("TerrenoApp wiring without a userModel on BetterAuthApp", () => {
 
   it("refuses at boot when Better Auth was created before the userModel arrived", () => {
     const betterAuthApp = new BetterAuthApp({
-      config: {baseURL: API_ORIGIN, enabled: true, secret: SECRET},
+      config: {baseURL: API_ORIGIN, enabled: true, secret: SECRET, signUp: {mode: "open"}},
     });
     betterAuthApp.ensureAuth();
 
@@ -570,7 +579,7 @@ describe("TerrenoApp wiring without a userModel on BetterAuthApp", () => {
 
   it("keeps a userModel BetterAuthApp was given", () => {
     const betterAuthApp = new BetterAuthApp({
-      config: {baseURL: API_ORIGIN, enabled: true, secret: SECRET},
+      config: {baseURL: API_ORIGIN, enabled: true, secret: SECRET, signUp: {mode: "open"}},
       userModel,
     });
     betterAuthApp.ensureAuth();
@@ -635,7 +644,7 @@ describe("legacy password checks with limitAttempts", () => {
 
   it("does not count Better Auth sign-ups against the legacy JWT login", async () => {
     const auth = createBetterAuth({
-      config: {baseURL: API_ORIGIN, enabled: true, secret: SECRET},
+      config: {baseURL: API_ORIGIN, enabled: true, secret: SECRET, signUp: {mode: "open"}},
       mongoClient: getMongoClientFromMongoose(),
       userModel: LimitedUser as unknown as UserModel,
     });
@@ -685,7 +694,7 @@ describe("app User sync on sign-in failures", () => {
         })
       );
     const auth = createBetterAuth({
-      config: {baseURL: API_ORIGIN, enabled: true, secret: SECRET},
+      config: {baseURL: API_ORIGIN, enabled: true, secret: SECRET, signUp: {mode: "open"}},
       mongoClient: getMongoClientFromMongoose(),
       userModel: Demanding as unknown as UserModel,
     });
@@ -709,7 +718,7 @@ describe("app User sync on sign-in failures", () => {
       });
     });
     const auth = createBetterAuth({
-      config: {baseURL: API_ORIGIN, enabled: true, secret: SECRET},
+      config: {baseURL: API_ORIGIN, enabled: true, secret: SECRET, signUp: {mode: "open"}},
       mongoClient: getMongoClientFromMongoose(),
       userModel: FlakyUser as unknown as UserModel,
     });

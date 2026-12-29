@@ -50,6 +50,7 @@
   "description": "Example Expo app demonstrating full stack usage",
   "devDependencies": {
     "@biomejs/biome": "catalog:",
+    "@modelcontextprotocol/server": "catalog:",
     "@playwright/test": "catalog:",
     "@terreno/test": "workspace:*",
     "@types/luxon": "catalog:",

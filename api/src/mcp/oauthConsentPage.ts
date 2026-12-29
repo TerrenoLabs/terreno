@@ -24,6 +24,7 @@ import type {McpOAuthAuthorizationDocument, McpOAuthClientDocument} from "../typ
 import {
   approvalPolicyProblem,
   approveAuthorization,
+  approvedScope,
   consentGrantsFor,
   denyAuthorization,
   loadActiveClient,
@@ -86,7 +87,7 @@ const sendPage = (
   res
     .status(status)
     .send(
-      `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><style>body{font:16px system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem;color:#222}label{display:block;margin:.6rem 0}input{width:100%;padding:.5rem;font-size:1rem;box-sizing:border-box}button{padding:.6rem 1.2rem;font-size:1rem;margin-right:.5rem}.error{color:#b00020}</style></head><body>${body}</body></html>`
+      `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><style>body{font:16px system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem;color:#222}label{display:block;margin:.6rem 0}input{width:100%;padding:.5rem;font-size:1rem;box-sizing:border-box}button{padding:.6rem 1.2rem;font-size:1rem;margin-right:.5rem}fieldset{border:0;padding:0;margin:1rem 0}legend{font-weight:600}label.grant{display:flex;gap:.6rem;align-items:flex-start}label.grant input{width:auto;margin-top:.25rem}label.grant small{display:block;color:#555}.error{color:#b00020}</style></head><body>${body}</body></html>`
     );
 };
 
@@ -99,7 +100,7 @@ const sendConsentForm = (
   oauth: ResolvedMcpOAuthOptions,
   authorization: McpOAuthAuthorizationDocument,
   client: McpOAuthClientDocument,
-  {email, error}: {email?: string; error?: string} = {}
+  {email, error, selected}: {email?: string; error?: string; selected?: readonly string[]} = {}
 ): void => {
   const name = client.clientName ?? client.clientId;
   const redirect = new URL(authorization.redirectUri);
@@ -107,11 +108,13 @@ const sendConsentForm = (
   // form-action source instead.
   const target = redirect.origin === "null" ? redirect.protocol : redirect.origin;
   const destination = redirectDestination(authorization.redirectUri);
+  // Every requested permission starts checked, as before checkboxes; unchecking one narrows the grant.
   const grants = consentGrantsFor(authorization.scope, oauth.grants)
-    .map(
-      (grant) =>
-        `<li><strong>${escapeHtml(grant.label)}</strong>${grant.description ? ` ${escapeHtml(grant.description)}` : ""}</li>`
-    )
+    .map((grant) => {
+      const checked = !selected || selected.includes(grant.scope);
+      const access = grant.access === "write" ? "Can change data" : "Read only";
+      return `<label class="grant"><input type="checkbox" name="scope" value="${escapeHtml(grant.scope)}"${checked ? " checked" : ""}><span><strong>${escapeHtml(grant.label)}</strong><small>${access}${grant.description ? `. ${escapeHtml(grant.description)}` : ""}</small></span></label>`;
+    })
     .join("");
   sendPage(
     res,
@@ -119,9 +122,9 @@ const sendConsentForm = (
     `Allow ${name}?`,
     `<h1>Allow ${escapeHtml(name)}?</h1>
 <p>${escapeHtml(name)} wants to connect to your account. You will be sent back to <strong>${escapeHtml(destination)}</strong>.</p>
-${grants ? `<ul>${grants}</ul>` : ""}
 ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ""}
 <form method="post" action="${escapeHtml(builtinConsentPath(authorization.requestId))}">
+${grants ? `<fieldset><legend>Allow access to</legend><input type="hidden" name="scopeChoice" value="1">${grants}</fieldset>` : ""}
 <label>Email <input type="email" name="email" autocomplete="username" value="${escapeHtml(email ?? "")}" required></label>
 <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
 <label>Authenticator code <input name="totp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label>
@@ -252,6 +255,19 @@ const decideOrErrorPage = async (
   }
 };
 
+/**
+ * The permissions left checked, or undefined when the form offered no checkboxes. A browser sends
+ * nothing for an unchecked box, so `scopeChoice` tells "none checked" apart from "no choice".
+ */
+const formScopes = (body: unknown): string[] | undefined => {
+  if (formString(body, "scopeChoice") !== "1") {
+    return undefined;
+  }
+  const value = (body as Record<string, unknown> | null | undefined)?.scope;
+  const values = Array.isArray(value) ? value : [value];
+  return values.filter((entry): entry is string => typeof entry === "string");
+};
+
 const formString = (body: unknown, field: string): string => {
   const value = (body as Record<string, unknown> | null | undefined)?.[field];
   return typeof value === "string" ? value : "";
@@ -321,8 +337,26 @@ export const addMcpOAuthConsentPage = (
         return;
       }
       const email = normalizeEmail(formString(req.body, "email"));
+      const selected = formScopes(req.body);
       const showError = (error: string): void =>
-        sendConsentForm(res, oauth, authorization, client, {email, error});
+        sendConsentForm(res, oauth, authorization, client, {email, error, selected});
+      if (selected && !selected.length) {
+        showError("Choose at least one permission.");
+        return;
+      }
+      let scope: string | undefined;
+      try {
+        scope = approvedScope(
+          selected ? {scope: selected.join(" ")} : undefined,
+          authorization.scope
+        );
+      } catch (error) {
+        if (isAPIError(error)) {
+          sendErrorPage(res, "This request can't be approved", `${error.title}.`);
+          return;
+        }
+        throw error;
+      }
       if (!email || (await isLocked(email))) {
         showError(email ? LOCKED : WRONG_CREDENTIALS);
         return;
@@ -357,7 +391,7 @@ export const addMcpOAuthConsentPage = (
         return;
       }
       const redirectUrl = await decideOrErrorPage(res, () =>
-        approveAuthorization({oauth, pending: authorization, scope: authorization.scope, user})
+        approveAuthorization({oauth, pending: authorization, scope, user})
       );
       if (redirectUrl) {
         res.setHeader("Cache-Control", "no-store");

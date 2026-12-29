@@ -9,6 +9,7 @@ type MockableUseLocalSearchParams = typeof useLocalSearchParams & {
 };
 
 interface RequestArgs {
+  body?: {scope: string};
   method: string;
   url: string;
 }
@@ -35,12 +36,14 @@ const PENDING_REQUEST = {
 describe("mcpOAuthConsentApi", () => {
   const captured: {
     queryArgs?: RequestArgs | null;
-    toRequests: Array<(requestId: string) => RequestArgs>;
+    toRequests: Array<(requestId: string | {requestId: string; scope: string}) => RequestArgs>;
   } = {toRequests: []};
 
   beforeAll(async () => {
     mock.module("@terreno/syncdb/react", () => ({
-      useApiMutation: (toRequest: (requestId: string) => RequestArgs) => {
+      useApiMutation: (
+        toRequest: (requestId: string | {requestId: string; scope: string}) => RequestArgs
+      ) => {
         captured.toRequests.push(toRequest);
         return [];
       },
@@ -58,7 +61,12 @@ describe("mcpOAuthConsentApi", () => {
   it("reads, approves, and denies by encoded request id over the session API", () => {
     expect(captured.queryArgs).toEqual({method: "GET", url: "/oauth/authorize/a%2Fb"});
     const [approve, deny] = captured.toRequests;
-    expect(approve("req-1")).toEqual({method: "POST", url: "/oauth/authorize/req-1/approve"});
+    expect(
+      approve({
+        requestId: "req-1",
+        scope: "read",
+      })
+    ).toEqual({body: {scope: "read"}, method: "POST", url: "/oauth/authorize/req-1/approve"});
     expect(deny("req-1")).toEqual({method: "POST", url: "/oauth/authorize/req-1/deny"});
   });
 });
@@ -155,13 +163,34 @@ describe("OAuthConsentScreen", () => {
     expect(getByText("The server's default MCP access")).toBeTruthy();
   });
 
+  it("requires an explicit write selection and submits only checked permissions", async () => {
+    queryState.data = {
+      ...PENDING_REQUEST,
+      grants: [
+        {access: "read", label: "Search", scope: "read"},
+        {access: "write", label: "Update", scope: "write"},
+      ],
+    };
+    const {getByTestId} = renderScreen();
+    const write = getByTestId("admin-spa-oauth-consent-scope-write");
+    expect(write.props.accessibilityState.checked).toBe(false);
+    fireEvent.press(getByTestId("admin-spa-oauth-consent-scope-read"));
+    fireEvent.press(getByTestId("admin-spa-oauth-consent-approve-button"));
+    expect(decisions.approve).not.toHaveBeenCalled();
+    fireEvent.press(write);
+    await act(async () => {
+      fireEvent.press(getByTestId("admin-spa-oauth-consent-approve-button"));
+    });
+    expect(decisions.approve).toHaveBeenCalledWith({requestId: "req-1", scope: "write"});
+  });
+
   it("sends the browser to the client's redirect after approve", async () => {
     const {getByTestId} = renderScreen();
     await act(async () => {
       fireEvent.press(getByTestId("admin-spa-oauth-consent-approve-button"));
     });
     await waitFor(() => expect(assign).toHaveBeenCalledWith("https://claude.ai/cb?code=abc"));
-    expect(decisions.approve).toHaveBeenCalledWith("req-1");
+    expect(decisions.approve).toHaveBeenCalledWith({requestId: "req-1", scope: undefined});
   });
 
   it("sends the browser to the client's redirect after deny", async () => {

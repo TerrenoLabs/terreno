@@ -650,6 +650,25 @@ describe("MCP parity commands", () => {
       url: "http://api.test/todos",
     });
 
+    expect(requests.at(-2)).toEqual({
+      authorization: "Bearer ba-token",
+      url: "http://api.test/openapi.json",
+    });
+    await runCli(
+      [
+        "api",
+        "list",
+        "--schema",
+        "https://other.test/openapi.json",
+        "--base-url",
+        "http://api.test",
+        "--token",
+        "mine",
+      ],
+      servedIo
+    );
+    expect(requests.at(-1)?.authorization).toBeNull();
+
     expect(await runCli(["logout"], io)).toBe(0);
     expect(existsSync(authPath)).toBe(false);
     await runCli(["api", "call", "todo_list", "--schema", "openapi.json"], io);

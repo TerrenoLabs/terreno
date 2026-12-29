@@ -59,7 +59,8 @@ const noteRouter = () =>
   });
 
 const buildApp = (
-  consent: McpOAuthConsentOption = {mode: "builtin", requireAdmin: true}
+  consent: McpOAuthConsentOption = {mode: "builtin", requireAdmin: true},
+  extra: Partial<McpOAuthOptions> = {}
 ): express.Application => {
   const mcpOAuth: McpOAuthOptions = {
     clientIdMetadataDocuments: {
@@ -73,6 +74,7 @@ const buildApp = (
     consent,
     enabled: true,
     issuer: ISSUER,
+    ...extra,
   };
   return new TerrenoApp({mcpOAuth, skipListen: true, userModel: securityUserModel})
     .register(new BetterAuthApp({config: testBetterAuthConfig(), userModel: securityUserModel}))
@@ -127,14 +129,14 @@ const wrongCode = (secret: Buffer): string => {
 const submit = (
   app: express.Application,
   path: string,
-  form: Record<string, string>
+  form: Record<string, string | string[]>
 ): supertest.Test => supertest(app).post(path).type("form").send(form);
 
 const approveAs = (
   app: express.Application,
   path: string,
   owner: Owner,
-  overrides: Record<string, string> = {}
+  overrides: Record<string, string | string[]> = {}
 ): supertest.Test =>
   submit(app, path, {
     decision: "approve",
@@ -201,6 +203,97 @@ describe("MCP OAuth built-in consent page", () => {
       expect(res.headers.location).toBeUndefined();
       expect(res.headers["content-type"]).toContain("text/html");
       expect(res.text).toContain("Authorization request not found");
+    });
+  });
+
+  describe("permission checkboxes", () => {
+    beforeEach(() => {
+      app = buildApp(undefined, {grants: "readWrite"});
+    });
+
+    /** Approve with the given boxes checked and return the token response's scope. */
+    const grantedScope = async (checked: string | string[]): Promise<string> => {
+      const owner = await createOwner(app);
+      const {path, verifier} = await authorize(app);
+      const res = await approveAs(app, path, owner, {scope: checked, scopeChoice: "1"});
+      expect(res.status).toBe(302);
+      const code = new URL(res.headers.location).searchParams.get("code") as string;
+      const tokens = await exchange(app, code, verifier);
+      expect(tokens.status).toBe(200);
+      return tokens.body.scope;
+    };
+
+    it("shows a checked box for each requested permission", async () => {
+      const {path} = await authorize(app);
+
+      const res = await supertest(app).get(path);
+
+      expect(res.text).toContain('<input type="checkbox" name="scope" value="mcp:read" checked>');
+      expect(res.text).toContain('<input type="checkbox" name="scope" value="mcp:write" checked>');
+      expect(res.text).toContain("Read your data");
+      expect(res.text).toContain("Can change data");
+      expect(res.text).toContain('name="scopeChoice" value="1"');
+    });
+
+    it("grants only the permissions left checked", async () => {
+      expect(await grantedScope("mcp:read")).toBe("mcp:read");
+    });
+
+    it("grants every checked permission in the requested order", async () => {
+      expect(await grantedScope(["mcp:write", "mcp:read"])).toBe("mcp:read mcp:write");
+    });
+
+    it("asks again, keeping the choice, when no permission is checked", async () => {
+      const owner = await createOwner(app);
+      const {path} = await authorize(app);
+
+      const res = await approveAs(app, path, owner, {scopeChoice: "1"});
+
+      expect(res.status).toBe(400);
+      expect(res.headers.location).toBeUndefined();
+      expect(res.text).toContain("Choose at least one permission.");
+      expect(res.text).toContain('value="mcp:read">');
+      expect(res.text).not.toContain('value="mcp:read" checked');
+      expect(await McpOAuthConsentAttempt.countDocuments({kind: "failure"})).toBe(0);
+    });
+
+    it("keeps the unchecked boxes unchecked after a wrong password", async () => {
+      const owner = await createOwner(app);
+      const {path} = await authorize(app);
+
+      const res = await approveAs(app, path, owner, {
+        password: "wrong-password",
+        scope: "mcp:read",
+        scopeChoice: "1",
+      });
+
+      expect(res.status).toBe(400);
+      expect(res.text).toContain('value="mcp:read" checked');
+      expect(res.text).not.toContain('value="mcp:write" checked');
+    });
+
+    it("refuses a permission the client did not request", async () => {
+      const owner = await createOwner(app);
+      const {path} = await authorize(app);
+
+      const res = await approveAs(app, path, owner, {
+        scope: ["mcp:read", "mcp:admin"],
+        scopeChoice: "1",
+      });
+
+      expect(res.status).toBe(400);
+      expect(res.headers.location).toBeUndefined();
+      expect(res.text).toContain("Scope was not requested.");
+    });
+
+    it("grants the whole request from a form without checkboxes", async () => {
+      const owner = await createOwner(app);
+      const {path, verifier} = await authorize(app);
+
+      const res = await approveAs(app, path, owner);
+
+      const code = new URL(res.headers.location).searchParams.get("code") as string;
+      expect((await exchange(app, code, verifier)).body.scope).toBe("mcp:read mcp:write");
     });
   });
 

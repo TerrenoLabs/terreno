@@ -186,6 +186,12 @@ saved in **Profile** as `x-ai-api-key`; with neither, the scripted demo model an
 the trace still lands. The response is `{data: {output, traceId}}`; send feedback for that
 `traceId`.
 
+Read a conversation as one timeline: open **AI Observability → Sessions**. Chat turns need no
+header, because the chat thread's id is the session. Send `x-ai-session-id` (or `sessionId` in
+the body) only to group calls your app defines, such as the Summarize walkthrough above; the
+value must be 1 to 199 printable ASCII characters or it is dropped. Chats from before sessions
+shipped do not appear there.
+
 The route sends `text` as the user prompt. The labelled registry version supplies the
 system prompt and the route uses `TemperaturePresets.LOW`.
 

@@ -62,6 +62,10 @@ describe("FeatureFlagsApp", () => {
       expect(contribution.models?.[0]?.model).toBe(FeatureFlag);
       expect(contribution.models?.[0]?.routePath).toBe("/feature-flags");
       expect(contribution.models?.[0]?.admin.displayName).toBe("Feature Flags");
+      expect(contribution.models?.[0]?.admin.listFields).not.toContain("archived");
+      expect(contribution.models?.[0]?.admin.filters).toEqual([
+        {defaultValue: false, field: "archived", kind: "boolean"},
+      ]);
       expect(contribution.homeWidgets).toEqual([
         {displayName: "Flag Overrides", icon: "flag", id: "feature-flags-overrides"},
       ]);
@@ -316,6 +320,7 @@ describe("FeatureFlagsApp", () => {
   describe("OpenAPI", () => {
     it("documents GET /feature-flags/flagConfiguration as a map of flag definitions", async () => {
       const terrenoApp = new TerrenoApp({
+        openApiAccess: "public",
         rateLimit: false,
         skipListen: true,
         userModel: UserModel as unknown as UserModelType,

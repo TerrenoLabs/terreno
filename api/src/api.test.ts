@@ -1105,9 +1105,7 @@ describe("@terreno/api", () => {
       expect(res.body.data.every((f: {hidden: boolean}) => f.hidden === false)).toBe(true);
     });
 
-    it("$search query triggers special handling code path", async () => {
-      // The $search code path just accesses the collection but doesn't do anything with it
-      // This test verifies the code path is exercised
+    it("$search is refused even when listed in queryFields", async () => {
       app.use(
         "/food",
         modelRouter(FoodModel, {
@@ -1119,21 +1117,16 @@ describe("@terreno/api", () => {
             read: [Permissions.IsAny],
             update: [Permissions.IsAny],
           },
-          // Need to include $search in queryFields for it to pass validation
           queryFields: ["name", "$search"],
         })
       );
       server = supertest(app);
 
-      // The $search will be added to the query params, triggering the special handling
-      // Even though the code doesn't actually do anything useful with it (stub for Atlas)
       const res = await server.get("/food?$search=test");
-      // May return 500 because $search is passed to Mongo which doesn't support it without Atlas
-      // The important thing is we've exercised the code path
-      expect(res.status === 200 || res.status === 500).toBe(true);
+      expect(res.status).toBe(400);
     });
 
-    it("$autocomplete query triggers special handling code path", async () => {
+    it("$autocomplete is refused even when listed in queryFields", async () => {
       app.use(
         "/food",
         modelRouter(FoodModel, {
@@ -1151,7 +1144,7 @@ describe("@terreno/api", () => {
       server = supertest(app);
 
       const res = await server.get("/food?$autocomplete=test");
-      expect(res.status === 200 || res.status === 500).toBe(true);
+      expect(res.status).toBe(400);
     });
   });
 
@@ -1581,9 +1574,7 @@ describe("@terreno/api", () => {
       expect(res.body.data.every((f: {hidden: boolean}) => f.hidden === false)).toBe(true);
     });
 
-    it("$search query triggers special handling code path", async () => {
-      // The $search code path just accesses the collection but doesn't do anything with it
-      // This test verifies the code path is exercised
+    it("$search is refused even when listed in queryFields", async () => {
       app.use(
         "/food",
         modelRouter(FoodModel, {
@@ -1595,21 +1586,16 @@ describe("@terreno/api", () => {
             read: [Permissions.IsAny],
             update: [Permissions.IsAny],
           },
-          // Need to include $search in queryFields for it to pass validation
           queryFields: ["name", "$search"],
         })
       );
       server = supertest(app);
 
-      // The $search will be added to the query params, triggering the special handling
-      // Even though the code doesn't actually do anything useful with it (stub for Atlas)
       const res = await server.get("/food?$search=test");
-      // May return 500 because $search is passed to Mongo which doesn't support it without Atlas
-      // The important thing is we've exercised the code path
-      expect(res.status === 200 || res.status === 500).toBe(true);
+      expect(res.status).toBe(400);
     });
 
-    it("$autocomplete query triggers special handling code path", async () => {
+    it("$autocomplete is refused even when listed in queryFields", async () => {
       app.use(
         "/food",
         modelRouter(FoodModel, {
@@ -1627,7 +1613,7 @@ describe("@terreno/api", () => {
       server = supertest(app);
 
       const res = await server.get("/food?$autocomplete=test");
-      expect(res.status === 200 || res.status === 500).toBe(true);
+      expect(res.status).toBe(400);
     });
   });
 

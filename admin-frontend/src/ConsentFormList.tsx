@@ -1,6 +1,5 @@
 import {
   Box,
-  Button,
   type ColumnSortInterface,
   DataTable,
   type DataTableCellData,
@@ -156,17 +155,13 @@ export const ConsentFormList: React.FC<ConsentFormListProps> = ({
   const totalPages = listData ? Math.ceil(listData.total / DEFAULT_LIMIT) : 1;
 
   return (
-    <AdminScreenPage title="Consent Forms">
-      <Box alignItems="center" direction="row" justifyContent="end" padding={3}>
-        {onCreateNew && (
-          <Button
-            onClick={onCreateNew}
-            testID="consent-form-list-create-button"
-            text="Create New"
-            variant="primary"
-          />
-        )}
-      </Box>
+    <AdminScreenPage
+      rightButton={onCreateNew ? "Create New" : undefined}
+      rightButtonOnClick={onCreateNew}
+      rightButtonTestID="consent-form-list-create-button"
+      rightButtonVariant="primary"
+      title="Consent Forms"
+    >
       {isLoading ? (
         <Box alignItems="center" justifyContent="center" padding={6}>
           <Spinner />

@@ -53,6 +53,25 @@ const methods = async (app: express.Application): Promise<supertest.Response> =>
   supertest(app).get("/api/auth/terreno/methods");
 
 describe("signUp.isOpen", () => {
+  it("closes production registration by default and allows an explicit opt-in", async () => {
+    const original = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = "production";
+      const {app} = buildApp();
+      const email = uniqueEmail("production-default");
+      expect((await methods(app)).body.signUp).toBe(false);
+      expect((await signUpEmail(app, email)).status).toBe(400);
+      expect(await betterAuthUsers().countDocuments({email})).toBe(0);
+      const open = buildApp({signUp: {mode: "open"}});
+      expect((await signUpEmail(open.app, email)).status).toBe(200);
+    } finally {
+      if (original === undefined) {
+        Reflect.deleteProperty(process.env, "NODE_ENV");
+      } else {
+        process.env.NODE_ENV = original;
+      }
+    }
+  });
   it("refuses new-email sign-up with SIGN_UP_DISABLED while false", async () => {
     const {app} = buildApp({signUp: {isOpen: () => false, mode: "open"}});
     const email = uniqueEmail("runtime-closed");

@@ -66,6 +66,10 @@ export const OrgDirectoryScreen: React.FC<OrgDirectoryScreenProps> = ({
     latestRef.current.onEnterOrganization(organization);
   }, []);
 
+  const handleOpenCreate = useCallback((): void => {
+    setIsCreateOpen(true);
+  }, []);
+
   const handleDismissCreate = useCallback((): void => {
     setIsCreateOpen(false);
     setName("");
@@ -154,16 +158,17 @@ export const OrgDirectoryScreen: React.FC<OrgDirectoryScreenProps> = ({
   }
 
   return (
-    <AdminScreenPage backHref={routeBase} maxWidth={800} title="Organizations">
+    <AdminScreenPage
+      backHref={routeBase}
+      maxWidth={800}
+      rightButton="Create organization"
+      rightButtonOnClick={handleOpenCreate}
+      rightButtonTestID="org-directory-create"
+      rightButtonVariant="primary"
+      title="Organizations"
+    >
       <Box gap={4} padding={4}>
-        <Box alignItems="center" direction="row" justifyContent="between">
-          <Text color="secondaryDark">Manage organizations and enter tenant context.</Text>
-          <Button
-            onClick={() => setIsCreateOpen(true)}
-            testID="org-directory-create"
-            text="Create organization"
-          />
-        </Box>
+        <Text color="secondaryDark">Manage organizations and enter tenant context.</Text>
         {actionError ? (
           <Text color="error" testID="org-directory-action-error">
             {actionError}

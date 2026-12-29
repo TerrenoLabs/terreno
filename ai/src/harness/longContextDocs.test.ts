@@ -13,7 +13,6 @@ const readDoc = (relativePath: string): string => {
 const REFERENCE = "docs/reference/ai-harness.md";
 const EXPLANATION = "docs/explanation/durable-agent-harness.md";
 const HOW_TO = "docs/how-to/build-a-durable-workflow.md";
-// The 58.4.0 release assembly moved the unreleased fragment into CHANGELOG.md.
 const CHANGELOG = "CHANGELOG.md";
 const TASKS = "docs/tasks/durable-agent-harness.md";
 
@@ -69,15 +68,12 @@ describe("long-context harness docs", () => {
     expect(howTo).toMatch(/already approved/i);
   });
 
-  it("changelog lists the feature as an Added entry", () => {
-    const changelog = readDoc(CHANGELOG);
-    const entry = changelog
-      .split("\n")
-      .find((line) => line.includes("`@terreno/ai/harness` keeps long conversations"));
-    expect(entry).toContain("defineDoc");
+  it("lists long context under Added in the 58.4.0 release notes", () => {
+    const release = readDoc(CHANGELOG).split("## [58.4.0]")[1]?.split("\n## ")[0];
+    const added = release?.split("### Added")[1]?.split("\n### ")[0];
+    const entry = added?.split("\n").find((line) => line.includes("defineDoc"));
+    expect(entry).toContain("@terreno/ai/harness");
     expect(entry).toContain("compact");
-    const before = changelog.slice(0, changelog.indexOf(entry ?? ""));
-    expect(before.slice(before.lastIndexOf("\n### ")).startsWith("\n### Added")).toBe(true);
   });
 
   it("parent task list marks tasks 3.1 to 3.4 done", () => {

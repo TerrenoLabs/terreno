@@ -18,7 +18,12 @@ import {
   createSecurityEventsPlugin,
   recordSelfSecurityAction,
 } from "./accountSecurity/securityEventHooks";
-import {type HasSetPassword, setPasswordForUser, type TerrenoUserModel} from "./auth";
+import {
+  type HasSetPassword,
+  setPasswordForUser,
+  signupAccessDefaults,
+  type TerrenoUserModel,
+} from "./auth";
 import type {BetterAuthConfig, BetterAuthSessionData, BetterAuthUser} from "./betterAuth";
 import {
   buildFeatureOptions,
@@ -295,7 +300,7 @@ export const createBetterAuth = (options: CreateBetterAuthOptions): BetterAuthIn
     secret,
     session: {
       cookieCache: {
-        enabled: true,
+        enabled: false,
         maxAge: 5 * 60, // 5 minutes
       },
     },
@@ -1090,7 +1095,7 @@ const syncBetterAuthUserDoc = async (
     ) => MutableUserDoc;
     const newUser = new UserDocumentConstructor({
       ...useAsId,
-      admin: false,
+      ...signupAccessDefaults(userModel),
       betterAuthId: betterAuthUser.id,
       email: betterAuthUser.email,
       name: betterAuthUser.name || betterAuthUser.email.split("@")[0],

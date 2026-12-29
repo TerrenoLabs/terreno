@@ -33,6 +33,7 @@ export interface BetterAuthProvider {
    * calls it before anything creates the Better Auth instance.
    */
   adoptUserModel?: (userModel: TerrenoUserModel) => void;
+  setSignupEnabled?: (enabled: boolean) => void;
   markSessionMiddlewareMounted?: () => void;
   getBetterAuthBasePath?: () => string;
   /** The Terreno config the instance was built from (for `publicAppUrl` and similar). */
@@ -103,6 +104,18 @@ export class BetterAuthApp implements TerrenoPlugin {
       });
     }
     this.options = {...this.options, userModel};
+  }
+
+  setSignupEnabled(enabled: boolean): void {
+    if (this.auth) {
+      throw new APIError({status: 500, title: "Set signupEnabled before initializing Better Auth"});
+    }
+    const config = this.options.config;
+    // The runtime hook also blocks creation by plugins and low-level option overrides.
+    const signUp: BetterAuthConfig["signUp"] = enabled
+      ? {isOpen: config.signUp?.isOpen, mode: "open"}
+      : {isOpen: () => false, mode: "closed"};
+    this.options = {...this.options, config: {...config, signUp}};
   }
 
   markSessionMiddlewareMounted(): void {

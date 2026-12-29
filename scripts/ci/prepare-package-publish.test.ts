@@ -7,6 +7,37 @@ import {assert} from "chai";
 const SCRIPT_PATH = join(import.meta.dir, "prepare-package-publish.mjs");
 
 describe("prepare-package-publish", () => {
+  it("pins the gateway to the matching API for releases and manual builds", () => {
+    const root = mkdtempSync(join(tmpdir(), "gateway-publish-"));
+    try {
+      for (const path of [
+        "package.json",
+        "CHANGELOG.md",
+        "api/package.json",
+        "mcp-gateway/package.json",
+      ]) {
+        const source = join(import.meta.dir, "../..", path);
+        mkdirSync(join(root, path, ".."), {recursive: true});
+        writeFileSync(join(root, path), readFileSync(source));
+      }
+      const manifest = join(root, "mcp-gateway/package.json");
+      const original = readFileSync(manifest);
+      for (const mode of ["release", "manual"]) {
+        writeFileSync(manifest, original);
+        const result = Bun.spawnSync(["bun", SCRIPT_PATH, "mcp-gateway", "58.5.0-rc.1", mode], {
+          cwd: root,
+        });
+        assert.equal(result.exitCode, 0, result.stderr.toString());
+        const pkg = JSON.parse(readFileSync(manifest, "utf8"));
+        assert.equal(pkg.version, "58.5.0-rc.1");
+        assert.equal(pkg.dependencies["@terreno/api"], pkg.version);
+        assert.notInclude(JSON.stringify(pkg.dependencies), "catalog:");
+      }
+    } finally {
+      rmSync(root, {force: true, recursive: true});
+    }
+  });
+
   it("pins the unscoped create-terreno-app dependency for MCP releases", () => {
     const repoRoot = mkdtempSync(join(tmpdir(), "prepare-package-publish-"));
     try {

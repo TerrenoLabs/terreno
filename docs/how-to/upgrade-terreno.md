@@ -6,6 +6,8 @@ Bump every `@terreno/*` package together. Mixing versions is unsupported ([versi
 
 EAS build profiles in this repository stay on Bun 1.3.10. That pin is part of the Expo fingerprint, so changing it forces a native rebuild. Those profiles remain on an affected Bun release until that rebuild is scheduled.
 
+From 58.4.0, read the first production boot log after upgrading for `[secure-defaults]` lines and grep for `list: [Permissions.IsOwner]` routers without a `queryFilter`; both are listed in the upgrade note. See [secure defaults](../explanation/secure-defaults.md).
+
 ## 1. Check current versions
 
 From the app root:

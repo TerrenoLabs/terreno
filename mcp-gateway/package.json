@@ -1,0 +1,71 @@
+{
+  "author": "Josh Gachnang",
+  "bugs": {
+    "url": "https://github.com/TerrenoLabs/terreno/issues"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "catalog:",
+    "@terreno/api": "workspace:*",
+    "mongoose": "catalog:",
+    "zod": "catalog:"
+  },
+  "description": "Scoped read/write MCP proxy for TerrenoApp",
+  "devDependencies": {
+    "@biomejs/biome": "catalog:",
+    "@modelcontextprotocol/server": "catalog:",
+    "@terreno/test": "workspace:*",
+    "@types/bun": "catalog:",
+    "@types/express": "catalog:",
+    "@types/supertest": "catalog:",
+    "express": "catalog:",
+    "supertest": "catalog:",
+    "typescript": "catalog:"
+  },
+  "exports": {
+    ".": {
+      "default": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./admin": {
+      "default": "./dist/admin.js",
+      "types": "./dist/admin.d.ts"
+    }
+  },
+  "files": [
+    "LICENSE",
+    "CHANGELOG.md",
+    "dist/**/*",
+    "src/**/*"
+  ],
+  "homepage": "https://github.com/TerrenoLabs/terreno#readme",
+  "keywords": [
+    "mcp",
+    "gateway",
+    "terreno"
+  ],
+  "license": "MIT",
+  "main": "dist/index.js",
+  "name": "@terreno/mcp-gateway",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+ssh://git@github.com/TerrenoLabs/terreno.git"
+  },
+  "scripts": {
+    "compile": "bun tsc",
+    "compile:watch": "bun tsc -w",
+    "dev": "bun tsc -w",
+    "lint": "biome check ./src ./e2e",
+    "lint:fix": "biome check --write ./src ./e2e",
+    "smoke": "bun e2e/smoke.ts",
+    "test": "bun ../scripts/test-shards.ts -- src/",
+    "test:agent": "AGENT=1 bun ../scripts/test-shards.ts -- --only-failures src/",
+    "test:ci": "bun ../scripts/test-shards.ts -- src/",
+    "test:coverage": "bun run ../scripts/check-coverage.ts",
+    "typecheck": "tsc -p tsconfig.typecheck.json"
+  },
+  "types": "dist/index.d.ts",
+  "version": "58.4.3"
+}

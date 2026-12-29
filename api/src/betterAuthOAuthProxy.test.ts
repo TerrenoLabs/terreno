@@ -100,6 +100,7 @@ const mountDeploy = (deploy: Deploy, dbName: string, config: Partial<BetterAuthC
       options: {advanced: {disableOriginCheck: false}},
       plugins: [mockProviderPlugin()],
       secret: SHARED_SECRET,
+      signUp: {mode: "open"},
       ...config,
     },
     mongoClient: databaseNamed(dbName),

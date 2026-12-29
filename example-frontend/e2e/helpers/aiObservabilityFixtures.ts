@@ -63,3 +63,38 @@ export const ensureSummarizeFeedbackFixtures = async (
     }
   }
 };
+
+/**
+ * Runs `turns` chat turns on one new conversation through `/gpt/prompt` against the real backend,
+ * sending no session header, and returns the conversation (history) id. Traces are written by the
+ * backend's scripted demo agent, so the conversation id is the trace `sessionId`.
+ */
+export const runChatConversation = async ({
+  request,
+  turns,
+}: {
+  request: APIRequestContext;
+  turns: number;
+}): Promise<string> => {
+  const headers = {authorization: `Bearer ${await getAdminToken(request)}`};
+  let historyId: string | undefined;
+  for (let turn = 1; turn <= turns; turn += 1) {
+    const response = await request.post(`${API_URL}/gpt/prompt`, {
+      data: {prompt: `Session e2e turn ${turn}`, ...(historyId ? {historyId} : {})},
+      headers,
+    });
+    if (!response.ok()) {
+      throw new Error(`Chat turn ${turn} failed: ${await response.text()}`);
+    }
+    const body = await response.text();
+    const match = body.match(/"historyId"\s*:\s*"([0-9a-f]{24})"/);
+    historyId = historyId ?? match?.[1];
+    if (!historyId) {
+      throw new Error(`Chat turn ${turn} returned no historyId`);
+    }
+  }
+  if (!historyId) {
+    throw new Error("No chat turns ran");
+  }
+  return historyId;
+};

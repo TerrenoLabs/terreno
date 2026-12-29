@@ -20,6 +20,7 @@ import {addObservabilityExperimentRoutes} from "./routes/experiments";
 import {addObservabilityPromptRoutes} from "./routes/prompts";
 import {addObservabilityReviewRoutes} from "./routes/review";
 import {addObservabilityReviewBatchRoutes} from "./routes/reviewBatches";
+import {addObservabilitySessionRoutes} from "./routes/sessions";
 import {addObservabilityStatusRoutes} from "./routes/status";
 import {addObservabilityTestMultiStageRoutes} from "./routes/testMultiStage";
 import {addObservabilityTraceRoutes} from "./routes/traces";
@@ -180,6 +181,10 @@ export class ObservabilityApp implements TerrenoPlugin {
     }
     if (localPlugin?.traceSink instanceof LocalTraceSink) {
       addObservabilityTraceRoutes(app, {
+        ...routeAccess,
+        store: localPlugin.traceSink.store,
+      });
+      addObservabilitySessionRoutes(app, {
         ...routeAccess,
         store: localPlugin.traceSink.store,
       });

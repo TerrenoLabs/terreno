@@ -68,9 +68,10 @@ interface AdminModelTableProps {
   columns?: string[];
   /**
    * Optional pixel widths for individual list columns, keyed by field name. Falls
-   * back to {@link AdminModelConfig.listColumnWidths} from the backend, then to the
-   * built-in column-type defaults. Useful when the default heuristics pick the wrong
-   * width for a given model.
+   * back to {@link AdminModelConfig.listColumnWidths} from the backend. Columns without a
+   * width auto-size from their header and content and are fitted to the table's width
+   * (growing to fill it, or shrinking toward their header width so text wraps). A set
+   * width is kept as is.
    */
   columnWidths?: Record<string, number>;
 }
@@ -178,24 +179,8 @@ const getColumnType = (fieldKey: string, fieldConfig?: AdminFieldConfig): string
   return "text";
 };
 
-const getColumnWidth = (fieldKey: string, columnType: string): number => {
-  if (columnType === "boolean") {
-    return 130;
-  }
-  if (columnType === "number") {
-    return 130;
-  }
-  if (columnType === "date") {
-    return 210;
-  }
-  if (fieldKey === "_id") {
-    return 260;
-  }
-  if (fieldKey.toLowerCase().endsWith("id")) {
-    return 240;
-  }
-  return 200;
-};
+/** Content width of the inline toggle drawn by {@link AdminInlineBoolCell}. */
+const INLINE_BOOL_CONTENT_WIDTH = 24;
 
 const formatCellValue = (value: AdminFieldValue, columnType: string): string => {
   if (value == null) {
@@ -337,6 +322,22 @@ const EmptyContent: React.FC = () => (
   </Box>
 );
 
+/** Each declared filter at its starting value: a boolean's `defaultValue`, otherwise empty. */
+const buildDefaultFilterState = (modelConfig: AdminModelConfig): AdminListFilterState => {
+  const state: AdminListFilterState = {};
+  for (const f of modelConfig.filters ?? []) {
+    if (f.kind === "boolean") {
+      state[f.field] = f.defaultValue;
+    } else if (f.kind === "dateRange") {
+      state[`${f.field}_gte`] = "";
+      state[`${f.field}_lte`] = "";
+    } else {
+      state[f.field] = "";
+    }
+  }
+  return state;
+};
+
 /**
  * Table view for a specific admin model with pagination, sorting, filters, search,
  * optional bulk actions, and CRUD row actions.
@@ -364,6 +365,9 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
   const [searchText, setSearchText] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [filterState, setFilterState] = useState<AdminListFilterState>({});
+  // The model whose filters filterState holds. Until the reset effect catches up, the table
+  // uses that model's default filters, so the first request already has e.g. archived=false.
+  const [filtersModelName, setFiltersModelName] = useState<string | undefined>();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const navigation = useNavigation();
 
@@ -410,18 +414,8 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
     if (!modelConfig) {
       return;
     }
-    const next: AdminListFilterState = {};
-    for (const f of modelConfig.filters ?? []) {
-      if (f.kind === "boolean") {
-        next[f.field] = undefined;
-      } else if (f.kind === "dateRange") {
-        next[`${f.field}_gte`] = "";
-        next[`${f.field}_lte`] = "";
-      } else {
-        next[f.field] = "";
-      }
-    }
-    setFilterState(next);
+    setFilterState(buildDefaultFilterState(modelConfig));
+    setFiltersModelName(modelConfig.name);
     setSelectedIds(new Set());
     setPage(1);
     setSearchText("");
@@ -457,19 +451,26 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
     [sortColumn, displayFields, modelConfig]
   );
 
+  const activeFilterState = useMemo((): AdminListFilterState => {
+    if (!modelConfig || filtersModelName === modelConfig.name) {
+      return filterState;
+    }
+    return buildDefaultFilterState(modelConfig);
+  }, [filterState, filtersModelName, modelConfig]);
+
   const listParams = useMemo(() => {
     if (!modelConfig) {
       return undefined;
     }
     return buildAdminListQueryParams({
-      filterState,
+      filterState: activeFilterState,
       limit: pageLimit,
       modelConfig,
       page,
       searchDebounced: debouncedSearch,
       sort: sortString,
     });
-  }, [debouncedSearch, filterState, modelConfig, page, pageLimit, sortString]);
+  }, [activeFilterState, debouncedSearch, modelConfig, page, pageLimit, sortString]);
 
   const {useListQuery, useDeleteMutation, useUpdateMutation, useBulkPatchMutation} =
     useAdminModelApi(modelConfig?.routePath ?? "", modelName);
@@ -894,15 +895,15 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
       const filter = declaredFilter
         ? toColumnFilter(declaredFilter, modelConfig.fields, modelConfigs)
         : undefined;
+      // Without an override the column auto-sizes from its header (filter icon included) and
+      // content, then DataTable fits every auto column to the table's width.
       return {
         columnType: isInlineBool ? INLINE_BOOL_COLUMN_TYPE : isLink ? LINK_COLUMN_TYPE : columnType,
+        contentWidth: isInlineBool ? INLINE_BOOL_CONTENT_WIDTH : undefined,
         filter,
         sortable,
         title: startCase(fieldKey),
-        width: Math.max(
-          widthOverride ?? getColumnWidth(fieldKey, columnType),
-          declaredFilter ? 180 : 0
-        ),
+        width: widthOverride,
       };
     });
 
@@ -969,6 +970,7 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
 
         if (isLink) {
           return {
+            text: formatted,
             value: {
               href: `${resolvedRouteBase}/${modelName}/${item._id}`,
               text: formatted,
@@ -1020,6 +1022,10 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
     [rowVariants, selectedIds]
   );
 
+  const handleCreate = useCallback((): void => {
+    router.push(`${resolvedRouteBase}/${modelName}/create` as Href);
+  }, [modelName, resolvedRouteBase]);
+
   if (isConfigLoading || !modelConfig) {
     return (
       <AdminScreenPage backHref={resolvedRouteBase}>
@@ -1036,7 +1042,14 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
   const allPageSelected = pageIds.length > 0 && pageIds.every((id: string) => selectedIds.has(id));
 
   return (
-    <AdminScreenPage backHref={resolvedRouteBase} title={modelConfig.displayName}>
+    <AdminScreenPage
+      backHref={resolvedRouteBase}
+      rightButton={createEnabled ? "Create" : undefined}
+      rightButtonOnClick={handleCreate}
+      rightButtonTestID="admin-create-button"
+      rightButtonVariant="primary"
+      title={modelConfig.displayName}
+    >
       {isWindowed && syncCollection && adminContext?.syncConflicts ? (
         <AdminConflictSheet
           collection={syncCollection}
@@ -1046,26 +1059,16 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
         />
       ) : null}
       <Box gap={3} padding={0} testID={`admin-list-${modelName}`}>
-        {createEnabled || isWindowed ? (
+        {isWindowed ? (
           <Box alignItems="center" direction="row" gap={2} wrap>
-            {createEnabled ? (
-              <Button
-                onClick={() => router.push(`${resolvedRouteBase}/${modelName}/create` as Href)}
-                testID="admin-create-button"
-                text="Create"
-                variant="primary"
-              />
-            ) : null}
-            {isWindowed ? (
-              <Button
-                onClick={() => {
-                  void handleRefresh();
-                }}
-                testID="admin-table-refresh"
-                text="Refresh"
-                variant="outline"
-              />
-            ) : null}
+            <Button
+              onClick={() => {
+                void handleRefresh();
+              }}
+              testID="admin-table-refresh"
+              text="Refresh"
+              variant="outline"
+            />
           </Box>
         ) : null}
 
@@ -1103,7 +1106,7 @@ export const AdminModelTable: React.FC<AdminModelTableProps> = ({
                 customColumnComponentMap={customColumnComponentMap}
                 data={isListLoading ? [] : data}
                 emptyContent={isListLoading ? <LoadingContent /> : <EmptyContent />}
-                filterValues={filterState}
+                filterValues={activeFilterState}
                 onFilterValuesChange={handleFilterValuesChange}
                 onSearchChange={
                   modelConfig.searchFields && modelConfig.searchFields.length > 0

@@ -31,7 +31,7 @@ terreno generate rest-cli --schema http://localhost:4000/openapi.json --out ./to
 | `generate sdk` | Typed request hooks (`apiSdk.ts`) for every non-synced route via the syncdb codegen (`--schema`, `--out`, `--config`, `--no-format`); same output as `terreno-syncdb-codegen --api-out`. A legacy RTK `--config openapi-config.ts` alone is rejected |
 | `generate rest-cli` | Scaffold a bun CLI from OpenAPI (`--schema`, `--out`, `--name`, `--base-url`) |
 | `generate model` | Mongoose model (`--name`, `--field name:Type:required`, `--owner`, `--soft-delete`) |
-| `generate route` | `modelRouter` module (`--model-name`, `--route-path`, `--owner-filtered`, `--query-fields`, `--sort`) |
+| `generate route` | Admin-only `modelRouter` module by default, owner-scoped with `--owner-filtered` (`--model-name`, `--route-path`, `--owner-filtered`, `--query-fields`, `--sort`) |
 | `generate screen` | UI screen (`--name`, `--type list\|detail\|form\|empty`) |
 | `generate form` | Form fields (`--field name:type:required:label=Label`) |
 | `generate admin` | Admin install snippets (`--model Model:/path:Display:field,field`) |
@@ -197,6 +197,11 @@ terreno api call todo_list --schema http://localhost:4000/openapi.json
 `login` posts to Better Auth (`<base-url>/api/auth/sign-in/email`; change the path with
 `--auth-path`) and falls back to the JWT route `/auth/login`. It saves the token to
 `.terreno/cli/auth.json` with the API origin it came from; `api` sends it only to that origin.
+When `terreno api` loads a protected remote schema, it uses the login saved for
+the schema origin. To use an explicit token for that fetch, supply `--base-url`
+or `TERRENO_API_URL` matching the schema origin. Authenticated schema requests
+refuse redirects. For standalone SDK generation use a local schema file or
+the development server.
 `TERRENO_EMAIL` and `TERRENO_PASSWORD` replace the flags and keep the password out of shell
 history. `--print-token` prints the token for `TERRENO_TOKEN=...`, `--no-save` skips the file,
 and `terreno logout` deletes it. Generated app CLIs (`generate rest-cli`) do not read the saved

@@ -43,6 +43,7 @@ const buildSpec = async (bulk?: ModelRouterOptions<Food>["bulk"]): Promise<Json>
         } as Partial<ModelRouterOptions<Food>> as ModelRouterOptions<Food>)
       );
     },
+    openApiAccess: "public",
     skipListen: true,
     userModel: UserModel as unknown as AuthUserModel,
   }).build() as express.Application;

@@ -229,7 +229,8 @@ export const tools: Tool[] = [
           type: "boolean",
         },
         permissions: {
-          description: "Permission configuration",
+          description:
+            "Defaults to admin only. Owner-filtered routes require sign-in and restrict individual records to their owner or an admin.",
           properties: {
             create: {description: "Permission for create", type: "string"},
             delete: {description: "Permission for delete", type: "string"},
@@ -466,7 +467,7 @@ export const generateModel = (args: {
   const plugins = softDelete ? `\n${lowerName}Schema.plugin(isDeletedPlugin);` : "";
 
   return `import mongoose from "mongoose";
-import { addDefaultPlugins${softDelete ? ", isDeletedPlugin" : ""} } from "@terreno/api";
+import { createdUpdatedPlugin${softDelete ? ", isDeletedPlugin" : ""} } from "@terreno/api";
 
 interface ${name}Document extends mongoose.Document {
 ${interfaceFields}
@@ -489,7 +490,7 @@ ${ownerField}  },
   }
 );
 
-addDefaultPlugins(${lowerName}Schema);${plugins}
+${lowerName}Schema.plugin(createdUpdatedPlugin);${plugins}
 
 export const ${name} = mongoose.model<${name}Document, ${name}Model>("${name}", ${lowerName}Schema);
 export type { ${name}Document, ${name}Model };
@@ -521,25 +522,24 @@ export const generateRoute = (args: {
     owner: "Permissions.IsOwner",
   };
 
-  const getPerm = (p?: string) => permMap[p ?? "authenticated"] ?? "Permissions.IsAuthenticated";
+  const getPerm = (method: keyof NonNullable<typeof permissions>): string => {
+    const configured = permissions?.[method];
+    if (configured !== undefined) {
+      return Object.hasOwn(permMap, configured) ? permMap[configured] : permMap.admin;
+    }
+    if (!ownerFiltered) {
+      return permMap.admin;
+    }
+    return method === "create" || method === "list" ? permMap.authenticated : permMap.owner;
+  };
 
-  const permConfig = permissions
-    ? `
+  const permConfig = `
       permissions: {
-        create: [${getPerm(permissions.create)}],
-        list: [${getPerm(permissions.list)}],
-        read: [${getPerm(permissions.read)}],
-        update: [${getPerm(permissions.update)}],
-        delete: [${getPerm(permissions.delete)}],
-      },
-      // Or use RBAC: access: { resource: "${lowerName}" }, with TerrenoApp accessControl`
-    : `
-      permissions: {
-        create: [Permissions.IsAuthenticated],
-        list: [Permissions.IsAuthenticated],
-        read: [Permissions.IsAuthenticated],
-        update: [Permissions.IsAuthenticated],
-        delete: [Permissions.IsAuthenticated],
+        create: [${getPerm("create")}],
+        list: [${getPerm("list")}],
+        read: [${getPerm("read")}],
+        update: [${getPerm("update")}],
+        delete: [${getPerm("delete")}],
       },
       // Or use RBAC: access: { resource: "${lowerName}" }, with TerrenoApp accessControl`;
 
@@ -547,21 +547,27 @@ export const generateRoute = (args: {
     ? `\n      queryFields: ${JSON.stringify(queryFields)},`
     : "";
 
-  const ownerConfig = ownerFiltered
+  const needsOwnerScope =
+    ownerFiltered || permissions?.list === "owner" || permissions?.create === "owner";
+  const ownerConfig = needsOwnerScope
     ? `
       queryFilter: OwnerQueryFilter,
-      preCreate: (body, req) => ({
-        ...body,
-        ownerId: (req.user as UserDocument)?._id,
-      }),`
+      preCreate: (body, req) => {
+        if (!req.user?._id || !body || Array.isArray(body)) {
+          return null;
+        }
+        return {...body, ownerId: new Types.ObjectId(String(req.user._id))} as ${modelName}Document;
+      },
+      validation: { validateUpdate: true, excludeFromUpdate: ["ownerId"] },`
     : "";
 
   const sortConfig = sort ? `\n      sort: "${sort}",` : "";
 
-  const imports = ownerFiltered
-    ? `import { modelRouter, Permissions, OwnerQueryFilter } from "@terreno/api";
-import { ${modelName}, ${modelName}Document } from "../models/${lowerName}";
-import { UserDocument } from "../models/user";`
+  const imports = needsOwnerScope
+    ? `import { Types } from "mongoose";
+import type {} from "@terreno/api/expressUser";
+import { modelRouter, Permissions, OwnerQueryFilter } from "@terreno/api";
+import { ${modelName}, type ${modelName}Document } from "../models/${lowerName}";`
     : `import { modelRouter, Permissions } from "@terreno/api";
 import { ${modelName} } from "../models/${lowerName}";`;
 

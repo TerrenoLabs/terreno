@@ -7,6 +7,7 @@ import type {Response} from "express";
 
 import {APIError} from "../errors";
 import {logger} from "../logger";
+import {PER_TOOL_GRANTS, registeredToolGrants} from "./toolGrants";
 
 const DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
 const DEFAULT_REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
@@ -34,6 +35,14 @@ export type McpOAuthGrantAccess = "read" | "write";
 
 /** Named grant sets for `mcpOAuth.grants`. */
 export type McpOAuthGrantPreset = "readOnly" | "readWrite";
+
+/**
+ * A live grant list for `mcpOAuth.grants`, read on every authorization, token, metadata and
+ * `/mcp` request. Hosts whose catalog changes at runtime (an MCP gateway with admin-managed
+ * connections) pass one so new scopes are accepted without a restart. It may return an empty
+ * list, which accepts no scope until a grant is added.
+ */
+export type McpOAuthGrantSource = () => McpOAuthGrant[];
 
 const READ_GRANT: McpOAuthGrant = {
   access: "read",
@@ -201,6 +210,8 @@ export interface McpOAuthClientIdMetadataDocumentsOption {
 
 /** `mcpOAuth.consent`: who may approve a connection. */
 export interface McpOAuthConsentOption {
+  /** Restrict app-hosted consent to scopes available for this user and client. */
+  scopesFor?: (identity: {userId: string; clientId: string}) => Promise<readonly string[]>;
   /**
    * `"builtin"` serves a consent page from the API that asks for email, password, and an
    * authenticator code on every approval; it needs a `BetterAuthApp` with `twoFactor`.
@@ -282,10 +293,12 @@ export interface McpOAuthOptions {
   scopesSupported?: string[];
   /**
    * Enforced grants a client can request and the user can approve: the `"readOnly"` or
-   * `"readWrite"` preset, or your own list. Sets `scopesSupported` to the grants' scopes. While
-   * unset, the default `mcp` scope is accepted and not enforced.
+   * `"readWrite"` preset, `"perTool"` (one grant per MCP tool, scope `mcp:tool:<name>` or the
+   * tool's own `scope`, so consent can be given tool by tool), or your own list. Sets
+   * `scopesSupported` to the grants' scopes. While unset, the default `mcp` scope is accepted and
+   * not enforced.
    */
-  grants?: McpOAuthGrantPreset | McpOAuthGrant[];
+  grants?: McpOAuthGrantPreset | typeof PER_TOOL_GRANTS | McpOAuthGrant[] | McpOAuthGrantSource;
   /** Access token lifetime. Default: 3600 (one hour). */
   accessTokenTtlSeconds?: number;
   /** Refresh token lifetime. Default: 30 days. */
@@ -326,7 +339,12 @@ export interface ResolvedMcpOAuthOptions {
       }
     | undefined;
   /** Approval policy, enforced on the consent endpoints, and where consent happens. */
-  consent: {mode: "builtin" | "url"; requireAdmin: boolean; requireTwoFactor: boolean};
+  consent: {
+    scopesFor?: McpOAuthConsentOption["scopesFor"];
+    mode: "builtin" | "url";
+    requireAdmin: boolean;
+    requireTwoFactor: boolean;
+  };
   /** The app's consent page. Undefined in builtin mode without one. */
   consentUrl: string | undefined;
   dynamicClientRegistration: boolean;
@@ -342,6 +360,8 @@ export interface ResolvedMcpOAuthOptions {
   scopesSupported: string[];
   /** Enforced grants, or undefined while `mcpOAuth.grants` is unset. */
   grants: McpOAuthGrant[] | undefined;
+  /** True with `grants: "perTool"`: every tool needs its own scope. */
+  perToolGrants?: boolean;
 }
 
 const misconfigured = (detail: string): APIError =>
@@ -370,16 +390,8 @@ const positiveInteger = (value: number | undefined, fallback: number, field: str
   return value;
 };
 
-const resolveGrants = (grants: McpOAuthOptions["grants"]): McpOAuthGrant[] => {
-  if (typeof grants === "string") {
-    if (!Object.hasOwn(MCP_OAUTH_GRANT_PRESETS, grants)) {
-      throw misconfigured(
-        `mcpOAuth.grants must be "readOnly", "readWrite", or a list of grants, got "${grants}"`
-      );
-    }
-    return MCP_OAUTH_GRANT_PRESETS[grants].map((grant) => ({...grant}));
-  }
-  if (!Array.isArray(grants) || grants.length === 0) {
+const validateGrantList = (grants: McpOAuthGrant[], allowEmpty: boolean): McpOAuthGrant[] => {
+  if (!Array.isArray(grants) || (!allowEmpty && grants.length === 0)) {
     throw misconfigured("mcpOAuth.grants must list at least one grant");
   }
   const seen = new Set<string>();
@@ -403,6 +415,34 @@ const resolveGrants = (grants: McpOAuthOptions["grants"]): McpOAuthGrant[] => {
     }
   }
   return grants;
+};
+
+const resolveGrants = (grants: McpOAuthGrantPreset | McpOAuthGrant[]): McpOAuthGrant[] => {
+  if (typeof grants === "string") {
+    if (!Object.hasOwn(MCP_OAUTH_GRANT_PRESETS, grants)) {
+      throw misconfigured(
+        `mcpOAuth.grants must be "readOnly", "readWrite", "perTool", or a list of grants, got "${grants}"`
+      );
+    }
+    return MCP_OAUTH_GRANT_PRESETS[grants].map((grant) => ({...grant}));
+  }
+  return validateGrantList(grants, false);
+};
+
+/**
+ * Read a live grant source. A source that throws or returns an invalid list keeps the last valid
+ * list, so a broken catalog refresh never widens or drops what the server accepts mid-flight.
+ */
+const liveGrants = (source: McpOAuthGrantSource): (() => McpOAuthGrant[]) => {
+  let last = validateGrantList(source(), true);
+  return () => {
+    try {
+      last = validateGrantList(source(), true);
+    } catch (error) {
+      logger.error(`[mcp] mcpOAuth.grants source failed, keeping the last list: ${String(error)}`);
+    }
+    return last;
+  };
 };
 
 const resolveClientIdMetadataDocuments = (
@@ -469,10 +509,17 @@ export const resolveMcpOAuthOption = (
   if (mode !== "builtin" && mode !== "url") {
     throw misconfigured(`mcpOAuth.consent.mode must be "builtin" or "url", got "${mode}"`);
   }
+  if (
+    option.consent?.scopesFor &&
+    (mode !== "url" || option.clientIdMetadataDocuments?.isEnabled)
+  ) {
+    throw misconfigured("Per-client scope selection requires app-hosted consent");
+  }
   const consent = {
     mode,
     requireAdmin: option.consent?.requireAdmin === true,
     requireTwoFactor: option.consent?.requireTwoFactor === true,
+    scopesFor: option.consent?.scopesFor,
   };
   if (consent.requireTwoFactor && !context.betterAuthTwoFactor) {
     throw misconfigured(
@@ -511,13 +558,24 @@ export const resolveMcpOAuthOption = (
   if (option.grants !== undefined && option.scopesSupported !== undefined) {
     throw misconfigured("mcpOAuth: set grants or scopesSupported, not both");
   }
-  const grants = option.grants === undefined ? undefined : resolveGrants(option.grants);
+  const perToolGrants = option.grants === PER_TOOL_GRANTS;
+  // Tools register after options resolve, so per-tool grants are read live like a source.
+  const grantSource = perToolGrants
+    ? registeredToolGrants
+    : typeof option.grants === "function"
+      ? option.grants
+      : undefined;
+  const readGrants = grantSource ? liveGrants(grantSource) : undefined;
+  const grants =
+    option.grants === undefined || grantSource
+      ? undefined
+      : resolveGrants(option.grants as McpOAuthGrantPreset | McpOAuthGrant[]);
   const scopesSupported =
     grants?.map((grant) => grant.scope) ?? option.scopesSupported ?? DEFAULT_SCOPES;
-  if (scopesSupported.length === 0) {
+  if (!readGrants && scopesSupported.length === 0) {
     throw misconfigured("mcpOAuth.scopesSupported must list at least one scope");
   }
-  return {
+  const resolved: ResolvedMcpOAuthOptions = {
     accessTokenTtlSeconds: positiveInteger(
       option.accessTokenTtlSeconds,
       DEFAULT_ACCESS_TOKEN_TTL_SECONDS,
@@ -546,6 +604,7 @@ export const resolveMcpOAuthOption = (
     dynamicClientRegistration,
     grants,
     isEnabled: option.isEnabled,
+    ...(perToolGrants ? {perToolGrants} : {}),
     issuer,
     maxRegisteredClients: positiveInteger(option.maxRegisteredClients, 500, "maxRegisteredClients"),
     maxRegistrationsPerHour: positiveInteger(
@@ -563,6 +622,17 @@ export const resolveMcpOAuthOption = (
     resourceMetadataUrl: `${issuer}${protectedResourceMetadataPath(resource)}`,
     scopesSupported,
   };
+  if (readGrants) {
+    // Every consumer reads these per request, so a live source takes effect without a restart.
+    Object.defineProperties(resolved, {
+      grants: {enumerable: true, get: readGrants},
+      scopesSupported: {
+        enumerable: true,
+        get: (): string[] => readGrants().map((grant) => grant.scope),
+      },
+    });
+  }
+  return resolved;
 };
 
 /**

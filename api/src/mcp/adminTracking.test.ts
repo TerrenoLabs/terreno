@@ -43,6 +43,7 @@ const buildApp = (options: {requestLog?: boolean; toolSettings?: boolean}): expr
   mountMCPServer(app, {
     mcpServiceTokens: true,
     requestLog: options.requestLog ? {retentionDays: 7} : undefined,
+    requireAuth: false,
     toolSettings: options.toolSettings,
     userModel: UserModel as unknown as AuthUserModel,
   });
@@ -256,6 +257,7 @@ describe("TerrenoApp MCP admin options", () => {
     await McpToolSetting.create({enabled: false, name: "always_throws", source: "custom"});
     const app = new TerrenoApp({
       mcpRequestLog: true,
+      mcpRequireAuth: false,
       mcpToolSettings: true,
       skipListen: true,
       userModel: UserModel as unknown as AuthUserModel,

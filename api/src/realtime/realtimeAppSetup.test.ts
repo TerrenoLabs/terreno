@@ -329,6 +329,7 @@ describe("RealtimeApp with a registered BetterAuthApp", () => {
         baseURL: "http://localhost:3000",
         enabled: true,
         secret: "test-secret-at-least-32-characters-long",
+        signUp: {mode: "open"},
       },
       userModel,
     });
@@ -408,6 +409,7 @@ describe("RealtimeApp with a registered BetterAuthApp", () => {
         baseURL: "http://localhost:3000",
         enabled: true,
         secret: "test-secret-at-least-32-characters-long",
+        signUp: {mode: "open"},
       },
     });
     realtime = new RealtimeApp(
@@ -521,6 +523,7 @@ describe("RealtimeApp on a real TerrenoApp with BetterAuthApp", () => {
         baseURL: "http://localhost:3000",
         enabled: true,
         secret: "test-secret-at-least-32-characters-long",
+        signUp: {mode: "open"},
       },
       userModel,
     });

@@ -1,6 +1,6 @@
 import type {RoleDefinition} from "@terreno/api";
 
-/** Baseline role every new user receives; Terreno's shipped `member` role grants nothing. */
+/** Role available for explicit assignment; Terreno's shipped `member` role grants nothing. */
 // terreno:example-start
 export const DEFAULT_USER_ROLE = "todoUser";
 // terreno:example-end
@@ -11,7 +11,7 @@ export const DEFAULT_USER_ROLE = "todoUser";
 export const appDefaultRoles: RoleDefinition[] = [
   // terreno:example-start
   {
-    description: "Baseline role for signed-up users: full CRUD on their own todos",
+    description: "Full CRUD on the assigned user’s own todos",
     displayName: "Todo User",
     name: DEFAULT_USER_ROLE,
     permissions: {

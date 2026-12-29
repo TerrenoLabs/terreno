@@ -76,6 +76,8 @@ export const syncDb = createSyncDb({
 export const apiClient = createApiClient({authProvider, baseUrl, headers: appHeaders});
 ```
 
+Set `wipeOnSignOut` explicitly. Unset, `signOut()` keeps local data (including unsynced writes) and logs one `console.warn` per client; the default becomes `true` in Terreno 59.
+
 Mount `<SessionProvider authClient={betterAuthClient} syncDbs={[syncDb]}>` and
 `<ApiClientProvider client={apiClient}>` at the root. Read the session with `useSession()`.
 

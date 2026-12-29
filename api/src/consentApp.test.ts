@@ -19,6 +19,7 @@ import type {ConsentFormDocument} from "./types/consentForm";
 
 const buildApp = (consentAppOptions: ConsentAppOptions = {}): express.Application =>
   new TerrenoApp({
+    openApiAccess: "public",
     skipListen: true,
     userModel: UserModel as unknown as UserMongooseModel,
   })

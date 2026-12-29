@@ -40,6 +40,7 @@ const buildApp = (overrides: Partial<BetterAuthConfig> = {}): express.Applicatio
     enabled: true,
     passkey: {origin: [API_ORIGIN], rpID: RP_ID, rpName: "Terreno"},
     secret: SECRET,
+    signUp: {mode: "open"},
     twoFactor: {issuer: "Terreno"},
     ...overrides,
   };

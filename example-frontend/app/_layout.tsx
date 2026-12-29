@@ -126,7 +126,7 @@ const RootLayout = (): React.ReactElement | null => {
     <GestureHandlerRootView style={{flex: 1}}>
       <SessionProvider authClient={betterAuthClient} syncDbs={SESSION_SYNC_DBS}>
         <ApiClientProvider client={apiClient}>
-          <AppThemeProvider openAPISpecUrl={`${baseUrl}/openapi.json`}>
+          <AppThemeProvider>
             <RootLayoutNav />
           </AppThemeProvider>
         </ApiClientProvider>

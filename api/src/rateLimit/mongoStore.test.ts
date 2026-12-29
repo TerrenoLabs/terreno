@@ -77,4 +77,40 @@ describe("mongo rate limit store", () => {
     const allowed = results.filter((result) => result.allowed).length;
     assert.equal(allowed, 5);
   });
+
+  it("waits for a connection that opens after the request arrives", async () => {
+    // Stands in for a connection that is still connecting, then opens onto the test database.
+    let open: () => void = () => {};
+    const connection = {
+      asPromise: (): Promise<void> =>
+        new Promise<void>((resolve) => {
+          open = resolve;
+        }),
+      db: undefined as mongoose.mongo.Db | undefined,
+      readyState: mongoose.ConnectionStates.connecting as number,
+    };
+    const store = createMongoRateLimitStore({
+      connection: connection as unknown as mongoose.Connection,
+      connectionWaitMs: 10_000,
+    });
+    const pending = store.consume({key: "late", max: 1, now: 1_000_000, windowMs: 1000});
+    connection.db = mongoose.connection.db;
+    connection.readyState = mongoose.ConnectionStates.connected;
+    open();
+    const result = await pending;
+    assert.isTrue(result.allowed);
+  });
+
+  it("answers 503 when the connection never opens", async () => {
+    const connection = mongoose.createConnection();
+    const store = createMongoRateLimitStore({connection, connectionWaitMs: 20});
+    try {
+      await store.consume({key: "never", max: 1, now: 1_000_000, windowMs: 1000});
+      assert.fail("expected consume to throw");
+    } catch (error) {
+      assert.strictEqual((error as {status?: number}).status, 503);
+    } finally {
+      await connection.close();
+    }
+  });
 });

@@ -120,6 +120,12 @@ describe("local observability models", () => {
     expect(serialized).toContain('{"flaggedForDataset":1,"created":-1}');
   });
 
+  it("declares the ObsTrace session timeline index on sessionId and startedAt", () => {
+    const ObsTrace = registerObsTrace();
+    const serialized = ObsTrace.schema.indexes().map(([fields]) => JSON.stringify(fields));
+    expect(serialized).toContain('{"sessionId":1,"startedAt":-1}');
+  });
+
   it("declares an ObsReviewItem batch index for batch queues and counts", () => {
     const ObsReviewItem = registerObsReviewItem();
     const serialized = ObsReviewItem.schema.indexes().map(([fields]) => JSON.stringify(fields));

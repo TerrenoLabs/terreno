@@ -553,7 +553,7 @@ describe("installSyncSocketHandlers — subscribe/unsubscribe", () => {
     expect(subscribedEvents).toHaveLength(1);
   });
 
-  it("enforces the per-socket collection cap with sync:error", async () => {
+  it("allows 64 distinct collections across requests and rejects each excess subscription", async () => {
     clearSyncRegistry();
     for (let i = 0; i < MAX_SYNC_COLLECTION_SUBSCRIPTIONS + 3; i++) {
       registerSync({
@@ -569,9 +569,10 @@ describe("installSyncSocketHandlers — subscribe/unsubscribe", () => {
       {length: MAX_SYNC_COLLECTION_SUBSCRIPTIONS + 3},
       (_v, i) => `capColl${i}`
     );
-    await socket.trigger("sync:subscribe", {collections});
+    await socket.trigger("sync:subscribe", {collections: collections.slice(0, 50)});
+    await socket.trigger("sync:subscribe", {collections: collections.slice(50)});
     const syncRooms = Array.from(socket.rooms).filter((r) => r.startsWith("sync:"));
-    expect(syncRooms).toHaveLength(MAX_SYNC_COLLECTION_SUBSCRIPTIONS);
+    expect(syncRooms).toHaveLength(64);
     expect(syncErrors(socket)).toHaveLength(3);
   });
 

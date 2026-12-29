@@ -30,7 +30,8 @@ for (const workspace of rootWorkspaces) {
 }
 
 let latestApiVersion;
-if (dependencyMode === "manual") {
+// The gateway requires API hooks from its own build, including on prerelease tags.
+if (dependencyMode === "manual" && packageJson.name !== "@terreno/mcp-gateway") {
   const response = await fetch("https://registry.npmjs.org/@terreno%2fapi/latest");
   if (!response.ok) {
     throw new Error(`Could not resolve latest @terreno/api: ${response.status}`);
@@ -61,7 +62,7 @@ for (const dependencyType of ["dependencies", "devDependencies", "peerDependenci
     if (value !== "workspace:*") {
       throw new Error(`Unsupported workspace range ${value} for ${name}; use workspace:*`);
     }
-    if (dependencyMode === "manual" && name === "@terreno/api") {
+    if (latestApiVersion && name === "@terreno/api") {
       dependencies[name] = `^${latestApiVersion}`;
     } else if (publicWorkspaceNames.has(name)) {
       dependencies[name] = version;

@@ -124,6 +124,7 @@ const createEntry = (): MCPRegistryEntry => ({
     }),
     queryFields: ["completed", "ownerId", "title"],
     queryFilter: OwnerQueryFilter,
+    queryOperators: {completed: ["$ne"], title: ["$in"]},
     sort: "-title",
   },
 });
@@ -430,12 +431,10 @@ describe("MCP Integration", () => {
       expect(parsed.page).toBe(2);
     });
 
-    it("clamps a page below 1 to the first page", async () => {
-      const result = await handleList(entry, {limit: 1, page: -3}, asUser(normalUser));
-      const parsed = parseResult(result);
-
-      expect(parsed.page).toBe(1);
-      expect(parsed.data).toHaveLength(1);
+    it("rejects invalid pagination and excessive offsets", async () => {
+      for (const args of [{page: -3}, {limit: 0}, {page: 1.5}, {limit: 1, page: 1000002}]) {
+        expect(parseResult(await handleList(entry, args, asUser(normalUser))).error).toBeDefined();
+      }
     });
 
     it("supports filtering by query fields", async () => {

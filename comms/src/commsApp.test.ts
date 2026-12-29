@@ -23,7 +23,7 @@ import type {PushProvider, SendResult} from "./types";
 const buildApp = (): express.Application => {
   const app = getBaseServer();
   setupAuth(app, UserModel as unknown as UserModelType);
-  addAuthRoutes(app, UserModel as unknown as UserModelType);
+  addAuthRoutes(app, UserModel as unknown as UserModelType, {allowSignup: true});
   new CommsApp().register(app);
   app.use(apiUnauthorizedMiddleware);
   app.use(apiErrorMiddleware);
@@ -534,6 +534,7 @@ describe("CommsApp", () => {
 
   it("publishes push-token and delivery-explorer routes in OpenAPI", async (): Promise<void> => {
     const app = new TerrenoApp({
+      openApiAccess: "public",
       skipListen: true,
       userModel: UserModel as unknown as UserModelType,
     })
@@ -578,6 +579,7 @@ describe("CommsApp", () => {
     const buildLifecycleApp = (): {app: express.Application; plugin: CommsApp} => {
       const plugin = new CommsApp({logMessages: false, push});
       const app = new TerrenoApp({
+        authOptions: {allowSignup: true},
         skipListen: true,
         userModel: UserModel as unknown as UserModelType,
       })

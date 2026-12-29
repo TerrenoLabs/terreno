@@ -54,7 +54,11 @@ const setup = async ({start = false}: {start?: boolean} = {}) => {
   if (start) {
     await harness.start();
   }
-  const app: express.Application = new TerrenoApp({skipListen: true, userModel: terrenoUserModel})
+  const app: express.Application = new TerrenoApp({
+    openApiAccess: "public",
+    skipListen: true,
+    userModel: terrenoUserModel,
+  })
     .register(new HarnessApp({harness}))
     .build();
   const login = async ({email, password}: {email: string; password: string}) => {

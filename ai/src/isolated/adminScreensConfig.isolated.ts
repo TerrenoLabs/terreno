@@ -18,6 +18,7 @@ import {observabilityAdminScreens} from "../observability/adminScreens";
 const OBSERVABILITY_SCREEN_NAMES = [
   "ai-prompts",
   "ai-traces",
+  "ai-sessions",
   "ai-evaluators",
   "ai-datasets",
   "ai-experiments",
@@ -118,7 +119,7 @@ describe("observability admin config", () => {
     const response = await agent.get("/admin/config").expect(200);
     const names = screenNamesFromConfig(response.body);
 
-    expect(names).toEqual(["ai-traces"]);
+    expect(names).toEqual(["ai-traces", "ai-sessions"]);
     expect(names).not.toContain("ai-prompts");
     expect(names).not.toContain("ai-review");
   });

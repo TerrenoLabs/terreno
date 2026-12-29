@@ -382,6 +382,11 @@ Generate a Mongoose model with Terreno conventions (timestamps, soft delete, own
 
 ### terreno_generate_route
 
+Generated routes default to admin-only CRUD. With `ownerFiltered: true`, creation and
+listing require authentication, lists use `OwnerQueryFilter`, and reading, changing
+or deleting a document requires the owner or an admin. The create hook assigns the
+requesting user's ID. Explicit method permissions override these defaults.
+
 Generate modelRouter configuration with permissions and query options.
 
 **Parameters:**
@@ -622,7 +627,13 @@ CLI: `terreno db schema --collection-filter todo --summary` · EVAL: no
 
 ### database_query
 
-Run a read-only Mongo query. Aggregation pipelines reject `$out`, `$merge`, and `$function`.
+Run a read-only Mongo query. Guards, all checked before any connection is opened:
+
+- `$where`, `$function`, `$accumulator`, `$out`, and `$merge` are rejected in filters and pipelines at any depth.
+- A Mongo URI with any non-loopback host, or any `mongodb+srv://` URI, is refused unless `TERRENO_MCP_ALLOW_REMOTE_DB=1`.
+- Collections whose name has the word `session(s)`, `account(s)`, `token(s)`, `verification(s)`, or `apikey(s)` are refused, as the target or in `$lookup.from`, `$graphLookup.from`, or `$unionWith`. String values of credential-like keys (`password`, `hash`, `salt`, `secret`, `token`, and similar) come back as `<REDACTED>`. `TERRENO_MCP_ALLOW_SENSITIVE_DATA=1` turns both off.
+
+`database_schema` uses the same URI but returns no rows, so it is unchanged.
 
 | Input | Type | Required | Description |
 | --- | --- | --- | --- |

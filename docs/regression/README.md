@@ -23,6 +23,7 @@ for how this tier fits with the automated ones.
 | [syncdb.md](syncdb.md) | `SYNC` | Offline writes, persistence across an app kill, and account switches on a device |
 | [docs.md](docs.md) | `DOCS` | Tutorials followed word for word on a clean machine produce a working app |
 | [ui-native.md](ui-native.md) | `NATIVE` | Notification permission prompts, finger-drawn signatures, and keyboard behavior on iOS and Android |
+| [api.md](api.md) | `API` | Platform proxy headers and boot-time secure-defaults warnings on a deployed backend |
 
 ## Suite format
 

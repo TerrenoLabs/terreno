@@ -521,7 +521,9 @@ describe("security notification emails", () => {
     });
 
     it("detects turning 2FA off from the database, not a stale cookie-cached session", async () => {
-      const {app, sent} = buildMailingApp();
+      const {app, sent} = buildMailingApp({
+        config: {options: {session: {cookieCache: {enabled: true}}}},
+      });
       const user = await signUp(app, "stale-cache");
       // A cookie sign-in caches the session user (twoFactorEnabled: false) in a cookie.
       const signIn = await signInWithPassword(app, user.email);

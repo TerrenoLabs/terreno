@@ -188,12 +188,12 @@ describe("readWorkspacePackages", () => {
     assert.throws(() => readWorkspacePackages({repoRoot}), "demo/package.json has no description");
   });
 
-  it("reads the real repo: 17 published packages including cli and create-terreno-app", (): void => {
+  it("reads the real repo: 18 published packages including cli and create-terreno-app", (): void => {
     const published = readWorkspacePackages({repoRoot: REAL_REPO_ROOT}).filter(
       (pkg) => pkg.isPublished
     );
     const names = published.map((pkg) => pkg.name);
-    assert.lengthOf(published, 17);
+    assert.lengthOf(published, 18);
     assert.include(names, "@terreno/cli");
     assert.include(names, "create-terreno-app");
     assert.notInclude(names, "@terreno/rtk");

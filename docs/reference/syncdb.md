@@ -289,7 +289,7 @@ before anything else has confirmed one.
 | `random` | `() => number` | `Math.random` | Injectable RNG for backoff jitter (tests) |
 | `debug` | `boolean \| SyncDebugLogOptions` | `false` | In-memory debug event log |
 | `onAuthRequired` | `() => void` | — | Fires once per auth-pause episode (prompt re-login) |
-| `wipeOnSignOut` | `boolean` | `false` | `signOut()` also wipes local data |
+| `wipeOnSignOut` | `boolean` | unset (keeps data) | `true`: `signOut()` also wipes local data, including writes not yet synced. `false`: keeps data, no warning. Unset: keeps data and logs one `console.warn` per client; the default becomes `true` in Terreno 59. |
 | `batchSize` | `number` | `50` (server caps at 100) | Max mutations per batched drain send |
 | `haltQueueOnConflict` | `boolean` | `false` | `true` = conflict halts entire drain; `false` = per-entity blocking |
 | `snapshotConcurrency` | `number` | `6` | Streams paged at once with `GET /sync/snapshot`: by `forceResync`, and by every other pass against a server without `POST /sync/snapshot/batch`. Each stream runs one pass at a time. `1` pages one stream at a time |
@@ -316,7 +316,7 @@ before anything else has confirmed one.
 | `replayOutbox()` | Drain queued mutations for the current user now. |
 | `resolveConflict({mutationId, strategy})` | Apply `"useServer"` or `"keepMine"` to a recorded conflict. |
 | `retryFailed({entityId})` | Re-enable an entity's queued successors after a terminal validation failure. |
-| `signOut()` | Explicit teardown like `stop()` (including cancelling an in-flight `start()`); wipes local data only when `wipeOnSignOut: true`. |
+| `signOut()` | Explicit teardown like `stop()` (including cancelling an in-flight `start()`); wipes local data only when `wipeOnSignOut: true` (unset keeps data and warns once per client). |
 | `getSyncStatus()` | Snapshot of aggregate sync state (see [Sync status API](#sync-status-api)). |
 | `onStatusChange(callback)` | Subscribe to connectivity/syncing changes; returns unsubscribe. |
 | `onSocketEvent(event, handler)` | Listen for an app-level server event (for example `featureFlagsChanged`) on the sync socket; returns unsubscribe. Listeners survive `stop()`/`start()` and reconnects. `sync:*` and Socket.io lifecycle names throw. A transport without `onEvent` returns a no-op. |
@@ -429,7 +429,7 @@ Server-filtered list over a `queryCollections` collection. See [Query windows](#
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `where` | `WhereFilter` | — | Sent as qs list params (`status[$in][0]=open`). Fields must be in the route's `queryFields`. |
+| `where` | `WhereFilter` | — | Sent as qs list params (`status[$in][0]=open`). Fields must be in `queryFields` and operators in [`queryOperators`](api.md#modelrouter-list-queries). |
 | `sort` | `SortSpec` | route default | Server `sort`; also orders the local view. |
 | `pageSize` | `number` | `50` | Server `limit` per page (capped by the route's `maxLimit`). |
 | `skip` | `boolean` | `false` | Do not retain or fetch (e.g. a required param is missing). |
@@ -992,6 +992,9 @@ totals over a collection that is already local. See `example-frontend/app/todo-w
 
 `terreno-syncdb-codegen` is a bin of `@terreno/syncdb`. It reads OpenAPI, discovers list operations with `x-terreno-sync`, and writes typed hooks plus `SYNC_COLLECTIONS`.
 
+For an array whose items are an enum, the SDK groups the union before applying the array
+suffix, as in `("read" | "write")[]`. Regenerate existing SDKs to pick up this correction.
+
 ```bash
 terreno-syncdb-codegen \
   --schema http://localhost:4000/openapi.json \
@@ -1188,7 +1191,11 @@ Conflict responses on mutate: **409** with `{nack}` body (`code: "conflict"`).
 | `sync:auth-expired` | server → client | `{reason: "expired" \| "disabled"}` — session re-validation sweep; client enters auth-pause |
 | any other name | server → client | App events (for example `featureFlagsChanged` `{key}`), delivered to `onSocketEvent` / `useSocketEvent` listeners |
 
-Limits: 50 collection subscriptions per socket; 100 mutations/second per socket (each batch mutation counts); batches capped at 100.
+Each socket can subscribe to 64 distinct collections across all requests. The server sends
+`sync:error` for each additional collection. Unsubscribe from an existing collection to free a slot.
+
+Each socket can send 100 mutations per second. Each mutation in a batch counts toward that limit.
+A batch can contain up to 100 mutations.
 
 A redelivered `mutationId` returns the outcome recorded for it only to the same user and only
 for the collection it was first sent to; any other replay gets an `unauthorized` nack. A

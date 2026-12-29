@@ -67,6 +67,14 @@ afterEach((): void => {
 });
 
 describe("Cloud Run preview readiness", (): void => {
+  it("only opts into registration alongside a per-PR database, without default accounts", () => {
+    for (const script of [deployScript, cdWorkflow]) {
+      assert.lengthOf(script.match(/AUTH_SIGN_UP=open/g) ?? [], 1);
+      assert.match(script, /MONGO_DB_NAME=terreno-example-pr-[^"]{1,240}AUTH_SIGN_UP=open/);
+      assert.notInclude(script, "SEED_DEFAULTS=true");
+    }
+  });
+
   it("waits through the early-listen 503 until health is ready", async (): Promise<void> => {
     let requestCount = 0;
     const result = await runWait({

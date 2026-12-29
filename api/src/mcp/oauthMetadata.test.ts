@@ -1,6 +1,7 @@
 import {describe, expect, it} from "bun:test";
 import express from "express";
 import supertest from "supertest";
+import {z} from "zod";
 
 import type {McpOAuthGrant} from "../index";
 import {
@@ -11,6 +12,7 @@ import {
   resolveMcpOAuthOption,
   sendProtocolJson,
 } from "./oauthMetadata";
+import {clearMCPRegistry, registerMCPTool} from "./registry";
 
 const baseOptions: McpOAuthOptions = {
   consentUrl: "https://app.example.com/oauth/consent",
@@ -114,6 +116,70 @@ describe("resolveMcpOAuthOption grants", () => {
     });
   });
 
+  it("reads a live grant source on every access", () => {
+    let current: McpOAuthGrant[] = [];
+    const resolved = resolveMcpOAuthOption(withGrants(() => current));
+    if (!resolved) {
+      throw new Error("expected resolved options");
+    }
+
+    expect(resolved.scopesSupported).toEqual([]);
+    current = [READ_GRANT];
+    expect(resolved.scopesSupported).toEqual(["mcp:read"]);
+    expect(resolved.grants).toEqual([READ_GRANT]);
+    expect(buildAuthorizationServerMetadata(resolved).scopes_supported).toEqual(["mcp:read"]);
+  });
+
+  it("offers one grant per tool registered after it resolves with perTool", () => {
+    clearMCPRegistry();
+    try {
+      const resolved = resolveMcpOAuthOption(withGrants("perTool"));
+      if (!resolved) {
+        throw new Error("expected resolved options");
+      }
+      expect(resolved.perToolGrants).toBe(true);
+      const before = resolved.scopesSupported.length;
+      registerMCPTool({
+        access: "read",
+        description: "Weather for a city",
+        handler: async () => ({content: []}),
+        name: "weather",
+        zodSchema: z.object({city: z.string()}),
+      });
+      expect(resolved.scopesSupported).toContain("mcp:tool:weather");
+      expect(resolved.scopesSupported.length).toBe(before + 1);
+      expect(resolved.grants?.find((grant) => grant.scope === "mcp:tool:weather")).toEqual({
+        access: "read",
+        description: "Weather for a city",
+        label: "weather",
+        scope: "mcp:tool:weather",
+      });
+      expect(buildAuthorizationServerMetadata(resolved).scopes_supported).toContain(
+        "mcp:tool:weather"
+      );
+    } finally {
+      clearMCPRegistry();
+    }
+  });
+
+  it("keeps the last valid list when a live grant source breaks", () => {
+    let current: unknown = [READ_GRANT];
+    const resolved = resolveMcpOAuthOption(withGrants(() => current));
+
+    current = [READ_GRANT, READ_GRANT];
+    expect(resolved?.scopesSupported).toEqual(["mcp:read"]);
+    current = () => {
+      throw new Error("boom");
+    };
+    expect(resolved?.grants).toEqual([READ_GRANT]);
+  });
+
+  it("throws at boot when a live grant source starts invalid", () => {
+    expect(() =>
+      resolveMcpOAuthOption(withGrants(() => [{access: "admin", scope: "x"}]))
+    ).toThrow();
+  });
+
   it("throws for an empty grants list", () => {
     expect(() => resolveMcpOAuthOption(withGrants([]))).toThrow();
   });
@@ -180,5 +246,44 @@ describe("buildProtectedResourceMetadata resource_name", () => {
       resource: "https://api.example.com/mcp",
       resource_name: "WristWorkout",
     });
+  });
+});
+
+describe("resolveMcpOAuthOption per-client scope selection", () => {
+  const scopesFor = async (): Promise<string[]> => [];
+  const detailOf = (run: () => unknown): string | undefined => {
+    try {
+      run();
+    } catch (error) {
+      return (error as {detail?: string}).detail;
+    }
+    return undefined;
+  };
+
+  it("accepts scopesFor with app-hosted consent", () => {
+    expect(() =>
+      resolveMcpOAuthOption({...baseOptions, consent: {mode: "url", scopesFor}})
+    ).not.toThrow();
+  });
+
+  it("rejects scopesFor with built-in consent", () => {
+    expect(
+      detailOf(() => resolveMcpOAuthOption({...baseOptions, consent: {mode: "builtin", scopesFor}}))
+    ).toBe("Per-client scope selection requires app-hosted consent");
+  });
+
+  it("rejects scopesFor when client metadata documents are enabled", () => {
+    expect(
+      detailOf(() =>
+        resolveMcpOAuthOption({
+          ...baseOptions,
+          clientIdMetadataDocuments: {
+            allowedClientIds: ["https://client.example/meta.json"],
+            isEnabled: () => true,
+          },
+          consent: {mode: "url", scopesFor},
+        } as McpOAuthOptions)
+      )
+    ).toBe("Per-client scope selection requires app-hosted consent");
   });
 });

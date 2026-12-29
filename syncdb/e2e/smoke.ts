@@ -25,6 +25,7 @@ import {
   stopSmokeMongo,
 } from "@terreno/test";
 import {DateTime} from "luxon";
+import {MongoClient} from "mongodb";
 
 const PASSWORD = "syncdb-smoke-password-1";
 const COLLECTION = "todos";
@@ -193,12 +194,20 @@ const run = async (): Promise<void> => {
   const clients: SyncDb[] = [];
 
   try {
-    backend = await spawnExampleBackend({
-      mongoUri: await smokeMongoUri({databaseName: "syncdbSmoke"}),
-    });
+    const mongoUri = await smokeMongoUri({databaseName: "syncdbSmoke"});
+    backend = await spawnExampleBackend({env: {AUTH_SIGN_UP: "open"}, mongoUri});
     const {baseUrl} = backend;
 
     const signUp = await signIn({baseUrl, email, route: "sign-up"});
+    const mongo = new MongoClient(mongoUri);
+    try {
+      await mongo
+        .db()
+        .collection("users")
+        .updateOne({email}, {$addToSet: {roles: "todoUser"}});
+    } finally {
+      await mongo.close();
+    }
     const secondSession = await signIn({baseUrl, email, route: "sign-in"});
     console.info("✅ Better Auth signs one user in on two devices");
 

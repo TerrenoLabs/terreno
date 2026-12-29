@@ -123,9 +123,10 @@ test.describe("Platform user security", () => {
       await Promise.all([operatorApi.dispose(), targetApi.dispose()]);
     }
     // Promote before the operator's browser session reads /auth/me, so the admin layout sees
-    // admin:access and user:manageSecurity on first load. The operator keeps the todoUser role
-    // every signup gets: D9 refuses a target holding any permission the actor lacks, and the
-    // target holds todoUser's todo permissions, which the operator role alone does not grant.
+    // admin:access and user:manageSecurity on first load. Grant both accounts the same
+    // baseline so the target has no permissions the operator lacks.
+    await addUserRole(operator.email, "todoUser");
+    await addUserRole(target.email, "todoUser");
     await addUserRole(operator.email, "operator");
     expect(await meStatus(playwright, target.token), "the target starts signed in").toBe(200);
   });

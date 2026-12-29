@@ -20,7 +20,9 @@ export const AdminSpaShell: React.FC<AdminSpaShellProps> = ({breadcrumbs, childr
       configurationPath="/configuration"
       isOrganizationOperator={isOrganizationOperator}
       organizationDirectoryPath="/orgs"
-      organizationSwitcher={<OrgSwitcher routeBase="" />}
+      organizationSwitcher={
+        appConfig.showOrganizationSwitcher === false ? undefined : <OrgSwitcher routeBase="" />
+      }
       rolesPath="/roles"
       routeBase=""
     >

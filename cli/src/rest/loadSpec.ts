@@ -28,10 +28,14 @@ export const parseOpenApiDocument = (raw: string): OpenApiDocument => {
 
 export const loadOpenApiDocument = async (
   source: string,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  token?: string
 ): Promise<OpenApiDocument> => {
   if (/^https?:\/\//i.test(source)) {
-    const response = await fetchImpl(source);
+    const response = await fetchImpl(
+      source,
+      token ? {headers: {authorization: `Bearer ${token}`}, redirect: "error"} : undefined
+    );
     if (!response.ok) {
       throw new Error(`Failed to fetch OpenAPI spec ${source}: HTTP ${response.status}`);
     }

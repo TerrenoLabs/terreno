@@ -110,6 +110,7 @@ Generated from each workspace `package.json` by `bun run packages:sync`. Workspa
 - **example-frontend/** — Example Expo app demonstrating full stack usage (`@terreno/example-frontend`)
 - **feature-flags/** — Feature flags and A/B testing plugin for @terreno/api (`@terreno/feature-flags`)
 - **jobs/** — Durable background jobs plugin for @terreno/api (`@terreno/jobs`)
+- **mcp-gateway/** — Scoped read/write MCP proxy for TerrenoApp (`@terreno/mcp-gateway`)
 - **mcp-server/** — MCP server that gives coding agents Terreno docs, codegen tools, and prompts (`@terreno/mcp`)
 - **syncdb/** — Local-first data layer with TinyBase, durable outbox, and delta sync (`@terreno/syncdb`)
 - **test/** — Shared Bun test helpers, MongoDB preload utilities, and HTTP fixtures (`@terreno/test`)

@@ -86,7 +86,8 @@ export const generateToolsForEntry = (entry: MCPRegistryEntry): MCPToolDefinitio
       entry.config,
       entry.options.queryFields,
       entry.options.populatePaths,
-      restExcludeFields
+      restExcludeFields,
+      entry.options.queryOperators
     );
 
     const inputSchema = toJSONSchema(zodSchema);
@@ -102,7 +103,8 @@ export const generateToolsForEntry = (entry: MCPRegistryEntry): MCPToolDefinitio
         entry.config,
         entry.options.queryFields,
         entry.options.populatePaths,
-        restExcludeFields
+        restExcludeFields,
+        entry.options.queryOperators
       ),
       handler: (args: MCPToolArgs, user?: User) =>
         executeTool({

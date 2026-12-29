@@ -36,6 +36,7 @@ const buildWebhookApp = ({
   });
   const app = new TerrenoApp({
     logRequests: false,
+    openApiAccess: "public",
     skipListen: true,
     userModel: UserModel as unknown as AuthUserModel,
   })

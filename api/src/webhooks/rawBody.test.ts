@@ -7,7 +7,7 @@ import supertest from "supertest";
 import type {UserModel as AuthUserModel} from "../auth";
 import {TerrenoApp} from "../terrenoApp";
 import {UserModel} from "../tests";
-import {captureRawBody, jsonBodyParserOptions, urlencodedBodyParserOptions} from "./rawBody";
+import {captureRawBody, jsonBodyParserOptionsFor} from "./rawBody";
 
 const buildEchoApp = (): Application => {
   return new TerrenoApp({
@@ -52,11 +52,10 @@ describe("captureRawBody", () => {
     assert.isUndefined(req.rawBody);
   });
 
-  it("wires captureRawBody into both body parser option sets", () => {
-    assert.strictEqual(jsonBodyParserOptions.verify, captureRawBody);
-    assert.strictEqual(jsonBodyParserOptions.limit, "50mb");
-    assert.strictEqual(urlencodedBodyParserOptions.verify, captureRawBody);
-    assert.isFalse(urlencodedBodyParserOptions.extended);
+  it("captures the raw body by default in JSON parser options", () => {
+    const options = jsonBodyParserOptionsFor("1mb");
+    assert.strictEqual(options.verify, captureRawBody);
+    assert.strictEqual(options.limit, "1mb");
   });
 });
 

@@ -14,7 +14,7 @@
  */
 import type {APIRequestContext, Page, Route} from "@playwright/test";
 import {expect, test} from "./fixtures/test";
-import {setBetterAuthEmailVerified} from "./helpers/adminAuth";
+import {addUserRole, setBetterAuthEmailVerified} from "./helpers/adminAuth";
 import {
   type ApiUser,
   AUTH_API_URL,
@@ -87,6 +87,7 @@ test.describe("Account linking", () => {
     // 1. Sign up by email and verify it.
     const user = await signUpApiUser(api, {label: "linked", name: "Linked Person"});
     await setBetterAuthEmailVerified(user.email);
+    await addUserRole(user.email, "todoUser");
     const todoId = await createTodo(api, user, "Written before linking");
     const userId = await appUserIdFor(api, user.bearer);
 
@@ -111,6 +112,7 @@ test.describe("Account linking", () => {
   }, testInfo) => {
     test.skip(linkingMode !== "verified-email", "needs AUTH_ACCOUNT_LINKING=verified-email");
     const user = await signUpApiUser(api, {label: "unverified-link"});
+    await addUserRole(user.email, "todoUser");
     const todoId = await createTodo(api, user, "Waiting for verification");
     const userId = await appUserIdFor(api, user.bearer);
     await setMockOidcIdentity(context, {email: user.email, emailVerified: true});

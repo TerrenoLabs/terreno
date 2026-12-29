@@ -40,6 +40,7 @@ describe("example JobsApp integration", () => {
     assert.isFalse(jobsApp.isWorkerActive());
 
     const app = new TerrenoApp({
+      openApiAccess: "public",
       skipListen: true,
       userModel: typedUserModel,
     })

@@ -63,9 +63,10 @@ const ModelTableScreen: React.FC = () => {
       return trail;
     }
     const meta = config?.models?.find((m) => m.name === model);
-    trail.push({label: meta?.displayName ?? model ?? "Model"});
+    const screen = config?.customScreens?.find((item) => item.name === model);
+    trail.push({label: meta?.displayName ?? screen?.displayName ?? model ?? "Model"});
     return trail;
-  }, [config?.models, model]);
+  }, [config?.models, config?.customScreens, model]);
 
   return (
     <AdminSpaShell breadcrumbs={breadcrumbs}>

@@ -1,4 +1,5 @@
-import {router} from "expo-router";
+import {Box, TextField} from "@terreno/ui";
+import {router, useLocalSearchParams} from "expo-router";
 import React, {useCallback, useEffect, useMemo, useState} from "react";
 import type {AdminScreenWidgetProps} from "../../../types";
 import {unwrapDatasetList} from "../datasets/datasetTypes";
@@ -6,6 +7,7 @@ import {useAiObservabilityDatasetsApi} from "../datasets/useAiObservabilityDatas
 import {unwrapPromptList} from "../prompts/promptTypes";
 import {useAiObservabilityPromptsApi} from "../prompts/useAiObservabilityPromptsApi";
 import {AiObservabilityChrome} from "../shell/AiObservabilityChrome";
+import {AiObservabilityListToggle} from "../shell/AiObservabilityListToggle";
 import {unwrapObservabilityStatus} from "../shell/aiObservabilityNav";
 import {resolveAiRunBlockedMessage, resolveAiRunError} from "../shell/aiRunAccess";
 import {AiTracesHeaderActions, AiTracesListView} from "./AiTracesListView";
@@ -46,7 +48,13 @@ export const AiTracesScreenWidget: React.FC<AiTracesScreenWidgetProps> = (props)
   } = useAiObservabilityTracesApi();
   const {useAddTracesMutation, useListQuery: useDatasetsQuery} = useAiObservabilityDatasetsApi();
   const {useListQuery: usePromptsQuery} = useAiObservabilityPromptsApi();
-  const [filters, setFilters] = useState<TraceListFilters>(emptyTraceFilters);
+  const params = useLocalSearchParams<{sessionId?: string | string[]}>();
+  const sessionIdParam = Array.isArray(params.sessionId) ? params.sessionId[0] : params.sessionId;
+  // A session deep link opens the list already narrowed to that session's traces.
+  const [filters, setFilters] = useState<TraceListFilters>(() => ({
+    ...emptyTraceFilters(),
+    sessionId: sessionIdParam ?? "",
+  }));
   const [sort, setSort] = useState(DEFAULT_TRACE_SORT);
   const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -62,6 +70,7 @@ export const AiTracesScreenWidget: React.FC<AiTracesScreenWidgetProps> = (props)
     ...filters,
     limit: TRACE_PAGE_SIZE,
     page,
+    sessionId: filters.sessionId.trim(),
     sort,
   });
   const {data: evaluatorsRaw} = useEvaluatorsQuery();
@@ -120,6 +129,12 @@ export const AiTracesScreenWidget: React.FC<AiTracesScreenWidgetProps> = (props)
     setSelectedIds([]);
   }, []);
 
+  const handleSessionFilterChange = useCallback((next: string): void => {
+    setFilters((current) => ({...current, sessionId: next}));
+    setPage(1);
+    setSelectedIds([]);
+  }, []);
+
   const handleSortChange = useCallback((next: string): void => {
     setSort(next);
     setPage(1);
@@ -145,6 +160,12 @@ export const AiTracesScreenWidget: React.FC<AiTracesScreenWidgetProps> = (props)
     },
     [prefix]
   );
+
+  const handleOpenSessions = useCallback((): void => {
+    router.push(`${prefix}/ai-sessions`);
+  }, [prefix]);
+
+  const handleNoop = useCallback((): void => undefined, []);
 
   const handleEnqueueReview = useCallback(async (): Promise<void> => {
     if (!evaluatorId || selectedIds.length === 0) {
@@ -228,6 +249,24 @@ export const AiTracesScreenWidget: React.FC<AiTracesScreenWidgetProps> = (props)
       description={TRACES_DESCRIPTION}
       screenName="ai-traces"
     >
+      <Box alignItems="start" marginBottom={3}>
+        <AiObservabilityListToggle
+          active="traces"
+          onOpenSessions={handleOpenSessions}
+          onOpenTraces={handleNoop}
+          sessionsTestID="ai-traces-toggle-sessions"
+          tracesTestID="ai-traces-toggle-traces"
+        />
+      </Box>
+      {sessionIdParam ? (
+        <Box marginBottom={3} testID="ai-traces-session-filter">
+          <TextField
+            onChange={handleSessionFilterChange}
+            title="Session"
+            value={filters.sessionId}
+          />
+        </Box>
+      ) : null}
       <AiTracesListView
         addToDatasetError={addToDatasetError}
         datasetId={datasetId}

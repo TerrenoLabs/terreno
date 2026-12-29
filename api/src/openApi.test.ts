@@ -112,6 +112,7 @@ describe("openApi", () => {
 
     app = new TerrenoApp({
       configureApp: addRoutes,
+      openApiAccess: "public",
       skipListen: true,
       userModel: UserModel as unknown as AuthUserModel,
     }).build();
@@ -252,6 +253,7 @@ describe("openApi string query fields", () => {
 
     app = new TerrenoApp({
       configureApp: addRoutesStringQuery,
+      openApiAccess: "public",
       skipListen: true,
       userModel: UserModel as unknown as AuthUserModel,
     }).build();
@@ -356,6 +358,7 @@ describe("openApi populate", () => {
 
     app = new TerrenoApp({
       configureApp: addRoutesPopulate,
+      openApiAccess: "public",
       skipListen: true,
       userModel: UserModel as unknown as AuthUserModel,
     }).build();

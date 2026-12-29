@@ -36,7 +36,7 @@ const SYNC_DBS = [syncDb];
 // generated hooks in store/apiSdk.ts their request client. No Redux store.
 export default function RootLayout(): React.ReactElement {
   return (
-    <TerrenoProvider openAPISpecUrl={`${baseUrl}/openapi.json`}>
+    <TerrenoProvider>
       <ApiClientProvider client={apiClient}>
         <SessionProvider
           authClient={betterAuthClient}

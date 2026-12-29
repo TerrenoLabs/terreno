@@ -830,10 +830,10 @@ exports[`Page renders with right button 1`] = `
                         "onPointerLeave": [Function: AsyncFunction],
                         "style": {
                           "alignItems": "center",
-                          "flex": 0,
-                          "flexDirection": "row",
                           "justifyContent": "center",
                           "paddingBottom": 12,
+                          "paddingLeft": 16,
+                          "paddingRight": 16,
                           "paddingTop": 12,
                         },
                         "testID": undefined,

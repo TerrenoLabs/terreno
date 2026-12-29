@@ -2,7 +2,7 @@ import {describe, expect, it} from "bun:test";
 import {svgMarkupIssues} from "@terreno/blocks";
 
 import {normalizeModelSvg, toStandaloneSvg} from "./normalizeModelSvg";
-import {parseSvgTemplate} from "./svgTemplates";
+import {parseSvgTemplate, templateMarkupIssues} from "./svgTemplates";
 
 const wrap = (body: string): string =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9">${body}</svg>`;
@@ -119,6 +119,18 @@ describe("toStandaloneSvg", () => {
       `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1 1">` +
         `<metadata data-terreno-template="">{}</metadata><use xlink:href="#a"/></svg>`
     );
+  });
+
+  // Revise hands the stored file back to the model, whose answer goes through these checks again.
+  it("keeps a stored template passing the template checks", () => {
+    const stored = toStandaloneSvg(
+      `<svg viewBox="0 0 1 1"><metadata data-terreno-template>{"variables":[{"name":"title","label":"Title","kind":"text"}]}</metadata><text>{{title}}</text></svg>`
+    );
+    const redrawn = normalizeModelSvg(stored);
+    expect(templateMarkupIssues(redrawn)).toEqual([]);
+    const parsed = parseSvgTemplate(redrawn);
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.variables.map((variable) => variable.name)).toEqual(["title"]);
   });
 
   it("leaves an SVG that is already standalone unchanged", () => {

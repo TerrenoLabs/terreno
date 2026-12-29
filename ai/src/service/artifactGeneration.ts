@@ -35,6 +35,7 @@ import {
   IMAGE_OUTPUT_PROVIDER_OPTIONS,
   type ReferenceImage,
 } from "./generateImageTool";
+import {extractSvg, normalizeModelSvg} from "./normalizeModelSvg";
 import {
   ARTIFACT_SVG_FALLBACK_SYSTEM_PROMPT,
   ARTIFACT_SVG_OUTPUT_INSTRUCTION,
@@ -423,12 +424,6 @@ const svgOutputRequest = (
   providerOptions: IMAGE_OUTPUT_PROVIDER_OPTIONS,
 });
 
-const SVG_DOCUMENT_PATTERN = /<svg[\s>][\s\S]*<\/svg>/i;
-
-/** The first `<svg>...</svg>` document in model text, or undefined. */
-const extractSvg = (text: string | undefined): string | undefined =>
-  text ? SVG_DOCUMENT_PATTERN.exec(text)?.[0] : undefined;
-
 /**
  * Draws SVG: the image model first (an `image/svg+xml` file, or SVG in its text), then at most
  * one `artifacts.svgModel` call when it returned none. Both calls count toward the hourly cap through `modelCalls`.
@@ -467,7 +462,7 @@ const drawSvg = async ({
     throw asModelError(error);
   }
   if (native) {
-    return {aiModel: modelId, content: svgContent(native), modelCalls: 1};
+    return {aiModel: modelId, content: svgContent(normalizeModelSvg(native)), modelCalls: 1};
   }
 
   const {svgModel} = options;
@@ -506,7 +501,11 @@ const drawSvg = async ({
   logger.info("Image model returned no SVG; used the SVG fallback model", {
     svgModel: modelIdOf(svgModel),
   });
-  return {aiModel: modelIdOf(svgModel), content: svgContent(fallback), modelCalls: 2};
+  return {
+    aiModel: modelIdOf(svgModel),
+    content: svgContent(normalizeModelSvg(fallback)),
+    modelCalls: 2,
+  };
 };
 
 const issuesDetail = (issues: string[]): string => issues.join("\n");
@@ -525,14 +524,23 @@ const parseProvidedTemplate = (svg: string): ArtifactTemplateVariable[] => {
   return parsed.variables;
 };
 
+/** The 502 for model SVG outside the allow-list, naming each distinct problem once. */
+const svgNotAllowedError = (allIssues: string[]): APIError => {
+  const issues = [...new Set(allIssues)];
+  logger.warn("Model SVG failed the allow-list", {issues});
+  return new APIError({
+    detail: issuesDetail(issues),
+    meta: {issues},
+    status: 502,
+    title: ARTIFACT_ERRORS.svgNotAllowed,
+  });
+};
+
 /** Model-made design SVG must pass the blocks allow-list, or it is 502 and never stored. */
 const assertAllowedModelSvg = (svg: string): void => {
   const issues = svgMarkupIssues(svg, "svg");
   if (issues.length > 0) {
-    logger.warn("Model SVG failed the allow-list", {
-      issues: issues.map((issue) => issue.message),
-    });
-    throw new APIError({status: 502, title: ARTIFACT_ERRORS.svgNotAllowed});
+    throw svgNotAllowedError(issues.map((issue) => `${issue.message} ${issue.fix}`));
   }
 };
 
@@ -543,8 +551,7 @@ const assertAllowedModelSvg = (svg: string): void => {
 const parseModelTemplate = (svg: string): ArtifactTemplateVariable[] => {
   const unsafe = templateMarkupIssues(svg);
   if (unsafe.length > 0) {
-    logger.warn("Model template SVG failed the allow-list", {issues: unsafe});
-    throw new APIError({status: 502, title: ARTIFACT_ERRORS.svgNotAllowed});
+    throw svgNotAllowedError(unsafe);
   }
   return parseProvidedTemplate(svg);
 };

@@ -142,6 +142,10 @@ in one helper (`svgOutputRequest`), the one place to change once the parameter i
 the image model returns no SVG, `artifacts.svgModel` (a text model such as Gemini Flash) gets one
 call to write it. Without `svgModel`, the request fails with 502.
 
+Models often add harmless extras the allow-list refuses, so `normalizeModelSvg` tidies model output
+first: it removes the XML prolog, comments, filters, and editor metadata, turns `style`
+attributes and simple `<style>` rules into presentation attributes, and drops inert attributes such as `class`. It is not the security check.
+
 Model SVG is untrusted. Every SVG version (native, fallback, template, render, revise) passes the
 blocks allow-list before it is stored, and SVG objects are stored with
 `Content-Disposition: attachment`, so the bucket never serves them inline.

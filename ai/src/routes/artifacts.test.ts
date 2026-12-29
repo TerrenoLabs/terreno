@@ -1732,6 +1732,35 @@ describe("artifact kinds: templates, renders, characters, and SVG output", () =>
       expect(await countVersions()).toBe(0);
     });
 
+    it("a model-drawn template with styles, classes and a prolog is tidied and saved", async () => {
+      const app = buildApp();
+      const metadata = JSON.stringify({variables: [{kind: "text", label: "Title", name: "title"}]});
+      const svg = wrapSvg(
+        `<metadata data-terreno-template>${metadata}</metadata>` +
+          `<style>.heading{fill:#112233}</style><text class="heading">{{title}}</text>`
+      );
+      imageModel.doGenerate.mockImplementationOnce(async () =>
+        svgFileResult(`<?xml version="1.0" encoding="UTF-8"?>\n${svg}`)
+      );
+      const res = await generate(app, "m1", {kind: "template", name: "Styled template"});
+      expect(res.status).toBe(201);
+      expect(res.body.data.variables).toHaveLength(1);
+      expect(res.body.data.currentVersion.svg).toContain(`<text fill="#112233">{{title}}</text>`);
+      const sentPrompt = JSON.stringify(partsOfCall(imageModel, 0));
+      const rules = sentPrompt.slice(sentPrompt.indexOf("Use only these elements"));
+      expect(rules).toContain("<metadata data-terreno-template>");
+    });
+
+    it("the 502 for unsafe model SVG names what was refused", async () => {
+      const app = buildApp();
+      imageModel.doGenerate.mockImplementationOnce(async () =>
+        svgFileResult(wrapSvg("<script>alert(1)</script>"))
+      );
+      const res = await generate(app, "m1", {kind: "template", name: "Refused template"});
+      expectAPIError(res, {status: 502, title: NOT_ALLOWED});
+      expect(res.body.detail).toContain("Remove the <script> element");
+    });
+
     it("storage fails -> 500 'Could not store the artifact' and the artifact is removed", async () => {
       const app = buildApp();
       gcs.fileMocks.save.mockImplementation(async () => {

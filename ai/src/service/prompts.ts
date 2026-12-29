@@ -1,4 +1,4 @@
-import {blocksPromptSection} from "@terreno/blocks";
+import {blocksPromptSection, SVG_ALLOWED_ELEMENTS} from "@terreno/blocks";
 
 /**
  * Whole-reply document instructions, with no host callbacks registered.
@@ -277,18 +277,25 @@ export const CREATE_CHARACTER_TOOL_DESCRIPTION =
 
 // Artifact studio prompts. Kept short: the image model gets the user's prompt plus one of these.
 
+/** What model SVG may contain, built from the allow-list that checks it so the two cannot drift. */
+const ARTIFACT_SVG_RULES =
+  `Use only these elements: ${SVG_ALLOWED_ELEMENTS.join(", ")}. ` +
+  "In a template, also allow one <metadata data-terreno-template> element and data-var on its slots. " +
+  "Style with presentation attributes such as fill, stroke, opacity and font-size. Never use a " +
+  "<style> element, style or class attributes, filters or animation. " +
+  "Images must be PNG, JPEG or WebP data URLs. " +
+  "No scripts, event handlers, foreignObject, external links or web fonts.";
+
 /** Added to an image-model prompt that must come back as SVG (D6: native SVG first). */
 export const ARTIFACT_SVG_OUTPUT_INSTRUCTION =
   "Return the result as one standalone SVG document (image/svg+xml) with xmlns and a viewBox. " +
-  "Use only shapes, paths, text, groups and gradients, plus PNG, JPEG or WebP data-URL images. " +
-  "No scripts, event handlers, foreignObject, external links or web fonts.";
+  ARTIFACT_SVG_RULES;
 
 /** System prompt for `artifacts.svgModel`, the text-model fallback when no SVG came back (D6). */
 export const ARTIFACT_SVG_FALLBACK_SYSTEM_PROMPT =
   "You draw vector graphics as SVG. Reply with exactly one <svg>...</svg> document and nothing " +
   'else: no prose and no code fences. Include xmlns="http://www.w3.org/2000/svg" and a viewBox. ' +
-  "Use only shapes, paths, text, groups and gradients, plus PNG, JPEG or WebP data-URL images. " +
-  "No scripts, event handlers, foreignObject, external links or web fonts.";
+  ARTIFACT_SVG_RULES;
 
 /** Added when the SVG is a template, so the model declares its variables the way T4 parses them. */
 export const ARTIFACT_TEMPLATE_INSTRUCTION =
@@ -296,6 +303,7 @@ export const ARTIFACT_TEMPLATE_INSTRUCTION =
   'JSON {"variables": [{"name", "label", "kind", "default"?}]} with kind text, color, image or ' +
   "character. Fill text variables with {{name}} inside text. Mark color and image slots with " +
   'data-var="name" (fill or stroke for colors, href on an <image> for images and characters). ' +
+  "Never put {{name}} in an attribute. The metadata element and data-var are allowed in templates. " +
   "Declare every variable you use.";
 
 /** The image-model prompt for revising SVG: the change, then the current markup to edit. */

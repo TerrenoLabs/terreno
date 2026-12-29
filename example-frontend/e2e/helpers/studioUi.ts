@@ -1,18 +1,18 @@
 import type {Page} from "@playwright/test";
 
 /**
- * Studio UI contract the specs drive (the implementation provides these testIDs and words):
- * tab `tab-studio`, screen `studio-screen`, filters shown as the words Images / Designs /
- * Templates / Characters, rows `studio-artifact-<id>`, workspace picker `studio-workspace-picker`
- * listing **Personal** and each org by name.
+ * Studio UI contract the specs drive: Studio is the right side panel of the AI chat, opened with
+ * `ai-studio-button`. The panel is `studio-panel`, its kind filter `studio-filter`, its rows
+ * `studio-artifact-<id>`. `ai-workspace-picker` above the chat lists **Personal** and each org.
  */
 export const openStudio = async (page: Page): Promise<void> => {
-  await page.goto("/studio");
-  await page.getByTestId("studio-screen").waitFor({state: "visible"});
+  await page.goto("/ai");
+  await page.getByTestId("ai-studio-button").click();
+  await page.getByTestId("studio-panel").waitFor({state: "visible"});
 };
 
 export const pickWorkspace = async (page: Page, label: string): Promise<void> => {
-  await page.getByTestId("studio-workspace-picker").click();
+  await page.getByTestId("ai-workspace-picker").click();
   await page.getByText(label, {exact: true}).last().click();
 };
 
@@ -20,5 +20,6 @@ export const pickFilter = async (
   page: Page,
   filter: "Images" | "Designs" | "Templates" | "Characters"
 ): Promise<void> => {
-  await page.getByText(filter, {exact: true}).first().click();
+  await page.getByTestId("studio-filter").click();
+  await page.getByText(filter, {exact: true}).last().click();
 };

@@ -993,6 +993,9 @@ puts `Revise "<name>": ` in the composer. **Share** (owners, when `onArtifactSha
 | `resolveArtifact` | `(ref: GPTChatArtifactRef) => Promise<{artifact, versions, role}>` | Loads the pressed artifact for the viewer. `artifact` and `versions` use the `ArtifactViewer` types. The version shown is the card's `versionId` or `version`, else `artifact.currentVersion`, else the latest. |
 | `onArtifactShare` | `(share: {artifactId, visibility, access}) => Promise<void>` | Saves the share dialog. Reject to show the error in the dialog. |
 | `onArtifactRevise` | `(ref: GPTChatArtifactRef) => void` | Called after **Revise** fills the composer. |
+| `renderSidePanel` | `({openArtifact}) => ReactElement` | Host content for the right side panel (`gpt-side-panel`, or the full-screen `gpt-side-sheet` below the desktop width), such as an artifact library. Set it only while the panel is open. An open artifact takes its place; closing the viewer brings it back with its state kept. |
+| `onCloseSidePanel` | `() => void` | Called by the sheet's **Back**, and when **Revise** needs the composer the sheet covers. |
+| `renderArtifactDetails` | `({artifact, openArtifact}) => ReactElement \| null` | Extra content under the open artifact, such as a template's fields. |
 | `artifactViewer` | `"panel" \| "none"` | Default `"panel"`. `"none"` opens no viewer and calls `onOpenArtifact`. |
 | `onOpenArtifact` | `(ref: GPTChatArtifactRef) => void` | Called with the pressed card when `artifactViewer` is `"none"`. |
 

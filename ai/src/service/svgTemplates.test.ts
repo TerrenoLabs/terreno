@@ -1,7 +1,12 @@
 import {describe, expect, it} from "bun:test";
 import {svgMarkupIssues} from "@terreno/blocks";
 
-import {parseSvgTemplate, renderSvgTemplate, TemplateError} from "./svgTemplates";
+import {
+  declareUsedVariables,
+  parseSvgTemplate,
+  renderSvgTemplate,
+  TemplateError,
+} from "./svgTemplates";
 
 interface TemplateVariable {
   name: string;
@@ -260,5 +265,50 @@ describe("renderSvgTemplate determinism and safety", () => {
     const out = render(svg, {a: "{{b}}", b: "real"}).svg;
     expect(out).toContain(">{{b}}<");
     expect(out).toContain(">real<");
+  });
+});
+
+describe("declareUsedVariables", () => {
+  const wrap = (body: string): string =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9">${body}</svg>`;
+
+  it("declares text, color and image slots that have no metadata", () => {
+    const svg = declareUsedVariables(
+      wrap(
+        `<rect fill="#1d4ed8" data-var="brandColor"/><image data-var="logo"/>` +
+          `<text>{{event_title}} on {{ date }}</text>`
+      )
+    );
+    expect(parseSvgTemplate(svg)).toEqual({
+      issues: [],
+      variables: [
+        {kind: "text", label: "Event title", name: "event_title"},
+        {kind: "text", label: "Date", name: "date"},
+        {default: "#1d4ed8", kind: "color", label: "Brand color", name: "brandColor"},
+        {kind: "image", label: "Logo", name: "logo"},
+      ],
+    });
+  });
+
+  it("keeps declared variables and adds only the missing ones", () => {
+    const svg = declareUsedVariables(
+      buildTemplate({
+        body: `<text>{{title}} {{price}}</text>`,
+        variables: [{default: "A & B", kind: "text", label: "Heading", name: "title"}],
+      })
+    );
+    expect(parseSvgTemplate(svg)).toEqual({
+      issues: [],
+      variables: [
+        {default: "A & B", kind: "text", label: "Heading", name: "title"},
+        {kind: "text", label: "Price", name: "price"},
+      ],
+    });
+  });
+
+  it("leaves a complete template and one with unreadable metadata unchanged", () => {
+    const broken = wrap(`<metadata data-terreno-template>{oops</metadata><text>{{a}}</text>`);
+    expect(declareUsedVariables(textTemplate("Hi"))).toBe(textTemplate("Hi"));
+    expect(declareUsedVariables(broken)).toBe(broken);
   });
 });

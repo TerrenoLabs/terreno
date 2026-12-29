@@ -72,7 +72,7 @@ test.describe("Studio workspaces", () => {
     const pageC = await (await browser.newContext()).newPage();
     await loginAs(pageC, c);
     await openStudio(pageC);
-    await pageC.getByTestId("studio-workspace-picker").click();
+    await pageC.getByTestId("ai-workspace-picker").click();
     await expect(pageC.getByText(orgName, {exact: true})).toHaveCount(0);
     await expect(row(pageC)).toHaveCount(0);
 
@@ -83,8 +83,7 @@ test.describe("Studio workspaces", () => {
       user: a,
       visibility: "restricted",
     });
-    await pageB.reload();
-    await pageB.getByTestId("studio-screen").waitFor({state: "visible"});
+    await openStudio(pageB);
     await expect(pageB.getByText("No artifacts yet")).toBeVisible();
     await expect(row(pageB)).toHaveCount(0);
 

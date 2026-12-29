@@ -243,9 +243,15 @@ export const GENERATE_IMAGE_TOOL_DESCRIPTION =
  * the reply is a blocks document, so the model shows artifacts with an artifact block.
  */
 export const ARTIFACT_TOOLS_SYSTEM_PROMPT =
-  "You can save named images, designs, templates and characters with the artifact tools. Call " +
-  "list_artifacts before creating one, so you reuse or revise an existing artifact instead of " +
-  "making a duplicate. The user sees each artifact you make or change as soon as it is ready.";
+  "You can save named images, designs, templates and characters with the artifact tools. When the " +
+  "user asks you to make, create or design one, call the tool that saves it in this turn; never " +
+  "answer with only text, code or a drawing. Make a template with create_artifact and kind " +
+  "template, and always make a new one, even when a similar template exists. Choose a name, " +
+  "details and sensible variables yourself instead of asking. If the name is taken, save under a " +
+  "close free name and say so. If a call returns an error you can fix, fix it and call again. Say " +
+  "something was saved only after the tool returned its artifact. Call list_artifacts to find the " +
+  "_id when the user wants to change or use something that already exists. The user sees each " +
+  "artifact you make or change as soon as it is ready.";
 
 /** Added after `ARTIFACT_TOOLS_SYSTEM_PROMPT` when blocks are on. */
 export const ARTIFACT_BLOCKS_SYSTEM_PROMPT =
@@ -299,12 +305,27 @@ export const ARTIFACT_SVG_FALLBACK_SYSTEM_PROMPT =
 
 /** Added when the SVG is a template, so the model declares its variables the way T4 parses them. */
 export const ARTIFACT_TEMPLATE_INSTRUCTION =
-  "Make it a reusable template. Put a <metadata data-terreno-template> element first, holding " +
+  "Make it a reusable template with fields to fill in. Every piece of text a user would change " +
+  "(such as titles, names, dates and prices) must be a text variable, and the main colors must be " +
+  "color variables. Declare at least one variable, and give each a default. Put a <metadata data-terreno-template> element first, holding " +
   'JSON {"variables": [{"name", "label", "kind", "default"?}]} with kind text, color, image or ' +
   "character. Fill text variables with {{name}} inside text. Mark color and image slots with " +
   'data-var="name" (fill or stroke for colors, href on an <image> for images and characters). ' +
   "Never put {{name}} in an attribute. The metadata element and data-var are allowed in templates. " +
-  "Declare every variable you use.";
+  "Declare every variable you use. Example: " +
+  '<metadata data-terreno-template>{"variables": [{"name": "title", "label": "Title", "kind": ' +
+  '"text", "default": "Summer sale"}, {"name": "accent", "label": "Accent color", "kind": ' +
+  '"color", "default": "#1d4ed8"}]}</metadata><rect width="600" height="80" fill="#1d4ed8" ' +
+  'data-var="accent"/><text x="20" y="50">{{title}}</text>';
+
+/**
+ * Returned to the chat model with a failed template drawing, so it saves one it writes itself
+ * instead of ending the turn with nothing in the library.
+ */
+export const TEMPLATE_DRAW_FAILED_INSTRUCTION =
+  "The template was not saved. Write the SVG yourself and call create_artifact again with kind " +
+  `template, the same name, and the whole document in svg. ${ARTIFACT_TEMPLATE_INSTRUCTION} ` +
+  `Include xmlns and a viewBox. ${ARTIFACT_SVG_RULES}`;
 
 /** The image-model prompt for revising SVG: the change, then the current markup to edit. */
 export const artifactSvgRevisePrompt = ({change, svg}: {change: string; svg: string}): string =>

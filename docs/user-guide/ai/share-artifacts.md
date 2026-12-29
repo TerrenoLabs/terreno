@@ -10,7 +10,7 @@ questions:
   - Who in my organization can see my artifacts?
   - Why did I get an error when I added an email?
 screens:
-  - "example-frontend/app/(tabs)/studio.tsx"
+  - "example-frontend/components/StudioPanel.tsx"
   - "example-frontend/app/(tabs)/ai.tsx"
 added: ai-artifacts-studio
 ---
@@ -25,7 +25,7 @@ revise it.
 
 ## How to use it
 
-1. Open the artifact: tap its card in the **AI** chat, or open the **Studio** tab and tap
+1. Open the artifact: tap its card in the **AI** chat, or tap **Studio** above the chat and tap
    its name.
 2. Tap **Share**. A window titled with the artifact's name opens.
 3. For work saved in an organization, pick who can see it under **Who can see it**:

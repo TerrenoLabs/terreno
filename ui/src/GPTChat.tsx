@@ -121,6 +121,12 @@ export interface GPTChatArtifactRef {
   versionId?: string;
 }
 
+/** What the host's side panel can do in the chat. */
+export interface GPTChatSidePanelHelpers {
+  /** Opens an artifact in the viewer, as pressing its card does. */
+  openArtifact: (ref: GPTChatArtifactRef) => void;
+}
+
 /** What `resolveArtifact` returns: the artifact, every version oldest first, and the caller's role. */
 export interface GPTChatResolvedArtifact {
   artifact: ArtifactViewerArtifact;
@@ -306,6 +312,21 @@ export interface GPTChatProps {
   artifactViewer?: "panel" | "none";
   /** Called with the pressed card's artifact when `artifactViewer` is `"none"`. */
   onOpenArtifact?: (ref: GPTChatArtifactRef) => void;
+  /**
+   * Host content for the right side panel, such as an artifact library the user browses while
+   * chatting. It shares the artifact viewer's place: `openArtifact` swaps the viewer in, and
+   * closing the viewer brings this back as it was. Set it only while the panel is open.
+   */
+  renderSidePanel?: (helpers: GPTChatSidePanelHelpers) => React.ReactElement;
+  /**
+   * Closes the host's side panel. Called by its **Back** control below the desktop width, and
+   * when **Revise** needs the composer that the full-screen panel covers.
+   */
+  onCloseSidePanel?: () => void;
+  /** Extra content under the open artifact, such as a form that fills in a template. */
+  renderArtifactDetails?: (
+    details: GPTChatSidePanelHelpers & {artifact: GPTChatArtifactRef}
+  ) => React.ReactElement | null;
   selectedModel?: string;
   /**
    * Renders the history sidebar (model selector, toolbar, new chat, and the history list).
@@ -2215,6 +2236,7 @@ export const GPTChat = ({
   onAskSubmit,
   onBlockAction,
   onBlockCallback,
+  onCloseSidePanel,
   onAttachFiles,
   onCreateHistory,
   onDeleteHistory,
@@ -2229,6 +2251,8 @@ export const GPTChat = ({
   onSendNow,
   onSubmit,
   onUpdateTitle,
+  renderArtifactDetails,
+  renderSidePanel,
   resolveAskFiles,
   resolveDataset,
   resolveImage,
@@ -2697,8 +2721,9 @@ export const GPTChat = ({
     onArtifactRevise?.({...openArtifact.ref, name});
     if (!isDesktopWidth) {
       handleCloseArtifact();
+      onCloseSidePanel?.();
     }
-  }, [handleCloseArtifact, isDesktopWidth, onArtifactRevise, openArtifact]);
+  }, [handleCloseArtifact, isDesktopWidth, onArtifactRevise, onCloseSidePanel, openArtifact]);
 
   // After a save, re-reads the artifact before the dialog closes, so reopening it at once
   // lists the saved access rather than the old list.
@@ -2728,17 +2753,35 @@ export const GPTChat = ({
 
   const isEmptyChat = currentMessages.length === 0;
 
+  // Keyed so each artifact opens scrolled to its top.
   const artifactViewerHost = openArtifact ? (
-    <ArtifactViewerHost
-      onArtifactShare={onArtifactShare ? handleArtifactShare : undefined}
-      onClose={handleCloseArtifact}
-      onRetry={handleRetryArtifact}
-      onRevise={handleReviseArtifact}
-      onSelectVersion={handleSelectArtifactVersion}
-      showClose={isDesktopWidth}
-      state={openArtifact}
-    />
+    <Box flex="grow" key={openArtifact.ref.artifactId} scroll>
+      <ArtifactViewerHost
+        onArtifactShare={onArtifactShare ? handleArtifactShare : undefined}
+        onClose={handleCloseArtifact}
+        onRetry={handleRetryArtifact}
+        onRevise={handleReviseArtifact}
+        onSelectVersion={handleSelectArtifactVersion}
+        showClose={isDesktopWidth}
+        state={openArtifact}
+      />
+      {renderArtifactDetails?.({artifact: openArtifact.ref, openArtifact: handleOpenArtifact})}
+    </Box>
   ) : null;
+  // Hidden rather than unmounted under the viewer, so its filter and scroll position survive.
+  // Box's flex prop sets display too, so only one of the two is passed.
+  const sidePanel = renderSidePanel ? (
+    <Box
+      {...(openArtifact ? {display: "none" as const} : {flex: "grow" as const})}
+      testID="gpt-side-panel-content"
+    >
+      <Box flex="grow" scroll>
+        {renderSidePanel({openArtifact: handleOpenArtifact})}
+      </Box>
+    </Box>
+  ) : null;
+  const hasRightPanel = Boolean(artifactViewerHost ?? sidePanel);
+  const handleSheetBack = openArtifact ? handleCloseArtifact : onCloseSidePanel;
 
   return (
     <ArtifactOpenContext.Provider value={handleOpenArtifact}>
@@ -2893,42 +2936,45 @@ export const GPTChat = ({
           onGeminiApiKeyChange={onGeminiApiKeyChange}
           setApiKeyDraft={setApiKeyDraft}
         />
-        {artifactViewerHost && isDesktopWidth ? (
+        {hasRightPanel && isDesktopWidth ? (
           <Box
             borderLeft="default"
             color="base"
-            scroll
-            testID="gpt-artifact-panel"
-            width={ARTIFACT_PANEL_WIDTH}
+            maxWidth={ARTIFACT_PANEL_WIDTH}
+            minWidth={ARTIFACT_PANEL_WIDTH}
+            testID={openArtifact ? "gpt-artifact-panel" : "gpt-side-panel"}
           >
+            {sidePanel}
             {artifactViewerHost}
           </Box>
         ) : null}
 
-        {artifactViewerHost && !isDesktopWidth ? (
+        {hasRightPanel && !isDesktopWidth ? (
           <Box
             bottom
             color="base"
             left
             position="absolute"
             right
-            scroll
-            testID="gpt-artifact-sheet"
+            testID={openArtifact ? "gpt-artifact-sheet" : "gpt-side-sheet"}
             top
             zIndex={10}
           >
             <Box paddingX={4} paddingY={2}>
               <Box direction="row">
                 <Button
-                  accessibilityLabel="Back to chat"
+                  accessibilityLabel={
+                    openArtifact && sidePanel ? "Back to the list" : "Back to chat"
+                  }
                   iconName="chevron-left"
-                  onClick={handleCloseArtifact}
-                  testID="gpt-artifact-sheet-back"
+                  onClick={() => handleSheetBack?.()}
+                  testID={openArtifact ? "gpt-artifact-sheet-back" : "gpt-side-sheet-back"}
                   text="Back"
                   variant="ghost"
                 />
               </Box>
             </Box>
+            {sidePanel}
             {artifactViewerHost}
           </Box>
         ) : null}

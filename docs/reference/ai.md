@@ -686,7 +686,7 @@ Fields that don't fit the kind are 400 (`svg is only for templates`, `appearance
 
 **Characters.** Image and design generation add each named character (`characters: ["Maya"]` and `@Maya` / `@"Two Words"` in the prompt) through `resolveCharacters`: its current reference image goes to the model, its appearance is added to the prompt, and the version records `characterIds`. Only characters the caller can read in the current scope resolve; any other name is 400 `Unknown character: <name>`. Characters plus explicit references are capped by `artifacts.maxReferences` (default 4): 400 `Too many references (max 4)`. In `render`, a `character` variable's value is a character name resolved on the server the same way, and its reference bytes fill the `<image>` as a data URL. A value that isn't a readable character name, including a `data:` URL, is 400 `Unknown character: <value>`. `image` variables take PNG, JPEG, or WebP data URLs.
 
-**Templates.** Given `svg` must pass `parseSvgTemplate` (declared variables plus the `@terreno/blocks` allow-list); otherwise 400 `Template SVG is not allowed` with the issues in `detail` and nothing saved.
+**Templates.** A model-drawn template has its undeclared `{{name}}` and `data-var` slots declared for it; one with no slots is 502 `The template has nothing to fill in`. Given `svg` must pass `parseSvgTemplate` (declared variables plus the `@terreno/blocks` allow-list); otherwise 400 `Template SVG is not allowed` with the issues in `detail` and nothing saved.
 
 #### Artifact chat tools
 
@@ -700,7 +700,7 @@ When `AiApp` mounts the artifact routes (`artifacts` with `fileStorageService` a
 | `render_template` | `{templateId, name, values?, description?}` | Same. No image model call. The caller must be a viewer of the template (`{error: "Template not found"}` otherwise). |
 | `create_character` | `{name, prompt, appearance, description?}` | Same, with `kind: "character"`. |
 
-- A failed call returns `{error: string}` (the route's error title, such as `That name is already taken`) and never fails the turn.
+- A failed call returns `{error: string}` (the route's error title, such as `That name is already taken`), plus `detail` when the route gives reasons, and never fails the turn. A template that could not be drawn, or has no variables, also returns `nextStep`, which tells the model to write the SVG and call `create_artifact` again. Template SVG the chat model writes is tidied and gets its undeclared slots declared before it is stored.
 - `create_artifact` (unless it stores given `svg` or renders `templateId`), `revise_artifact`, and `create_character` count toward `imageGeneration.maxCallsPerTurn` together with `generate_image`. Past it: `{error: "Image limit reached for this turn"}`. `artifacts.maxGenerationsPerHour` applies as on the routes.
 - Each artifact made or changed sends one SSE `{artifact: {artifactId, versionId, name, kind, displayUrl?}}` event and adds an `artifact` content part `{type: "artifact", artifactId, versionId, name, kind}` to the assistant reply. The part holds no URL; clients sign one through `GET /gpt/artifacts/:id`. History reads return the part. Tool results hold no URL either.
 - The system prompt gains `ARTIFACT_TOOLS_SYSTEM_PROMPT`. With `uiBlocks` on, it also gains `ARTIFACT_BLOCKS_SYSTEM_PROMPT`, and the blocks prompt is built with `blocksPromptSection({artifacts: true})`, so the model can show an artifact with an `artifact` block.

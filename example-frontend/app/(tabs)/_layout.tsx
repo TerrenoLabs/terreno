@@ -49,14 +49,6 @@ const TabLayout: React.FC = () => {
         }}
       />
       <Tabs.Screen
-        name="studio"
-        options={{
-          tabBarButtonTestID: "tab-studio",
-          tabBarIcon: ({color}) => <TabBarIcon color={color} name="paint-brush" />,
-          title: "Studio",
-        }}
-      />
-      <Tabs.Screen
         name="documents"
         options={{
           tabBarButtonTestID: "tab-documents",

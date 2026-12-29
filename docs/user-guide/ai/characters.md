@@ -9,7 +9,7 @@ questions:
   - How do I use a character in a prompt?
   - Where can I see my characters?
 screens:
-  - "example-frontend/app/(tabs)/studio.tsx"
+  - "example-frontend/components/StudioPanel.tsx"
   - "example-frontend/app/(tabs)/ai.tsx"
 added: ai-artifacts-studio
 ---
@@ -29,7 +29,7 @@ a request, the assistant draws them the same way every time.
 3. In later requests, write `@` and the name, such as
    `Make a bake sale poster with @Maya holding a pie`. Maya looks the same in the new image.
 
-To see your characters, open the **Studio** tab and tap **Characters**. Tap a name to see
+To see your characters, tap **Studio** above the AI chat and pick **Characters**. Tap a name to see
 the reference picture and, under **Appearance**, the description the assistant uses.
 
 ## Intended use

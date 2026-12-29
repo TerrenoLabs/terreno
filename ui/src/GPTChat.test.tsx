@@ -16,6 +16,7 @@ import {
 } from "react-native";
 
 import type {AskSubmission, ChatAsk, ChatAskState} from "./asks/askTypes";
+import {Button} from "./Button";
 import type {SelectedFile} from "./FilePickerButton";
 import type {GPTChatHistory, GPTChatMessage, GPTChatProps, MessageContentPart} from "./GPTChat";
 import {GPTChat} from "./GPTChat";
@@ -2816,6 +2817,43 @@ describe("GPTChat artifacts", () => {
       await press(getByTestId(CARD_ID));
       assert.isOk(getByTestId("gpt-artifact-sheet"));
       assert.isNull(queryByTestId("gpt-artifact-panel"));
+    });
+  });
+
+  const libraryPanel: GPTChatProps["renderSidePanel"] = ({openArtifact}) => (
+    <Button
+      onClick={() => openArtifact({artifactId: "lib-1", kind: "design", name: "Library poster"})}
+      testID="library-item"
+      text="Library poster"
+    />
+  );
+
+  it("swaps the viewer into the host's side panel and back", async () => {
+    await withWidth(1280, async () => {
+      const {getByTestId, queryByTestId, getByLabelText} = renderChat({
+        renderArtifactDetails: ({artifact}) => <Text>{`Details of ${artifact.artifactId}`}</Text>,
+        renderSidePanel: libraryPanel,
+      });
+      assert.isOk(getByTestId("gpt-side-panel"));
+      await press(getByTestId("library-item"));
+      assert.isOk(within(getByTestId("gpt-artifact-panel")).getByText("Details of lib-1"));
+      assert.isNull(queryByTestId("gpt-side-panel"));
+      await press(getByLabelText("Close"));
+      assert.isOk(getByTestId("gpt-side-panel"));
+      assert.isNull(queryByTestId("gpt-artifact-panel"));
+    });
+  });
+
+  it("shows the host's side panel as a sheet at width 375, with Back to the list, then the chat", async () => {
+    await withWidth(375, async () => {
+      const onCloseSidePanel = mock(() => {});
+      const {getByTestId} = renderChat({onCloseSidePanel, renderSidePanel: libraryPanel});
+      assert.isOk(getByTestId("gpt-side-sheet"));
+      await press(getByTestId("library-item"));
+      await press(getByTestId("gpt-artifact-sheet-back"));
+      assert.equal(onCloseSidePanel.mock.calls.length, 0);
+      await press(getByTestId("gpt-side-sheet-back"));
+      assert.equal(onCloseSidePanel.mock.calls.length, 1);
     });
   });
 

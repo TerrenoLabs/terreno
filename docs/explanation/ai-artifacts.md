@@ -87,7 +87,7 @@ A template is ordinary SVG with a metadata block that declares its variables:
 
 ```xml
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200">
-  <metadata data-terreno-template>
+  <metadata data-terreno-template="">
     {"variables": [
       {"name": "title", "label": "Title", "kind": "text", "default": "Bake sale"},
       {"name": "accent", "label": "Accent", "kind": "color", "default": "#e4572e"},
@@ -99,6 +99,10 @@ A template is ordinary SVG with a metadata block that declares its variables:
   <image data-var="host" x="280" y="60" width="100" height="100"/>
 </svg>
 ```
+
+A bare `data-terreno-template` is accepted, but the saved file always spells it
+`data-terreno-template=""` and carries `xmlns`. Browsers read an SVG image file as strict XML and
+show a broken image without them.
 
 | Kind | Slot | Value |
 | --- | --- | --- |
@@ -117,6 +121,11 @@ value is checked and the result passes the allow-list again. That allow-list acc
 with a PNG, JPEG, or WebP data URL (D5). So every rendered template, including ones with image or
 character slots, also renders as an `svg` block in chat. The boundary is raster data only: no
 nested SVG, no network fetch. See [Agent UI blocks](agent-ui-blocks.md).
+
+Templates a model draws get two more checks. `declareUsedVariables` declares any `{{name}}` or
+`data-var` slot the model used but did not declare, and a template with no slots at all is refused,
+because there would be nothing to fill in. In chat, a failed template comes back with its reasons
+and a `nextStep`, so the chat model writes the SVG itself and saves that.
 
 ## Characters ride on reference images
 

@@ -1,17 +1,8 @@
-import {afterEach, describe, expect, it, mock, spyOn} from "bun:test";
-import type {ArtifactViewerVersion} from "@terreno/ui";
-import {Linking, Platform} from "react-native";
+import {describe, expect, it} from "bun:test";
 
 import type {ArtifactsVersionsRes} from "@/store/apiSdk";
 
-import {
-  type ArtifactResponse,
-  artifactRoleFor,
-  downloadArtifactVersion,
-  toResolvedArtifact,
-  toViewerArtifact,
-  toViewerVersions,
-} from "./artifacts";
+import {type ArtifactResponse, toResolvedArtifact} from "./artifacts";
 
 const buildArtifact = (overrides: Partial<ArtifactResponse> = {}): ArtifactResponse => ({
   _id: "artifact-1",
@@ -35,6 +26,11 @@ const buildArtifact = (overrides: Partial<ArtifactResponse> = {}): ArtifactRespo
   visibility: "workspace",
   ...overrides,
 });
+
+const resolve = (
+  overrides: Partial<Parameters<typeof toResolvedArtifact>[0]> = {}
+): ReturnType<typeof toResolvedArtifact> =>
+  toResolvedArtifact({artifact: buildArtifact(), versions: undefined, ...overrides});
 
 const buildVersions = (): ArtifactsVersionsRes => [
   {
@@ -68,42 +64,41 @@ const buildVersions = (): ArtifactsVersionsRes => [
   },
 ];
 
-describe("artifactRoleFor", () => {
+describe("toResolvedArtifact role", () => {
   it("is viewer when there is no signed-in user", () => {
-    expect(artifactRoleFor({artifact: buildArtifact()})).toBe("viewer");
+    expect(resolve().role).toBe("viewer");
   });
 
   it("is owner for the artifact's owner", () => {
-    expect(artifactRoleFor({artifact: buildArtifact(), userId: "user-owner"})).toBe("owner");
+    expect(resolve({userId: "user-owner"}).role).toBe("owner");
   });
 
   it("is editor for an editor on the access list", () => {
-    expect(artifactRoleFor({artifact: buildArtifact(), userId: "user-editor"})).toBe("editor");
+    expect(resolve({userId: "user-editor"}).role).toBe("editor");
   });
 
   it("is viewer for a viewer on the access list", () => {
-    expect(artifactRoleFor({artifact: buildArtifact(), userId: "user-viewer"})).toBe("viewer");
+    expect(resolve({userId: "user-viewer"}).role).toBe("viewer");
   });
 
   it("is viewer for a user missing from the access list, or when access is absent", () => {
-    expect(artifactRoleFor({artifact: buildArtifact(), userId: "user-other"})).toBe("viewer");
+    expect(resolve({userId: "user-other"}).role).toBe("viewer");
     expect(
-      artifactRoleFor({
-        artifact: {access: undefined as unknown as ArtifactResponse["access"], ownerId: "x"},
+      resolve({
+        artifact: buildArtifact({access: undefined as unknown as ArtifactResponse["access"]}),
         userId: "user-editor",
-      })
+      }).role
     ).toBe("viewer");
   });
 });
 
-describe("toViewerArtifact", () => {
-  it("maps the artifact, its current version, template and workspace names", () => {
+describe("toResolvedArtifact artifact", () => {
+  it("maps the artifact, its current version and workspace name", () => {
     expect(
-      toViewerArtifact({
+      resolve({
         artifact: buildArtifact(),
-        templateName: "Poster template",
         workspaceName: "Acme",
-      })
+      }).artifact
     ).toEqual({
       _id: "artifact-1",
       access: [
@@ -119,22 +114,21 @@ describe("toViewerArtifact", () => {
       kind: "design",
       name: "Bake sale poster",
       organizationId: "org-acme",
-      templateName: "Poster template",
       visibility: "workspace",
       workspaceName: "Acme",
     });
   });
 
-  it("leaves out a missing current version, template and workspace names", () => {
+  it("leaves out a missing current version and workspace name", () => {
     expect(
-      toViewerArtifact({
+      resolve({
         artifact: buildArtifact({
           access: undefined as unknown as ArtifactResponse["access"],
           currentVersion: null,
           organizationId: null,
           visibility: "restricted",
         }),
-      })
+      }).artifact
     ).toEqual({
       _id: "artifact-1",
       access: [],
@@ -146,7 +140,7 @@ describe("toViewerArtifact", () => {
   });
 
   it("keeps an SVG version's markup and drops the absent display URL", () => {
-    const artifact = toViewerArtifact({
+    const artifact = resolve({
       artifact: buildArtifact({
         currentVersion: {
           _id: "version-9",
@@ -157,7 +151,7 @@ describe("toViewerArtifact", () => {
           version: 9,
         },
       }),
-    });
+    }).artifact;
     expect(artifact.currentVersion).toEqual({
       _id: "version-9",
       mimeType: "image/svg+xml",
@@ -167,9 +161,9 @@ describe("toViewerArtifact", () => {
   });
 });
 
-describe("toViewerVersions", () => {
+describe("toResolvedArtifact versions", () => {
   it("sorts versions oldest first and keeps only the viewer's fields", () => {
-    expect(toViewerVersions(buildVersions())).toEqual([
+    expect(resolve({versions: buildVersions()}).versions).toEqual([
       {
         _id: "version-1",
         displayUrl: "https://files.example.com/v1.png",
@@ -183,12 +177,12 @@ describe("toViewerVersions", () => {
 
   it("does not reorder the array it was given", () => {
     const versions = buildVersions();
-    toViewerVersions(versions);
+    resolve({versions});
     expect(versions.map((version) => version.version)).toEqual([3, 1, 2]);
   });
 
   it("is empty when versions have not loaded", () => {
-    expect(toViewerVersions(undefined)).toEqual([]);
+    expect(resolve().versions).toEqual([]);
   });
 });
 
@@ -215,147 +209,5 @@ describe("toResolvedArtifact", () => {
     expect(resolved.role).toBe("viewer");
     expect(resolved.versions).toEqual([]);
     expect(resolved.artifact.workspaceName).toBeUndefined();
-  });
-});
-
-describe("downloadArtifactVersion", () => {
-  interface FakeLink {
-    click: () => void;
-    download: string;
-    href: string;
-  }
-
-  const originalOS = Platform.OS;
-  const globalWithDocument = globalThis as unknown as {document?: unknown};
-  const originalDocument = globalWithDocument.document;
-  const originalOpenURL = Linking.openURL;
-
-  /** Swaps in a fresh `Linking.openURL` so its calls and results never reach other tests. */
-  const stubOpenURL = (result: () => Promise<unknown>): ReturnType<typeof mock> => {
-    const openURL = mock(result);
-    (Linking as {openURL: unknown}).openURL = openURL;
-    return openURL;
-  };
-
-  afterEach(() => {
-    (Linking as {openURL: unknown}).openURL = originalOpenURL;
-    (Platform as {OS: string}).OS = originalOS;
-    globalWithDocument.document = originalDocument;
-  });
-
-  /** A stand-in `document` that records the download link web builds and clicks. */
-  const installFakeDocument = (): {
-    appended: FakeLink[];
-    clicked: FakeLink[];
-    removed: FakeLink[];
-  } => {
-    const appended: FakeLink[] = [];
-    const clicked: FakeLink[] = [];
-    const removed: FakeLink[] = [];
-    globalWithDocument.document = {
-      body: {
-        appendChild: (link: FakeLink): void => {
-          appended.push(link);
-        },
-        removeChild: (link: FakeLink): void => {
-          removed.push(link);
-        },
-      },
-      createElement: (tag: string): FakeLink => {
-        expect(tag).toBe("a");
-        const link: FakeLink = {
-          click: (): void => {
-            clicked.push(link);
-          },
-          download: "",
-          href: "",
-        };
-        return link;
-      },
-    };
-    (Platform as {OS: string}).OS = "web";
-    return {appended, clicked, removed};
-  };
-
-  const pngVersion: ArtifactViewerVersion = {
-    _id: "version-2",
-    displayUrl: "https://files.example.com/poster-v2.png",
-    mimeType: "image/png",
-    version: 2,
-  };
-
-  it("saves a version through a download link named <name>-v<n>.<ext> on web", () => {
-    const {appended, clicked, removed} = installFakeDocument();
-    downloadArtifactVersion({name: "Bake sale / poster", version: pngVersion});
-    expect(clicked).toHaveLength(1);
-    expect(clicked[0].href).toBe("https://files.example.com/poster-v2.png");
-    expect(clicked[0].download).toBe("Bake-sale-poster-v2.png");
-    expect(appended).toEqual(clicked);
-    expect(removed).toEqual(clicked);
-  });
-
-  it("saves an SVG-only version as a data URL with an .svg extension on web", () => {
-    const {clicked} = installFakeDocument();
-    downloadArtifactVersion({
-      name: "logo",
-      version: {_id: "version-1", mimeType: "image/svg+xml", svg: "<svg>a b</svg>", version: 1},
-    });
-    expect(clicked[0].href).toBe("data:image/svg+xml;charset=utf-8,%3Csvg%3Ea%20b%3C%2Fsvg%3E");
-    expect(clicked[0].download).toBe("logo-v1.svg");
-  });
-
-  it("falls back to a .bin extension for an unknown mime type", () => {
-    const {clicked} = installFakeDocument();
-    downloadArtifactVersion({
-      name: "clip",
-      version: {
-        _id: "version-4",
-        displayUrl: "https://files.example.com/clip",
-        mimeType: "video/mp4",
-        version: 4,
-      },
-    });
-    expect(clicked[0].download).toBe("clip-v4.bin");
-  });
-
-  it("opens the version's file on native", () => {
-    const openURL = stubOpenURL(() => Promise.resolve(true));
-    (Platform as {OS: string}).OS = "ios";
-    downloadArtifactVersion({name: "poster", version: pngVersion});
-    expect(openURL).toHaveBeenCalledTimes(1);
-    expect(openURL).toHaveBeenCalledWith("https://files.example.com/poster-v2.png");
-  });
-
-  it("warns when native cannot open the file", async () => {
-    const failure = new Error("no handler");
-    stubOpenURL(() => Promise.reject(failure));
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    (Platform as {OS: string}).OS = "android";
-    downloadArtifactVersion({name: "poster", version: pngVersion});
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(warn).toHaveBeenCalledWith("Failed to open artifact", failure);
-  });
-
-  it("warns and does nothing when the version has no file", () => {
-    const {clicked} = installFakeDocument();
-    const openURL = stubOpenURL(() => Promise.resolve(true));
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    downloadArtifactVersion({
-      name: "poster",
-      version: {_id: "version-5", mimeType: "image/png", version: 5},
-    });
-    expect(warn).toHaveBeenCalledWith("This artifact version has no file to download", "version-5");
-    expect(clicked).toHaveLength(0);
-    expect(openURL).not.toHaveBeenCalled();
-  });
-
-  it("does not use an SVG mime type without markup", () => {
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    downloadArtifactVersion({
-      name: "poster",
-      version: {_id: "version-6", mimeType: "image/svg+xml", version: 6},
-    });
-    expect(warn).toHaveBeenCalledWith("This artifact version has no file to download", "version-6");
   });
 });

@@ -7,10 +7,10 @@ questions:
   - Where do the images and designs the AI assistant made for me go?
   - How do I open an earlier version of a design?
   - How do I download or change something the assistant made?
-  - What is the Studio tab?
+  - What is the Studio panel?
   - How do I switch between my personal work and my organization's work?
 screens:
-  - "example-frontend/app/(tabs)/studio.tsx"
+  - "example-frontend/components/StudioPanel.tsx"
   - "example-frontend/app/(tabs)/ai.tsx"
 added: ai-artifacts-studio
 ---
@@ -21,7 +21,7 @@ added: ai-artifacts-studio
 
 When the AI assistant makes a named image, design, template, or character for you, it is
 saved as an artifact you can open again. Each artifact keeps every version, so you can go
-back to an earlier one. The **Studio** tab lists everything saved in your workspace.
+back to an earlier one. **Studio**, a panel beside the chat, lists everything saved in your workspace.
 
 ## How to use it
 
@@ -36,19 +36,26 @@ back to an earlier one. The **Studio** tab lists everything saved in your worksp
    Finish the sentence, such as `make the title red`, and tap send. The change is saved as a
    new version.
 
+To make something you can fill in again and again, ask `Make a template for an event flyer`. The
+assistant saves a new template with fields for its text and colors. Open it in **Studio**, fill
+in the fields, name the result, and tap **Render**.
+
 To browse everything you have saved:
 
-1. Open the **Studio** tab.
-2. Under **Workspace**, pick **Personal** for your own work, or the name of an organization
-   you belong to.
-3. Tap **All**, **Images**, **Designs**, **Templates**, or **Characters** to narrow the list.
-4. Tap a name to open it.
+1. In the **AI** tab, tap **Studio** above the chat. The list opens beside the chat on a wide
+   screen, or full screen on a phone. You can keep chatting while it is open.
+2. Under **Workspace** above the chat, pick **Personal** for your own work, or the name of an
+   organization you belong to.
+3. Pick **Images**, **Designs**, **Templates**, or **Characters** to narrow the list.
+4. Tap a name to open it. Close it to go back to the list.
+5. Tap **Studio** again to close the panel.
+
+New items show up on their own within about 15 seconds; you do not need to reload.
 
 If nothing is saved yet, Studio says "No artifacts yet". If the list cannot load, tap
 **Retry**.
 
-The **AI** tab has the same **Workspace** choice above the chat. Anything the assistant
-saves goes to the workspace picked there.
+Anything the assistant saves goes to the workspace picked above the chat.
 
 ## Intended use
 

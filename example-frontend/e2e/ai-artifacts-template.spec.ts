@@ -31,7 +31,7 @@ test.describe("Studio templates", () => {
         {
           svg: textSvg("{{headline}}").replace(
             "<rect",
-            '<metadata data-terreno-template>{"variables": [{"name": "headline", "label": "Headline", "kind": "text"}]}</metadata><rect'
+            '<metadata data-terreno-template="">{"variables": [{"name": "headline", "label": "Headline", "kind": "text"}]}</metadata><rect'
           ),
         },
       ],
@@ -51,6 +51,21 @@ test.describe("Studio templates", () => {
     await pickFilter(page, "Templates");
     await page.getByTestId(`studio-artifact-${template.id}`).click();
 
+    // The open item replaces the list, inside the panel, and its preview file loads.
+    await expect(page.getByTestId(`studio-artifact-${template.id}`)).toBeHidden();
+    await expect(
+      page.getByTestId("gpt-artifact-panel").getByLabel("Close", {exact: true})
+    ).toBeInViewport({ratio: 1});
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          [...document.images].some(
+            (image) => image.alt === "Event flyer" && image.naturalWidth > 0
+          )
+        )
+      )
+      .toBe(true);
+
     await page.getByTestId("studio-render-var-headline").fill("Springsale");
     const renderedName = page.getByTestId("studio-render-name");
     if (await renderedName.count()) {
@@ -62,6 +77,7 @@ test.describe("Studio templates", () => {
       "src",
       /Springsale/
     );
+    await page.getByTestId("gpt-artifact-panel").getByLabel("Close", {exact: true}).click();
     await pickFilter(page, "Designs");
     await expect(page.locator('[data-testid^="studio-artifact-"]')).toHaveCount(1);
   });

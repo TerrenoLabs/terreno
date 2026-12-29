@@ -345,6 +345,34 @@ describe("artifact chat tools", () => {
       expect(imageModel.doGenerate).not.toHaveBeenCalled();
     });
 
+    it("a template that cannot be drawn tells the model how to save its own, and that one is saved", async () => {
+      const bare =
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><text>Hi</text></svg>';
+      const model = createScriptedModel({
+        steps: [
+          toolCallStep(createCall("Flyer", "c1", {kind: "template"})),
+          toolCallStep(createCall("Flyer", "c2", {kind: "template", svg: bare})),
+          toolCallStep(
+            createCall("Flyer", "c3", {
+              kind: "template",
+              svg: bare.replace("<text>Hi", '<text class="t">{{title}}'),
+            })
+          ),
+          textStep("Done"),
+        ],
+      });
+      const {events} = await prompt(buildApp({model}), "m1", {org: orgId});
+      const outputs = toolOutputsOf(model) as Record<string, unknown>[];
+      expect(outputs[0].error).toBe("The image model returned no SVG");
+      expect(outputs[0].nextStep).toContain("call create_artifact again");
+      expect(outputs[1].error).toBe("The template has nothing to fill in");
+      expect(outputs[1].nextStep).toContain("call create_artifact again");
+      expect(outputs[2].artifact).toMatchObject({kind: "template", name: "Flyer"});
+      expect(artifactEvents(events)).toHaveLength(1);
+      const [saved] = await artifactDocs({name: "Flyer"});
+      expect(saved.variables).toMatchObject([{kind: "text", label: "Title", name: "title"}]);
+    });
+
     it("a failed create (duplicate name) returns {error: string} and emits no artifact event", async () => {
       const model = createScriptedModel({
         steps: [

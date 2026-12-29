@@ -9,7 +9,7 @@ questions:
   - How do I make my own template?
   - Can I reuse the same flyer with different text?
 screens:
-  - "example-frontend/app/(tabs)/studio.tsx"
+  - "example-frontend/components/StudioPanel.tsx"
 added: ai-artifacts-studio
 ---
 
@@ -23,7 +23,7 @@ team's flyers and posters stay consistent.
 
 ## How to use it
 
-1. Open the **Studio** tab and tap **Templates**.
+1. In the **AI** tab, tap **Studio** and pick **Templates**.
 2. Tap the template you want.
 3. Under **Fill in the template**, type a value in each field, such as the **Headline**.
 4. Under **Name**, type a name for the new design, such as `Spring flyer`.

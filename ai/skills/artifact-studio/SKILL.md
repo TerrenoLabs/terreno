@@ -1,7 +1,7 @@
 ---
 name: artifact-studio
 description: Use when the user wants to make, find, change, or reuse a named image, design, template, or character in their workspace library.
-version: 1.0.0
+version: 1.1.0
 ---
 
 # Artifact studio
@@ -24,6 +24,7 @@ tool returns `{artifact: {_id, name, kind, version}}` or `{error}`.
 3. **Render** a template: call `render_template` with `templateId`, `name` (for the new design),
    and `values`. It makes a new `design` with no image-model call. Prefer it whenever a template
    fits the request.
+   "Make a template" is not a render: it always creates a new template (step 4).
 4. **Create** something new: call `create_artifact` with `kind`, `name`, and `prompt`. Add
    `description` (what it is for) when the user said. Options:
    - `kind: "design"` with `format: "svg"` for vector output; PNG is the default.
@@ -42,8 +43,8 @@ Do not use a plain image tool for something the user wants to keep; create an ar
   "logo" collide; an image and a design may share a name.
 - Use the user's name when they gave one. Otherwise pick a short, specific name ("Spring sale
   poster", not "Image 1").
-- If a create fails because the name is taken, ask whether to revise the existing artifact or
-  use a new name. Do not silently rename.
+- If a create fails because the name is taken, save it under a close free name ("Invoice 2") and
+  tell the user which name you used.
 
 ## Show the result
 
@@ -58,4 +59,5 @@ Do not use a plain image tool for something the user wants to keep; create an ar
 - `{error}` with "can't edit": the user has view access only. Say so; offer to create a copy
   under a new name.
 - "not found": call `list_artifacts` again, then ask the user which one they mean.
+- A result with `nextStep`: nothing was saved yet. Do what `nextStep` says.
 - Report other errors plainly and stop; do not retry the same call more than once.

@@ -41,7 +41,7 @@ const workspacesOf = (data: unknown): UsersWorkspacesRes => {
 };
 
 /**
- * The workspace the Studio and AI tabs work in. The choice is kept with `useStoredState` and
+ * The workspace the chat and its Studio panel work in. The choice is kept with `useStoredState` and
  * mirrored into `store/workspace`, which the request client and the chat stream read for
  * `X-Organization-Id`. Every screen using this hook sees the same live value.
  */

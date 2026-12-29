@@ -254,6 +254,68 @@ const usageIssues = ({
   return [...issues];
 };
 
+const SVG_START_TAG_PATTERN = /<svg\b(?:[^>"']|"[^"]*"|'[^']*')*>/i;
+const FILL_PATTERN = /\s(?:fill|stroke)\s*=\s*["'](#[0-9a-fA-F]+)["']/;
+
+/** A form label from a variable name: `eventTitle` and `event_title` become `Event title`. */
+const labelFromName = (name: string): string => {
+  const words = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .toLowerCase();
+  return words ? `${words[0].toUpperCase()}${words.slice(1)}` : name;
+};
+
+/**
+ * Declares the slots a model used but forgot to declare: `{{name}}` in text becomes a text
+ * variable, and `data-var` a color, or an image on `<image>`. Without this a drawn template could
+ * be refused, or saved with no fields to fill in. Unreadable metadata is left for
+ * `parseSvgTemplate` to report.
+ */
+export const declareUsedVariables = (svg: string): string => {
+  const {issues, variables} = readDeclaredVariables(svg);
+  if (issues.length > 0) {
+    return svg;
+  }
+  const body = svg.replace(ANY_METADATA_PATTERN, "");
+  const declared = new Set(variables.map((variable) => variable.name));
+  const added = new Map<string, SvgTemplateVariable>();
+  const add = (variable: SvgTemplateVariable): void => {
+    if (!declared.has(variable.name) && !added.has(variable.name)) {
+      added.set(variable.name, variable);
+    }
+  };
+  for (const [, text] of body.matchAll(TEXT_NODE_PATTERN)) {
+    for (const [, name] of text.matchAll(PLACEHOLDER_PATTERN)) {
+      add({kind: "text", label: labelFromName(name), name});
+    }
+  }
+  for (const [, element, attributes = ""] of body.matchAll(START_TAG_PATTERN)) {
+    const name = readDataVar(attributes);
+    if (name === undefined || !VARIABLE_NAME_PATTERN.test(name)) {
+      continue;
+    }
+    if (element === "image") {
+      add({kind: "image", label: labelFromName(name), name});
+      continue;
+    }
+    const color = FILL_PATTERN.exec(attributes)?.[1];
+    add({
+      kind: "color",
+      label: labelFromName(name),
+      name,
+      ...(color && isHexColor(color) ? {default: color} : {}),
+    });
+  }
+  if (added.size === 0) {
+    return svg;
+  }
+  const json = JSON.stringify({variables: [...variables, ...added.values()]});
+  const metadata = `<metadata data-terreno-template>${escapeXml(json)}</metadata>`;
+  return body.replace(SVG_START_TAG_PATTERN, (startTag) => `${startTag}${metadata}`);
+};
+
 /** Fills data-var slots; shared by parse (with stand-in values) and render (with real values). */
 const fillDataVars = ({
   svg,

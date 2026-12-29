@@ -12,7 +12,6 @@ import type {
   ArtifactViewerVersion,
   GPTChatResolvedArtifact,
 } from "@terreno/ui";
-import {Linking, Platform} from "react-native";
 
 import type {ArtifactsShareRes, ArtifactsVersionsRes} from "@/store/apiSdk";
 
@@ -21,12 +20,16 @@ export type ArtifactResponse = ArtifactsShareRes;
 
 export type ArtifactKind = ArtifactResponse["kind"];
 
+/** Server error text, or a fallback when the request never reached the server. */
+export const errorText = (error: unknown, fallback: string): string =>
+  error instanceof Error && error.message ? error.message : fallback;
+
 /**
  * The caller's role, derived on the client because the API does not return it: the owner, an
  * editor on the access list, else a viewer (anyone who can read it). Org admins also manage
  * artifacts on the server; here they see the viewer's actions unless they own the artifact.
  */
-export const artifactRoleFor = ({
+const artifactRoleFor = ({
   artifact,
   userId,
 }: {
@@ -54,13 +57,11 @@ const toViewerVersion = (
 });
 
 /** The viewer's artifact. `workspaceName` labels workspace-visible artifacts. */
-export const toViewerArtifact = ({
+const toViewerArtifact = ({
   artifact,
-  templateName,
   workspaceName,
 }: {
   artifact: ArtifactResponse;
-  templateName?: string;
   workspaceName?: string;
 }): ArtifactViewerArtifact => ({
   _id: artifact._id,
@@ -73,15 +74,12 @@ export const toViewerArtifact = ({
   kind: artifact.kind,
   name: artifact.name,
   organizationId: artifact.organizationId,
-  ...(templateName ? {templateName} : {}),
   visibility: artifact.visibility,
   ...(workspaceName ? {workspaceName} : {}),
 });
 
 /** Versions oldest first, as the viewer's strip lists them (the API sends newest first). */
-export const toViewerVersions = (
-  versions: ArtifactsVersionsRes | undefined
-): ArtifactViewerVersion[] =>
+const toViewerVersions = (versions: ArtifactsVersionsRes | undefined): ArtifactViewerVersion[] =>
   [...(versions ?? [])].sort((a, b) => a.version - b.version).map(toViewerVersion);
 
 /** Everything `GPTChat`'s `resolveArtifact` returns for one artifact. */
@@ -100,53 +98,3 @@ export const toResolvedArtifact = ({
   role: artifactRoleFor({artifact, userId}),
   versions: toViewerVersions(versions),
 });
-
-const SVG_MIME_TYPE = "image/svg+xml";
-
-const EXTENSIONS: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/svg+xml": "svg",
-  "image/webp": "webp",
-};
-
-/** A URL for a version's file: its signed URL, or the SVG markup as a data URL. */
-const artifactVersionUrl = (version: ArtifactViewerVersion): string | undefined => {
-  if (version.displayUrl) {
-    return version.displayUrl;
-  }
-  if (version.mimeType === SVG_MIME_TYPE && version.svg) {
-    return `data:${SVG_MIME_TYPE};charset=utf-8,${encodeURIComponent(version.svg)}`;
-  }
-  return undefined;
-};
-
-/** Saves a version as `<name>-v<n>.<ext>` on web, or opens its file on native. */
-export const downloadArtifactVersion = ({
-  name,
-  version,
-}: {
-  name: string;
-  version: ArtifactViewerVersion;
-}): void => {
-  const url = artifactVersionUrl(version);
-  if (!url) {
-    console.warn("This artifact version has no file to download", version._id);
-    return;
-  }
-  const extension = EXTENSIONS[version.mimeType] ?? "bin";
-  const filename = `${name.replace(/[^a-zA-Z0-9._-]+/g, "-")}-v${version.version}.${extension}`;
-  // Browsers refuse to open data: URLs in a tab, so web saves through a download link.
-  if (Platform.OS === "web" && typeof document !== "undefined") {
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    return;
-  }
-  Linking.openURL(url).catch((error: unknown) => {
-    console.warn("Failed to open artifact", error);
-  });
-};

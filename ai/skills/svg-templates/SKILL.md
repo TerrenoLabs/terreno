@@ -1,7 +1,7 @@
 ---
 name: svg-templates
 description: Use when writing, storing, or filling an SVG template, a reusable design whose text, colors, and images are variables.
-version: 1.0.0
+version: 1.1.0
 ---
 
 # SVG templates
@@ -50,7 +50,8 @@ Follow every rule; a template that breaks one is rejected.
    the server puts in that character's reference image.
 5. Declare every variable you use and use every variable you declare.
 6. Include `xmlns="http://www.w3.org/2000/svg"` and a `viewBox`.
-7. Use only shapes, paths, text, groups, and gradients. No `<script>`, no `on*` event handlers,
+7. Use only shapes, paths, text, groups, and gradients. Style with attributes such as `fill`, not
+   `<style>`, `class`, or filters. No `<script>`, no `on*` event handlers,
    no `<foreignObject>`, no external links, URLs, or web fonts.
 
 ## Values

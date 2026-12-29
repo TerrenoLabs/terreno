@@ -10,6 +10,7 @@ import {AiApp} from "../aiApp";
 import {Artifact} from "../models/artifact";
 import {ArtifactVersion} from "../models/artifactVersion";
 import {AIService} from "../service/aiService";
+import {toStandaloneSvg} from "../service/normalizeModelSvg";
 import {
   createImageOnlyModel,
   createScriptedModel,
@@ -1351,13 +1352,13 @@ describe("artifact kinds: templates, renders, characters, and SVG output", () =>
       .toArray();
 
   describe("kind: template", () => {
-    it("with svg given -> 201, currentVersion.svg equals the input, variables returned, no model call", async () => {
+    it("with svg given -> 201, currentVersion.svg is the input as a standalone file, variables returned, no model call", async () => {
       const app = buildApp();
       const res = await generate(app, "m1", {kind: "template", name: "Flyer", svg: TITLE_TEMPLATE});
       expect(res.status).toBe(201);
       expect(res.body.data.kind).toBe("template");
       expect(res.body.data.currentVersion.mimeType).toBe("image/svg+xml");
-      expect(res.body.data.currentVersion.svg).toBe(TITLE_TEMPLATE);
+      expect(res.body.data.currentVersion.svg).toBe(toStandaloneSvg(TITLE_TEMPLATE));
       expect(res.body.data.variables).toEqual([
         expect.objectContaining({kind: "text", label: "Title", name: "title"}),
       ]);
@@ -1387,7 +1388,7 @@ describe("artifact kinds: templates, renders, characters, and SVG output", () =>
       });
       expect(res.status).toBe(201);
       expect(res.body.data.currentVersion.mimeType).toBe("image/svg+xml");
-      expect(res.body.data.currentVersion.svg).toBe(TITLE_TEMPLATE);
+      expect(res.body.data.currentVersion.svg).toBe(toStandaloneSvg(TITLE_TEMPLATE));
       expect(res.body.data.variables.map((v: {name: string}) => v.name)).toEqual(["title"]);
     });
   });
@@ -1751,6 +1752,28 @@ describe("artifact kinds: templates, renders, characters, and SVG output", () =>
       expect(rules).toContain("<metadata data-terreno-template>");
     });
 
+    it("a model-drawn template with undeclared slots is saved with those slots", async () => {
+      const app = buildApp();
+      imageModel.doGenerate.mockImplementationOnce(async () =>
+        svgFileResult(wrapSvg("<text>{{eventTitle}}</text>"))
+      );
+      const res = await generate(app, "m1", {kind: "template", name: "Undeclared"});
+      expect(res.status).toBe(201);
+      const variables = [{kind: "text", label: "Event title", name: "eventTitle"}];
+      expect(res.body.data.variables).toMatchObject(variables);
+      expect(res.body.data.currentVersion.svg).toContain("data-terreno-template");
+    });
+
+    it("a model-drawn template with no slots -> 502 and nothing is saved", async () => {
+      const app = buildApp();
+      imageModel.doGenerate.mockImplementationOnce(async () =>
+        svgFileResult(wrapSvg("<text>Summer sale</text>"))
+      );
+      const res = await generate(app, "m1", {kind: "template", name: "No slots"});
+      expectAPIError(res, {status: 502, title: "The template has nothing to fill in"});
+      expect(await countArtifacts()).toBe(0);
+    });
+
     it("the 502 for unsafe model SVG names what was refused", async () => {
       const app = buildApp();
       imageModel.doGenerate.mockImplementationOnce(async () =>
@@ -1872,10 +1895,10 @@ describe("artifact kinds: templates, renders, characters, and SVG output", () =>
       expect(promptTextOfCall(1)).toContain("V1MARKER");
     });
 
-    it("template whose new SVG has an undeclared {{foo}} -> 400 with the parse issues, still v1", async () => {
+    it("template whose new SVG puts {{foo}} in an attribute -> 400 with the parse issues, still v1", async () => {
       const app = buildApp();
       const templateId = await createTemplate(app, TITLE_TEMPLATE);
-      const bad = buildTemplate(`<text x="1" y="1">{{foo}}</text>`, [
+      const bad = buildTemplate(`<text x="{{foo}}" y="1">{{title}}</text>`, [
         {kind: "text", label: "Title", name: "title"},
       ]);
       imageModel.doGenerate.mockImplementationOnce(async () => svgFileResult(bad));

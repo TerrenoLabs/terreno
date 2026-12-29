@@ -1,7 +1,7 @@
 import {describe, expect, it} from "bun:test";
 import {svgMarkupIssues} from "@terreno/blocks";
 
-import {normalizeModelSvg} from "./normalizeModelSvg";
+import {normalizeModelSvg, toStandaloneSvg} from "./normalizeModelSvg";
 import {parseSvgTemplate} from "./svgTemplates";
 
 const wrap = (body: string): string =>
@@ -78,6 +78,20 @@ describe("normalizeModelSvg", () => {
     expect(parsed.variables.map(({name}) => name)).toEqual(["brand", "title"]);
   });
 
+  it("keeps a variables block whose marker is missing or whose JSON is in CDATA", () => {
+    const json = JSON.stringify({variables: [{kind: "text", label: "A & B", name: "title"}]});
+    for (const metadata of [
+      `<metadata>${json}</metadata>`,
+      `<metadata data-terreno-template><![CDATA[${json}]]></metadata>`,
+    ]) {
+      const parsed = parseSvgTemplate(normalizeModelSvg(wrap(`${metadata}<text>{{title}}</text>`)));
+      expect(parsed).toEqual({
+        issues: [],
+        variables: [{kind: "text", label: "A & B", name: "title"}],
+      });
+    }
+  });
+
   it.each([
     `<script>alert(1)</script>`,
     `<rect onload="alert(1)"/>`,
@@ -92,5 +106,23 @@ describe("normalizeModelSvg", () => {
     `<scr<style></style>ipt>alert(1)</script>`,
   ])("still fails the allow-list: %s", (body) => {
     expect(svgMarkupIssues(normalizeModelSvg(wrap(body)), "svg").length).toBeGreaterThan(0);
+  });
+});
+
+describe("toStandaloneSvg", () => {
+  it("gives the template marker a value and adds missing namespaces", () => {
+    expect(
+      toStandaloneSvg(
+        `<svg viewBox="0 0 1 1"><metadata data-terreno-template>{}</metadata><use xlink:href="#a"/></svg>`
+      )
+    ).toBe(
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1 1">` +
+        `<metadata data-terreno-template="">{}</metadata><use xlink:href="#a"/></svg>`
+    );
+  });
+
+  it("leaves an SVG that is already standalone unchanged", () => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg"><metadata data-terreno-template="">{}</metadata></svg>`;
+    expect(toStandaloneSvg(svg)).toBe(svg);
   });
 });

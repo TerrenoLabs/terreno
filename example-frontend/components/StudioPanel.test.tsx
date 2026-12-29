@@ -1,30 +1,23 @@
-import {afterEach, beforeEach, describe, it, type Mock, mock} from "bun:test";
+import {afterEach, beforeEach, describe, it, mock} from "bun:test";
 import {createApiClient} from "@terreno/syncdb/api";
 import {SessionProvider} from "@terreno/syncdb/auth";
 import {ApiClientProvider} from "@terreno/syncdb/react";
-import {TerrenoProvider} from "@terreno/ui";
+import {type GPTChatArtifactRef, TerrenoProvider} from "@terreno/ui";
 import {act, fireEvent, type RenderResult, render, waitFor} from "@testing-library/react-native";
 import {assert} from "chai";
 import type React from "react";
-import type {ReactNode} from "react";
-import {Linking, useWindowDimensions} from "react-native";
+import {type ReactNode, useState} from "react";
 import {SafeAreaProvider} from "react-native-safe-area-context";
 
 import {setActiveWorkspaceId} from "@/store/workspace";
 
-// Assumed: `app/(tabs)/studio.tsx` default-exports the Studio screen. It reads artifacts through
-// the generated `useGetGptArtifactsQuery` (GET /gpt/artifacts) and orgs through the generated
-// organizations hooks, shows "No artifacts yet" for an empty list, and on a failed list request
-// shows error text plus a button labelled "Retry" that refetches.
-import StudioScreen from "./studio";
+import {ArtifactDetails} from "./ArtifactDetails";
+import {StudioPanel} from "./StudioPanel";
 
 const SAFE_AREA_METRICS = {
   frame: {height: 844, width: 390, x: 0, y: 0},
   insets: {bottom: 0, left: 0, right: 0, top: 0},
 };
-
-/** A width at the native desktop floor (`xl`), where the viewer opens as a side panel. */
-const DESKTOP_WINDOW = {fontScale: 1, height: 1000, scale: 2, width: 1600};
 
 const signedInSession = {
   getSession: async () => ({
@@ -154,8 +147,19 @@ const Wrapper: React.FC<{children: ReactNode}> = ({children}) => (
 /** Unmount callbacks for every screen a test rendered. */
 const mounted: (() => void)[] = [];
 
+/** Stands in for the chat: the list, and the details of whatever it opened. */
+const Host: React.FC<{isActive?: boolean}> = ({isActive = true}) => {
+  const [opened, setOpened] = useState<GPTChatArtifactRef | undefined>(undefined);
+  return (
+    <>
+      <StudioPanel isActive={isActive} onOpen={setOpened} />
+      {opened ? <ArtifactDetails artifactId={opened.artifactId} onOpen={setOpened} /> : null}
+    </>
+  );
+};
+
 const renderStudio = (): RenderResult => {
-  const view = render(<StudioScreen />, {wrapper: Wrapper});
+  const view = render(<Host />, {wrapper: Wrapper});
   mounted.push(view.unmount);
   return view;
 };
@@ -167,28 +171,13 @@ const openRow = async (view: RenderResult, label: string): Promise<void> => {
   });
 };
 
-/** Presses a filter segment by its label. */
-const pressSegment = async (view: RenderResult, label: string): Promise<void> => {
-  const segment = view.UNSAFE_root.find(
-    // The test preload's Heading host element passes its label as the last child.
-    (node) => (node.type as unknown) === "Heading" && [node.props.children].flat().includes(label)
-  );
-  await act(async () => {
-    fireEvent.press(segment);
-  });
-};
-
 const press = async (view: RenderResult, testID: string): Promise<void> => {
   await act(async () => {
     fireEvent.press(view.getByTestId(testID));
   });
 };
 
-const windowDimensions = useWindowDimensions as unknown as Mock<() => typeof DESKTOP_WINDOW>;
-const narrowWindow = windowDimensions.getMockImplementation();
-const originalOpenURL = Linking.openURL;
-
-describe("StudioScreen", () => {
+describe("StudioPanel", () => {
   beforeEach(() => {
     server.artifacts = [];
     server.failDetail = false;
@@ -207,10 +196,6 @@ describe("StudioScreen", () => {
     for (const unmount of mounted.splice(0)) {
       unmount();
     }
-    if (narrowWindow) {
-      windowDimensions.mockImplementation(narrowWindow);
-    }
-    (Linking as {openURL: unknown}).openURL = originalOpenURL;
     setActiveWorkspaceId(null);
     apiClient.reset();
   });
@@ -246,7 +231,16 @@ describe("StudioScreen", () => {
     assert.isAbove(artifactListCalls.length, callsBefore);
   });
 
-  it("narrows the list with the filter segments", async () => {
+  it("shows an artifact saved elsewhere when the user comes back to the chat tab", async () => {
+    const view = renderStudio();
+    await waitFor(() => assert.exists(view.getByText("No artifacts yet")));
+    await act(async () => view.rerender(<Host isActive={false} />));
+    server.artifacts = [posterArtifact({kind: "template", name: "Flyer template"})];
+    await act(async () => view.rerender(<Host />));
+    await waitFor(() => assert.exists(view.getByText("Flyer template")));
+  });
+
+  it("narrows the list with the kind filter", async () => {
     server.artifacts = [
       posterArtifact(),
       posterArtifact({_id: "c1", currentVersion: null, kind: "character", name: "Captain Crumb"}),
@@ -254,149 +248,41 @@ describe("StudioScreen", () => {
     const view = renderStudio();
     await waitFor(() => assert.exists(view.getByText("Captain Crumb")));
     assert.exists(view.getByText("Design · v2"));
-
-    await pressSegment(view, "Characters");
+    await press(view, "web_picker");
+    await press(view, "web_dropdown_option_4");
     assert.exists(view.getByText("Captain Crumb"));
     assert.isNull(view.queryByText("Bake sale poster"));
-
-    await pressSegment(view, "Images");
-    assert.exists(view.getByText("Nothing under Images yet."));
-    assert.isNull(view.queryByText("Captain Crumb"));
-
-    await pressSegment(view, "All");
-    assert.exists(view.getByText("Bake sale poster"));
-    assert.exists(view.getByText("Captain Crumb"));
   });
 
-  it("opens an artifact in a full-screen sheet below the desktop floor and Back closes it", async () => {
+  it("shows an opened artifact's appearance and description", async () => {
     server.artifacts = [
       posterArtifact({appearance: "Round glasses", description: "For the school fair"}),
     ];
     const view = renderStudio();
     await waitFor(() => assert.exists(view.getByText("Bake sale poster")));
-
     await openRow(view, "Bake sale poster, Design");
-
-    await waitFor(() => assert.exists(view.getByTestId("artifact-viewer")));
-    assert.exists(view.getByTestId("studio-viewer-sheet"));
-    assert.isNull(view.queryByTestId("studio-viewer-panel"));
-    assert.exists(view.getByText("Appearance"));
-    assert.exists(view.getByText("Round glasses"));
+    await waitFor(() => assert.exists(view.getByText("Round glasses")));
     assert.exists(view.getByText("For the school fair"));
-
-    await press(view, "studio-viewer-sheet-back");
-    assert.isNull(view.queryByTestId("studio-viewer-sheet"));
-    assert.isNull(view.queryByTestId("artifact-viewer"));
   });
 
-  it("opens an artifact in a side panel at the desktop floor", async () => {
-    windowDimensions.mockImplementation(() => DESKTOP_WINDOW);
+  it("reloads the open list when the chat reports a saved artifact", async () => {
+    const view = renderStudio();
+    await waitFor(() => assert.exists(view.getByText("No artifacts yet")));
+    server.artifacts = [posterArtifact({name: "Chat poster"})];
+    await act(async () => apiClient.invalidateTags(["artifacts"]));
+    await waitFor(() => assert.exists(view.getByText("Chat poster")));
+  });
+
+  it("keeps the list on screen when a background refresh fails", async () => {
     server.artifacts = [posterArtifact()];
     const view = renderStudio();
     await waitFor(() => assert.exists(view.getByText("Bake sale poster")));
-
-    await openRow(view, "Bake sale poster, Design");
-
-    await waitFor(() => assert.exists(view.getByTestId("artifact-viewer")));
-    assert.exists(view.getByTestId("studio-viewer-panel"));
-    assert.isNull(view.queryByTestId("studio-viewer-sheet"));
-  });
-
-  it("downloads the current version, then the version picked in the strip", async () => {
-    const openURL = mock(() => Promise.resolve(true));
-    (Linking as {openURL: unknown}).openURL = openURL;
-    server.artifacts = [posterArtifact()];
-    server.versions = {a1: [version(2), version(1)]};
-    const view = renderStudio();
-    await waitFor(() => assert.exists(view.getByText("Bake sale poster")));
-    await openRow(view, "Bake sale poster, Design");
-    await waitFor(() => assert.exists(view.getByTestId("artifact-viewer-version-1")));
-
-    await press(view, "artifact-viewer-download");
-    assert.deepEqual(openURL.mock.calls, [["https://files.example.com/poster-v2.png"]]);
-
-    await press(view, "artifact-viewer-version-1");
-    await press(view, "artifact-viewer-download");
-    assert.deepEqual(openURL.mock.calls, [
-      ["https://files.example.com/poster-v2.png"],
-      ["https://files.example.com/poster-v1.png"],
-    ]);
-  });
-
-  it("shares a personal artifact without a visibility", async () => {
-    server.artifacts = [posterArtifact()];
-    const view = renderStudio();
-    await waitFor(() => assert.exists(view.getByText("Bake sale poster")));
-    await openRow(view, "Bake sale poster, Design");
-    await waitFor(() => assert.exists(view.getByTestId("artifact-viewer-share")));
-
-    await press(view, "artifact-viewer-share");
-    await press(view, "share-save");
-
-    await waitFor(() =>
-      assert.deepEqual(
-        requests.filter((request) => request.method === "POST"),
-        [{body: {access: []}, method: "POST", path: "/gpt/artifacts/a1/share"}]
-      )
-    );
-  });
-
-  it("shares a workspace artifact with its visibility", async () => {
-    server.workspaces = [{_id: "org-acme", name: "Acme"}];
-    server.artifacts = [posterArtifact({organizationId: "org-acme", visibility: "workspace"})];
-    const view = renderStudio();
-    await waitFor(() => assert.exists(view.getByText("Bake sale poster")));
-    await openRow(view, "Bake sale poster, Design");
-    await waitFor(() => assert.exists(view.getByTestId("artifact-viewer-share")));
-
-    await press(view, "artifact-viewer-share");
-    await press(view, "share-save");
-
-    await waitFor(() =>
-      assert.deepEqual(
-        requests.filter((request) => request.method === "POST"),
-        [
-          {
-            body: {access: [], visibility: "workspace"},
-            method: "POST",
-            path: "/gpt/artifacts/a1/share",
-          },
-        ]
-      )
-    );
-  });
-
-  it("shows the detail error with Retry and Close when the artifact cannot load", async () => {
-    server.artifacts = [posterArtifact()];
-    server.failDetail = true;
-    const view = renderStudio();
-    await waitFor(() => assert.exists(view.getByText("Bake sale poster")));
-    await openRow(view, "Bake sale poster, Design");
-
-    await waitFor(() => assert.exists(view.getByText("Could not load artifact")));
-    assert.exists(view.getByText("Close"));
-
-    server.failDetail = false;
-    await act(async () => {
-      fireEvent.press(view.getByText("Retry"));
-    });
-    await waitFor(() => assert.exists(view.getByTestId("artifact-viewer")));
-  });
-
-  it("closes the detail error with Close", async () => {
-    server.artifacts = [posterArtifact()];
-    server.failDetail = true;
-    const view = renderStudio();
-    await waitFor(() => assert.exists(view.getByText("Bake sale poster")));
-    await openRow(view, "Bake sale poster, Design");
-    await waitFor(() => assert.exists(view.getByText("Close")));
-
-    await act(async () => {
-      fireEvent.press(view.getByText("Close"));
-    });
-
-    assert.isNull(view.queryByText("Could not load artifact"));
-    assert.isNull(view.queryByTestId("studio-viewer-sheet"));
+    const callsBefore = artifactListCalls.length;
+    server.failList = true;
+    await act(async () => apiClient.invalidateTags(["artifacts"]));
+    await waitFor(() => assert.isAbove(artifactListCalls.length, callsBefore));
+    assert.exists(view.getByText("Bake sale poster"));
+    assert.isNull(view.queryByTestId("studio-error"));
   });
 
   it("renders a template into a new design and opens it", async () => {
@@ -469,21 +355,5 @@ describe("StudioScreen", () => {
     } finally {
       console.warn = originalWarn;
     }
-  });
-
-  it("closes the open artifact and switches workspace when another one is picked", async () => {
-    server.workspaces = [{_id: "org-acme", name: "Acme"}];
-    server.artifacts = [posterArtifact()];
-    const view = renderStudio();
-    await waitFor(() => assert.exists(view.getByText("Bake sale poster")));
-    await openRow(view, "Bake sale poster, Design");
-    await waitFor(() => assert.exists(view.getByTestId("artifact-viewer")));
-    await waitFor(() => assert.exists(view.getByTestId("web_dropdown_option_org-acme")));
-
-    await press(view, "web_picker");
-    await press(view, "web_dropdown_option_org-acme");
-
-    assert.isNull(view.queryByTestId("artifact-viewer"));
-    await waitFor(() => assert.equal(view.getByTestId("text_input").props.children, "Acme"));
   });
 });

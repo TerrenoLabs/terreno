@@ -35,7 +35,7 @@ import {
   IMAGE_OUTPUT_PROVIDER_OPTIONS,
   type ReferenceImage,
 } from "./generateImageTool";
-import {extractSvg, normalizeModelSvg} from "./normalizeModelSvg";
+import {extractSvg, normalizeModelSvg, toStandaloneSvg} from "./normalizeModelSvg";
 import {
   ARTIFACT_SVG_FALLBACK_SYSTEM_PROMPT,
   ARTIFACT_SVG_OUTPUT_INSTRUCTION,
@@ -44,6 +44,7 @@ import {
   artifactSvgRevisePrompt,
 } from "./prompts";
 import {
+  declareUsedVariables,
   parseSvgTemplate,
   renderSvgTemplate,
   TemplateError,
@@ -161,6 +162,7 @@ const ARTIFACT_ERRORS = {
   limitReached: "Generation limit reached, try again later",
   noImage: "The image model returned no image",
   noSvg: "The image model returned no SVG",
+  noTemplateVariables: "The template has nothing to fill in",
   notATemplate: "Only templates can be rendered",
   notConfigured: "Image generation is not configured",
   promptRequired: "A prompt is required",
@@ -236,11 +238,10 @@ const extensionFor = (mimeType: string): string => {
 const modelIdOf = (model: LanguageModel): string =>
   typeof model === "string" ? model : model.modelId;
 
-const svgContent = (svg: string): VersionContent => ({
-  bytes: Buffer.from(svg, "utf8"),
-  mimeType: SVG_MIME_TYPE,
-  svg,
-});
+const svgContent = (svg: string): VersionContent => {
+  const standalone = toStandaloneSvg(svg);
+  return {bytes: Buffer.from(standalone, "utf8"), mimeType: SVG_MIME_TYPE, svg: standalone};
+};
 
 /** The access user for character and template lookups, built from the caller's id. */
 const accessUser = ({
@@ -546,14 +547,27 @@ const assertAllowedModelSvg = (svg: string): void => {
 
 /**
  * Model-made template SVG: unsafe markup is 502 (the model's fault, never stored); a template
- * that is merely malformed (such as an undeclared variable) is 400 with its issues.
+ * that is merely malformed is 400 with its issues. Slots it used but did not declare are declared
+ * here, and one with no slots at all is 502, because it would be a picture, not a template.
  */
-const parseModelTemplate = (svg: string): ArtifactTemplateVariable[] => {
+const parseModelTemplate = (
+  drawnSvg: string
+): {content: VersionContent; variables: ArtifactTemplateVariable[]} => {
+  const svg = declareUsedVariables(drawnSvg);
   const unsafe = templateMarkupIssues(svg);
   if (unsafe.length > 0) {
     throw svgNotAllowedError(unsafe);
   }
-  return parseProvidedTemplate(svg);
+  const variables = parseProvidedTemplate(svg);
+  if (variables.length === 0) {
+    logger.warn("Model template SVG has no variables");
+    throw new APIError({
+      detail: "Declare at least one variable and use it in the drawing.",
+      status: 502,
+      title: ARTIFACT_ERRORS.noTemplateVariables,
+    });
+  }
+  return {content: svgContent(svg), variables};
 };
 
 /** Stores a version's bytes; SVG is always served as an attachment so it never renders inline. */
@@ -815,10 +829,11 @@ export const generateArtifact = async ({
           });
       if (drawn.content.svg !== undefined) {
         if (input.kind === "template") {
-          variables = parseModelTemplate(drawn.content.svg);
-        } else {
-          assertAllowedModelSvg(drawn.content.svg);
+          const template = parseModelTemplate(drawn.content.svg);
+          variables = template.variables;
+          return {...drawn, characterIds: named.characterIds, content: template.content, prompt};
         }
+        assertAllowedModelSvg(drawn.content.svg);
       }
       return {...drawn, characterIds: named.characterIds, prompt};
     },
@@ -1064,7 +1079,7 @@ const drawRevision = async ({
     });
     const svg = drawn.content.svg ?? "";
     if (artifact.kind === "template") {
-      return {...drawn, variables: parseModelTemplate(svg)};
+      return {...drawn, ...parseModelTemplate(svg)};
     }
     assertAllowedModelSvg(svg);
     return drawn;

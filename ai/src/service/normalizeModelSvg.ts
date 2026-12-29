@@ -126,6 +126,39 @@ const normalizeAttributes = (attributes: string, element: string, cssRules: CssR
 export const extractSvg = (text: string | undefined): string | undefined =>
   text ? SVG_DOCUMENT_PATTERN.exec(text)?.[0] : undefined;
 
+const escapeXmlText = (value: string): string =>
+  value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** Keeps a template's variables block, adding the marker when the model left it off; drops the rest. */
+const normalizeMetadata = (metadata: string): string => {
+  const isMarked = TEMPLATE_METADATA_PATTERN.test(metadata);
+  if (!isMarked && !/(?:"|&quot;)variables(?:"|&quot;)\s*:/.test(metadata)) {
+    return "";
+  }
+  const unwrapped = metadata.replace(CDATA_PATTERN, (_whole, text: string) => escapeXmlText(text));
+  return isMarked
+    ? unwrapped
+    : unwrapped.replace(/^<metadata\b/, "<metadata data-terreno-template");
+};
+
+/**
+ * SVG a browser can show as an image file. Unlike SVG inside a page, a file is read as strict XML:
+ * a bare `data-terreno-template` or a missing namespace leaves a broken image.
+ */
+export const toStandaloneSvg = (svg: string): string =>
+  svg
+    .replace(
+      /(<metadata\b[^>]*?\sdata-terreno-template)(?=[\s/>])(?!\s*=)/g,
+      (_whole, before: string) => `${before}=""`
+    )
+    .replace(/<svg\b[^>]*/, (startTag) => {
+      const rest = startTag.slice("<svg".length);
+      const namespace = /\sxmlns\s*=/.test(rest) ? "" : ' xmlns="http://www.w3.org/2000/svg"';
+      const needsXlink = /\sxlink:/.test(svg) && !/\sxmlns:xlink\s*=/.test(rest);
+      const xlink = needsXlink ? ' xmlns:xlink="http://www.w3.org/1999/xlink"' : "";
+      return `<svg${namespace}${xlink}${rest}`;
+    });
+
 /** Model SVG without its harmless extras. The caller must still run the allow-list on it. */
 export const normalizeModelSvg = (svg: string): string => {
   const document = extractSvg(svg.replace(COMMENT_PATTERN, "")) ?? svg;
@@ -133,9 +166,7 @@ export const normalizeModelSvg = (svg: string): string => {
   return document
     .replace(STYLE_ELEMENT_PATTERN, "")
     .replace(FILTER_PATTERN, "")
-    .replace(METADATA_PATTERN, (metadata) =>
-      TEMPLATE_METADATA_PATTERN.test(metadata) ? metadata : ""
-    )
+    .replace(METADATA_PATTERN, normalizeMetadata)
     .replace(START_TAG_PATTERN, (whole, element: string, attributes: string, close: string) =>
       element === "metadata"
         ? whole

@@ -36,13 +36,16 @@ import {
 } from "./artifactGeneration";
 import type {FileStorageService} from "./fileStorage";
 import {IMAGE_LIMIT_REACHED_ERROR, type TurnImageBudget} from "./generateImageTool";
+import {normalizeModelSvg} from "./normalizeModelSvg";
 import {
   CREATE_ARTIFACT_TOOL_DESCRIPTION,
   CREATE_CHARACTER_TOOL_DESCRIPTION,
   LIST_ARTIFACTS_TOOL_DESCRIPTION,
   RENDER_TEMPLATE_TOOL_DESCRIPTION,
   REVISE_ARTIFACT_TOOL_DESCRIPTION,
+  TEMPLATE_DRAW_FAILED_INSTRUCTION,
 } from "./prompts";
+import {declareUsedVariables, parseSvgTemplate} from "./svgTemplates";
 
 const ARTIFACT_TOOL_NAMES = {
   create: "create_artifact",
@@ -54,10 +57,15 @@ const ARTIFACT_TOOL_NAMES = {
 
 const MAX_LISTED_ARTIFACTS = 50;
 const MAX_QUERY_LENGTH = 100;
+/** Enough for several SVG issues without flooding the model's context. */
+const MAX_ERROR_DETAIL_LENGTH = 2000;
+/** A bad drawing (502) or a malformed template (400); a taken name or a limit needs other handling. */
+const TEMPLATE_DRAW_FAILED_STATUSES = new Set([400, 502]);
 
 const TOOL_ERRORS = {
   cantEdit: (name: string): string => `You can't edit ${name}`,
   failed: "The artifact tool failed",
+  noTemplateVariables: "The template has nothing to fill in",
   notFound: "Artifact not found",
   templateNotFound: "Template not found",
 };
@@ -133,7 +141,15 @@ interface ToolArtifact {
   version: number;
 }
 
-type ToolResult = {artifact: ToolArtifact} | {error: string};
+interface ToolError {
+  error: string;
+  /** Why the call failed, when the route gives reasons the model can act on. */
+  detail?: string;
+  /** What to do next, when another call can still save the artifact. */
+  nextStep?: string;
+}
+
+type ToolResult = {artifact: ToolArtifact} | ToolError;
 
 /** An artifact a tool made or changed, for the SSE event and the reply's content part. */
 export interface ArtifactToolEvent {
@@ -157,9 +173,12 @@ export const artifactChatOrgMiddleware = (
 const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** A failed call is a result the model can read, never an error thrown into the turn. */
-const toErrorResult = (error: unknown, toolName: string): {error: string} => {
+const toErrorResult = (error: unknown, toolName: string): ToolError => {
   if (isAPIError(error)) {
-    return {error: error.title};
+    return {
+      error: error.title,
+      ...(error.detail ? {detail: error.detail.slice(0, MAX_ERROR_DETAIL_LENGTH)} : {}),
+    };
   }
   logger.error("Artifact tool failed; returning an error result so the turn can finish", {
     error,
@@ -242,12 +261,24 @@ export const createArtifactTools = ({
     if (drawsImage(input) && !budget.take()) {
       return {error: IMAGE_LIMIT_REACHED_ERROR};
     }
+    // The chat model wrote this SVG, so it gets the same tidying and slot check as a drawn one.
+    const svg =
+      input.svg === undefined ? undefined : declareUsedVariables(normalizeModelSvg(input.svg));
+    if (input.kind === "template" && svg !== undefined) {
+      const {issues, variables} = parseSvgTemplate(svg);
+      if (issues.length === 0 && variables.length === 0) {
+        return {
+          error: TOOL_ERRORS.noTemplateVariables,
+          nextStep: TEMPLATE_DRAW_FAILED_INSTRUCTION,
+        };
+      }
+    }
     try {
       return await announce(
         await generateArtifact({
           fileStorageService,
           imageGeneration,
-          input,
+          input: svg === undefined ? input : {...input, svg},
           options: artifacts,
           organizationId,
           req,
@@ -256,7 +287,12 @@ export const createArtifactTools = ({
         })
       );
     } catch (error) {
-      return toErrorResult(error, toolName);
+      const result = toErrorResult(error, toolName);
+      const canWriteTemplate =
+        input.kind === "template" &&
+        isAPIError(error) &&
+        TEMPLATE_DRAW_FAILED_STATUSES.has(error.status);
+      return canWriteTemplate ? {...result, nextStep: TEMPLATE_DRAW_FAILED_INSTRUCTION} : result;
     }
   };
 

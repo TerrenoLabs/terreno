@@ -259,7 +259,7 @@ export const ARTIFACT_BLOCKS_SYSTEM_PROMPT =
 
 export const LIST_ARTIFACTS_TOOL_DESCRIPTION =
   "List the artifacts the user can open in the current workspace, newest first. Filter by kind " +
-  "or by a name fragment. Returns {artifacts: [{_id, name, kind, description, version}]}.";
+  "or by a name fragment. Returns {artifacts: [{_id, name, kind, description, appearance?, version}]}.";
 
 export const CREATE_ARTIFACT_TOOL_DESCRIPTION =
   "Create a named artifact. kind image draws a PNG; design draws a PNG (or SVG with format svg) " +
@@ -269,8 +269,14 @@ export const CREATE_ARTIFACT_TOOL_DESCRIPTION =
 
 export const REVISE_ARTIFACT_TOOL_DESCRIPTION =
   "Add a new version to an artifact the user can edit, changing it as the prompt says. The " +
-  "current version goes to the model with the prompt. Returns {artifact: {_id, name, kind, " +
-  "version}} or {error}.";
+  "current version goes to the model with the prompt. For a character, also pass appearance: its " +
+  "whole saved appearance text rewritten to match the change. Returns {artifact: {_id, name, " +
+  "kind, version}} or {error}.";
+
+/** Returned with a character's saved appearance when the model revised it without a new one. */
+export const CHARACTER_APPEARANCE_INSTRUCTION =
+  "Nothing was changed yet. Call revise_artifact again with the same prompt and appearance set to " +
+  "the whole saved text, edited to match the change. If the look does not change, pass it as is.";
 
 export const RENDER_TEMPLATE_TOOL_DESCRIPTION =
   "Render a template into a new named design by filling its variables with values. No image " +

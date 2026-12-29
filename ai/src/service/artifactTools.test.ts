@@ -6,6 +6,7 @@ import type express from "express";
 import mongoose from "mongoose";
 
 import {AiApp} from "../aiApp";
+import {Artifact} from "../models/artifact";
 import {GptHistory} from "../models/gptHistory";
 import {
   conversationOf,
@@ -25,6 +26,7 @@ import {
   UserModel,
 } from "../tests/helpers";
 import {AIService} from "./aiService";
+import {CHARACTER_APPEARANCE_INSTRUCTION} from "./prompts";
 
 // In-memory @google-cloud/storage so the real FileStorageService runs. It must be registered
 // before the service module loads.
@@ -546,6 +548,51 @@ describe("artifact chat tools", () => {
         artifactId,
         name: "Bake sale poster",
       });
+    });
+
+    it("revising a character without appearance draws nothing, then saves the rewritten text", async () => {
+      const seedApp = buildApp({model: createScriptedModel({steps: [textStep("unused")]})});
+      const artifactId = await createViaRoute(seedApp, "m1", {
+        appearance: "curly red hair, green coat",
+        kind: "character",
+        name: "Maya",
+        prompt: "Standing",
+      });
+      const callsBefore = imageModel.doGenerate.mock.calls.length;
+      const model = createScriptedModel({
+        steps: [
+          reviseStep(artifactId, "r1"),
+          toolCallStep({
+            input: {
+              appearance: "curly blue hair, green coat",
+              artifactId,
+              prompt: "Make her hair blue",
+            },
+            toolCallId: "r2",
+            toolName: "revise_artifact",
+          }),
+          textStep("Done"),
+        ],
+      });
+      // One image per turn: the refused first call must not use it up.
+      const app = buildApp({imageGeneration: {maxCallsPerTurn: 1}, model});
+      const {events} = await prompt(app, "m1", {org: orgId});
+
+      const outputs = toolOutputsOf(model);
+      expect(outputs).toContainEqual({
+        appearance: "curly red hair, green coat",
+        error: "Pass appearance to revise a character",
+        nextStep: CHARACTER_APPEARANCE_INSTRUCTION,
+      });
+      expect(outputs).toContainEqual({
+        artifact: {_id: artifactId, kind: "character", name: "Maya", version: 2},
+      });
+      expect(imageModel.doGenerate.mock.calls.length).toBe(callsBefore + 1);
+      expect(artifactEvents(events)).toHaveLength(1);
+      const saved = await Artifact.findExactlyOne({
+        _id: new mongoose.Types.ObjectId(artifactId),
+      });
+      expect(saved.appearance).toBe("curly blue hair, green coat");
     });
 
     it("revise_artifact of an unknown id returns 'Artifact not found' with no model call", async () => {

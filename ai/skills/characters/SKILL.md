@@ -1,7 +1,7 @@
 ---
 name: characters
 description: Use when the user wants a named person or mascot to look the same across images, or mentions a character by name or @Name.
-version: 1.0.0
+version: 1.1.0
 ---
 
 # Characters
@@ -40,5 +40,6 @@ it or call `revise_artifact` to change its look.
 
 - Describe the scene and action in the prompt; let the character's appearance come from the
   reference. Do not restate or contradict it.
-- To change the character for good (new outfit), revise the character itself. For one image
-  only, say the change in that image's prompt.
+- To change the character for good (new outfit), revise the character itself: call
+  `revise_artifact` with `prompt` for the change and `appearance` set to its whole saved text (from
+  `list_artifacts`) edited to match, keeping every trait that stays the same. For one image only, say the change in that image's prompt.

@@ -366,19 +366,22 @@ export const addArtifactRoutes = (router: express.Router, options: ArtifactRoute
         description:
           "Adds a version to an artifact of any kind. Images and characters send the current " +
           "image as a reference; SVG designs and templates send the current SVG and store the " +
-          "edited SVG once it passes the allow-list. The new version becomes current once " +
+          "edited SVG once it passes the allow-list. appearance replaces a character's saved " +
+          "text along with its picture. The new version becomes current once " +
           "stored. Editors only; counts toward the caller's hourly generation cap.",
         handler: async ({body, doc, req, user}) => {
           const userId = userObjectId(user as ArtifactUser | undefined);
           if (!userId) {
             throw new APIError({status: 401, title: "Unauthorized"});
           }
+          const {appearance, prompt} = body as z.infer<typeof reviseBodySchema>;
           const {artifact} = await reviseArtifact({
+            appearance,
             artifact: doc as ArtifactDocument,
             fileStorageService: storage(),
             imageGeneration,
             options: artifacts,
-            prompt: (body as z.infer<typeof reviseBodySchema>).prompt,
+            prompt,
             req,
             userId,
           });

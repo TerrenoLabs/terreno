@@ -233,11 +233,13 @@ export const seedArtifact = async (input: SeedArtifactInput): Promise<SeededArti
 
 /** Saves the next version of a seeded artifact and makes it current, as revising does. */
 export const addArtifactVersion = async ({
+  appearance,
   artifactId,
   owner,
   svg,
   version,
 }: {
+  appearance?: string;
   artifactId: string;
   owner: ArtifactUser;
   svg: string;
@@ -268,7 +270,7 @@ export const addArtifactVersion = async ({
       .collection("artifacts")
       .updateOne(
         {_id: new ObjectId(artifactId)},
-        {$set: {currentVersionId: versionId, updated: now}}
+        {$set: {...(appearance ? {appearance} : {}), currentVersionId: versionId, updated: now}}
       );
     return versionId.toString();
   } finally {

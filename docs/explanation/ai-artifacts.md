@@ -135,6 +135,10 @@ image to the image model call and adds a `Characters:` line with its appearance 
 This uses the same reference path `generate_image` already had, so the model sees the same face
 each time. The version records the `characterIds` it used.
 
+Revising a character replaces its picture and its `appearance` text together. Later images use both,
+so an old "red hair" text would pull against a new blue-haired picture. The chat tool refuses to
+draw until the model passes the rewritten text.
+
 Names resolve only to characters the caller can read in the current workspace. In the personal
 library that means the caller's own characters. An unknown name is 400 `Unknown character: <name>`
 rather than being ignored, so a typo never silently draws a stranger. Characters plus explicit

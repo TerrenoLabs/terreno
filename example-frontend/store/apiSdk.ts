@@ -370,6 +370,7 @@ export const useArtifactsRenderMutation = (
 export type ArtifactsReviseArgs = {
   id: string;
   body: {
+    appearance?: string;
     prompt: string;
   };
 };

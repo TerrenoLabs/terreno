@@ -120,6 +120,7 @@ mock.module("@terreno/syncdb/react", () => ({
 // This file's UI stand-ins would otherwise replace the preload's for every later suite.
 const sharedUi = {...(await import("@terreno/ui"))};
 afterAll(() => {
+  // isolation-safe: puts back the preload's own mock, unchanged.
   mock.module("@terreno/ui", () => sharedUi);
 });
 

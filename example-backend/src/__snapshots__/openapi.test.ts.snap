@@ -29603,7 +29603,7 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
     },
     "/gpt/artifacts/{id}/revise": {
       "post": {
-        "description": "Adds a version to an artifact of any kind. Images and characters send the current image as a reference; SVG designs and templates send the current SVG and store the edited SVG once it passes the allow-list. The new version becomes current once stored. Editors only; counts toward the caller's hourly generation cap.",
+        "description": "Adds a version to an artifact of any kind. Images and characters send the current image as a reference; SVG designs and templates send the current SVG and store the edited SVG once it passes the allow-list. appearance replaces a character's saved text along with its picture. The new version becomes current once stored. Editors only; counts toward the caller's hourly generation cap.",
         "operationId": "artifacts_revise",
         "parameters": [
           {
@@ -29621,6 +29621,12 @@ exports[`OpenAPI spec generation matches snapshot 1`] = `
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "appearance": {
+                    "description": "character only: the whole appearance text after the change; it replaces the saved text and guides the new picture. Omit to keep the saved text.",
+                    "maxLength": 2000,
+                    "minLength": 1,
+                    "type": "string",
+                  },
                   "prompt": {
                     "description": "How to change the current version; its image or SVG goes to the model with it",
                     "maxLength": 4000,

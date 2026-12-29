@@ -32,6 +32,9 @@ a request, the assistant draws them the same way every time.
 To see your characters, tap **Studio** above the AI chat and pick **Characters**. Tap a name to see
 the reference picture and, under **Appearance**, the description the assistant uses.
 
+To change how a character looks, open it, tap **Revise**, and say what to change, such as
+`make her hair blue`. The picture and the **Appearance** text both update.
+
 ## Intended use
 
 Use characters for mascots and made-up people who appear across many images. Do not create

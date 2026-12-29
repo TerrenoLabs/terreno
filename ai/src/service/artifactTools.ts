@@ -38,6 +38,7 @@ import type {FileStorageService} from "./fileStorage";
 import {IMAGE_LIMIT_REACHED_ERROR, type TurnImageBudget} from "./generateImageTool";
 import {normalizeModelSvg} from "./normalizeModelSvg";
 import {
+  CHARACTER_APPEARANCE_INSTRUCTION,
   CREATE_ARTIFACT_TOOL_DESCRIPTION,
   CREATE_CHARACTER_TOOL_DESCRIPTION,
   LIST_ARTIFACTS_TOOL_DESCRIPTION,
@@ -63,6 +64,7 @@ const MAX_ERROR_DETAIL_LENGTH = 2000;
 const TEMPLATE_DRAW_FAILED_STATUSES = new Set([400, 502]);
 
 const TOOL_ERRORS = {
+  appearanceNeeded: "Pass appearance to revise a character",
   cantEdit: (name: string): string => `You can't edit ${name}`,
   failed: "The artifact tool failed",
   noTemplateVariables: "The template has nothing to fill in",
@@ -145,6 +147,8 @@ interface ToolError {
   error: string;
   /** Why the call failed, when the route gives reasons the model can act on. */
   detail?: string;
+  /** The character's saved appearance text, for the model to edit. */
+  appearance?: string;
   /** What to do next, when another call can still save the artifact. */
   nextStep?: string;
 }
@@ -319,6 +323,7 @@ export const createArtifactTools = ({
       return {
         artifacts: docs.map((doc) => ({
           _id: String(doc._id),
+          ...(doc.appearance ? {appearance: doc.appearance} : {}),
           description: doc.description ?? "",
           kind: doc.kind,
           name: doc.name,
@@ -332,7 +337,7 @@ export const createArtifactTools = ({
     }
   };
 
-  const revise = async ({artifactId, prompt}: ReviseInput): Promise<ToolResult> => {
+  const revise = async ({appearance, artifactId, prompt}: ReviseInput): Promise<ToolResult> => {
     try {
       const artifact = await Artifact.findOneOrNone({_id: new mongoose.Types.ObjectId(artifactId)});
       const role = artifact ? await resolveArtifactRole({artifact, user}) : "none";
@@ -342,11 +347,21 @@ export const createArtifactTools = ({
       if (!hasArtifactRole(role, "editor")) {
         return {error: TOOL_ERRORS.cantEdit(artifact.name)};
       }
+      // Asked for before anything is drawn, so a new look never leaves the old text behind.
+      const isCharacter = artifact.kind === "character";
+      if (isCharacter && !appearance) {
+        return {
+          appearance: artifact.appearance ?? "",
+          error: TOOL_ERRORS.appearanceNeeded,
+          nextStep: CHARACTER_APPEARANCE_INSTRUCTION,
+        };
+      }
       if (!budget.take()) {
         return {error: IMAGE_LIMIT_REACHED_ERROR};
       }
       return await announce(
         await reviseArtifact({
+          appearance: isCharacter ? appearance : undefined,
           artifact,
           fileStorageService,
           imageGeneration,

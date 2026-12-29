@@ -86,6 +86,7 @@ test.describe("Studio refresh", () => {
     const {id} = artifact;
     await page.route("**/gpt/prompt", async (route) => {
       const versionId = await addArtifactVersion({
+        appearance: "Short blue hair",
         artifactId: id,
         owner: user,
         svg: textSvg("BlueHair"),
@@ -110,6 +111,8 @@ test.describe("Studio refresh", () => {
     await page.getByTestId("gpt-submit").click();
 
     await expect(picture).toHaveAttribute("src", /BlueHair/);
+    await expect(page.getByText("Short blue hair")).toBeVisible();
+    await expect(page.getByText("Short red hair")).toBeHidden();
     await expect(page.getByTestId("artifact-viewer-version-2")).toBeVisible();
   });
 

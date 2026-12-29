@@ -1919,6 +1919,40 @@ describe("artifact kinds: templates, renders, characters, and SVG output", () =>
       const files = filePartsOfCall(0);
       expect(files).toHaveLength(1);
       expect(toBase64(files[0].data)).toBe(MAYA_PNG_BASE64);
+      expect(res.body.data.appearance).toBe(MAYA_APPEARANCE);
+    });
+
+    it("character with appearance -> the new text is drawn from and saved", async () => {
+      const app = buildApp();
+      const mayaId = await seedCharacter({name: "Maya"});
+      const appearance = "short green coat, curly blue hair";
+      const res = await revise(app, "m1", mayaId, {appearance, prompt: "Make her hair blue"});
+      expect(res.status).toBe(201);
+      expect(res.body.data.appearance).toBe(appearance);
+      expect(promptTextOfCall(0)).toContain(appearance);
+      expect(promptTextOfCall(0)).not.toContain(MAYA_APPEARANCE);
+      const saved = await Artifact.findExactlyOne({_id: new mongoose.Types.ObjectId(mayaId)});
+      expect(saved.appearance).toBe(appearance);
+    });
+
+    it("a failed character revision keeps the old appearance", async () => {
+      const app = buildApp();
+      const mayaId = await seedCharacter({name: "Maya"});
+      imageModel.doGenerate.mockImplementationOnce(async () => {
+        throw new Error("model down");
+      });
+      const res = await revise(app, "m1", mayaId, {appearance: "blue hair", prompt: "Blue hair"});
+      expect(res.status).toBe(502);
+      const saved = await Artifact.findExactlyOne({_id: new mongoose.Types.ObjectId(mayaId)});
+      expect(saved.appearance).toBe(MAYA_APPEARANCE);
+    });
+
+    it("appearance on a template -> 400 with no model call", async () => {
+      const app = buildApp();
+      const templateId = await createTemplate(app, TITLE_TEMPLATE);
+      const res = await revise(app, "m1", templateId, {appearance: "tall", prompt: "Bolder"});
+      expectAPIError(res, {status: 400, title: "appearance is only for characters"});
+      expect(imageModel.doGenerate).not.toHaveBeenCalled();
     });
   });
 });

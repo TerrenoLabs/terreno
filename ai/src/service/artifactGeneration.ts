@@ -132,6 +132,16 @@ export const renderTemplateBodySchema = z
 /** Body of `POST /gpt/artifacts/:id/revise`. */
 export const reviseArtifactBodySchema = z
   .object({
+    appearance: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2000)
+      .optional()
+      .describe(
+        "character only: the whole appearance text after the change; it replaces the saved text " +
+          "and guides the new picture. Omit to keep the saved text."
+      ),
     prompt: z
       .string()
       .min(1)
@@ -1029,11 +1039,13 @@ const claimNextVersion = async ({
 /**
  * Draws a revision of the current version, by kind:
  * - `image` and PNG `design`: the current image goes to the image model as a reference.
- * - `character`: a new reference image, with the previous one as a reference and the appearance.
+ * - `character`: a new reference image, with the previous one as a reference and the appearance
+ *   (the new text when the caller gave one).
  * - SVG `design` and `template`: the current SVG text goes to the SVG path with the change, and
  *   the result passes the allow-list (templates also the template parser) before storage.
  */
 const drawRevision = async ({
+  appearance,
   artifact,
   current,
   fileStorageService,
@@ -1043,6 +1055,7 @@ const drawRevision = async ({
   req,
   userId,
 }: {
+  appearance?: string;
   artifact: ArtifactDocument;
   current: ArtifactVersionDocument;
   fileStorageService: ArtifactStorage;
@@ -1088,7 +1101,7 @@ const drawRevision = async ({
   const referenceBytes = await fileStorageService.download(current.gcsKey ?? "");
   const rasterPrompt =
     artifact.kind === "character"
-      ? artifactCharacterPrompt({appearance: artifact.appearance ?? "", prompt})
+      ? artifactCharacterPrompt({appearance: appearance ?? artifact.appearance ?? "", prompt})
       : prompt;
   return drawRaster({
     model,
@@ -1103,9 +1116,11 @@ const drawRevision = async ({
 /**
  * Adds a version to an artifact of any kind (see `drawRevision`). Order: hourly cap, the paid
  * model call, validation, a claimed version number, storage, then the version goes live and
- * becomes current. A failure leaves the current version as it was and stores nothing.
+ * becomes current. A character's new `appearance` is saved with its version, so the text and the
+ * picture agree. A failure leaves the current version as it was and stores nothing.
  */
 export const reviseArtifact = async ({
+  appearance,
   artifact,
   fileStorageService,
   imageGeneration,
@@ -1114,6 +1129,7 @@ export const reviseArtifact = async ({
   req,
   userId,
 }: {
+  appearance?: string;
   artifact: ArtifactDocument;
   fileStorageService: ArtifactStorage;
   imageGeneration: ImageGenerationOptions | undefined;
@@ -1122,6 +1138,9 @@ export const reviseArtifact = async ({
   req: express.Request;
   userId: mongoose.Types.ObjectId;
 }): Promise<{artifact: ArtifactDocument; version: ArtifactVersionDocument}> => {
+  if (appearance !== undefined && artifact.kind !== "character") {
+    throw new APIError({status: 400, title: ARTIFACT_ERRORS.appearanceOnlyForCharacters});
+  }
   const current = artifact.currentVersionId
     ? await ArtifactVersion.findOneOrNone({_id: artifact.currentVersionId})
     : null;
@@ -1130,6 +1149,7 @@ export const reviseArtifact = async ({
   }
 
   const drawn = await drawRevision({
+    appearance,
     artifact,
     current,
     fileStorageService,
@@ -1179,6 +1199,10 @@ export const reviseArtifact = async ({
     if (drawn.variables && latest._id.equals(claimed._id)) {
       artifact.variables = drawn.variables;
       update.variables = drawn.variables;
+    }
+    if (appearance !== undefined && latest._id.equals(claimed._id)) {
+      artifact.appearance = appearance;
+      update.appearance = appearance;
     }
     await Artifact.updateOne({_id: artifact._id}, {$set: update});
     logger.info("Revised artifact", {

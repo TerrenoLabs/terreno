@@ -231,6 +231,51 @@ export const seedArtifact = async (input: SeedArtifactInput): Promise<SeededArti
   }
 };
 
+/** Saves the next version of a seeded artifact and makes it current, as revising does. */
+export const addArtifactVersion = async ({
+  artifactId,
+  owner,
+  svg,
+  version,
+}: {
+  artifactId: string;
+  owner: ArtifactUser;
+  svg: string;
+  version: number;
+}): Promise<string> => {
+  const client = new MongoClient(MONGO_URI);
+  try {
+    await client.connect();
+    const db = client.db();
+    const now = DateTime.now().toJSDate();
+    const versionId = new ObjectId();
+    await db.collection("artifactversions").insertOne({
+      _id: versionId,
+      aiModel: "e2e-seed",
+      artifactId: new ObjectId(artifactId),
+      characterIds: [],
+      created: now,
+      createdBy: new ObjectId(owner.userId),
+      deleted: false,
+      mimeType: "image/svg+xml",
+      modelCalls: 0,
+      prompt: `Seeded version ${version}`,
+      svg,
+      updated: now,
+      version,
+    });
+    await db
+      .collection("artifacts")
+      .updateOne(
+        {_id: new ObjectId(artifactId)},
+        {$set: {currentVersionId: versionId, updated: now}}
+      );
+    return versionId.toString();
+  } finally {
+    await client.close();
+  }
+};
+
 /** Removes every artifact (and version) a user owns, so a retry starts empty. */
 export const clearArtifactsOwnedBy = async (user: ArtifactUser): Promise<void> => {
   const client = new MongoClient(MONGO_URI);

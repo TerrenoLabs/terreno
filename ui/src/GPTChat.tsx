@@ -586,18 +586,35 @@ const ArtifactOpenContext = createContext<((ref: GPTChatArtifactRef) => void) | 
   undefined
 );
 
+const artifactRefOf = (part: ArtifactContentPart): GPTChatArtifactRef => ({
+  artifactId: part.artifactId,
+  displayUrl: part.displayUrl,
+  kind: part.kind,
+  mimeType: part.mimeType,
+  name: part.name,
+  version: part.version,
+  versionId: part.versionId,
+});
+
+/** The newest card for an artifact in the conversation. */
+const latestArtifactPart = (
+  messages: GPTChatMessage[],
+  artifactId: string
+): ArtifactContentPart | undefined => {
+  for (const message of [...messages].reverse()) {
+    for (const part of [...(message.contentParts ?? [])].reverse()) {
+      if (part.type === "artifact" && part.artifactId === artifactId) {
+        return part;
+      }
+    }
+  }
+  return undefined;
+};
+
 const ArtifactPartCard = ({part}: {part: ArtifactContentPart}): React.ReactElement => {
   const openArtifact = useContext(ArtifactOpenContext);
   const handlePress = useCallback((): void => {
-    openArtifact?.({
-      artifactId: part.artifactId,
-      displayUrl: part.displayUrl,
-      kind: part.kind,
-      mimeType: part.mimeType,
-      name: part.name,
-      version: part.version,
-      versionId: part.versionId,
-    });
+    openArtifact?.(artifactRefOf(part));
   }, [openArtifact, part]);
   return (
     <ArtifactCard
@@ -2680,6 +2697,55 @@ export const GPTChat = ({
     },
     [resolveArtifact]
   );
+
+  const openArtifactId = openArtifact?.ref.artifactId;
+  const latestOpenPart = useMemo(
+    () => (openArtifactId ? latestArtifactPart(currentMessages, openArtifactId) : undefined),
+    [currentMessages, openArtifactId]
+  );
+  // The newest card already accounted for, so an older card opened on purpose stays put.
+  const seenPartRef = useRef<{artifactId: string; versionId?: string} | undefined>(undefined);
+
+  // When a turn saves a new version of the open artifact, shows it in place. The version on screen
+  // stays until the new one has loaded.
+  useEffect(() => {
+    if (!openArtifactId) {
+      seenPartRef.current = undefined;
+      return;
+    }
+    if (seenPartRef.current?.artifactId !== openArtifactId) {
+      seenPartRef.current = {artifactId: openArtifactId, versionId: latestOpenPart?.versionId};
+      return;
+    }
+    const versionId = latestOpenPart?.versionId;
+    if (
+      !latestOpenPart ||
+      !versionId ||
+      versionId === seenPartRef.current.versionId ||
+      openArtifact?.status !== "ready" ||
+      !resolveArtifact
+    ) {
+      return;
+    }
+    seenPartRef.current = {artifactId: openArtifactId, versionId};
+    // Another conversation can hold a card for a version the viewer already lists.
+    if (openArtifact.resolved?.versions.some((version) => version._id === versionId)) {
+      return;
+    }
+    const ref = artifactRefOf(latestOpenPart);
+    artifactRequestRef.current += 1;
+    const requestId = artifactRequestRef.current;
+    resolveArtifact(ref).then(
+      (resolved) => {
+        if (artifactRequestRef.current === requestId) {
+          setOpenArtifact({ref, resolved, status: "ready"});
+        }
+      },
+      (error: unknown) => {
+        console.warn("Failed to load the artifact's new version", error);
+      }
+    );
+  }, [latestOpenPart, openArtifact, openArtifactId, resolveArtifact]);
 
   const handleOpenArtifact = useCallback(
     (ref: GPTChatArtifactRef): void => {

@@ -7,6 +7,7 @@ import {expect, test} from "./fixtures/test";
 import {loginAs} from "./helpers/login";
 import {
   type ArtifactUser,
+  addArtifactVersion,
   clearArtifactsOwnedBy,
   createArtifactUser,
   type SeededArtifact,
@@ -70,6 +71,46 @@ test.describe("Studio refresh", () => {
     await expect(page.getByTestId(`studio-artifact-${artifact?.id}`)).toBeVisible({timeout: 5000});
     await page.getByTestId(`studio-artifact-${artifact?.id}`).click();
     await expect(page.getByTestId("studio-render-var-headline")).toBeVisible();
+  });
+
+  test("revising the open character in the chat shows the new version in the panel", async ({
+    page,
+  }) => {
+    artifact = await seedArtifact({
+      appearance: "Short red hair",
+      kind: "character",
+      name: "Maya",
+      owner: user,
+      versions: [{svg: textSvg("RedHair")}],
+    });
+    const {id} = artifact;
+    await page.route("**/gpt/prompt", async (route) => {
+      const versionId = await addArtifactVersion({
+        artifactId: id,
+        owner: user,
+        svg: textSvg("BlueHair"),
+        version: 2,
+      });
+      const events = [
+        {artifact: {artifactId: id, kind: "character", name: "Maya", versionId}},
+        {text: "Maya now has blue hair."},
+        {done: true},
+      ];
+      await route.fulfill({
+        body: events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
+        contentType: "text/event-stream",
+      });
+    });
+    await page.getByTestId(`studio-artifact-${id}`).click({timeout: 25_000});
+    const picture = page.getByTestId("artifact-viewer-svg").locator("img");
+    await expect(picture).toHaveAttribute("src", /RedHair/);
+
+    await page.getByTestId("artifact-viewer-revise").click();
+    await page.getByTestId("gpt-input").fill('Revise "Maya": make the hair blue');
+    await page.getByTestId("gpt-submit").click();
+
+    await expect(picture).toHaveAttribute("src", /BlueHair/);
+    await expect(page.getByTestId("artifact-viewer-version-2")).toBeVisible();
   });
 
   test("an artifact saved elsewhere appears while Studio stays open", async ({page}) => {

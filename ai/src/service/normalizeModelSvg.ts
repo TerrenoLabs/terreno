@@ -159,13 +159,22 @@ export const toStandaloneSvg = (svg: string): string =>
       return `<svg${namespace}${xlink}${rest}`;
     });
 
+/** Removes every match, including one that only forms once an earlier match is gone. */
+const removeAll = (text: string, pattern: RegExp): string => {
+  let remaining = text;
+  let previous: string;
+  do {
+    previous = remaining;
+    remaining = remaining.replace(pattern, "");
+  } while (remaining !== previous);
+  return remaining;
+};
+
 /** Model SVG without its harmless extras. The caller must still run the allow-list on it. */
 export const normalizeModelSvg = (svg: string): string => {
-  const document = extractSvg(svg.replace(COMMENT_PATTERN, "")) ?? svg;
+  const document = extractSvg(removeAll(svg, COMMENT_PATTERN)) ?? svg;
   const cssRules = parseStyleRules(document);
-  return document
-    .replace(STYLE_ELEMENT_PATTERN, "")
-    .replace(FILTER_PATTERN, "")
+  return removeAll(removeAll(document, STYLE_ELEMENT_PATTERN), FILTER_PATTERN)
     .replace(METADATA_PATTERN, normalizeMetadata)
     .replace(START_TAG_PATTERN, (whole, element: string, attributes: string, close: string) =>
       element === "metadata"

@@ -2907,6 +2907,100 @@ describe("GPTChat artifacts", () => {
     });
   });
 
+  const chatElement = (overrides: Partial<GPTChatProps>): React.ReactElement => (
+    <GPTChat
+      currentMessages={[]}
+      histories={histories}
+      onCreateHistory={() => {}}
+      onDeleteHistory={() => {}}
+      onSelectHistory={() => {}}
+      onSubmit={() => {}}
+      {...overrides}
+    />
+  );
+  const revisedMessages = (versionId: string): GPTChatMessage[] => [
+    ...artifactMessages(artifactPart({versionId: "v1"})),
+    {
+      content: "Revised",
+      contentParts: [artifactPart({versionId})],
+      id: "m2",
+      role: "assistant",
+    },
+  ];
+  const v3 = {
+    _id: "v3",
+    displayUrl: "https://cdn.example/v3.png",
+    mimeType: "image/png",
+    version: 3,
+  };
+  const shownImage = (panel: ReturnType<typeof within>): string =>
+    JSON.stringify(
+      panel
+        .getByTestId("artifact-viewer-image")
+        .children.map((child) => (typeof child === "string" ? child : child.props)),
+      (key, value) => (key === "children" || key.startsWith("_") ? undefined : value)
+    );
+
+  it("switches the open viewer to a version a new turn saves", async () => {
+    await withWidth(1280, async () => {
+      let versions = resolved().versions;
+      const resolveArtifact = mock(async () => ({...resolved(), versions}));
+      const messages = artifactMessages(artifactPart({versionId: "v1"}));
+      const {getByTestId, queryByTestId, rerender} = renderWithTheme(
+        chatElement({currentMessages: messages, resolveArtifact})
+      );
+      await press(getByTestId(CARD_ID));
+      await waitFor(() => assert.isOk(getByTestId("artifact-viewer-version-1")));
+      const panel = within(getByTestId("gpt-artifact-panel"));
+      assert.include(shownImage(panel), "v1.png");
+      assert.isNull(queryByTestId("artifact-viewer-version-3"));
+
+      versions = [...versions, v3];
+      rerender(chatElement({currentMessages: revisedMessages("v3"), resolveArtifact}));
+      await waitFor(() => assert.isOk(getByTestId("artifact-viewer-version-3")));
+      assert.include(shownImage(within(getByTestId("gpt-artifact-panel"))), "v3.png");
+      assert.equal(resolveArtifact.mock.calls.length, 2);
+    });
+  });
+
+  it("keeps an older card's version when the conversation already has a newer one", async () => {
+    await withWidth(1280, async () => {
+      const resolveArtifact = mock(async () => resolved());
+      const {getAllByTestId, getByTestId, rerender} = renderWithTheme(
+        chatElement({currentMessages: revisedMessages("v2"), resolveArtifact})
+      );
+      await press(getAllByTestId(CARD_ID)[0]);
+      await waitFor(() => assert.isOk(getByTestId("artifact-viewer-version-2")));
+      rerender(chatElement({currentMessages: [...revisedMessages("v2")], resolveArtifact}));
+      assert.include(shownImage(within(getByTestId("gpt-artifact-panel"))), "v1.png");
+      assert.equal(resolveArtifact.mock.calls.length, 1);
+    });
+  });
+
+  it("keeps the version on screen when the new one fails to load", async () => {
+    await withWidth(1280, async () => {
+      let isOffline = false;
+      const resolveArtifact = mock(async () => {
+        if (isOffline) {
+          throw new Error("offline");
+        }
+        return resolved();
+      });
+      const {getByTestId, rerender} = renderWithTheme(
+        chatElement({
+          currentMessages: artifactMessages(artifactPart({versionId: "v1"})),
+          resolveArtifact,
+        })
+      );
+      await press(getByTestId(CARD_ID));
+      await waitFor(() => assert.isOk(getByTestId("artifact-viewer-version-1")));
+      isOffline = true;
+      rerender(chatElement({currentMessages: revisedMessages("v3"), resolveArtifact}));
+      await waitFor(() => assert.equal(resolveArtifact.mock.calls.length, 2));
+      assert.include(shownImage(within(getByTestId("gpt-artifact-panel"))), "v1.png");
+    });
+  });
+
   it("re-reads the artifact after the owner saves the share dialog", async () => {
     await withWidth(1280, async () => {
       const resolveArtifact = mock(async () => resolved("owner"));

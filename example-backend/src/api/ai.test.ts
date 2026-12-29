@@ -340,7 +340,9 @@ describe("example-backend AI artifacts studio wiring (T14), default env without 
   });
 
   it("documents the /gpt/artifacts routes in OpenAPI", async () => {
-    const res = await supertest(app).get("/openapi.json").expect(200);
+    // Outside development the example serves its spec to admins only.
+    await User.collection.updateOne({email: USER_EMAIL}, {$set: {admin: true}});
+    const res = await user().get("/openapi.json").expect(200);
     expect(Object.keys(res.body.paths)).toEqual(
       expect.arrayContaining(["/gpt/artifacts/generate", "/gpt/artifacts/{id}/versions"])
     );

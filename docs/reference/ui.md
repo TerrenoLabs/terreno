@@ -987,6 +987,10 @@ A rejection shows "Couldn't load this artifact" with **Retry**. **Revise** (edit
 puts `Revise "<name>": ` in the composer. **Share** (owners, when `onArtifactShare` is set) opens
 `ShareArtifactModal`; a rejection keeps the modal open with the error.
 
+When a new artifact part for the open artifact joins `currentMessages` with a `versionId` the viewer
+does not list, `GPTChat` calls `resolveArtifact` again and switches to that version. The version on
+screen stays until it loads, and stays if the load fails.
+
 | Prop or field | Type | Description |
 | --- | --- | --- |
 | `ArtifactContentPart` | `{type: "artifact", artifactId, name, kind, displayUrl?, mimeType?, version?, versionId?}` | A saved artifact in `GPTChatMessage.contentParts`. A part with an unknown `type` renders nothing. |

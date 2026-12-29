@@ -34,7 +34,8 @@ back to an earlier one. **Studio**, a panel beside the chat, lists everything sa
 5. Tap **Download** to save the version on screen.
 6. To change it, tap **Revise**. The message box fills with `Revise "Bake sale poster": `.
    Finish the sentence, such as `make the title red`, and tap send. The change is saved as a
-   new version.
+   new version. On a wide screen the open artifact switches to it by itself; on a phone, tap the
+   new card in the reply.
 
 To make something you can fill in again and again, ask `Make a template for an event flyer`. The
 assistant saves a new template with fields for its text and colors. Open it in **Studio**, fill

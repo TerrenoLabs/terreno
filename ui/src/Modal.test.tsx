@@ -13,6 +13,7 @@ import {Gesture} from "react-native-gesture-handler";
 
 import {Modal} from "./Modal";
 import {Text} from "./Text";
+import {defaultThemePrimitives, ThemeProvider} from "./Theme";
 import {renderWithTheme} from "./test-utils";
 import * as Utilities from "./Utilities";
 
@@ -740,5 +741,19 @@ describe("Modal drag-to-close gesture", () => {
     } finally {
       (Gesture as {Pan: () => unknown}).Pan = originalPan;
     }
+  });
+
+  it("applies dark theme surface.base to the native ActionSheet containerStyle", () => {
+    const {UNSAFE_getByType} = renderWithTheme(
+      <ThemeProvider colorScheme="dark">
+        <Modal onDismiss={mock(() => {})} title="Dark Modal" visible>
+          <Text>Dark body</Text>
+        </Modal>
+      </ThemeProvider>
+    );
+    const sheet = UNSAFE_getByType("ActionSheetMock" as never);
+    assert.deepEqual(sheet.props.containerStyle, {
+      backgroundColor: defaultThemePrimitives.neutral800,
+    });
   });
 });

@@ -2,16 +2,12 @@
 
 exports[`ActionSheet renders correctly 1`] = `
 {
-  "$$typeof": Symbol(react.test.json),
   "children": [
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": null,
               "props": {
                 "style": undefined,
@@ -33,13 +29,10 @@ exports[`ActionSheet renders correctly 1`] = `
           "type": "SafeAreaView",
         },
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "onTouchEnd": [Function],
@@ -58,10 +51,8 @@ exports[`ActionSheet renders correctly 1`] = `
                   "type": "View",
                 },
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": null,
                       "props": {
                         "aria-role": "button",
@@ -89,13 +80,10 @@ exports[`ActionSheet renders correctly 1`] = `
                   "type": "View",
                 },
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
-                          "$$typeof": Symbol(react.test.json),
                           "children": [
                             "Test content",
                           ],
@@ -113,19 +101,19 @@ exports[`ActionSheet renders correctly 1`] = `
                             {
                               "translateY": Value {
                                 "_value": 0,
-                                "addListener": [class Function],
-                                "animate": [class Function],
-                                "extractOffset": [class Function],
-                                "flattenOffset": [class Function],
-                                "interpolate": [class Function],
-                                "removeAllListeners": [class Function],
-                                "removeListener": [class Function],
-                                "resetAnimation": [class Function],
-                                "setOffset": [class Function],
-                                "setValue": [class Function],
-                                "stopAnimation": [class Function],
-                                "stopTracking": [class Function],
-                                "track": [class Function],
+                                "addListener": [class Mock],
+                                "animate": [class Mock],
+                                "extractOffset": [class Mock],
+                                "flattenOffset": [class Mock],
+                                "interpolate": [class Mock],
+                                "removeAllListeners": [class Mock],
+                                "removeListener": [class Mock],
+                                "resetAnimation": [class Mock],
+                                "setOffset": [class Mock],
+                                "setValue": [class Mock],
+                                "stopAnimation": [class Mock],
+                                "stopTracking": [class Mock],
+                                "track": [class Mock],
                               },
                             },
                           ],
@@ -140,10 +128,10 @@ exports[`ActionSheet renders correctly 1`] = `
                     "style": [
                       {
                         "alignSelf": "center",
-                        "backgroundColor": "white",
                         "width": "100%",
                       },
                       {
+                        "backgroundColor": "#FFFFFF",
                         "borderRadius": 10,
                       },
                       undefined,
@@ -153,37 +141,37 @@ exports[`ActionSheet renders correctly 1`] = `
                         "maxHeight": 812,
                         "opacity": Value {
                           "_value": 0,
-                          "addListener": [class Function],
-                          "animate": [class Function],
-                          "extractOffset": [class Function],
-                          "flattenOffset": [class Function],
-                          "interpolate": [class Function],
-                          "removeAllListeners": [class Function],
-                          "removeListener": [class Function],
-                          "resetAnimation": [class Function],
-                          "setOffset": [class Function],
-                          "setValue": [class Function],
-                          "stopAnimation": [class Function],
-                          "stopTracking": [class Function],
-                          "track": [class Function],
+                          "addListener": [class Mock],
+                          "animate": [class Mock],
+                          "extractOffset": [class Mock],
+                          "flattenOffset": [class Mock],
+                          "interpolate": [class Mock],
+                          "removeAllListeners": [class Mock],
+                          "removeListener": [class Mock],
+                          "resetAnimation": [class Mock],
+                          "setOffset": [class Mock],
+                          "setValue": [class Mock],
+                          "stopAnimation": [class Mock],
+                          "stopTracking": [class Mock],
+                          "track": [class Mock],
                         },
                         "transform": [
                           {
                             "translateY": Value {
                               "_value": 0,
-                              "addListener": [class Function],
-                              "animate": [class Function],
-                              "extractOffset": [class Function],
-                              "flattenOffset": [class Function],
-                              "interpolate": [class Function],
-                              "removeAllListeners": [class Function],
-                              "removeListener": [class Function],
-                              "resetAnimation": [class Function],
-                              "setOffset": [class Function],
-                              "setValue": [class Function],
-                              "stopAnimation": [class Function],
-                              "stopTracking": [class Function],
-                              "track": [class Function],
+                              "addListener": [class Mock],
+                              "animate": [class Mock],
+                              "extractOffset": [class Mock],
+                              "flattenOffset": [class Mock],
+                              "interpolate": [class Mock],
+                              "removeAllListeners": [class Mock],
+                              "removeListener": [class Mock],
+                              "resetAnimation": [class Mock],
+                              "setOffset": [class Mock],
+                              "setValue": [class Mock],
+                              "stopAnimation": [class Mock],
+                              "stopTracking": [class Mock],
+                              "track": [class Mock],
                             },
                           },
                         ],
@@ -244,19 +232,19 @@ exports[`ActionSheet renders correctly 1`] = `
           {
             "opacity": Value {
               "_value": 0,
-              "addListener": [class Function],
-              "animate": [class Function],
-              "extractOffset": [class Function],
-              "flattenOffset": [class Function],
-              "interpolate": [class Function],
-              "removeAllListeners": [class Function],
-              "removeListener": [class Function],
-              "resetAnimation": [class Function],
-              "setOffset": [class Function],
-              "setValue": [class Function],
-              "stopAnimation": [class Function],
-              "stopTracking": [class Function],
-              "track": [class Function],
+              "addListener": [class Mock],
+              "animate": [class Mock],
+              "extractOffset": [class Mock],
+              "flattenOffset": [class Mock],
+              "interpolate": [class Mock],
+              "removeAllListeners": [class Mock],
+              "removeListener": [class Mock],
+              "resetAnimation": [class Mock],
+              "setOffset": [class Mock],
+              "setValue": [class Mock],
+              "stopAnimation": [class Mock],
+              "stopTracking": [class Mock],
+              "track": [class Mock],
             },
             "width": 375,
           },
@@ -287,16 +275,12 @@ exports[`ActionSheet renders correctly 1`] = `
 
 exports[`ActionSheet renders with custom overlay color 1`] = `
 {
-  "$$typeof": Symbol(react.test.json),
   "children": [
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": null,
               "props": {
                 "style": undefined,
@@ -318,13 +302,10 @@ exports[`ActionSheet renders with custom overlay color 1`] = `
           "type": "SafeAreaView",
         },
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "onTouchEnd": [Function],
@@ -343,10 +324,8 @@ exports[`ActionSheet renders with custom overlay color 1`] = `
                   "type": "View",
                 },
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": null,
                       "props": {
                         "aria-role": "button",
@@ -374,13 +353,10 @@ exports[`ActionSheet renders with custom overlay color 1`] = `
                   "type": "View",
                 },
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
-                          "$$typeof": Symbol(react.test.json),
                           "children": [
                             "Content",
                           ],
@@ -398,19 +374,19 @@ exports[`ActionSheet renders with custom overlay color 1`] = `
                             {
                               "translateY": Value {
                                 "_value": 0,
-                                "addListener": [class Function],
-                                "animate": [class Function],
-                                "extractOffset": [class Function],
-                                "flattenOffset": [class Function],
-                                "interpolate": [class Function],
-                                "removeAllListeners": [class Function],
-                                "removeListener": [class Function],
-                                "resetAnimation": [class Function],
-                                "setOffset": [class Function],
-                                "setValue": [class Function],
-                                "stopAnimation": [class Function],
-                                "stopTracking": [class Function],
-                                "track": [class Function],
+                                "addListener": [class Mock],
+                                "animate": [class Mock],
+                                "extractOffset": [class Mock],
+                                "flattenOffset": [class Mock],
+                                "interpolate": [class Mock],
+                                "removeAllListeners": [class Mock],
+                                "removeListener": [class Mock],
+                                "resetAnimation": [class Mock],
+                                "setOffset": [class Mock],
+                                "setValue": [class Mock],
+                                "stopAnimation": [class Mock],
+                                "stopTracking": [class Mock],
+                                "track": [class Mock],
                               },
                             },
                           ],
@@ -425,10 +401,10 @@ exports[`ActionSheet renders with custom overlay color 1`] = `
                     "style": [
                       {
                         "alignSelf": "center",
-                        "backgroundColor": "white",
                         "width": "100%",
                       },
                       {
+                        "backgroundColor": "#FFFFFF",
                         "borderRadius": 10,
                       },
                       undefined,
@@ -438,37 +414,37 @@ exports[`ActionSheet renders with custom overlay color 1`] = `
                         "maxHeight": 812,
                         "opacity": Value {
                           "_value": 0,
-                          "addListener": [class Function],
-                          "animate": [class Function],
-                          "extractOffset": [class Function],
-                          "flattenOffset": [class Function],
-                          "interpolate": [class Function],
-                          "removeAllListeners": [class Function],
-                          "removeListener": [class Function],
-                          "resetAnimation": [class Function],
-                          "setOffset": [class Function],
-                          "setValue": [class Function],
-                          "stopAnimation": [class Function],
-                          "stopTracking": [class Function],
-                          "track": [class Function],
+                          "addListener": [class Mock],
+                          "animate": [class Mock],
+                          "extractOffset": [class Mock],
+                          "flattenOffset": [class Mock],
+                          "interpolate": [class Mock],
+                          "removeAllListeners": [class Mock],
+                          "removeListener": [class Mock],
+                          "resetAnimation": [class Mock],
+                          "setOffset": [class Mock],
+                          "setValue": [class Mock],
+                          "stopAnimation": [class Mock],
+                          "stopTracking": [class Mock],
+                          "track": [class Mock],
                         },
                         "transform": [
                           {
                             "translateY": Value {
                               "_value": 0,
-                              "addListener": [class Function],
-                              "animate": [class Function],
-                              "extractOffset": [class Function],
-                              "flattenOffset": [class Function],
-                              "interpolate": [class Function],
-                              "removeAllListeners": [class Function],
-                              "removeListener": [class Function],
-                              "resetAnimation": [class Function],
-                              "setOffset": [class Function],
-                              "setValue": [class Function],
-                              "stopAnimation": [class Function],
-                              "stopTracking": [class Function],
-                              "track": [class Function],
+                              "addListener": [class Mock],
+                              "animate": [class Mock],
+                              "extractOffset": [class Mock],
+                              "flattenOffset": [class Mock],
+                              "interpolate": [class Mock],
+                              "removeAllListeners": [class Mock],
+                              "removeListener": [class Mock],
+                              "resetAnimation": [class Mock],
+                              "setOffset": [class Mock],
+                              "setValue": [class Mock],
+                              "stopAnimation": [class Mock],
+                              "stopTracking": [class Mock],
+                              "track": [class Mock],
                             },
                           },
                         ],
@@ -529,19 +505,19 @@ exports[`ActionSheet renders with custom overlay color 1`] = `
           {
             "opacity": Value {
               "_value": 0,
-              "addListener": [class Function],
-              "animate": [class Function],
-              "extractOffset": [class Function],
-              "flattenOffset": [class Function],
-              "interpolate": [class Function],
-              "removeAllListeners": [class Function],
-              "removeListener": [class Function],
-              "resetAnimation": [class Function],
-              "setOffset": [class Function],
-              "setValue": [class Function],
-              "stopAnimation": [class Function],
-              "stopTracking": [class Function],
-              "track": [class Function],
+              "addListener": [class Mock],
+              "animate": [class Mock],
+              "extractOffset": [class Mock],
+              "flattenOffset": [class Mock],
+              "interpolate": [class Mock],
+              "removeAllListeners": [class Mock],
+              "removeListener": [class Mock],
+              "resetAnimation": [class Mock],
+              "setOffset": [class Mock],
+              "setValue": [class Mock],
+              "stopAnimation": [class Mock],
+              "stopTracking": [class Mock],
+              "track": [class Mock],
             },
             "width": 375,
           },
@@ -572,16 +548,12 @@ exports[`ActionSheet renders with custom overlay color 1`] = `
 
 exports[`ActionSheet renders with gesture enabled 1`] = `
 {
-  "$$typeof": Symbol(react.test.json),
   "children": [
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": null,
               "props": {
                 "style": undefined,
@@ -603,13 +575,10 @@ exports[`ActionSheet renders with gesture enabled 1`] = `
           "type": "SafeAreaView",
         },
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "onTouchEnd": [Function],
@@ -628,10 +597,8 @@ exports[`ActionSheet renders with gesture enabled 1`] = `
                   "type": "View",
                 },
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": null,
                       "props": {
                         "aria-role": "button",
@@ -659,13 +626,10 @@ exports[`ActionSheet renders with gesture enabled 1`] = `
                   "type": "View",
                 },
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
-                          "$$typeof": Symbol(react.test.json),
                           "children": null,
                           "props": {
                             "style": [
@@ -686,7 +650,6 @@ exports[`ActionSheet renders with gesture enabled 1`] = `
                           "type": "View",
                         },
                         {
-                          "$$typeof": Symbol(react.test.json),
                           "children": [
                             "Gesture content",
                           ],
@@ -704,19 +667,19 @@ exports[`ActionSheet renders with gesture enabled 1`] = `
                             {
                               "translateY": Value {
                                 "_value": 0,
-                                "addListener": [class Function],
-                                "animate": [class Function],
-                                "extractOffset": [class Function],
-                                "flattenOffset": [class Function],
-                                "interpolate": [class Function],
-                                "removeAllListeners": [class Function],
-                                "removeListener": [class Function],
-                                "resetAnimation": [class Function],
-                                "setOffset": [class Function],
-                                "setValue": [class Function],
-                                "stopAnimation": [class Function],
-                                "stopTracking": [class Function],
-                                "track": [class Function],
+                                "addListener": [class Mock],
+                                "animate": [class Mock],
+                                "extractOffset": [class Mock],
+                                "flattenOffset": [class Mock],
+                                "interpolate": [class Mock],
+                                "removeAllListeners": [class Mock],
+                                "removeListener": [class Mock],
+                                "resetAnimation": [class Mock],
+                                "setOffset": [class Mock],
+                                "setValue": [class Mock],
+                                "stopAnimation": [class Mock],
+                                "stopTracking": [class Mock],
+                                "track": [class Mock],
                               },
                             },
                           ],
@@ -731,10 +694,10 @@ exports[`ActionSheet renders with gesture enabled 1`] = `
                     "style": [
                       {
                         "alignSelf": "center",
-                        "backgroundColor": "white",
                         "width": "100%",
                       },
                       {
+                        "backgroundColor": "#FFFFFF",
                         "borderRadius": 10,
                       },
                       undefined,
@@ -744,37 +707,37 @@ exports[`ActionSheet renders with gesture enabled 1`] = `
                         "maxHeight": 812,
                         "opacity": Value {
                           "_value": 0,
-                          "addListener": [class Function],
-                          "animate": [class Function],
-                          "extractOffset": [class Function],
-                          "flattenOffset": [class Function],
-                          "interpolate": [class Function],
-                          "removeAllListeners": [class Function],
-                          "removeListener": [class Function],
-                          "resetAnimation": [class Function],
-                          "setOffset": [class Function],
-                          "setValue": [class Function],
-                          "stopAnimation": [class Function],
-                          "stopTracking": [class Function],
-                          "track": [class Function],
+                          "addListener": [class Mock],
+                          "animate": [class Mock],
+                          "extractOffset": [class Mock],
+                          "flattenOffset": [class Mock],
+                          "interpolate": [class Mock],
+                          "removeAllListeners": [class Mock],
+                          "removeListener": [class Mock],
+                          "resetAnimation": [class Mock],
+                          "setOffset": [class Mock],
+                          "setValue": [class Mock],
+                          "stopAnimation": [class Mock],
+                          "stopTracking": [class Mock],
+                          "track": [class Mock],
                         },
                         "transform": [
                           {
                             "translateY": Value {
                               "_value": 0,
-                              "addListener": [class Function],
-                              "animate": [class Function],
-                              "extractOffset": [class Function],
-                              "flattenOffset": [class Function],
-                              "interpolate": [class Function],
-                              "removeAllListeners": [class Function],
-                              "removeListener": [class Function],
-                              "resetAnimation": [class Function],
-                              "setOffset": [class Function],
-                              "setValue": [class Function],
-                              "stopAnimation": [class Function],
-                              "stopTracking": [class Function],
-                              "track": [class Function],
+                              "addListener": [class Mock],
+                              "animate": [class Mock],
+                              "extractOffset": [class Mock],
+                              "flattenOffset": [class Mock],
+                              "interpolate": [class Mock],
+                              "removeAllListeners": [class Mock],
+                              "removeListener": [class Mock],
+                              "resetAnimation": [class Mock],
+                              "setOffset": [class Mock],
+                              "setValue": [class Mock],
+                              "stopAnimation": [class Mock],
+                              "stopTracking": [class Mock],
+                              "track": [class Mock],
                             },
                           },
                         ],
@@ -835,19 +798,19 @@ exports[`ActionSheet renders with gesture enabled 1`] = `
           {
             "opacity": Value {
               "_value": 0,
-              "addListener": [class Function],
-              "animate": [class Function],
-              "extractOffset": [class Function],
-              "flattenOffset": [class Function],
-              "interpolate": [class Function],
-              "removeAllListeners": [class Function],
-              "removeListener": [class Function],
-              "resetAnimation": [class Function],
-              "setOffset": [class Function],
-              "setValue": [class Function],
-              "stopAnimation": [class Function],
-              "stopTracking": [class Function],
-              "track": [class Function],
+              "addListener": [class Mock],
+              "animate": [class Mock],
+              "extractOffset": [class Mock],
+              "flattenOffset": [class Mock],
+              "interpolate": [class Mock],
+              "removeAllListeners": [class Mock],
+              "removeListener": [class Mock],
+              "resetAnimation": [class Mock],
+              "setOffset": [class Mock],
+              "setValue": [class Mock],
+              "stopAnimation": [class Mock],
+              "stopTracking": [class Mock],
+              "track": [class Mock],
             },
             "width": 375,
           },
@@ -878,16 +841,12 @@ exports[`ActionSheet renders with gesture enabled 1`] = `
 
 exports[`ActionSheet renders with elevation prop 1`] = `
 {
-  "$$typeof": Symbol(react.test.json),
   "children": [
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": null,
               "props": {
                 "style": undefined,
@@ -909,13 +868,10 @@ exports[`ActionSheet renders with elevation prop 1`] = `
           "type": "SafeAreaView",
         },
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "onTouchEnd": [Function],
@@ -934,10 +890,8 @@ exports[`ActionSheet renders with elevation prop 1`] = `
                   "type": "View",
                 },
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": null,
                       "props": {
                         "aria-role": "button",
@@ -965,13 +919,10 @@ exports[`ActionSheet renders with elevation prop 1`] = `
                   "type": "View",
                 },
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
-                          "$$typeof": Symbol(react.test.json),
                           "children": [
                             "Elevated",
                           ],
@@ -989,19 +940,19 @@ exports[`ActionSheet renders with elevation prop 1`] = `
                             {
                               "translateY": Value {
                                 "_value": 0,
-                                "addListener": [class Function],
-                                "animate": [class Function],
-                                "extractOffset": [class Function],
-                                "flattenOffset": [class Function],
-                                "interpolate": [class Function],
-                                "removeAllListeners": [class Function],
-                                "removeListener": [class Function],
-                                "resetAnimation": [class Function],
-                                "setOffset": [class Function],
-                                "setValue": [class Function],
-                                "stopAnimation": [class Function],
-                                "stopTracking": [class Function],
-                                "track": [class Function],
+                                "addListener": [class Mock],
+                                "animate": [class Mock],
+                                "extractOffset": [class Mock],
+                                "flattenOffset": [class Mock],
+                                "interpolate": [class Mock],
+                                "removeAllListeners": [class Mock],
+                                "removeListener": [class Mock],
+                                "resetAnimation": [class Mock],
+                                "setOffset": [class Mock],
+                                "setValue": [class Mock],
+                                "stopAnimation": [class Mock],
+                                "stopTracking": [class Mock],
+                                "track": [class Mock],
                               },
                             },
                           ],
@@ -1016,10 +967,10 @@ exports[`ActionSheet renders with elevation prop 1`] = `
                     "style": [
                       {
                         "alignSelf": "center",
-                        "backgroundColor": "white",
                         "width": "100%",
                       },
                       {
+                        "backgroundColor": "#FFFFFF",
                         "borderRadius": 10,
                       },
                       undefined,
@@ -1029,37 +980,37 @@ exports[`ActionSheet renders with elevation prop 1`] = `
                         "maxHeight": 812,
                         "opacity": Value {
                           "_value": 0,
-                          "addListener": [class Function],
-                          "animate": [class Function],
-                          "extractOffset": [class Function],
-                          "flattenOffset": [class Function],
-                          "interpolate": [class Function],
-                          "removeAllListeners": [class Function],
-                          "removeListener": [class Function],
-                          "resetAnimation": [class Function],
-                          "setOffset": [class Function],
-                          "setValue": [class Function],
-                          "stopAnimation": [class Function],
-                          "stopTracking": [class Function],
-                          "track": [class Function],
+                          "addListener": [class Mock],
+                          "animate": [class Mock],
+                          "extractOffset": [class Mock],
+                          "flattenOffset": [class Mock],
+                          "interpolate": [class Mock],
+                          "removeAllListeners": [class Mock],
+                          "removeListener": [class Mock],
+                          "resetAnimation": [class Mock],
+                          "setOffset": [class Mock],
+                          "setValue": [class Mock],
+                          "stopAnimation": [class Mock],
+                          "stopTracking": [class Mock],
+                          "track": [class Mock],
                         },
                         "transform": [
                           {
                             "translateY": Value {
                               "_value": 0,
-                              "addListener": [class Function],
-                              "animate": [class Function],
-                              "extractOffset": [class Function],
-                              "flattenOffset": [class Function],
-                              "interpolate": [class Function],
-                              "removeAllListeners": [class Function],
-                              "removeListener": [class Function],
-                              "resetAnimation": [class Function],
-                              "setOffset": [class Function],
-                              "setValue": [class Function],
-                              "stopAnimation": [class Function],
-                              "stopTracking": [class Function],
-                              "track": [class Function],
+                              "addListener": [class Mock],
+                              "animate": [class Mock],
+                              "extractOffset": [class Mock],
+                              "flattenOffset": [class Mock],
+                              "interpolate": [class Mock],
+                              "removeAllListeners": [class Mock],
+                              "removeListener": [class Mock],
+                              "resetAnimation": [class Mock],
+                              "setOffset": [class Mock],
+                              "setValue": [class Mock],
+                              "stopAnimation": [class Mock],
+                              "stopTracking": [class Mock],
+                              "track": [class Mock],
                             },
                           },
                         ],
@@ -1120,19 +1071,19 @@ exports[`ActionSheet renders with elevation prop 1`] = `
           {
             "opacity": Value {
               "_value": 0,
-              "addListener": [class Function],
-              "animate": [class Function],
-              "extractOffset": [class Function],
-              "flattenOffset": [class Function],
-              "interpolate": [class Function],
-              "removeAllListeners": [class Function],
-              "removeListener": [class Function],
-              "resetAnimation": [class Function],
-              "setOffset": [class Function],
-              "setValue": [class Function],
-              "stopAnimation": [class Function],
-              "stopTracking": [class Function],
-              "track": [class Function],
+              "addListener": [class Mock],
+              "animate": [class Mock],
+              "extractOffset": [class Mock],
+              "flattenOffset": [class Mock],
+              "interpolate": [class Mock],
+              "removeAllListeners": [class Mock],
+              "removeListener": [class Mock],
+              "resetAnimation": [class Mock],
+              "setOffset": [class Mock],
+              "setValue": [class Mock],
+              "stopAnimation": [class Mock],
+              "stopTracking": [class Mock],
+              "track": [class Mock],
             },
             "width": 375,
           },
@@ -1163,16 +1114,12 @@ exports[`ActionSheet renders with elevation prop 1`] = `
 
 exports[`ActionSheet renders with indicator color 1`] = `
 {
-  "$$typeof": Symbol(react.test.json),
   "children": [
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": null,
               "props": {
                 "style": undefined,
@@ -1194,13 +1141,10 @@ exports[`ActionSheet renders with indicator color 1`] = `
           "type": "SafeAreaView",
         },
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "onTouchEnd": [Function],
@@ -1219,10 +1163,8 @@ exports[`ActionSheet renders with indicator color 1`] = `
                   "type": "View",
                 },
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": null,
                       "props": {
                         "aria-role": "button",
@@ -1250,13 +1192,10 @@ exports[`ActionSheet renders with indicator color 1`] = `
                   "type": "View",
                 },
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
-                          "$$typeof": Symbol(react.test.json),
                           "children": [
                             "Indicator",
                           ],
@@ -1274,19 +1213,19 @@ exports[`ActionSheet renders with indicator color 1`] = `
                             {
                               "translateY": Value {
                                 "_value": 0,
-                                "addListener": [class Function],
-                                "animate": [class Function],
-                                "extractOffset": [class Function],
-                                "flattenOffset": [class Function],
-                                "interpolate": [class Function],
-                                "removeAllListeners": [class Function],
-                                "removeListener": [class Function],
-                                "resetAnimation": [class Function],
-                                "setOffset": [class Function],
-                                "setValue": [class Function],
-                                "stopAnimation": [class Function],
-                                "stopTracking": [class Function],
-                                "track": [class Function],
+                                "addListener": [class Mock],
+                                "animate": [class Mock],
+                                "extractOffset": [class Mock],
+                                "flattenOffset": [class Mock],
+                                "interpolate": [class Mock],
+                                "removeAllListeners": [class Mock],
+                                "removeListener": [class Mock],
+                                "resetAnimation": [class Mock],
+                                "setOffset": [class Mock],
+                                "setValue": [class Mock],
+                                "stopAnimation": [class Mock],
+                                "stopTracking": [class Mock],
+                                "track": [class Mock],
                               },
                             },
                           ],
@@ -1301,10 +1240,10 @@ exports[`ActionSheet renders with indicator color 1`] = `
                     "style": [
                       {
                         "alignSelf": "center",
-                        "backgroundColor": "white",
                         "width": "100%",
                       },
                       {
+                        "backgroundColor": "#FFFFFF",
                         "borderRadius": 10,
                       },
                       undefined,
@@ -1314,37 +1253,37 @@ exports[`ActionSheet renders with indicator color 1`] = `
                         "maxHeight": 812,
                         "opacity": Value {
                           "_value": 0,
-                          "addListener": [class Function],
-                          "animate": [class Function],
-                          "extractOffset": [class Function],
-                          "flattenOffset": [class Function],
-                          "interpolate": [class Function],
-                          "removeAllListeners": [class Function],
-                          "removeListener": [class Function],
-                          "resetAnimation": [class Function],
-                          "setOffset": [class Function],
-                          "setValue": [class Function],
-                          "stopAnimation": [class Function],
-                          "stopTracking": [class Function],
-                          "track": [class Function],
+                          "addListener": [class Mock],
+                          "animate": [class Mock],
+                          "extractOffset": [class Mock],
+                          "flattenOffset": [class Mock],
+                          "interpolate": [class Mock],
+                          "removeAllListeners": [class Mock],
+                          "removeListener": [class Mock],
+                          "resetAnimation": [class Mock],
+                          "setOffset": [class Mock],
+                          "setValue": [class Mock],
+                          "stopAnimation": [class Mock],
+                          "stopTracking": [class Mock],
+                          "track": [class Mock],
                         },
                         "transform": [
                           {
                             "translateY": Value {
                               "_value": 0,
-                              "addListener": [class Function],
-                              "animate": [class Function],
-                              "extractOffset": [class Function],
-                              "flattenOffset": [class Function],
-                              "interpolate": [class Function],
-                              "removeAllListeners": [class Function],
-                              "removeListener": [class Function],
-                              "resetAnimation": [class Function],
-                              "setOffset": [class Function],
-                              "setValue": [class Function],
-                              "stopAnimation": [class Function],
-                              "stopTracking": [class Function],
-                              "track": [class Function],
+                              "addListener": [class Mock],
+                              "animate": [class Mock],
+                              "extractOffset": [class Mock],
+                              "flattenOffset": [class Mock],
+                              "interpolate": [class Mock],
+                              "removeAllListeners": [class Mock],
+                              "removeListener": [class Mock],
+                              "resetAnimation": [class Mock],
+                              "setOffset": [class Mock],
+                              "setValue": [class Mock],
+                              "stopAnimation": [class Mock],
+                              "stopTracking": [class Mock],
+                              "track": [class Mock],
                             },
                           },
                         ],
@@ -1405,19 +1344,19 @@ exports[`ActionSheet renders with indicator color 1`] = `
           {
             "opacity": Value {
               "_value": 0,
-              "addListener": [class Function],
-              "animate": [class Function],
-              "extractOffset": [class Function],
-              "flattenOffset": [class Function],
-              "interpolate": [class Function],
-              "removeAllListeners": [class Function],
-              "removeListener": [class Function],
-              "resetAnimation": [class Function],
-              "setOffset": [class Function],
-              "setValue": [class Function],
-              "stopAnimation": [class Function],
-              "stopTracking": [class Function],
-              "track": [class Function],
+              "addListener": [class Mock],
+              "animate": [class Mock],
+              "extractOffset": [class Mock],
+              "flattenOffset": [class Mock],
+              "interpolate": [class Mock],
+              "removeAllListeners": [class Mock],
+              "removeListener": [class Mock],
+              "resetAnimation": [class Mock],
+              "setOffset": [class Mock],
+              "setValue": [class Mock],
+              "stopAnimation": [class Mock],
+              "stopTracking": [class Mock],
+              "track": [class Mock],
             },
             "width": 375,
           },
@@ -1448,16 +1387,12 @@ exports[`ActionSheet renders with indicator color 1`] = `
 
 exports[`ActionSheet renders with initialOffsetFromBottom 1`] = `
 {
-  "$$typeof": Symbol(react.test.json),
   "children": [
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": null,
               "props": {
                 "style": undefined,
@@ -1479,13 +1414,10 @@ exports[`ActionSheet renders with initialOffsetFromBottom 1`] = `
           "type": "SafeAreaView",
         },
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "onTouchEnd": [Function],
@@ -1504,10 +1436,8 @@ exports[`ActionSheet renders with initialOffsetFromBottom 1`] = `
                   "type": "View",
                 },
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": null,
                       "props": {
                         "aria-role": "button",
@@ -1535,13 +1465,10 @@ exports[`ActionSheet renders with initialOffsetFromBottom 1`] = `
                   "type": "View",
                 },
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
-                          "$$typeof": Symbol(react.test.json),
                           "children": [
                             "Offset",
                           ],
@@ -1559,19 +1486,19 @@ exports[`ActionSheet renders with initialOffsetFromBottom 1`] = `
                             {
                               "translateY": Value {
                                 "_value": 0,
-                                "addListener": [class Function],
-                                "animate": [class Function],
-                                "extractOffset": [class Function],
-                                "flattenOffset": [class Function],
-                                "interpolate": [class Function],
-                                "removeAllListeners": [class Function],
-                                "removeListener": [class Function],
-                                "resetAnimation": [class Function],
-                                "setOffset": [class Function],
-                                "setValue": [class Function],
-                                "stopAnimation": [class Function],
-                                "stopTracking": [class Function],
-                                "track": [class Function],
+                                "addListener": [class Mock],
+                                "animate": [class Mock],
+                                "extractOffset": [class Mock],
+                                "flattenOffset": [class Mock],
+                                "interpolate": [class Mock],
+                                "removeAllListeners": [class Mock],
+                                "removeListener": [class Mock],
+                                "resetAnimation": [class Mock],
+                                "setOffset": [class Mock],
+                                "setValue": [class Mock],
+                                "stopAnimation": [class Mock],
+                                "stopTracking": [class Mock],
+                                "track": [class Mock],
                               },
                             },
                           ],
@@ -1586,10 +1513,10 @@ exports[`ActionSheet renders with initialOffsetFromBottom 1`] = `
                     "style": [
                       {
                         "alignSelf": "center",
-                        "backgroundColor": "white",
                         "width": "100%",
                       },
                       {
+                        "backgroundColor": "#FFFFFF",
                         "borderRadius": 10,
                       },
                       undefined,
@@ -1599,37 +1526,37 @@ exports[`ActionSheet renders with initialOffsetFromBottom 1`] = `
                         "maxHeight": 812,
                         "opacity": Value {
                           "_value": 0,
-                          "addListener": [class Function],
-                          "animate": [class Function],
-                          "extractOffset": [class Function],
-                          "flattenOffset": [class Function],
-                          "interpolate": [class Function],
-                          "removeAllListeners": [class Function],
-                          "removeListener": [class Function],
-                          "resetAnimation": [class Function],
-                          "setOffset": [class Function],
-                          "setValue": [class Function],
-                          "stopAnimation": [class Function],
-                          "stopTracking": [class Function],
-                          "track": [class Function],
+                          "addListener": [class Mock],
+                          "animate": [class Mock],
+                          "extractOffset": [class Mock],
+                          "flattenOffset": [class Mock],
+                          "interpolate": [class Mock],
+                          "removeAllListeners": [class Mock],
+                          "removeListener": [class Mock],
+                          "resetAnimation": [class Mock],
+                          "setOffset": [class Mock],
+                          "setValue": [class Mock],
+                          "stopAnimation": [class Mock],
+                          "stopTracking": [class Mock],
+                          "track": [class Mock],
                         },
                         "transform": [
                           {
                             "translateY": Value {
                               "_value": 0,
-                              "addListener": [class Function],
-                              "animate": [class Function],
-                              "extractOffset": [class Function],
-                              "flattenOffset": [class Function],
-                              "interpolate": [class Function],
-                              "removeAllListeners": [class Function],
-                              "removeListener": [class Function],
-                              "resetAnimation": [class Function],
-                              "setOffset": [class Function],
-                              "setValue": [class Function],
-                              "stopAnimation": [class Function],
-                              "stopTracking": [class Function],
-                              "track": [class Function],
+                              "addListener": [class Mock],
+                              "animate": [class Mock],
+                              "extractOffset": [class Mock],
+                              "flattenOffset": [class Mock],
+                              "interpolate": [class Mock],
+                              "removeAllListeners": [class Mock],
+                              "removeListener": [class Mock],
+                              "resetAnimation": [class Mock],
+                              "setOffset": [class Mock],
+                              "setValue": [class Mock],
+                              "stopAnimation": [class Mock],
+                              "stopTracking": [class Mock],
+                              "track": [class Mock],
                             },
                           },
                         ],
@@ -1690,19 +1617,19 @@ exports[`ActionSheet renders with initialOffsetFromBottom 1`] = `
           {
             "opacity": Value {
               "_value": 0,
-              "addListener": [class Function],
-              "animate": [class Function],
-              "extractOffset": [class Function],
-              "flattenOffset": [class Function],
-              "interpolate": [class Function],
-              "removeAllListeners": [class Function],
-              "removeListener": [class Function],
-              "resetAnimation": [class Function],
-              "setOffset": [class Function],
-              "setValue": [class Function],
-              "stopAnimation": [class Function],
-              "stopTracking": [class Function],
-              "track": [class Function],
+              "addListener": [class Mock],
+              "animate": [class Mock],
+              "extractOffset": [class Mock],
+              "flattenOffset": [class Mock],
+              "interpolate": [class Mock],
+              "removeAllListeners": [class Mock],
+              "removeListener": [class Mock],
+              "resetAnimation": [class Mock],
+              "setOffset": [class Mock],
+              "setValue": [class Mock],
+              "stopAnimation": [class Mock],
+              "stopTracking": [class Mock],
+              "track": [class Mock],
             },
             "width": 375,
           },
@@ -1733,16 +1660,12 @@ exports[`ActionSheet renders with initialOffsetFromBottom 1`] = `
 
 exports[`ActionSheet renders with bottomOffset 1`] = `
 {
-  "$$typeof": Symbol(react.test.json),
   "children": [
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": null,
               "props": {
                 "style": undefined,
@@ -1764,13 +1687,10 @@ exports[`ActionSheet renders with bottomOffset 1`] = `
           "type": "SafeAreaView",
         },
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "onTouchEnd": [Function],
@@ -1789,10 +1709,8 @@ exports[`ActionSheet renders with bottomOffset 1`] = `
                   "type": "View",
                 },
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": null,
                       "props": {
                         "aria-role": "button",
@@ -1820,13 +1738,10 @@ exports[`ActionSheet renders with bottomOffset 1`] = `
                   "type": "View",
                 },
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
-                          "$$typeof": Symbol(react.test.json),
                           "children": [
                             "Bottom",
                           ],
@@ -1844,19 +1759,19 @@ exports[`ActionSheet renders with bottomOffset 1`] = `
                             {
                               "translateY": Value {
                                 "_value": 0,
-                                "addListener": [class Function],
-                                "animate": [class Function],
-                                "extractOffset": [class Function],
-                                "flattenOffset": [class Function],
-                                "interpolate": [class Function],
-                                "removeAllListeners": [class Function],
-                                "removeListener": [class Function],
-                                "resetAnimation": [class Function],
-                                "setOffset": [class Function],
-                                "setValue": [class Function],
-                                "stopAnimation": [class Function],
-                                "stopTracking": [class Function],
-                                "track": [class Function],
+                                "addListener": [class Mock],
+                                "animate": [class Mock],
+                                "extractOffset": [class Mock],
+                                "flattenOffset": [class Mock],
+                                "interpolate": [class Mock],
+                                "removeAllListeners": [class Mock],
+                                "removeListener": [class Mock],
+                                "resetAnimation": [class Mock],
+                                "setOffset": [class Mock],
+                                "setValue": [class Mock],
+                                "stopAnimation": [class Mock],
+                                "stopTracking": [class Mock],
+                                "track": [class Mock],
                               },
                             },
                           ],
@@ -1871,10 +1786,10 @@ exports[`ActionSheet renders with bottomOffset 1`] = `
                     "style": [
                       {
                         "alignSelf": "center",
-                        "backgroundColor": "white",
                         "width": "100%",
                       },
                       {
+                        "backgroundColor": "#FFFFFF",
                         "borderRadius": 10,
                       },
                       undefined,
@@ -1884,37 +1799,37 @@ exports[`ActionSheet renders with bottomOffset 1`] = `
                         "maxHeight": 812,
                         "opacity": Value {
                           "_value": 0,
-                          "addListener": [class Function],
-                          "animate": [class Function],
-                          "extractOffset": [class Function],
-                          "flattenOffset": [class Function],
-                          "interpolate": [class Function],
-                          "removeAllListeners": [class Function],
-                          "removeListener": [class Function],
-                          "resetAnimation": [class Function],
-                          "setOffset": [class Function],
-                          "setValue": [class Function],
-                          "stopAnimation": [class Function],
-                          "stopTracking": [class Function],
-                          "track": [class Function],
+                          "addListener": [class Mock],
+                          "animate": [class Mock],
+                          "extractOffset": [class Mock],
+                          "flattenOffset": [class Mock],
+                          "interpolate": [class Mock],
+                          "removeAllListeners": [class Mock],
+                          "removeListener": [class Mock],
+                          "resetAnimation": [class Mock],
+                          "setOffset": [class Mock],
+                          "setValue": [class Mock],
+                          "stopAnimation": [class Mock],
+                          "stopTracking": [class Mock],
+                          "track": [class Mock],
                         },
                         "transform": [
                           {
                             "translateY": Value {
                               "_value": 0,
-                              "addListener": [class Function],
-                              "animate": [class Function],
-                              "extractOffset": [class Function],
-                              "flattenOffset": [class Function],
-                              "interpolate": [class Function],
-                              "removeAllListeners": [class Function],
-                              "removeListener": [class Function],
-                              "resetAnimation": [class Function],
-                              "setOffset": [class Function],
-                              "setValue": [class Function],
-                              "stopAnimation": [class Function],
-                              "stopTracking": [class Function],
-                              "track": [class Function],
+                              "addListener": [class Mock],
+                              "animate": [class Mock],
+                              "extractOffset": [class Mock],
+                              "flattenOffset": [class Mock],
+                              "interpolate": [class Mock],
+                              "removeAllListeners": [class Mock],
+                              "removeListener": [class Mock],
+                              "resetAnimation": [class Mock],
+                              "setOffset": [class Mock],
+                              "setValue": [class Mock],
+                              "stopAnimation": [class Mock],
+                              "stopTracking": [class Mock],
+                              "track": [class Mock],
                             },
                           },
                         ],
@@ -1975,19 +1890,19 @@ exports[`ActionSheet renders with bottomOffset 1`] = `
           {
             "opacity": Value {
               "_value": 0,
-              "addListener": [class Function],
-              "animate": [class Function],
-              "extractOffset": [class Function],
-              "flattenOffset": [class Function],
-              "interpolate": [class Function],
-              "removeAllListeners": [class Function],
-              "removeListener": [class Function],
-              "resetAnimation": [class Function],
-              "setOffset": [class Function],
-              "setValue": [class Function],
-              "stopAnimation": [class Function],
-              "stopTracking": [class Function],
-              "track": [class Function],
+              "addListener": [class Mock],
+              "animate": [class Mock],
+              "extractOffset": [class Mock],
+              "flattenOffset": [class Mock],
+              "interpolate": [class Mock],
+              "removeAllListeners": [class Mock],
+              "removeListener": [class Mock],
+              "resetAnimation": [class Mock],
+              "setOffset": [class Mock],
+              "setValue": [class Mock],
+              "stopAnimation": [class Mock],
+              "stopTracking": [class Mock],
+              "track": [class Mock],
             },
             "width": 375,
           },
@@ -2018,16 +1933,12 @@ exports[`ActionSheet renders with bottomOffset 1`] = `
 
 exports[`ActionSheet renders with closable=false and persistent 1`] = `
 {
-  "$$typeof": Symbol(react.test.json),
   "children": [
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": null,
               "props": {
                 "style": undefined,
@@ -2049,13 +1960,10 @@ exports[`ActionSheet renders with closable=false and persistent 1`] = `
           "type": "SafeAreaView",
         },
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "onTouchEnd": [Function],
@@ -2074,10 +1982,8 @@ exports[`ActionSheet renders with closable=false and persistent 1`] = `
                   "type": "View",
                 },
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": null,
                       "props": {
                         "aria-role": "button",
@@ -2105,13 +2011,10 @@ exports[`ActionSheet renders with closable=false and persistent 1`] = `
                   "type": "View",
                 },
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
-                          "$$typeof": Symbol(react.test.json),
                           "children": [
                             "Persistent",
                           ],
@@ -2129,19 +2032,19 @@ exports[`ActionSheet renders with closable=false and persistent 1`] = `
                             {
                               "translateY": Value {
                                 "_value": 0,
-                                "addListener": [class Function],
-                                "animate": [class Function],
-                                "extractOffset": [class Function],
-                                "flattenOffset": [class Function],
-                                "interpolate": [class Function],
-                                "removeAllListeners": [class Function],
-                                "removeListener": [class Function],
-                                "resetAnimation": [class Function],
-                                "setOffset": [class Function],
-                                "setValue": [class Function],
-                                "stopAnimation": [class Function],
-                                "stopTracking": [class Function],
-                                "track": [class Function],
+                                "addListener": [class Mock],
+                                "animate": [class Mock],
+                                "extractOffset": [class Mock],
+                                "flattenOffset": [class Mock],
+                                "interpolate": [class Mock],
+                                "removeAllListeners": [class Mock],
+                                "removeListener": [class Mock],
+                                "resetAnimation": [class Mock],
+                                "setOffset": [class Mock],
+                                "setValue": [class Mock],
+                                "stopAnimation": [class Mock],
+                                "stopTracking": [class Mock],
+                                "track": [class Mock],
                               },
                             },
                           ],
@@ -2156,10 +2059,10 @@ exports[`ActionSheet renders with closable=false and persistent 1`] = `
                     "style": [
                       {
                         "alignSelf": "center",
-                        "backgroundColor": "white",
                         "width": "100%",
                       },
                       {
+                        "backgroundColor": "#FFFFFF",
                         "borderRadius": 10,
                       },
                       undefined,
@@ -2169,37 +2072,37 @@ exports[`ActionSheet renders with closable=false and persistent 1`] = `
                         "maxHeight": 812,
                         "opacity": Value {
                           "_value": 0,
-                          "addListener": [class Function],
-                          "animate": [class Function],
-                          "extractOffset": [class Function],
-                          "flattenOffset": [class Function],
-                          "interpolate": [class Function],
-                          "removeAllListeners": [class Function],
-                          "removeListener": [class Function],
-                          "resetAnimation": [class Function],
-                          "setOffset": [class Function],
-                          "setValue": [class Function],
-                          "stopAnimation": [class Function],
-                          "stopTracking": [class Function],
-                          "track": [class Function],
+                          "addListener": [class Mock],
+                          "animate": [class Mock],
+                          "extractOffset": [class Mock],
+                          "flattenOffset": [class Mock],
+                          "interpolate": [class Mock],
+                          "removeAllListeners": [class Mock],
+                          "removeListener": [class Mock],
+                          "resetAnimation": [class Mock],
+                          "setOffset": [class Mock],
+                          "setValue": [class Mock],
+                          "stopAnimation": [class Mock],
+                          "stopTracking": [class Mock],
+                          "track": [class Mock],
                         },
                         "transform": [
                           {
                             "translateY": Value {
                               "_value": 0,
-                              "addListener": [class Function],
-                              "animate": [class Function],
-                              "extractOffset": [class Function],
-                              "flattenOffset": [class Function],
-                              "interpolate": [class Function],
-                              "removeAllListeners": [class Function],
-                              "removeListener": [class Function],
-                              "resetAnimation": [class Function],
-                              "setOffset": [class Function],
-                              "setValue": [class Function],
-                              "stopAnimation": [class Function],
-                              "stopTracking": [class Function],
-                              "track": [class Function],
+                              "addListener": [class Mock],
+                              "animate": [class Mock],
+                              "extractOffset": [class Mock],
+                              "flattenOffset": [class Mock],
+                              "interpolate": [class Mock],
+                              "removeAllListeners": [class Mock],
+                              "removeListener": [class Mock],
+                              "resetAnimation": [class Mock],
+                              "setOffset": [class Mock],
+                              "setValue": [class Mock],
+                              "stopAnimation": [class Mock],
+                              "stopTracking": [class Mock],
+                              "track": [class Mock],
                             },
                           },
                         ],
@@ -2260,19 +2163,19 @@ exports[`ActionSheet renders with closable=false and persistent 1`] = `
           {
             "opacity": Value {
               "_value": 0,
-              "addListener": [class Function],
-              "animate": [class Function],
-              "extractOffset": [class Function],
-              "flattenOffset": [class Function],
-              "interpolate": [class Function],
-              "removeAllListeners": [class Function],
-              "removeListener": [class Function],
-              "resetAnimation": [class Function],
-              "setOffset": [class Function],
-              "setValue": [class Function],
-              "stopAnimation": [class Function],
-              "stopTracking": [class Function],
-              "track": [class Function],
+              "addListener": [class Mock],
+              "animate": [class Mock],
+              "extractOffset": [class Mock],
+              "flattenOffset": [class Mock],
+              "interpolate": [class Mock],
+              "removeAllListeners": [class Mock],
+              "removeListener": [class Mock],
+              "resetAnimation": [class Mock],
+              "setOffset": [class Mock],
+              "setValue": [class Mock],
+              "stopAnimation": [class Mock],
+              "stopTracking": [class Mock],
+              "track": [class Mock],
             },
             "width": 375,
           },
@@ -2303,16 +2206,12 @@ exports[`ActionSheet renders with closable=false and persistent 1`] = `
 
 exports[`ActionSheet renders with custom containerStyle 1`] = `
 {
-  "$$typeof": Symbol(react.test.json),
   "children": [
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": null,
               "props": {
                 "style": undefined,
@@ -2334,13 +2233,10 @@ exports[`ActionSheet renders with custom containerStyle 1`] = `
           "type": "SafeAreaView",
         },
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "onTouchEnd": [Function],
@@ -2359,10 +2255,8 @@ exports[`ActionSheet renders with custom containerStyle 1`] = `
                   "type": "View",
                 },
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": null,
                       "props": {
                         "aria-role": "button",
@@ -2390,13 +2284,10 @@ exports[`ActionSheet renders with custom containerStyle 1`] = `
                   "type": "View",
                 },
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
-                          "$$typeof": Symbol(react.test.json),
                           "children": [
                             "Styled",
                           ],
@@ -2414,19 +2305,19 @@ exports[`ActionSheet renders with custom containerStyle 1`] = `
                             {
                               "translateY": Value {
                                 "_value": 0,
-                                "addListener": [class Function],
-                                "animate": [class Function],
-                                "extractOffset": [class Function],
-                                "flattenOffset": [class Function],
-                                "interpolate": [class Function],
-                                "removeAllListeners": [class Function],
-                                "removeListener": [class Function],
-                                "resetAnimation": [class Function],
-                                "setOffset": [class Function],
-                                "setValue": [class Function],
-                                "stopAnimation": [class Function],
-                                "stopTracking": [class Function],
-                                "track": [class Function],
+                                "addListener": [class Mock],
+                                "animate": [class Mock],
+                                "extractOffset": [class Mock],
+                                "flattenOffset": [class Mock],
+                                "interpolate": [class Mock],
+                                "removeAllListeners": [class Mock],
+                                "removeListener": [class Mock],
+                                "resetAnimation": [class Mock],
+                                "setOffset": [class Mock],
+                                "setValue": [class Mock],
+                                "stopAnimation": [class Mock],
+                                "stopTracking": [class Mock],
+                                "track": [class Mock],
                               },
                             },
                           ],
@@ -2441,10 +2332,10 @@ exports[`ActionSheet renders with custom containerStyle 1`] = `
                     "style": [
                       {
                         "alignSelf": "center",
-                        "backgroundColor": "white",
                         "width": "100%",
                       },
                       {
+                        "backgroundColor": "#FFFFFF",
                         "borderRadius": 10,
                       },
                       {
@@ -2456,37 +2347,37 @@ exports[`ActionSheet renders with custom containerStyle 1`] = `
                         "maxHeight": 812,
                         "opacity": Value {
                           "_value": 0,
-                          "addListener": [class Function],
-                          "animate": [class Function],
-                          "extractOffset": [class Function],
-                          "flattenOffset": [class Function],
-                          "interpolate": [class Function],
-                          "removeAllListeners": [class Function],
-                          "removeListener": [class Function],
-                          "resetAnimation": [class Function],
-                          "setOffset": [class Function],
-                          "setValue": [class Function],
-                          "stopAnimation": [class Function],
-                          "stopTracking": [class Function],
-                          "track": [class Function],
+                          "addListener": [class Mock],
+                          "animate": [class Mock],
+                          "extractOffset": [class Mock],
+                          "flattenOffset": [class Mock],
+                          "interpolate": [class Mock],
+                          "removeAllListeners": [class Mock],
+                          "removeListener": [class Mock],
+                          "resetAnimation": [class Mock],
+                          "setOffset": [class Mock],
+                          "setValue": [class Mock],
+                          "stopAnimation": [class Mock],
+                          "stopTracking": [class Mock],
+                          "track": [class Mock],
                         },
                         "transform": [
                           {
                             "translateY": Value {
                               "_value": 0,
-                              "addListener": [class Function],
-                              "animate": [class Function],
-                              "extractOffset": [class Function],
-                              "flattenOffset": [class Function],
-                              "interpolate": [class Function],
-                              "removeAllListeners": [class Function],
-                              "removeListener": [class Function],
-                              "resetAnimation": [class Function],
-                              "setOffset": [class Function],
-                              "setValue": [class Function],
-                              "stopAnimation": [class Function],
-                              "stopTracking": [class Function],
-                              "track": [class Function],
+                              "addListener": [class Mock],
+                              "animate": [class Mock],
+                              "extractOffset": [class Mock],
+                              "flattenOffset": [class Mock],
+                              "interpolate": [class Mock],
+                              "removeAllListeners": [class Mock],
+                              "removeListener": [class Mock],
+                              "resetAnimation": [class Mock],
+                              "setOffset": [class Mock],
+                              "setValue": [class Mock],
+                              "stopAnimation": [class Mock],
+                              "stopTracking": [class Mock],
+                              "track": [class Mock],
                             },
                           },
                         ],
@@ -2547,19 +2438,19 @@ exports[`ActionSheet renders with custom containerStyle 1`] = `
           {
             "opacity": Value {
               "_value": 0,
-              "addListener": [class Function],
-              "animate": [class Function],
-              "extractOffset": [class Function],
-              "flattenOffset": [class Function],
-              "interpolate": [class Function],
-              "removeAllListeners": [class Function],
-              "removeListener": [class Function],
-              "resetAnimation": [class Function],
-              "setOffset": [class Function],
-              "setValue": [class Function],
-              "stopAnimation": [class Function],
-              "stopTracking": [class Function],
-              "track": [class Function],
+              "addListener": [class Mock],
+              "animate": [class Mock],
+              "extractOffset": [class Mock],
+              "flattenOffset": [class Mock],
+              "interpolate": [class Mock],
+              "removeAllListeners": [class Mock],
+              "removeListener": [class Mock],
+              "resetAnimation": [class Mock],
+              "setOffset": [class Mock],
+              "setValue": [class Mock],
+              "stopAnimation": [class Mock],
+              "stopTracking": [class Mock],
+              "track": [class Mock],
             },
             "width": 375,
           },

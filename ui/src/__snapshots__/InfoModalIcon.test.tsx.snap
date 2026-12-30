@@ -2,10 +2,8 @@
 
 exports[`InfoModalIcon renders correctly with required props 1`] = `
 {
-  "$$typeof": Symbol(react.test.json),
   "children": [
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         "ⓘ",
       ],
@@ -41,10 +39,8 @@ exports[`InfoModalIcon renders correctly with required props 1`] = `
 
 exports[`InfoModalIcon renders with subtitle 1`] = `
 {
-  "$$typeof": Symbol(react.test.json),
   "children": [
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         "ⓘ",
       ],
@@ -80,10 +76,8 @@ exports[`InfoModalIcon renders with subtitle 1`] = `
 
 exports[`InfoModalIcon renders with children content 1`] = `
 {
-  "$$typeof": Symbol(react.test.json),
   "children": [
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         "ⓘ",
       ],
@@ -120,13 +114,10 @@ exports[`InfoModalIcon renders with children content 1`] = `
 exports[`InfoModalIcon opens modal when pressed 1`] = `
 [
   {
-    "$$typeof": Symbol(react.test.json),
     "children": [
       {
-        "$$typeof": Symbol(react.test.json),
         "children": [
           {
-            "$$typeof": Symbol(react.test.json),
             "children": null,
             "props": {
               "accessibilityHint": "Pull down to close the modal",
@@ -154,13 +145,10 @@ exports[`InfoModalIcon opens modal when pressed 1`] = `
             "type": "View",
           },
           {
-            "$$typeof": Symbol(react.test.json),
             "children": [
               {
-                "$$typeof": Symbol(react.test.json),
                 "children": [
                   {
-                    "$$typeof": Symbol(react.test.json),
                     "children": null,
                     "props": {
                       "accessibilityHint": "Closes the modal",
@@ -191,10 +179,8 @@ exports[`InfoModalIcon opens modal when pressed 1`] = `
                 "type": "View",
               },
               {
-                "$$typeof": Symbol(react.test.json),
                 "children": [
                   {
-                    "$$typeof": Symbol(react.test.json),
                     "children": [
                       "Modal Title",
                     ],
@@ -222,13 +208,10 @@ exports[`InfoModalIcon opens modal when pressed 1`] = `
                 "type": "View",
               },
               {
-                "$$typeof": Symbol(react.test.json),
                 "children": [
                   {
-                    "$$typeof": Symbol(react.test.json),
                     "children": [
                       {
-                        "$$typeof": Symbol(react.test.json),
                         "children": [
                           "Modal text",
                         ],
@@ -263,19 +246,14 @@ exports[`InfoModalIcon opens modal when pressed 1`] = `
                 "type": "View",
               },
               {
-                "$$typeof": Symbol(react.test.json),
                 "children": [
                   {
-                    "$$typeof": Symbol(react.test.json),
                     "children": [
                       {
-                        "$$typeof": Symbol(react.test.json),
                         "children": [
                           {
-                            "$$typeof": Symbol(react.test.json),
                             "children": [
                               {
-                                "$$typeof": Symbol(react.test.json),
                                 "children": [
                                   "Close",
                                 ],
@@ -369,14 +347,16 @@ exports[`InfoModalIcon opens modal when pressed 1`] = `
         "type": "View",
       },
     ],
-    "props": {},
+    "props": {
+      "containerStyle": {
+        "backgroundColor": "#FFFFFF",
+      },
+    },
     "type": "ActionSheetMock",
   },
   {
-    "$$typeof": Symbol(react.test.json),
     "children": [
       {
-        "$$typeof": Symbol(react.test.json),
         "children": [
           "ⓘ",
         ],

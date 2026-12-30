@@ -913,18 +913,23 @@ mock.module("./DateTimeActionSheet", () => ({
 // This keeps opened content assertable while still letting tests verify the closed/hidden state.
 mock.module("react-native-actions-sheet", () => ({
   __esModule: true,
-  default: React.forwardRef(({children}: {children?: React.ReactNode}, ref: React.Ref<unknown>) => {
-    const [isVisible, setIsVisible] = React.useState(false);
-    React.useImperativeHandle(ref, () => ({
-      hide: () => setIsVisible(false),
-      setModalVisible: (visible?: boolean) => setIsVisible(Boolean(visible)),
-      show: () => setIsVisible(true),
-    }));
-    if (!isVisible) {
-      return null;
+  default: React.forwardRef(
+    (
+      {children, containerStyle}: {children?: React.ReactNode; containerStyle?: unknown},
+      ref: React.Ref<unknown>
+    ) => {
+      const [isVisible, setIsVisible] = React.useState(false);
+      React.useImperativeHandle(ref, () => ({
+        hide: () => setIsVisible(false),
+        setModalVisible: (visible?: boolean) => setIsVisible(Boolean(visible)),
+        show: () => setIsVisible(true),
+      }));
+      if (!isVisible) {
+        return null;
+      }
+      return React.createElement("ActionSheetMock", {containerStyle}, children);
     }
-    return React.createElement("ActionSheetMock", {}, children);
-  }),
+  ),
 }));
 
 // Mock MediaQuery. Desktop floor is 1024pt on web and native; keep this aligned with

@@ -2,12 +2,16 @@
 
 exports[`DecimalRangeActionSheet renders correctly 1`] = `
 {
+  "$$typeof": Symbol(react.test.json),
   "children": [
     {
+      "$$typeof": Symbol(react.test.json),
       "children": [
         {
+          "$$typeof": Symbol(react.test.json),
           "children": [
             {
+              "$$typeof": Symbol(react.test.json),
               "children": null,
               "props": {
                 "style": undefined,
@@ -29,10 +33,13 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
           "type": "SafeAreaView",
         },
         {
+          "$$typeof": Symbol(react.test.json),
           "children": [
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "onTouchEnd": [Function],
@@ -51,8 +58,10 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                   "type": "View",
                 },
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
+                      "$$typeof": Symbol(react.test.json),
                       "children": null,
                       "props": {
                         "aria-role": "button",
@@ -80,10 +89,13 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                   "type": "View",
                 },
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
+                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
+                          "$$typeof": Symbol(react.test.json),
                           "children": null,
                           "props": {
                             "style": [
@@ -104,18 +116,25 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                           "type": "View",
                         },
                         {
+                          "$$typeof": Symbol(react.test.json),
                           "children": [
                             {
+                              "$$typeof": Symbol(react.test.json),
                               "children": [
                                 {
+                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
+                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             {
+                                              "$$typeof": Symbol(react.test.json),
                                               "children": [
                                                 {
+                                                  "$$typeof": Symbol(react.test.json),
                                                   "children": [
                                                     "Close",
                                                   ],
@@ -199,12 +218,16 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                               "type": "View",
                             },
                             {
+                              "$$typeof": Symbol(react.test.json),
                               "children": [
                                 {
+                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
+                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "0",
@@ -213,6 +236,7 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "1",
@@ -221,6 +245,7 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "2",
@@ -229,6 +254,7 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "3",
@@ -237,6 +263,7 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "4",
@@ -245,6 +272,7 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "5",
@@ -253,6 +281,7 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "6",
@@ -261,6 +290,7 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "7",
@@ -269,6 +299,7 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "8",
@@ -277,6 +308,7 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "9",
@@ -285,6 +317,7 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "10",
@@ -318,10 +351,13 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                                   "type": "View",
                                 },
                                 {
+                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
+                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": ".0",
@@ -330,6 +366,7 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": ".1",
@@ -338,6 +375,7 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": ".2",
@@ -346,6 +384,7 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": ".3",
@@ -354,6 +393,7 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": ".4",
@@ -362,6 +402,7 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": ".5",
@@ -370,6 +411,7 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": ".6",
@@ -378,6 +420,7 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": ".7",
@@ -386,6 +429,7 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": ".8",
@@ -394,6 +438,7 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": ".9",
@@ -462,19 +507,19 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                             {
                               "translateY": Value {
                                 "_value": 0,
-                                "addListener": [class Mock],
-                                "animate": [class Mock],
-                                "extractOffset": [class Mock],
-                                "flattenOffset": [class Mock],
-                                "interpolate": [class Mock],
-                                "removeAllListeners": [class Mock],
-                                "removeListener": [class Mock],
-                                "resetAnimation": [class Mock],
-                                "setOffset": [class Mock],
-                                "setValue": [class Mock],
-                                "stopAnimation": [class Mock],
-                                "stopTracking": [class Mock],
-                                "track": [class Mock],
+                                "addListener": [class Function],
+                                "animate": [class Function],
+                                "extractOffset": [class Function],
+                                "flattenOffset": [class Function],
+                                "interpolate": [class Function],
+                                "removeAllListeners": [class Function],
+                                "removeListener": [class Function],
+                                "resetAnimation": [class Function],
+                                "setOffset": [class Function],
+                                "setValue": [class Function],
+                                "stopAnimation": [class Function],
+                                "stopTracking": [class Function],
+                                "track": [class Function],
                               },
                             },
                           ],
@@ -502,37 +547,37 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
                         "maxHeight": 812,
                         "opacity": Value {
                           "_value": 0,
-                          "addListener": [class Mock],
-                          "animate": [class Mock],
-                          "extractOffset": [class Mock],
-                          "flattenOffset": [class Mock],
-                          "interpolate": [class Mock],
-                          "removeAllListeners": [class Mock],
-                          "removeListener": [class Mock],
-                          "resetAnimation": [class Mock],
-                          "setOffset": [class Mock],
-                          "setValue": [class Mock],
-                          "stopAnimation": [class Mock],
-                          "stopTracking": [class Mock],
-                          "track": [class Mock],
+                          "addListener": [class Function],
+                          "animate": [class Function],
+                          "extractOffset": [class Function],
+                          "flattenOffset": [class Function],
+                          "interpolate": [class Function],
+                          "removeAllListeners": [class Function],
+                          "removeListener": [class Function],
+                          "resetAnimation": [class Function],
+                          "setOffset": [class Function],
+                          "setValue": [class Function],
+                          "stopAnimation": [class Function],
+                          "stopTracking": [class Function],
+                          "track": [class Function],
                         },
                         "transform": [
                           {
                             "translateY": Value {
                               "_value": 0,
-                              "addListener": [class Mock],
-                              "animate": [class Mock],
-                              "extractOffset": [class Mock],
-                              "flattenOffset": [class Mock],
-                              "interpolate": [class Mock],
-                              "removeAllListeners": [class Mock],
-                              "removeListener": [class Mock],
-                              "resetAnimation": [class Mock],
-                              "setOffset": [class Mock],
-                              "setValue": [class Mock],
-                              "stopAnimation": [class Mock],
-                              "stopTracking": [class Mock],
-                              "track": [class Mock],
+                              "addListener": [class Function],
+                              "animate": [class Function],
+                              "extractOffset": [class Function],
+                              "flattenOffset": [class Function],
+                              "interpolate": [class Function],
+                              "removeAllListeners": [class Function],
+                              "removeListener": [class Function],
+                              "resetAnimation": [class Function],
+                              "setOffset": [class Function],
+                              "setValue": [class Function],
+                              "stopAnimation": [class Function],
+                              "stopTracking": [class Function],
+                              "track": [class Function],
                             },
                           },
                         ],
@@ -593,19 +638,19 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
           {
             "opacity": Value {
               "_value": 0,
-              "addListener": [class Mock],
-              "animate": [class Mock],
-              "extractOffset": [class Mock],
-              "flattenOffset": [class Mock],
-              "interpolate": [class Mock],
-              "removeAllListeners": [class Mock],
-              "removeListener": [class Mock],
-              "resetAnimation": [class Mock],
-              "setOffset": [class Mock],
-              "setValue": [class Mock],
-              "stopAnimation": [class Mock],
-              "stopTracking": [class Mock],
-              "track": [class Mock],
+              "addListener": [class Function],
+              "animate": [class Function],
+              "extractOffset": [class Function],
+              "flattenOffset": [class Function],
+              "interpolate": [class Function],
+              "removeAllListeners": [class Function],
+              "removeListener": [class Function],
+              "resetAnimation": [class Function],
+              "setOffset": [class Function],
+              "setValue": [class Function],
+              "stopAnimation": [class Function],
+              "stopTracking": [class Function],
+              "track": [class Function],
             },
             "width": 375,
           },
@@ -636,12 +681,16 @@ exports[`DecimalRangeActionSheet renders correctly 1`] = `
 
 exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
 {
+  "$$typeof": Symbol(react.test.json),
   "children": [
     {
+      "$$typeof": Symbol(react.test.json),
       "children": [
         {
+          "$$typeof": Symbol(react.test.json),
           "children": [
             {
+              "$$typeof": Symbol(react.test.json),
               "children": null,
               "props": {
                 "style": undefined,
@@ -663,10 +712,13 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
           "type": "SafeAreaView",
         },
         {
+          "$$typeof": Symbol(react.test.json),
           "children": [
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "onTouchEnd": [Function],
@@ -685,8 +737,10 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                   "type": "View",
                 },
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
+                      "$$typeof": Symbol(react.test.json),
                       "children": null,
                       "props": {
                         "aria-role": "button",
@@ -714,10 +768,13 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                   "type": "View",
                 },
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
+                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
+                          "$$typeof": Symbol(react.test.json),
                           "children": null,
                           "props": {
                             "style": [
@@ -738,18 +795,25 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                           "type": "View",
                         },
                         {
+                          "$$typeof": Symbol(react.test.json),
                           "children": [
                             {
+                              "$$typeof": Symbol(react.test.json),
                               "children": [
                                 {
+                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
+                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             {
+                                              "$$typeof": Symbol(react.test.json),
                                               "children": [
                                                 {
+                                                  "$$typeof": Symbol(react.test.json),
                                                   "children": [
                                                     "Close",
                                                   ],
@@ -833,12 +897,16 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                               "type": "View",
                             },
                             {
+                              "$$typeof": Symbol(react.test.json),
                               "children": [
                                 {
+                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
+                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "50",
@@ -847,6 +915,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "51",
@@ -855,6 +924,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "52",
@@ -863,6 +933,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "53",
@@ -871,6 +942,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "54",
@@ -879,6 +951,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "55",
@@ -887,6 +960,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "56",
@@ -895,6 +969,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "57",
@@ -903,6 +978,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "58",
@@ -911,6 +987,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "59",
@@ -919,6 +996,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "60",
@@ -927,6 +1005,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "61",
@@ -935,6 +1014,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "62",
@@ -943,6 +1023,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "63",
@@ -951,6 +1032,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "64",
@@ -959,6 +1041,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "65",
@@ -967,6 +1050,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "66",
@@ -975,6 +1059,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "67",
@@ -983,6 +1068,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "68",
@@ -991,6 +1077,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "69",
@@ -999,6 +1086,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "70",
@@ -1007,6 +1095,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "71",
@@ -1015,6 +1104,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "72",
@@ -1023,6 +1113,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "73",
@@ -1031,6 +1122,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "74",
@@ -1039,6 +1131,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "75",
@@ -1047,6 +1140,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "76",
@@ -1055,6 +1149,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "77",
@@ -1063,6 +1158,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "78",
@@ -1071,6 +1167,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "79",
@@ -1079,6 +1176,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "80",
@@ -1087,6 +1185,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "81",
@@ -1095,6 +1194,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "82",
@@ -1103,6 +1203,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "83",
@@ -1111,6 +1212,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "84",
@@ -1119,6 +1221,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "85",
@@ -1127,6 +1230,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "86",
@@ -1135,6 +1239,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "87",
@@ -1143,6 +1248,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "88",
@@ -1151,6 +1257,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "89",
@@ -1159,6 +1266,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "90",
@@ -1167,6 +1275,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "91",
@@ -1175,6 +1284,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "92",
@@ -1183,6 +1293,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "93",
@@ -1191,6 +1302,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "94",
@@ -1199,6 +1311,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "95",
@@ -1207,6 +1320,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "96",
@@ -1215,6 +1329,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "97",
@@ -1223,6 +1338,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "98",
@@ -1231,6 +1347,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "99",
@@ -1239,6 +1356,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "100",
@@ -1272,10 +1390,13 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                   "type": "View",
                                 },
                                 {
+                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
+                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": ".0",
@@ -1284,6 +1405,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": ".1",
@@ -1292,6 +1414,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": ".2",
@@ -1300,6 +1423,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": ".3",
@@ -1308,6 +1432,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": ".4",
@@ -1316,6 +1441,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": ".5",
@@ -1324,6 +1450,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": ".6",
@@ -1332,6 +1459,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": ".7",
@@ -1340,6 +1468,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": ".8",
@@ -1348,6 +1477,7 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": ".9",
@@ -1416,19 +1546,19 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                             {
                               "translateY": Value {
                                 "_value": 0,
-                                "addListener": [class Mock],
-                                "animate": [class Mock],
-                                "extractOffset": [class Mock],
-                                "flattenOffset": [class Mock],
-                                "interpolate": [class Mock],
-                                "removeAllListeners": [class Mock],
-                                "removeListener": [class Mock],
-                                "resetAnimation": [class Mock],
-                                "setOffset": [class Mock],
-                                "setValue": [class Mock],
-                                "stopAnimation": [class Mock],
-                                "stopTracking": [class Mock],
-                                "track": [class Mock],
+                                "addListener": [class Function],
+                                "animate": [class Function],
+                                "extractOffset": [class Function],
+                                "flattenOffset": [class Function],
+                                "interpolate": [class Function],
+                                "removeAllListeners": [class Function],
+                                "removeListener": [class Function],
+                                "resetAnimation": [class Function],
+                                "setOffset": [class Function],
+                                "setValue": [class Function],
+                                "stopAnimation": [class Function],
+                                "stopTracking": [class Function],
+                                "track": [class Function],
                               },
                             },
                           ],
@@ -1456,37 +1586,37 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
                         "maxHeight": 812,
                         "opacity": Value {
                           "_value": 0,
-                          "addListener": [class Mock],
-                          "animate": [class Mock],
-                          "extractOffset": [class Mock],
-                          "flattenOffset": [class Mock],
-                          "interpolate": [class Mock],
-                          "removeAllListeners": [class Mock],
-                          "removeListener": [class Mock],
-                          "resetAnimation": [class Mock],
-                          "setOffset": [class Mock],
-                          "setValue": [class Mock],
-                          "stopAnimation": [class Mock],
-                          "stopTracking": [class Mock],
-                          "track": [class Mock],
+                          "addListener": [class Function],
+                          "animate": [class Function],
+                          "extractOffset": [class Function],
+                          "flattenOffset": [class Function],
+                          "interpolate": [class Function],
+                          "removeAllListeners": [class Function],
+                          "removeListener": [class Function],
+                          "resetAnimation": [class Function],
+                          "setOffset": [class Function],
+                          "setValue": [class Function],
+                          "stopAnimation": [class Function],
+                          "stopTracking": [class Function],
+                          "track": [class Function],
                         },
                         "transform": [
                           {
                             "translateY": Value {
                               "_value": 0,
-                              "addListener": [class Mock],
-                              "animate": [class Mock],
-                              "extractOffset": [class Mock],
-                              "flattenOffset": [class Mock],
-                              "interpolate": [class Mock],
-                              "removeAllListeners": [class Mock],
-                              "removeListener": [class Mock],
-                              "resetAnimation": [class Mock],
-                              "setOffset": [class Mock],
-                              "setValue": [class Mock],
-                              "stopAnimation": [class Mock],
-                              "stopTracking": [class Mock],
-                              "track": [class Mock],
+                              "addListener": [class Function],
+                              "animate": [class Function],
+                              "extractOffset": [class Function],
+                              "flattenOffset": [class Function],
+                              "interpolate": [class Function],
+                              "removeAllListeners": [class Function],
+                              "removeListener": [class Function],
+                              "resetAnimation": [class Function],
+                              "setOffset": [class Function],
+                              "setValue": [class Function],
+                              "stopAnimation": [class Function],
+                              "stopTracking": [class Function],
+                              "track": [class Function],
                             },
                           },
                         ],
@@ -1547,19 +1677,19 @@ exports[`DecimalRangeActionSheet renders with different min/max range 1`] = `
           {
             "opacity": Value {
               "_value": 0,
-              "addListener": [class Mock],
-              "animate": [class Mock],
-              "extractOffset": [class Mock],
-              "flattenOffset": [class Mock],
-              "interpolate": [class Mock],
-              "removeAllListeners": [class Mock],
-              "removeListener": [class Mock],
-              "resetAnimation": [class Mock],
-              "setOffset": [class Mock],
-              "setValue": [class Mock],
-              "stopAnimation": [class Mock],
-              "stopTracking": [class Mock],
-              "track": [class Mock],
+              "addListener": [class Function],
+              "animate": [class Function],
+              "extractOffset": [class Function],
+              "flattenOffset": [class Function],
+              "interpolate": [class Function],
+              "removeAllListeners": [class Function],
+              "removeListener": [class Function],
+              "resetAnimation": [class Function],
+              "setOffset": [class Function],
+              "setValue": [class Function],
+              "stopAnimation": [class Function],
+              "stopTracking": [class Function],
+              "track": [class Function],
             },
             "width": 375,
           },

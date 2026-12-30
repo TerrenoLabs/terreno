@@ -2,12 +2,16 @@
 
 exports[`HeightActionSheet renders correctly 1`] = `
 {
+  "$$typeof": Symbol(react.test.json),
   "children": [
     {
+      "$$typeof": Symbol(react.test.json),
       "children": [
         {
+          "$$typeof": Symbol(react.test.json),
           "children": [
             {
+              "$$typeof": Symbol(react.test.json),
               "children": null,
               "props": {
                 "style": undefined,
@@ -29,10 +33,13 @@ exports[`HeightActionSheet renders correctly 1`] = `
           "type": "SafeAreaView",
         },
         {
+          "$$typeof": Symbol(react.test.json),
           "children": [
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "onTouchEnd": [Function],
@@ -51,8 +58,10 @@ exports[`HeightActionSheet renders correctly 1`] = `
                   "type": "View",
                 },
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
+                      "$$typeof": Symbol(react.test.json),
                       "children": null,
                       "props": {
                         "aria-role": "button",
@@ -80,10 +89,13 @@ exports[`HeightActionSheet renders correctly 1`] = `
                   "type": "View",
                 },
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
+                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
+                          "$$typeof": Symbol(react.test.json),
                           "children": null,
                           "props": {
                             "style": [
@@ -104,10 +116,13 @@ exports[`HeightActionSheet renders correctly 1`] = `
                           "type": "View",
                         },
                         {
+                          "$$typeof": Symbol(react.test.json),
                           "children": [
                             {
+                              "$$typeof": Symbol(react.test.json),
                               "children": [
                                 {
+                                  "$$typeof": Symbol(react.test.json),
                                   "children": null,
                                   "props": {
                                     "onPointerEnter": [Function: AsyncFunction],
@@ -122,14 +137,19 @@ exports[`HeightActionSheet renders correctly 1`] = `
                                   "type": "View",
                                 },
                                 {
+                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
+                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             {
+                                              "$$typeof": Symbol(react.test.json),
                                               "children": [
                                                 {
+                                                  "$$typeof": Symbol(react.test.json),
                                                   "children": [
                                                     "Done",
                                                   ],
@@ -215,12 +235,16 @@ exports[`HeightActionSheet renders correctly 1`] = `
                               "type": "View",
                             },
                             {
+                              "$$typeof": Symbol(react.test.json),
                               "children": [
                                 {
+                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
+                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "0 ft",
@@ -229,6 +253,7 @@ exports[`HeightActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "1 ft",
@@ -237,6 +262,7 @@ exports[`HeightActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "2 ft",
@@ -245,6 +271,7 @@ exports[`HeightActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "3 ft",
@@ -253,6 +280,7 @@ exports[`HeightActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "4 ft",
@@ -261,6 +289,7 @@ exports[`HeightActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "5 ft",
@@ -269,6 +298,7 @@ exports[`HeightActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "6 ft",
@@ -277,6 +307,7 @@ exports[`HeightActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "7 ft",
@@ -312,10 +343,13 @@ exports[`HeightActionSheet renders correctly 1`] = `
                                   "type": "View",
                                 },
                                 {
+                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
+                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "0 in",
@@ -324,6 +358,7 @@ exports[`HeightActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "1 in",
@@ -332,6 +367,7 @@ exports[`HeightActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "2 in",
@@ -340,6 +376,7 @@ exports[`HeightActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "3 in",
@@ -348,6 +385,7 @@ exports[`HeightActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "4 in",
@@ -356,6 +394,7 @@ exports[`HeightActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "5 in",
@@ -364,6 +403,7 @@ exports[`HeightActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "6 in",
@@ -372,6 +412,7 @@ exports[`HeightActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "7 in",
@@ -380,6 +421,7 @@ exports[`HeightActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "8 in",
@@ -388,6 +430,7 @@ exports[`HeightActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "9 in",
@@ -396,6 +439,7 @@ exports[`HeightActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "10 in",
@@ -404,6 +448,7 @@ exports[`HeightActionSheet renders correctly 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "11 in",
@@ -474,19 +519,19 @@ exports[`HeightActionSheet renders correctly 1`] = `
                             {
                               "translateY": Value {
                                 "_value": 0,
-                                "addListener": [class Mock],
-                                "animate": [class Mock],
-                                "extractOffset": [class Mock],
-                                "flattenOffset": [class Mock],
-                                "interpolate": [class Mock],
-                                "removeAllListeners": [class Mock],
-                                "removeListener": [class Mock],
-                                "resetAnimation": [class Mock],
-                                "setOffset": [class Mock],
-                                "setValue": [class Mock],
-                                "stopAnimation": [class Mock],
-                                "stopTracking": [class Mock],
-                                "track": [class Mock],
+                                "addListener": [class Function],
+                                "animate": [class Function],
+                                "extractOffset": [class Function],
+                                "flattenOffset": [class Function],
+                                "interpolate": [class Function],
+                                "removeAllListeners": [class Function],
+                                "removeListener": [class Function],
+                                "resetAnimation": [class Function],
+                                "setOffset": [class Function],
+                                "setValue": [class Function],
+                                "stopAnimation": [class Function],
+                                "stopTracking": [class Function],
+                                "track": [class Function],
                               },
                             },
                           ],
@@ -514,37 +559,37 @@ exports[`HeightActionSheet renders correctly 1`] = `
                         "maxHeight": 812,
                         "opacity": Value {
                           "_value": 0,
-                          "addListener": [class Mock],
-                          "animate": [class Mock],
-                          "extractOffset": [class Mock],
-                          "flattenOffset": [class Mock],
-                          "interpolate": [class Mock],
-                          "removeAllListeners": [class Mock],
-                          "removeListener": [class Mock],
-                          "resetAnimation": [class Mock],
-                          "setOffset": [class Mock],
-                          "setValue": [class Mock],
-                          "stopAnimation": [class Mock],
-                          "stopTracking": [class Mock],
-                          "track": [class Mock],
+                          "addListener": [class Function],
+                          "animate": [class Function],
+                          "extractOffset": [class Function],
+                          "flattenOffset": [class Function],
+                          "interpolate": [class Function],
+                          "removeAllListeners": [class Function],
+                          "removeListener": [class Function],
+                          "resetAnimation": [class Function],
+                          "setOffset": [class Function],
+                          "setValue": [class Function],
+                          "stopAnimation": [class Function],
+                          "stopTracking": [class Function],
+                          "track": [class Function],
                         },
                         "transform": [
                           {
                             "translateY": Value {
                               "_value": 0,
-                              "addListener": [class Mock],
-                              "animate": [class Mock],
-                              "extractOffset": [class Mock],
-                              "flattenOffset": [class Mock],
-                              "interpolate": [class Mock],
-                              "removeAllListeners": [class Mock],
-                              "removeListener": [class Mock],
-                              "resetAnimation": [class Mock],
-                              "setOffset": [class Mock],
-                              "setValue": [class Mock],
-                              "stopAnimation": [class Mock],
-                              "stopTracking": [class Mock],
-                              "track": [class Mock],
+                              "addListener": [class Function],
+                              "animate": [class Function],
+                              "extractOffset": [class Function],
+                              "flattenOffset": [class Function],
+                              "interpolate": [class Function],
+                              "removeAllListeners": [class Function],
+                              "removeListener": [class Function],
+                              "resetAnimation": [class Function],
+                              "setOffset": [class Function],
+                              "setValue": [class Function],
+                              "stopAnimation": [class Function],
+                              "stopTracking": [class Function],
+                              "track": [class Function],
                             },
                           },
                         ],
@@ -605,19 +650,19 @@ exports[`HeightActionSheet renders correctly 1`] = `
           {
             "opacity": Value {
               "_value": 0,
-              "addListener": [class Mock],
-              "animate": [class Mock],
-              "extractOffset": [class Mock],
-              "flattenOffset": [class Mock],
-              "interpolate": [class Mock],
-              "removeAllListeners": [class Mock],
-              "removeListener": [class Mock],
-              "resetAnimation": [class Mock],
-              "setOffset": [class Mock],
-              "setValue": [class Mock],
-              "stopAnimation": [class Mock],
-              "stopTracking": [class Mock],
-              "track": [class Mock],
+              "addListener": [class Function],
+              "animate": [class Function],
+              "extractOffset": [class Function],
+              "flattenOffset": [class Function],
+              "interpolate": [class Function],
+              "removeAllListeners": [class Function],
+              "removeListener": [class Function],
+              "resetAnimation": [class Function],
+              "setOffset": [class Function],
+              "setValue": [class Function],
+              "stopAnimation": [class Function],
+              "stopTracking": [class Function],
+              "track": [class Function],
             },
             "width": 375,
           },
@@ -648,12 +693,16 @@ exports[`HeightActionSheet renders correctly 1`] = `
 
 exports[`HeightActionSheet renders with different height value 1`] = `
 {
+  "$$typeof": Symbol(react.test.json),
   "children": [
     {
+      "$$typeof": Symbol(react.test.json),
       "children": [
         {
+          "$$typeof": Symbol(react.test.json),
           "children": [
             {
+              "$$typeof": Symbol(react.test.json),
               "children": null,
               "props": {
                 "style": undefined,
@@ -675,10 +724,13 @@ exports[`HeightActionSheet renders with different height value 1`] = `
           "type": "SafeAreaView",
         },
         {
+          "$$typeof": Symbol(react.test.json),
           "children": [
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "onTouchEnd": [Function],
@@ -697,8 +749,10 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                   "type": "View",
                 },
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
+                      "$$typeof": Symbol(react.test.json),
                       "children": null,
                       "props": {
                         "aria-role": "button",
@@ -726,10 +780,13 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                   "type": "View",
                 },
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
+                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
+                          "$$typeof": Symbol(react.test.json),
                           "children": null,
                           "props": {
                             "style": [
@@ -750,10 +807,13 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                           "type": "View",
                         },
                         {
+                          "$$typeof": Symbol(react.test.json),
                           "children": [
                             {
+                              "$$typeof": Symbol(react.test.json),
                               "children": [
                                 {
+                                  "$$typeof": Symbol(react.test.json),
                                   "children": null,
                                   "props": {
                                     "onPointerEnter": [Function: AsyncFunction],
@@ -768,14 +828,19 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                                   "type": "View",
                                 },
                                 {
+                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
+                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             {
+                                              "$$typeof": Symbol(react.test.json),
                                               "children": [
                                                 {
+                                                  "$$typeof": Symbol(react.test.json),
                                                   "children": [
                                                     "Done",
                                                   ],
@@ -861,12 +926,16 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                               "type": "View",
                             },
                             {
+                              "$$typeof": Symbol(react.test.json),
                               "children": [
                                 {
+                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
+                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "0 ft",
@@ -875,6 +944,7 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "1 ft",
@@ -883,6 +953,7 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "2 ft",
@@ -891,6 +962,7 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "3 ft",
@@ -899,6 +971,7 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "4 ft",
@@ -907,6 +980,7 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "5 ft",
@@ -915,6 +989,7 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "6 ft",
@@ -923,6 +998,7 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "7 ft",
@@ -958,10 +1034,13 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                                   "type": "View",
                                 },
                                 {
+                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
+                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "0 in",
@@ -970,6 +1049,7 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "1 in",
@@ -978,6 +1058,7 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "2 in",
@@ -986,6 +1067,7 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "3 in",
@@ -994,6 +1076,7 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "4 in",
@@ -1002,6 +1085,7 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "5 in",
@@ -1010,6 +1094,7 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "6 in",
@@ -1018,6 +1103,7 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "7 in",
@@ -1026,6 +1112,7 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "8 in",
@@ -1034,6 +1121,7 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "9 in",
@@ -1042,6 +1130,7 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "10 in",
@@ -1050,6 +1139,7 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                                           "type": "Picker.Item",
                                         },
                                         {
+                                          "$$typeof": Symbol(react.test.json),
                                           "children": null,
                                           "props": {
                                             "label": "11 in",
@@ -1120,19 +1210,19 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                             {
                               "translateY": Value {
                                 "_value": 0,
-                                "addListener": [class Mock],
-                                "animate": [class Mock],
-                                "extractOffset": [class Mock],
-                                "flattenOffset": [class Mock],
-                                "interpolate": [class Mock],
-                                "removeAllListeners": [class Mock],
-                                "removeListener": [class Mock],
-                                "resetAnimation": [class Mock],
-                                "setOffset": [class Mock],
-                                "setValue": [class Mock],
-                                "stopAnimation": [class Mock],
-                                "stopTracking": [class Mock],
-                                "track": [class Mock],
+                                "addListener": [class Function],
+                                "animate": [class Function],
+                                "extractOffset": [class Function],
+                                "flattenOffset": [class Function],
+                                "interpolate": [class Function],
+                                "removeAllListeners": [class Function],
+                                "removeListener": [class Function],
+                                "resetAnimation": [class Function],
+                                "setOffset": [class Function],
+                                "setValue": [class Function],
+                                "stopAnimation": [class Function],
+                                "stopTracking": [class Function],
+                                "track": [class Function],
                               },
                             },
                           ],
@@ -1160,37 +1250,37 @@ exports[`HeightActionSheet renders with different height value 1`] = `
                         "maxHeight": 812,
                         "opacity": Value {
                           "_value": 0,
-                          "addListener": [class Mock],
-                          "animate": [class Mock],
-                          "extractOffset": [class Mock],
-                          "flattenOffset": [class Mock],
-                          "interpolate": [class Mock],
-                          "removeAllListeners": [class Mock],
-                          "removeListener": [class Mock],
-                          "resetAnimation": [class Mock],
-                          "setOffset": [class Mock],
-                          "setValue": [class Mock],
-                          "stopAnimation": [class Mock],
-                          "stopTracking": [class Mock],
-                          "track": [class Mock],
+                          "addListener": [class Function],
+                          "animate": [class Function],
+                          "extractOffset": [class Function],
+                          "flattenOffset": [class Function],
+                          "interpolate": [class Function],
+                          "removeAllListeners": [class Function],
+                          "removeListener": [class Function],
+                          "resetAnimation": [class Function],
+                          "setOffset": [class Function],
+                          "setValue": [class Function],
+                          "stopAnimation": [class Function],
+                          "stopTracking": [class Function],
+                          "track": [class Function],
                         },
                         "transform": [
                           {
                             "translateY": Value {
                               "_value": 0,
-                              "addListener": [class Mock],
-                              "animate": [class Mock],
-                              "extractOffset": [class Mock],
-                              "flattenOffset": [class Mock],
-                              "interpolate": [class Mock],
-                              "removeAllListeners": [class Mock],
-                              "removeListener": [class Mock],
-                              "resetAnimation": [class Mock],
-                              "setOffset": [class Mock],
-                              "setValue": [class Mock],
-                              "stopAnimation": [class Mock],
-                              "stopTracking": [class Mock],
-                              "track": [class Mock],
+                              "addListener": [class Function],
+                              "animate": [class Function],
+                              "extractOffset": [class Function],
+                              "flattenOffset": [class Function],
+                              "interpolate": [class Function],
+                              "removeAllListeners": [class Function],
+                              "removeListener": [class Function],
+                              "resetAnimation": [class Function],
+                              "setOffset": [class Function],
+                              "setValue": [class Function],
+                              "stopAnimation": [class Function],
+                              "stopTracking": [class Function],
+                              "track": [class Function],
                             },
                           },
                         ],
@@ -1251,19 +1341,19 @@ exports[`HeightActionSheet renders with different height value 1`] = `
           {
             "opacity": Value {
               "_value": 0,
-              "addListener": [class Mock],
-              "animate": [class Mock],
-              "extractOffset": [class Mock],
-              "flattenOffset": [class Mock],
-              "interpolate": [class Mock],
-              "removeAllListeners": [class Mock],
-              "removeListener": [class Mock],
-              "resetAnimation": [class Mock],
-              "setOffset": [class Mock],
-              "setValue": [class Mock],
-              "stopAnimation": [class Mock],
-              "stopTracking": [class Mock],
-              "track": [class Mock],
+              "addListener": [class Function],
+              "animate": [class Function],
+              "extractOffset": [class Function],
+              "flattenOffset": [class Function],
+              "interpolate": [class Function],
+              "removeAllListeners": [class Function],
+              "removeListener": [class Function],
+              "resetAnimation": [class Function],
+              "setOffset": [class Function],
+              "setValue": [class Function],
+              "stopAnimation": [class Function],
+              "stopTracking": [class Function],
+              "track": [class Function],
             },
             "width": 375,
           },

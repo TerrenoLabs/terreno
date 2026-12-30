@@ -2,10 +2,13 @@
 
 exports[`Modal renders correctly when visible 1`] = `
 {
+  "$$typeof": Symbol(react.test.json),
   "children": [
     {
+      "$$typeof": Symbol(react.test.json),
       "children": [
         {
+          "$$typeof": Symbol(react.test.json),
           "children": null,
           "props": {
             "accessibilityHint": "Pull down to close the modal",
@@ -33,10 +36,13 @@ exports[`Modal renders correctly when visible 1`] = `
           "type": "View",
         },
         {
+          "$$typeof": Symbol(react.test.json),
           "children": [
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "accessibilityHint": "Closes the modal",
@@ -67,8 +73,10 @@ exports[`Modal renders correctly when visible 1`] = `
               "type": "View",
             },
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     "Test Modal",
                   ],
@@ -96,10 +104,13 @@ exports[`Modal renders correctly when visible 1`] = `
               "type": "View",
             },
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
+                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         "Modal content",
                       ],
@@ -132,6 +143,7 @@ exports[`Modal renders correctly when visible 1`] = `
               "type": "View",
             },
             {
+              "$$typeof": Symbol(react.test.json),
               "children": null,
               "props": {
                 "style": {
@@ -180,10 +192,13 @@ exports[`Modal does not show content when not visible 1`] = `null`;
 
 exports[`Modal renders with both buttons 1`] = `
 {
+  "$$typeof": Symbol(react.test.json),
   "children": [
     {
+      "$$typeof": Symbol(react.test.json),
       "children": [
         {
+          "$$typeof": Symbol(react.test.json),
           "children": null,
           "props": {
             "accessibilityHint": "Pull down to close the modal",
@@ -211,10 +226,13 @@ exports[`Modal renders with both buttons 1`] = `
           "type": "View",
         },
         {
+          "$$typeof": Symbol(react.test.json),
           "children": [
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "accessibilityHint": "Closes the modal",
@@ -245,8 +263,10 @@ exports[`Modal renders with both buttons 1`] = `
               "type": "View",
             },
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     "Confirm Action",
                   ],
@@ -274,10 +294,13 @@ exports[`Modal renders with both buttons 1`] = `
               "type": "View",
             },
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
+                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         "Are you sure?",
                       ],
@@ -310,16 +333,22 @@ exports[`Modal renders with both buttons 1`] = `
               "type": "View",
             },
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
+                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
+                          "$$typeof": Symbol(react.test.json),
                           "children": [
                             {
+                              "$$typeof": Symbol(react.test.json),
                               "children": [
                                 {
+                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     "Cancel",
                                   ],
@@ -388,12 +417,16 @@ exports[`Modal renders with both buttons 1`] = `
                   "type": "View",
                 },
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
+                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
+                          "$$typeof": Symbol(react.test.json),
                           "children": [
                             {
+                              "$$typeof": Symbol(react.test.json),
                               "children": [
                                 "Save",
                               ],
@@ -498,10 +531,13 @@ exports[`Modal renders with both buttons 1`] = `
 
 exports[`Modal renders with disabled primary button 1`] = `
 {
+  "$$typeof": Symbol(react.test.json),
   "children": [
     {
+      "$$typeof": Symbol(react.test.json),
       "children": [
         {
+          "$$typeof": Symbol(react.test.json),
           "children": null,
           "props": {
             "accessibilityHint": "Pull down to close the modal",
@@ -529,10 +565,13 @@ exports[`Modal renders with disabled primary button 1`] = `
           "type": "View",
         },
         {
+          "$$typeof": Symbol(react.test.json),
           "children": [
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "accessibilityHint": "Closes the modal",
@@ -563,8 +602,10 @@ exports[`Modal renders with disabled primary button 1`] = `
               "type": "View",
             },
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     "Title",
                   ],
@@ -592,10 +633,13 @@ exports[`Modal renders with disabled primary button 1`] = `
               "type": "View",
             },
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
+                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         "Content",
                       ],
@@ -628,14 +672,19 @@ exports[`Modal renders with disabled primary button 1`] = `
               "type": "View",
             },
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
+                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
+                          "$$typeof": Symbol(react.test.json),
                           "children": [
                             {
+                              "$$typeof": Symbol(react.test.json),
                               "children": [
                                 "Save",
                               ],
@@ -740,10 +789,13 @@ exports[`Modal renders with disabled primary button 1`] = `
 
 exports[`Modal renders with small size 1`] = `
 {
+  "$$typeof": Symbol(react.test.json),
   "children": [
     {
+      "$$typeof": Symbol(react.test.json),
       "children": [
         {
+          "$$typeof": Symbol(react.test.json),
           "children": null,
           "props": {
             "accessibilityHint": "Pull down to close the modal",
@@ -771,10 +823,13 @@ exports[`Modal renders with small size 1`] = `
           "type": "View",
         },
         {
+          "$$typeof": Symbol(react.test.json),
           "children": [
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "accessibilityHint": "Closes the modal",
@@ -805,8 +860,10 @@ exports[`Modal renders with small size 1`] = `
               "type": "View",
             },
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     "Small Modal",
                   ],
@@ -834,10 +891,13 @@ exports[`Modal renders with small size 1`] = `
               "type": "View",
             },
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
+                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         "Content",
                       ],
@@ -870,6 +930,7 @@ exports[`Modal renders with small size 1`] = `
               "type": "View",
             },
             {
+              "$$typeof": Symbol(react.test.json),
               "children": null,
               "props": {
                 "style": {
@@ -916,10 +977,13 @@ exports[`Modal renders with small size 1`] = `
 
 exports[`Modal renders with medium size 1`] = `
 {
+  "$$typeof": Symbol(react.test.json),
   "children": [
     {
+      "$$typeof": Symbol(react.test.json),
       "children": [
         {
+          "$$typeof": Symbol(react.test.json),
           "children": null,
           "props": {
             "accessibilityHint": "Pull down to close the modal",
@@ -947,10 +1011,13 @@ exports[`Modal renders with medium size 1`] = `
           "type": "View",
         },
         {
+          "$$typeof": Symbol(react.test.json),
           "children": [
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "accessibilityHint": "Closes the modal",
@@ -981,8 +1048,10 @@ exports[`Modal renders with medium size 1`] = `
               "type": "View",
             },
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     "Medium Modal",
                   ],
@@ -1010,10 +1079,13 @@ exports[`Modal renders with medium size 1`] = `
               "type": "View",
             },
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
+                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         "Content",
                       ],
@@ -1046,6 +1118,7 @@ exports[`Modal renders with medium size 1`] = `
               "type": "View",
             },
             {
+              "$$typeof": Symbol(react.test.json),
               "children": null,
               "props": {
                 "style": {
@@ -1092,10 +1165,13 @@ exports[`Modal renders with medium size 1`] = `
 
 exports[`Modal renders with large size 1`] = `
 {
+  "$$typeof": Symbol(react.test.json),
   "children": [
     {
+      "$$typeof": Symbol(react.test.json),
       "children": [
         {
+          "$$typeof": Symbol(react.test.json),
           "children": null,
           "props": {
             "accessibilityHint": "Pull down to close the modal",
@@ -1123,10 +1199,13 @@ exports[`Modal renders with large size 1`] = `
           "type": "View",
         },
         {
+          "$$typeof": Symbol(react.test.json),
           "children": [
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "accessibilityHint": "Closes the modal",
@@ -1157,8 +1236,10 @@ exports[`Modal renders with large size 1`] = `
               "type": "View",
             },
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     "Large Modal",
                   ],
@@ -1186,10 +1267,13 @@ exports[`Modal renders with large size 1`] = `
               "type": "View",
             },
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
+                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         "Content",
                       ],
@@ -1222,6 +1306,7 @@ exports[`Modal renders with large size 1`] = `
               "type": "View",
             },
             {
+              "$$typeof": Symbol(react.test.json),
               "children": null,
               "props": {
                 "style": {
@@ -1268,10 +1353,13 @@ exports[`Modal renders with large size 1`] = `
 
 exports[`Modal renders with persistOnBackgroundClick 1`] = `
 {
+  "$$typeof": Symbol(react.test.json),
   "children": [
     {
+      "$$typeof": Symbol(react.test.json),
       "children": [
         {
+          "$$typeof": Symbol(react.test.json),
           "children": null,
           "props": {
             "accessibilityHint": "Pull down to close the modal",
@@ -1299,10 +1387,13 @@ exports[`Modal renders with persistOnBackgroundClick 1`] = `
           "type": "View",
         },
         {
+          "$$typeof": Symbol(react.test.json),
           "children": [
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "accessibilityHint": "Closes the modal",
@@ -1333,8 +1424,10 @@ exports[`Modal renders with persistOnBackgroundClick 1`] = `
               "type": "View",
             },
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     "Persistent",
                   ],
@@ -1362,10 +1455,13 @@ exports[`Modal renders with persistOnBackgroundClick 1`] = `
               "type": "View",
             },
             {
+              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
+                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
+                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         "Content",
                       ],
@@ -1398,6 +1494,7 @@ exports[`Modal renders with persistOnBackgroundClick 1`] = `
               "type": "View",
             },
             {
+              "$$typeof": Symbol(react.test.json),
               "children": null,
               "props": {
                 "style": {

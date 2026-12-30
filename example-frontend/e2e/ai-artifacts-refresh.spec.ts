@@ -14,6 +14,7 @@ import {
   seedArtifact,
   textSvg,
 } from "./helpers/seedArtifacts";
+import {seedGptHistory} from "./helpers/seedGptHistory";
 import {openStudio} from "./helpers/studioUi";
 
 test.describe("Studio refresh", () => {
@@ -114,6 +115,46 @@ test.describe("Studio refresh", () => {
     await expect(page.getByText("Short blue hair")).toBeVisible();
     await expect(page.getByText("Short red hair")).toBeHidden();
     await expect(page.getByTestId("artifact-viewer-version-2")).toBeVisible();
+  });
+
+  test("a reply resumed after a reload shows the artifact it saved", async ({page}) => {
+    const saved = await saveTemplate();
+    await page.route("**/gpt/histories/*/stream**", async (route) => {
+      const events = [
+        {resumed: true},
+        {
+          artifact: {
+            artifactId: saved.id,
+            kind: "template",
+            name: "Event flyer",
+            versionId: saved.versionIds[0],
+          },
+        },
+        {done: true},
+      ];
+      await route.fulfill({
+        body: events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
+        contentType: "text/event-stream",
+      });
+    });
+    const title = `Resume artifact ${Date.now()}`;
+    const history = await seedGptHistory({
+      prompts: [
+        {text: "make a template", type: "user"},
+        {status: "streaming", text: "Saved your", type: "assistant"},
+      ],
+      title,
+      user,
+    });
+    try {
+      await page.getByLabel(`Select chat: ${title}`).click();
+      const card = page.getByTestId(`gpt-artifact-card-${saved.id}`);
+      await expect(card).toHaveCount(1);
+      await card.click();
+      await expect(page.getByTestId("studio-render-var-headline")).toBeVisible();
+    } finally {
+      await history.remove();
+    }
   });
 
   test("an artifact saved elsewhere appears while Studio stays open", async ({page}) => {

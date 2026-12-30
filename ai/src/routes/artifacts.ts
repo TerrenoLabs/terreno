@@ -162,30 +162,72 @@ const requireArtifactRole =
     return hasArtifactRole(role, minimum);
   };
 
-const serializeVersion = async (
-  version: ArtifactVersionDocument,
+/**
+ * Most bytes one response downloads to inline as `data:` URLs when signing fails. Signing usually
+ * fails for every file at once (missing credentials), so the limit covers the whole response.
+ */
+const MAX_INLINE_BYTES_PER_RESPONSE = 8 * 1024 * 1024;
+
+/**
+ * A `displayUrl` for each version, by version id: signed, or a `data:` URL when signing fails.
+ * Fallback files download one at a time in the order given until the response's limit is reached;
+ * later versions have no URL. SVG versions already carry their markup, so they are never inlined.
+ */
+const loadDisplayUrls = async (
+  versions: ArtifactVersionDocument[],
   fileStorageService: FileStorageService
-): Promise<ArtifactVersionResponse> => {
-  let displayUrl: string | undefined;
-  if (version.gcsKey) {
-    try {
-      displayUrl = await fileStorageService.getSignedUrl(version.gcsKey);
-    } catch (error) {
-      logger.warn("Failed to sign an artifact URL; falling back to inline data URL", {
-        error,
-        versionId: String(version._id),
-      });
-      try {
-        const bytes = await fileStorageService.download(version.gcsKey);
-        displayUrl = `data:${version.mimeType};base64,${bytes.toString("base64")}`;
-      } catch (downloadError) {
-        logger.warn("Failed to download artifact for fallback displayUrl", {
-          error: downloadError,
-          versionId: String(version._id),
-        });
+): Promise<Map<string, string>> => {
+  const urls = new Map<string, string>();
+  let signingError: unknown;
+  await Promise.all(
+    versions.map(async ({_id, gcsKey}) => {
+      if (!gcsKey) {
+        return;
       }
+      try {
+        urls.set(String(_id), await fileStorageService.getSignedUrl(gcsKey));
+      } catch (error) {
+        signingError = error;
+      }
+    })
+  );
+  const unsigned = versions.filter(({_id, gcsKey}) => gcsKey && !urls.has(String(_id)));
+  if (unsigned.length === 0) {
+    return urls;
+  }
+  let downloadedBytes = 0;
+  let inlinedCount = 0;
+  for (const {_id, gcsKey, mimeType, svg} of unsigned) {
+    if (!gcsKey || svg) {
+      continue;
+    }
+    if (downloadedBytes >= MAX_INLINE_BYTES_PER_RESPONSE) {
+      break;
+    }
+    try {
+      const bytes = await fileStorageService.download(gcsKey);
+      downloadedBytes += bytes.length;
+      if (downloadedBytes <= MAX_INLINE_BYTES_PER_RESPONSE) {
+        urls.set(String(_id), `data:${mimeType};base64,${bytes.toString("base64")}`);
+        inlinedCount += 1;
+      }
+    } catch (error) {
+      logger.warn("Failed to download an artifact to inline it", {error, versionId: String(_id)});
     }
   }
+  logger.warn("Failed to sign artifact URLs; inlined what fits in the response", {
+    error: signingError,
+    inlinedCount,
+    unsignedCount: unsigned.length,
+  });
+  return urls;
+};
+
+const serializeVersion = (
+  version: ArtifactVersionDocument,
+  displayUrls: Map<string, string>
+): ArtifactVersionResponse => {
+  const displayUrl = displayUrls.get(String(version._id));
   return {
     _id: String(version._id),
     ...(version.characterIds?.length ? {characterIds: version.characterIds.map(String)} : {}),
@@ -205,14 +247,14 @@ const listVersions = async (
   fileStorageService: FileStorageService
 ): Promise<z.infer<typeof versionListResponseSchema>> => {
   const versions = await ArtifactVersion.find({artifactId: artifact._id}).sort({version: -1});
-  const data = await Promise.all(
-    versions.map(async (version) => ({
-      ...(await serializeVersion(version, fileStorageService)),
+  const displayUrls = await loadDisplayUrls(versions, fileStorageService);
+  return {
+    data: versions.map((version) => ({
+      ...serializeVersion(version, displayUrls),
       created: version.created.toISOString(),
       createdBy: String(version.createdBy),
-    }))
-  );
-  return {data};
+    })),
+  };
 };
 
 const serializeArtifact = (
@@ -255,18 +297,21 @@ const serializeArtifacts = async (
   const versions = versionIds.length ? await ArtifactVersion.find({_id: {$in: versionIds}}) : [];
   const versionsById = new Map(versions.map((version) => [String(version._id), version]));
   const accessLists = await loadAccessResponses(artifacts);
-  return Promise.all(
-    artifacts.map(async (artifact, index) => {
-      const version = artifact.currentVersionId
-        ? versionsById.get(String(artifact.currentVersionId))
-        : undefined;
-      return serializeArtifact(
-        artifact,
-        version ? await serializeVersion(version, fileStorageService) : null,
-        accessLists[index] ?? []
-      );
-    })
+  const currentVersions = artifacts.map((artifact) =>
+    artifact.currentVersionId ? versionsById.get(String(artifact.currentVersionId)) : undefined
   );
+  const displayUrls = await loadDisplayUrls(
+    currentVersions.filter((version) => version !== undefined),
+    fileStorageService
+  );
+  return artifacts.map((artifact, index) => {
+    const version = currentVersions[index];
+    return serializeArtifact(
+      artifact,
+      version ? serializeVersion(version, displayUrls) : null,
+      accessLists[index] ?? []
+    );
+  });
 };
 
 /**
@@ -316,7 +361,7 @@ export const addArtifactRoutes = (router: express.Router, options: ArtifactRoute
           });
           return serializeArtifact(
             artifact,
-            await serializeVersion(version, storage()),
+            serializeVersion(version, await loadDisplayUrls([version], storage())),
             []
           ) as unknown as z.infer<typeof artifactResponseSchema>;
         },
@@ -351,7 +396,7 @@ export const addArtifactRoutes = (router: express.Router, options: ArtifactRoute
           });
           return serializeArtifact(
             artifact,
-            await serializeVersion(version, storage()),
+            serializeVersion(version, await loadDisplayUrls([version], storage())),
             []
           ) as unknown as z.infer<typeof artifactResponseSchema>;
         },

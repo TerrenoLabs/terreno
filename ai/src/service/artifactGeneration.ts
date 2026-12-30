@@ -556,20 +556,14 @@ const assertAllowedModelSvg = (svg: string): void => {
 };
 
 /**
- * Model-made template SVG: unsafe markup is 502 (the model's fault, never stored); a template
- * that is merely malformed is 400 with its issues. Slots it used but did not declare are declared
- * here, and one with no slots at all is 502, because it would be a picture, not a template.
+ * The slot rule for every template a model wrote, drawn or typed in chat: slots it used but did
+ * not declare are declared, and one with no slots at all is 502, because it would be a picture,
+ * not a template. Other problems are left for the caller's own checks.
  */
-const parseModelTemplate = (
-  drawnSvg: string
-): {content: VersionContent; variables: ArtifactTemplateVariable[]} => {
-  const svg = declareUsedVariables(drawnSvg);
-  const unsafe = templateMarkupIssues(svg);
-  if (unsafe.length > 0) {
-    throw svgNotAllowedError(unsafe);
-  }
-  const variables = parseProvidedTemplate(svg);
-  if (variables.length === 0) {
+export const withDeclaredSlots = (modelSvg: string): string => {
+  const svg = declareUsedVariables(modelSvg);
+  const {issues, variables} = parseSvgTemplate(svg);
+  if (issues.length === 0 && variables.length === 0) {
     logger.warn("Model template SVG has no variables");
     throw new APIError({
       detail: "Declare at least one variable and use it in the drawing.",
@@ -577,7 +571,22 @@ const parseModelTemplate = (
       title: ARTIFACT_ERRORS.noTemplateVariables,
     });
   }
-  return {content: svgContent(svg), variables};
+  return svg;
+};
+
+/**
+ * Model-made template SVG: unsafe markup is 502 (the model's fault, never stored); a template
+ * that is merely malformed is 400 with its issues.
+ */
+const parseModelTemplate = (
+  drawnSvg: string
+): {content: VersionContent; variables: ArtifactTemplateVariable[]} => {
+  const svg = withDeclaredSlots(drawnSvg);
+  const unsafe = templateMarkupIssues(svg);
+  if (unsafe.length > 0) {
+    throw svgNotAllowedError(unsafe);
+  }
+  return {content: svgContent(svg), variables: parseProvidedTemplate(svg)};
 };
 
 /** Stores a version's bytes; SVG is always served as an attachment so it never renders inline. */

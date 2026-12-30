@@ -310,6 +310,11 @@ export interface GPTChatProps {
    * `onOpenArtifact` instead.
    */
   artifactViewer?: "panel" | "none";
+  /**
+   * Where the artifacts on offer live, such as a workspace id. The open artifact closes when this
+   * changes, because the new scope may not be able to read it.
+   */
+  artifactScope?: string;
   /** Called with the pressed card's artifact when `artifactViewer` is `"none"`. */
   onOpenArtifact?: (ref: GPTChatArtifactRef) => void;
   /**
@@ -2132,8 +2137,18 @@ const shownVersionOf = (state: OpenArtifactState): ArtifactViewerVersion | undef
   );
 };
 
+/** Saves a version on web, or opens its file on native. */
 const downloadArtifactVersion = (version: ArtifactViewerVersion, name: string): void => {
+  if (Platform.OS === "web" && version.svg) {
+    // The markup is at hand, so an SVG saves even when its signed URL is missing or expired.
+    handleDownloadFile(
+      `data:image/svg+xml;charset=utf-8,${encodeURIComponent(version.svg)}`,
+      `${name}.svg`
+    );
+    return;
+  }
   if (!version.displayUrl) {
+    console.warn("This artifact version has no file to download", version._id);
     return;
   }
   if (Platform.OS === "web") {
@@ -2286,6 +2301,7 @@ export const GPTChat = ({
   resolveArtifact,
   onArtifactShare,
   onArtifactRevise,
+  artifactScope,
   artifactViewer = "panel",
   onOpenArtifact,
 }: GPTChatProps): React.ReactElement => {
@@ -2762,6 +2778,17 @@ export const GPTChat = ({
     artifactRequestRef.current += 1;
     setOpenArtifact(undefined);
   }, []);
+
+  const artifactScopeRef = useRef(artifactScope);
+
+  // Closes an artifact opened in another scope, and drops one still loading from it.
+  useEffect(() => {
+    if (artifactScopeRef.current === artifactScope) {
+      return;
+    }
+    artifactScopeRef.current = artifactScope;
+    handleCloseArtifact();
+  }, [artifactScope, handleCloseArtifact]);
 
   const handleRetryArtifact = useCallback((): void => {
     if (openArtifact) {

@@ -50,7 +50,9 @@ import {bearerAuthHeaders} from "@/lib/authHeaders";
 import {type ChatTurn, createChatTurn} from "@/lib/chatTurn";
 import {fileUploadsEnabledFromFlags} from "@/lib/fileUploads";
 import {
+  type ArtifactStreamEvent,
   answerHistoryId,
+  artifactPartOf,
   askErrorsFromBody,
   askMessage,
   createAskFilesResolver,
@@ -59,6 +61,7 @@ import {
   readJson,
   withInterruptedReply,
   withoutEmptyAssistant,
+  withReplyPart,
   withResolvedAsk,
   withToolResult,
 } from "@/lib/gptAsks";
@@ -172,7 +175,7 @@ const uploadFormData = async (file: SelectedFile): Promise<FormData> => {
 /** One `data:` event from POST /gpt/prompt or GET /gpt/histories/:id/stream. */
 interface GptStreamEvent {
   /** An artifact a chat tool made or changed. */
-  artifact?: {artifactId: string};
+  artifact?: ArtifactStreamEvent;
   done?: boolean;
   error?: string;
   file?: {filename?: string; mimeType?: string; url: string};
@@ -445,7 +448,9 @@ const AiScreen: React.FC = () => {
             return updated;
           });
         } else if (data.artifact) {
+          const part = artifactPartOf(data.artifact);
           apiClient.invalidateTags(ARTIFACT_TAGS);
+          setCurrentMessages((prev) => withReplyPart({messages: prev, part}));
         } else if (data.image || data.file) {
           const part: MessageContentPart = data.image
             ? {mimeType: data.image.mimeType, type: "image", url: data.image.url}
@@ -455,17 +460,7 @@ const AiScreen: React.FC = () => {
                 type: data.file?.mimeType?.startsWith("image/") ? "image" : "file",
                 url: data.file?.url ?? "",
               };
-          setCurrentMessages((prev) => {
-            const updated = [...prev];
-            const lastIdx = updated.length - 1;
-            if (lastIdx >= 0 && updated[lastIdx].role === "assistant") {
-              const existing = updated[lastIdx].contentParts ?? [];
-              updated[lastIdx] = {...updated[lastIdx], contentParts: [...existing, part]};
-            } else {
-              updated.push({content: "", contentParts: [part], role: "assistant"});
-            }
-            return updated;
-          });
+          setCurrentMessages((prev) => withReplyPart({messages: prev, part}));
         } else if (data.done) {
           // Clean up trailing empty assistant messages
           setCurrentMessages(withoutEmptyAssistant);
@@ -940,25 +935,8 @@ const AiScreen: React.FC = () => {
               // An artifact a chat tool made or changed shows as a card on the reply, and in Studio.
               hasVisibleEvents = true;
               apiClient.invalidateTags(ARTIFACT_TAGS);
-              const part: MessageContentPart = {
-                artifactId: data.artifact.artifactId,
-                ...(data.artifact.displayUrl ? {displayUrl: data.artifact.displayUrl} : {}),
-                kind: data.artifact.kind,
-                name: data.artifact.name,
-                type: "artifact",
-                versionId: data.artifact.versionId,
-              };
-              setCurrentMessages((prev) => {
-                const updated = [...prev];
-                const lastIdx = updated.length - 1;
-                if (lastIdx >= 0 && updated[lastIdx].role === "assistant") {
-                  const existing = updated[lastIdx].contentParts ?? [];
-                  updated[lastIdx] = {...updated[lastIdx], contentParts: [...existing, part]};
-                } else {
-                  updated.push({content: "", contentParts: [part], role: "assistant"});
-                }
-                return updated;
-              });
+              const part = artifactPartOf(data.artifact);
+              setCurrentMessages((prev) => withReplyPart({messages: prev, part}));
             } else if (data.image || data.file) {
               hasVisibleEvents = true;
               const part = data.image
@@ -972,20 +950,7 @@ const AiScreen: React.FC = () => {
                       : "file") as "image" | "file",
                     url: data.file.url,
                   };
-              setCurrentMessages((prev) => {
-                const updated = [...prev];
-                const lastIdx = updated.length - 1;
-                if (lastIdx >= 0 && updated[lastIdx].role === "assistant") {
-                  const existing = updated[lastIdx].contentParts ?? [];
-                  updated[lastIdx] = {
-                    ...updated[lastIdx],
-                    contentParts: [...existing, part],
-                  };
-                } else {
-                  updated.push({content: "", contentParts: [part], role: "assistant"});
-                }
-                return updated;
-              });
+              setCurrentMessages((prev) => withReplyPart({messages: prev, part}));
             } else if (data.blocks) {
               hasVisibleEvents = true;
               const note = data.blocks.ok ? componentCaption(assistantText) : undefined;
@@ -1403,6 +1368,7 @@ const AiScreen: React.FC = () => {
       </Box>
       <GPTChat
         allowHtml
+        artifactScope={workspace.workspaceId ?? undefined}
         askErrors={askErrors}
         attachments={fileUploadsEnabled ? attachments : []}
         availableModels={availableModels}

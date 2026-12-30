@@ -145,6 +145,73 @@ describe("POST /gpt/artifacts/generate and GET /gpt/artifacts", () => {
       expect(imageModel.doGenerate).toHaveBeenCalledTimes(1);
     });
 
+    describe("when signing URLs fails", () => {
+      const MB = 1024 * 1024;
+
+      const setup = async (sizes: number[]) => {
+        const app = buildApp();
+        const agent = await ownerAgent(app);
+        const created = await agent.post("/gpt/artifacts/generate").send(generateBody());
+        const {_id, ownerId} = created.body.data;
+        for (const [index, size] of sizes.entries()) {
+          const version = index + 1;
+          const name = `artifacts/${_id}/v${version}.png`;
+          gcs.putObject({bucket: BUCKET, contents: Buffer.alloc(size, version), name});
+          if (version > 1) {
+            await ArtifactVersion.create({
+              aiModel: MODEL_ID,
+              artifactId: _id,
+              createdBy: ownerId,
+              gcsKey: name,
+              mimeType: "image/png",
+              prompt: "Again",
+              version,
+            });
+          }
+        }
+        gcs.fileMocks.getSignedUrl.mockImplementation(async () => {
+          throw new Error("signing unavailable");
+        });
+        gcs.fileMocks.download.mockClear();
+        return {agent, id: _id as string};
+      };
+
+      it("inlines a small file as a data URL", async () => {
+        const {agent, id} = await setup([3]);
+        const res = await agent.get(`/gpt/artifacts/${id}`);
+        expect(res.body.data.currentVersion.displayUrl).toBe("data:image/png;base64,AQEB");
+      });
+
+      it("inlines the newest versions up to the limit, then stops downloading", async () => {
+        const {agent, id} = await setup([3, 3, 5 * MB, 4 * MB]);
+        const res = await agent.get(`/gpt/artifacts/${id}/versions`);
+        expect(res.status).toBe(200);
+        const inlined = res.body.data.map((entry: {displayUrl?: string; version: number}) => [
+          entry.version,
+          Boolean(entry.displayUrl),
+        ]);
+        expect(inlined).toEqual([
+          [4, true],
+          [3, false],
+          [2, false],
+          [1, false],
+        ]);
+        expect(gcs.fileMocks.download).toHaveBeenCalledTimes(2);
+      });
+
+      it("does not download an SVG version, which already carries its markup", async () => {
+        const {agent, id} = await setup([3]);
+        await ArtifactVersion.collection.updateOne(
+          {artifactId: new mongoose.Types.ObjectId(id)},
+          {$set: {mimeType: "image/svg+xml", svg: "<svg/>"}}
+        );
+        const res = await agent.get(`/gpt/artifacts/${id}`);
+        expect(res.body.data.currentVersion.svg).toBe("<svg/>");
+        expect(res.body.data.currentVersion.displayUrl).toBeUndefined();
+        expect(gcs.fileMocks.download).not.toHaveBeenCalled();
+      });
+    });
+
     it("works with no X-Organization-Id header and ignores one when orgs are not configured", async () => {
       const app = buildApp();
       const agent = await ownerAgent(app);

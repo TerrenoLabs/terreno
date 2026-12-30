@@ -2941,6 +2941,69 @@ describe("GPTChat artifacts", () => {
       (key, value) => (key === "children" || key.startsWith("_") ? undefined : value)
     );
 
+  it("closes the open artifact, and drops one still loading, when artifactScope changes", async () => {
+    await withWidth(1280, async () => {
+      const waiting: Array<() => void> = [];
+      const resolveArtifact = mock(
+        () =>
+          new Promise<ReturnType<typeof resolved>>((resolve) => {
+            waiting.push(() => resolve(resolved()));
+          })
+      );
+      const props = {currentMessages: artifactMessages(), resolveArtifact};
+      const {getByTestId, queryByTestId, rerender} = renderWithTheme(
+        chatElement({...props, artifactScope: "org-1"})
+      );
+      await press(getByTestId(CARD_ID));
+      await act(async () => waiting[0]?.());
+      assert.isOk(getByTestId("artifact-viewer-version-1"));
+
+      rerender(chatElement({...props, artifactScope: "org-2"}));
+      await waitFor(() => assert.isNull(queryByTestId("gpt-artifact-panel")));
+
+      await press(getByTestId(CARD_ID));
+      assert.isOk(getByTestId("gpt-artifact-panel"));
+      rerender(chatElement({...props, artifactScope: undefined}));
+      await act(async () => waiting[1]?.());
+      assert.isNull(queryByTestId("gpt-artifact-panel"));
+    });
+  });
+
+  it("downloads an SVG version from its markup when it has no displayUrl", async () => {
+    const link = {click: mock(() => {}), download: "", href: ""};
+    const domGlobals = globalThis as unknown as {document?: unknown; window?: unknown};
+    const {document: originalDocument, window: originalWindow} = domGlobals;
+    const originalOS = Platform.OS;
+    const svg = '<svg viewBox="0 0 1 1"><text>50% & up</text></svg>';
+    await withWidth(1280, async () => {
+      const {getByTestId} = renderChat({
+        currentMessages: artifactMessages(artifactPart({versionId: "v1"})),
+        resolveArtifact: async () => ({
+          ...resolved(),
+          versions: [{_id: "v1", mimeType: "image/svg+xml", svg, version: 1}],
+        }),
+      });
+      await press(getByTestId(CARD_ID));
+      await waitFor(() => assert.isOk(getByTestId("artifact-viewer-svg")));
+      try {
+        Platform.OS = "web";
+        domGlobals.window = {};
+        domGlobals.document = {
+          body: {appendChild: () => {}, removeChild: () => {}},
+          createElement: () => link,
+        };
+        await press(getByTestId("artifact-viewer-download"));
+      } finally {
+        Platform.OS = originalOS;
+        domGlobals.document = originalDocument;
+        domGlobals.window = originalWindow;
+      }
+    });
+    assert.equal(link.click.mock.calls.length, 1);
+    assert.equal(link.download, "Maya portrait.svg");
+    assert.equal(link.href, `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+  });
+
   it("switches the open viewer to a version a new turn saves", async () => {
     await withWidth(1280, async () => {
       let versions = resolved().versions;

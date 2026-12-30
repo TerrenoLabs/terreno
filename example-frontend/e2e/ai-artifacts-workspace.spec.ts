@@ -69,6 +69,15 @@ test.describe("Studio workspaces", () => {
     await pickWorkspace(pageB, orgName);
     await expect(row(pageB)).toBeVisible();
 
+    // An open artifact closes with its workspace.
+    await row(pageB).click();
+    await expect(pageB.getByTestId("gpt-artifact-panel")).toBeVisible();
+    await pickWorkspace(pageB, "Personal");
+    await expect(pageB.getByTestId("gpt-artifact-panel")).toBeHidden();
+    await expect(pageB.getByTestId("studio-empty")).toBeVisible();
+    await pickWorkspace(pageB, orgName);
+    await expect(row(pageB)).toBeVisible();
+
     const pageC = await (await browser.newContext()).newPage();
     await loginAs(pageC, c);
     await openStudio(pageC);

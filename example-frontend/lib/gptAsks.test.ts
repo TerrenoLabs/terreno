@@ -6,6 +6,7 @@ import type {GptHistory} from "@/types/gptHistory";
 
 import {
   answerHistoryId,
+  artifactPartOf,
   askErrorsFromBody,
   askFromHistoryPrompt,
   askMessage,
@@ -14,6 +15,7 @@ import {
   errorDetailFromBody,
   withInterruptedReply,
   withoutEmptyAssistant,
+  withReplyPart,
   withResolvedAsk,
   withToolResult,
 } from "./gptAsks";
@@ -269,6 +271,33 @@ describe("withInterruptedReply", () => {
       HELLO_MESSAGE,
       toolCall,
       {content: "", isInterrupted: true, role: "assistant"},
+    ]);
+  });
+});
+
+describe("withReplyPart", () => {
+  const card = (versionId: string) =>
+    artifactPartOf({artifactId: "a1", kind: "template", name: "Event flyer", versionId});
+  const user: GPTChatMessage = {content: "make a template", role: "user"};
+  const reply: GPTChatMessage = {content: "Saved", role: "assistant"};
+
+  it("adds the card to the reply, or starts a reply when none has arrived", () => {
+    expect(withReplyPart({messages: [user, reply], part: card("v1")})).toEqual([
+      user,
+      {...reply, contentParts: [card("v1")]},
+    ]);
+    expect(withReplyPart({messages: [user], part: card("v1")})).toEqual([
+      user,
+      {content: "", contentParts: [card("v1")], role: "assistant"},
+    ]);
+  });
+
+  it("does not repeat a card the reply shows, but adds one for a newer version", () => {
+    const messages = [user, {...reply, contentParts: [card("v1")]}];
+    expect(withReplyPart({messages, part: card("v1")})).toBe(messages);
+    expect(withReplyPart({messages, part: card("v2")}).at(-1)?.contentParts).toEqual([
+      card("v1"),
+      card("v2"),
     ]);
   });
 });

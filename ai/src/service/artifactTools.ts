@@ -33,6 +33,7 @@ import {
   renderTemplateBodySchema,
   reviseArtifact,
   reviseArtifactBodySchema,
+  withDeclaredSlots,
 } from "./artifactGeneration";
 import type {FileStorageService} from "./fileStorage";
 import {IMAGE_LIMIT_REACHED_ERROR, type TurnImageBudget} from "./generateImageTool";
@@ -46,7 +47,6 @@ import {
   REVISE_ARTIFACT_TOOL_DESCRIPTION,
   TEMPLATE_DRAW_FAILED_INSTRUCTION,
 } from "./prompts";
-import {declareUsedVariables, parseSvgTemplate} from "./svgTemplates";
 
 const ARTIFACT_TOOL_NAMES = {
   create: "create_artifact",
@@ -67,7 +67,6 @@ const TOOL_ERRORS = {
   appearanceNeeded: "Pass appearance to revise a character",
   cantEdit: (name: string): string => `You can't edit ${name}`,
   failed: "The artifact tool failed",
-  noTemplateVariables: "The template has nothing to fill in",
   notFound: "Artifact not found",
   templateNotFound: "Template not found",
 };
@@ -265,19 +264,12 @@ export const createArtifactTools = ({
     if (drawsImage(input) && !budget.take()) {
       return {error: IMAGE_LIMIT_REACHED_ERROR};
     }
-    // The chat model wrote this SVG, so it gets the same tidying and slot check as a drawn one.
-    const svg =
-      input.svg === undefined ? undefined : declareUsedVariables(normalizeModelSvg(input.svg));
-    if (input.kind === "template" && svg !== undefined) {
-      const {issues, variables} = parseSvgTemplate(svg);
-      if (issues.length === 0 && variables.length === 0) {
-        return {
-          error: TOOL_ERRORS.noTemplateVariables,
-          nextStep: TEMPLATE_DRAW_FAILED_INSTRUCTION,
-        };
-      }
-    }
     try {
+      // The chat model wrote this SVG, so it gets the same tidying and slot check as a drawn one.
+      const svg =
+        input.kind === "template" && input.svg !== undefined
+          ? withDeclaredSlots(normalizeModelSvg(input.svg))
+          : input.svg;
       return await announce(
         await generateArtifact({
           fileStorageService,

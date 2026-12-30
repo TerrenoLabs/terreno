@@ -117,6 +117,15 @@ describe("ArtifactViewer", () => {
     expect(view.getByText(/Acme Studio/)).toBeTruthy();
   });
 
+  it("turns Download off when the version has neither a file link nor markup", () => {
+    const {view} = setup(
+      {artifact: {...baseArtifact, currentVersion: {...v3, displayUrl: undefined}}},
+      "viewer"
+    );
+    const button = view.getByTestId("artifact-viewer-download");
+    expect(button.props.accessibilityState?.disabled ?? button.props["aria-disabled"]).toBe(true);
+  });
+
   it("calls onDownload(currentVersion) once for every role", async () => {
     for (const role of ["viewer", "editor", "owner"] as const) {
       const {onDownload, view} = setup({}, role);

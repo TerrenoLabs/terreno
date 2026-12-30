@@ -251,7 +251,7 @@ export const ArtifactViewer: React.FC<ArtifactViewerProps> = ({
       </Text>
       <Box direction="row" gap={2} wrap>
         <Button
-          disabled={!currentVersion}
+          disabled={!currentVersion?.displayUrl && !currentVersion?.svg}
           iconName="download"
           onClick={handleDownload}
           testID="artifact-viewer-download"

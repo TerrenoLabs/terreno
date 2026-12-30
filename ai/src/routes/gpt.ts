@@ -268,6 +268,9 @@ export const addGptRoutes = (router: express.Router, options: GptRouteOptions): 
           for (const part of currentReply?.content ?? []) {
             if (part.type === "image") {
               res.write(sseEvent({image: {mimeType: part.mimeType, url: part.url}}));
+            } else if (part.type === "artifact") {
+              const {artifactId, kind, name, versionId} = part;
+              res.write(sseEvent({artifact: {artifactId, kind, name, versionId}}));
             }
           }
           if (currentReply?.status === "error") {

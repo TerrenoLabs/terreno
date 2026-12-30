@@ -1001,6 +1001,7 @@ screen stays until it loads, and stays if the load fails.
 | `onCloseSidePanel` | `() => void` | Called by the sheet's **Back**, and when **Revise** needs the composer the sheet covers. |
 | `renderArtifactDetails` | `({artifact, openArtifact}) => ReactElement \| null` | Extra content under the open artifact, such as a template's fields. |
 | `artifactViewer` | `"panel" \| "none"` | Default `"panel"`. `"none"` opens no viewer and calls `onOpenArtifact`. |
+| `artifactScope` | `string` | Where the artifacts live, such as a workspace id. The open artifact closes when it changes. |
 | `onOpenArtifact` | `(ref: GPTChatArtifactRef) => void` | Called with the pressed card when `artifactViewer` is `"none"`. |
 
 `BlocksView` takes `onOpenArtifact(artifact: {artifactId, name, version?})` for standalone use.

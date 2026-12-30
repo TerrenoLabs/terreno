@@ -4,6 +4,7 @@ import {
   type ChatAsk,
   type GPTChatMessage,
   type GPTChatProps,
+  type MessageContentPart,
   resolveAskFilesAsDataUrls,
   type SelectedFile,
   selectedFileMimeType,
@@ -48,6 +49,61 @@ export const withInterruptedReply = (messages: GPTChatMessage[]): GPTChatMessage
     return [...messages.slice(0, -1), {...last, isInterrupted: true}];
   }
   return [...messages, {content: "", isInterrupted: true, role: "assistant"}];
+};
+
+/** An `{artifact}` event: an artifact a chat tool made or changed. */
+export interface ArtifactStreamEvent {
+  artifactId: string;
+  displayUrl?: string;
+  kind: string;
+  name: string;
+  versionId?: string;
+}
+
+/** The card a reply shows for an `{artifact}` event. */
+export const artifactPartOf = ({
+  artifactId,
+  displayUrl,
+  kind,
+  name,
+  versionId,
+}: ArtifactStreamEvent): MessageContentPart => ({
+  artifactId,
+  ...(displayUrl ? {displayUrl} : {}),
+  kind,
+  name,
+  type: "artifact",
+  versionId,
+});
+
+/**
+ * Attaches an image, file or artifact card to the reply, starting one when there is none yet. A
+ * resumed stream repeats what was saved, so a card the reply already shows is not added twice.
+ */
+export const withReplyPart = ({
+  messages,
+  part,
+}: {
+  messages: GPTChatMessage[];
+  part: MessageContentPart;
+}): GPTChatMessage[] => {
+  const last = messages.at(-1);
+  if (last?.role !== "assistant") {
+    return [...messages, {content: "", contentParts: [part], role: "assistant"}];
+  }
+  const existing = last.contentParts ?? [];
+  const isShown =
+    part.type === "artifact" &&
+    existing.some(
+      (shown) =>
+        shown.type === "artifact" &&
+        shown.artifactId === part.artifactId &&
+        shown.versionId === part.versionId
+    );
+  if (isShown) {
+    return messages;
+  }
+  return [...messages.slice(0, -1), {...last, contentParts: [...existing, part]}];
 };
 
 /**

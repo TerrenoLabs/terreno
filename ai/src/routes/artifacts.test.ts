@@ -66,9 +66,11 @@ describe("POST /gpt/artifacts/generate and GET /gpt/artifacts", () => {
   const buildApp = ({
     artifacts = {},
     model = imageModel,
+    organizations = false,
   }: {
     artifacts?: Record<string, unknown> | null;
     model?: ImageOnlyModel;
+    organizations?: boolean;
   } = {}): express.Application => {
     const aiService = new AIService({
       model: createScriptedModel({steps: [textStep("unused")]}) as unknown as LanguageModel,
@@ -82,6 +84,7 @@ describe("POST /gpt/artifacts/generate and GET /gpt/artifacts", () => {
     } as never);
     return new TerrenoApp({
       configureApp: (router) => plugin.register(router as unknown as express.Application),
+      organizations,
       skipListen: true,
       userModel: terrenoUserModel,
     }).build();
@@ -199,6 +202,16 @@ describe("POST /gpt/artifacts/generate and GET /gpt/artifacts", () => {
         expect(gcs.fileMocks.download).toHaveBeenCalledTimes(2);
       });
 
+      it("leaves out the link when the file cannot be downloaded either", async () => {
+        const {agent, id} = await setup([3]);
+        gcs.fileMocks.download.mockImplementation(async () => {
+          throw new Error("storage unavailable");
+        });
+        const res = await agent.get(`/gpt/artifacts/${id}`);
+        expect(res.status).toBe(200);
+        expect(res.body.data.currentVersion.displayUrl).toBeUndefined();
+      });
+
       it("does not download an SVG version, which already carries its markup", async () => {
         const {agent, id} = await setup([3]);
         await ArtifactVersion.collection.updateOne(
@@ -281,7 +294,7 @@ describe("POST /gpt/artifacts/generate and GET /gpt/artifacts", () => {
     });
 
     describe("organizations: true", () => {
-      const orgApp = (): express.Application => buildApp({artifacts: {organizations: true}});
+      const orgApp = (): express.Application => buildApp({organizations: true});
       const callerId = async (): Promise<string> => {
         const user = await UserModel.findOne({email: "notAdmin@example.com"});
         return String(user?._id);
@@ -567,7 +580,7 @@ describe("artifact access: workspace scope, access list, share", () => {
     });
     const plugin = new AiApp({
       aiService,
-      artifacts: {organizations: true},
+      artifacts: {},
       fileStorageService: new FileStorageServiceClass({bucketName: BUCKET}),
       gcsBucket: BUCKET,
       imageGeneration: {
@@ -577,6 +590,7 @@ describe("artifact access: workspace scope, access list, share", () => {
     } as never);
     return new TerrenoApp({
       configureApp: (router) => plugin.register(router as unknown as express.Application),
+      organizations: true,
       skipListen: true,
       userModel: terrenoUserModel,
     }).build();
@@ -907,13 +921,14 @@ describe("artifact versions: POST /gpt/artifacts/:id/revise, GET /gpt/artifacts/
     });
     const plugin = new AiApp({
       aiService,
-      artifacts: {organizations: true, ...artifacts},
+      artifacts,
       fileStorageService: new FileStorageServiceClass({bucketName: BUCKET}),
       gcsBucket: BUCKET,
       imageGeneration: {model: () => imageModel as unknown as LanguageModel, modelId: MODEL_ID},
     } as never);
     return new TerrenoApp({
       configureApp: (router) => plugin.register(router as unknown as express.Application),
+      organizations: true,
       skipListen: true,
       userModel: terrenoUserModel,
     }).build();
@@ -1265,7 +1280,6 @@ describe("artifact kinds: templates, renders, characters, and SVG output", () =>
     const plugin = new AiApp({
       aiService,
       artifacts: {
-        organizations: true,
         ...(withSvgModel ? {svgModel: svgModel as unknown as LanguageModel} : {}),
       },
       fileStorageService: new FileStorageServiceClass({bucketName: BUCKET}),
@@ -1274,6 +1288,7 @@ describe("artifact kinds: templates, renders, characters, and SVG output", () =>
     } as never);
     return new TerrenoApp({
       configureApp: (router) => plugin.register(router as unknown as express.Application),
+      organizations: true,
       skipListen: true,
       userModel: terrenoUserModel,
     }).build();

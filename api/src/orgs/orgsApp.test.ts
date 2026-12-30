@@ -1,9 +1,10 @@
 import {afterEach, beforeEach, describe, it} from "bun:test";
 import {authAsUser as loginWithPassword} from "@terreno/test";
 import {assert} from "chai";
-import type {Application} from "express";
+import express, {type Application} from "express";
 import mongoose, {type HydratedDocument} from "mongoose";
 import type {PassportLocalMongooseDocument} from "passport-local-mongoose";
+import supertest from "supertest";
 
 import {
   type User as AuthUser,
@@ -14,6 +15,7 @@ import {
 import {apiErrorMiddleware, apiUnauthorizedMiddleware} from "../errors";
 import {createAccess} from "../rbac/access";
 import {terrenoStatements} from "../rbac/statements";
+import {TerrenoApp} from "../terrenoApp";
 import {getBaseServer} from "../tests";
 import {type User, UserModel} from "../tests/models";
 import type {MembershipDocument} from "../types/membership";
@@ -23,6 +25,7 @@ import {
   createOrganizationSettingsSchema,
   registerOrganizationSettings,
 } from "./organizationSettings";
+import {areOrganizationsEnabled} from "./orgContext";
 import {type OrgAuditEvent, OrgsApp} from "./orgsApp";
 
 const PASSWORD = "testpassword123";
@@ -65,7 +68,6 @@ describe("OrgsApp", () => {
     app = getBaseServer();
     setupAuth(app, UserModel as unknown as AuthUserModel);
     addAuthRoutes(app, UserModel as unknown as AuthUserModel);
-    app.use(apiUnauthorizedMiddleware);
     new OrgsApp({
       access,
       onOrgAudit: (event): void => {
@@ -73,6 +75,7 @@ describe("OrgsApp", () => {
       },
       userModel: UserModel as unknown as AuthUserModel,
     }).register(app);
+    app.use(apiUnauthorizedMiddleware);
     app.use(apiErrorMiddleware);
   });
 
@@ -140,6 +143,64 @@ describe("OrgsApp", () => {
     assert.equal(mine.status, 200);
     assert.equal(mine.body.data.length, 1);
     assert.equal(mine.body.data[0].name, "Acme");
+  });
+
+  it("lists /orgs/joined as every enabled org with an active membership, id and name only", async () => {
+    const owner = await createUser({email: "owner@example.com"});
+    const member = await createUser({email: "member@example.com"});
+    const [zeta, alpha, disabled, suspended] = await Organization.create([
+      {name: "Zeta", ownerId: owner._id},
+      {name: "Alpha", ownerId: owner._id},
+      {disabled: true, name: "Disabled", ownerId: owner._id},
+      {name: "Suspended", ownerId: owner._id},
+      {name: "Other", ownerId: owner._id},
+    ]);
+    await Membership.create([
+      {organizationId: zeta._id, roleName: "member", userId: member._id},
+      {organizationId: alpha._id, roleName: "org-admin", userId: member._id},
+      {organizationId: disabled._id, roleName: "member", userId: member._id},
+      {
+        organizationId: suspended._id,
+        roleName: "member",
+        status: "suspended",
+        userId: member._id,
+      },
+    ]);
+
+    const agent = await loginWithPassword(app, {email: "member@example.com", password: PASSWORD});
+    const joined = await agent.get("/orgs/joined");
+    assert.equal(joined.status, 200);
+    assert.deepEqual(joined.body.data, [
+      {_id: String(alpha._id), name: "Alpha"},
+      {_id: String(zeta._id), name: "Zeta"},
+    ]);
+  });
+
+  it("returns an empty /orgs/joined without memberships, operators included, and 401 signed out", async () => {
+    const operator = await createUser({email: "operator@example.com", roles: ["operator"]});
+    await Organization.create({name: "Acme", ownerId: operator._id});
+    const agent = await loginWithPassword(app, {email: "operator@example.com", password: PASSWORD});
+    const joined = await agent.get("/orgs/joined");
+    assert.equal(joined.status, 200);
+    assert.deepEqual(joined.body.data, []);
+    assert.equal((await supertest(app).get("/orgs/joined")).status, 401);
+  });
+
+  it("marks organizations on for the app it registers on, and for apps mounted under it", () => {
+    const bare = express();
+    assert.isFalse(areOrganizationsEnabled(bare));
+    assert.isTrue(areOrganizationsEnabled(app));
+    app.use(bare);
+    assert.isTrue(areOrganizationsEnabled(bare));
+
+    const build = (organizations?: boolean): Application =>
+      new TerrenoApp({
+        organizations,
+        skipListen: true,
+        userModel: UserModel as unknown as AuthUserModel,
+      }).build();
+    assert.isFalse(areOrganizationsEnabled(build()));
+    assert.isTrue(areOrganizationsEnabled(build(true)));
   });
 
   it("lets org-admin read and patch name but not disable", async () => {

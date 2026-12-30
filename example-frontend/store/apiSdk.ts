@@ -7138,6 +7138,44 @@ export const useLazyGetOrgsByOrgIdMembersByUserIdSecurityQuery = (
     toRequest: getOrgsByOrgIdMembersByUserIdSecurityRequest,
   });
 
+export type GetOrgsJoinedArgs = void;
+
+export type GetOrgsJoinedRes =
+  | {
+      _id: string;
+      name: string;
+    }[]
+  | {
+      data?: {
+        _id: string;
+        name: string;
+      }[];
+    };
+
+export const getOrgsJoinedRequest = (): ApiRequestArgs => ({
+  method: "GET",
+  url: `/orgs/joined`,
+});
+
+/** List organizations the caller is a member of */
+export const useGetOrgsJoinedQuery = (
+  _arg?: GetOrgsJoinedArgs,
+  options: ApiSdkQueryOptions<GetOrgsJoinedRes> = {}
+): UseApiQueryResult<GetOrgsJoinedRes> =>
+  useApiQuery<GetOrgsJoinedRes>(getOrgsJoinedRequest(), {
+    ...options,
+    providesTags: ["organizations"],
+  });
+
+export const useLazyGetOrgsJoinedQuery = (
+  options: ApiSdkLazyOptions<GetOrgsJoinedRes> = {}
+): UseLazyApiQueryResult<GetOrgsJoinedRes, GetOrgsJoinedArgs> =>
+  useLazyApiQuery<GetOrgsJoinedRes, GetOrgsJoinedArgs>({
+    ...options,
+    providesTags: ["organizations"],
+    toRequest: (): ApiRequestArgs => getOrgsJoinedRequest(),
+  });
+
 export type GetOrgsMineArgs = void;
 
 export type GetOrgsMineRes = unknown;
@@ -11971,32 +12009,4 @@ export const useTodosMarkCompleteMutation = (
   useApiMutation<TodosMarkCompleteArgs, TodosMarkCompleteRes>(todosMarkCompleteRequest, {
     invalidatesTags: ["todos"],
     ...options,
-  });
-
-export type UsersWorkspacesArgs = void;
-
-export type UsersWorkspacesRes = {
-  _id: string;
-  name: string;
-}[];
-
-export const usersWorkspacesRequest = (): ApiRequestArgs => ({
-  method: "GET",
-  url: `/users/workspaces`,
-});
-
-/** List the caller's workspaces */
-export const useUsersWorkspacesQuery = (
-  _arg?: UsersWorkspacesArgs,
-  options: ApiSdkQueryOptions<UsersWorkspacesRes> = {}
-): UseApiQueryResult<UsersWorkspacesRes> =>
-  useApiQuery<UsersWorkspacesRes>(usersWorkspacesRequest(), {...options, providesTags: ["users"]});
-
-export const useLazyUsersWorkspacesQuery = (
-  options: ApiSdkLazyOptions<UsersWorkspacesRes> = {}
-): UseLazyApiQueryResult<UsersWorkspacesRes, UsersWorkspacesArgs> =>
-  useLazyApiQuery<UsersWorkspacesRes, UsersWorkspacesArgs>({
-    ...options,
-    providesTags: ["users"],
-    toRequest: (): ApiRequestArgs => usersWorkspacesRequest(),
   });

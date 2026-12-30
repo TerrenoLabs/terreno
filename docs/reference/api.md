@@ -1647,6 +1647,7 @@ Pass `settingsSchema` on `TerrenoApp({ organizations: { settingsSchema } })` or 
 | `POST` | `/orgs` | `organization:create` |
 | `GET` | `/orgs` | `organization:list` |
 | `GET` | `/orgs/mine` | Active org-admin membership, operator, or superadmin (disabled orgs omitted) |
+| `GET` | `/orgs/joined` | Any signed-in user. `[{_id, name}]` of the enabled orgs the caller has an active membership in, in any role, sorted by name; `[]` when there are none |
 | `GET` | `/orgs/:id` | `organization:read` in that org |
 | `PATCH` | `/orgs/:id` | `organization:update`; disabling also requires `organization:disable` |
 | `DELETE` | `/orgs/:id` | `organization:delete` |
@@ -1659,6 +1660,12 @@ an invitation. Disabling or deleting an organization suspends its memberships.
 Member attach, update, and remove routes reject disabled organizations with 403.
 Operators may still `GET` and `PATCH /orgs/:id` on a disabled organization to
 re-enable it; `GET /orgs` continues to list disabled organizations.
+
+### `areOrganizationsEnabled(app)`
+
+`true` when `TerrenoApp` has `organizations` on or an `OrgsApp` is registered. A plugin that only
+reads `X-Organization-Id` when the host uses organizations calls it per request with `req.app`,
+because `OrgsApp` can register after it. `AiApp` uses it for artifacts.
 
 ### Request organization context
 

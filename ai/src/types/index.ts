@@ -494,12 +494,6 @@ export interface ArtifactsOptions {
    */
   maxReferences?: number;
   /**
-   * Read `X-Organization-Id` with `orgContextMiddleware`, so artifacts made in an org context
-   * belong to that org. Set it when `TerrenoApp` has `organizations` on. Off by default: the
-   * header is ignored and every artifact is personal.
-   */
-  organizations?: boolean;
-  /**
    * Text model (such as Gemini Flash) asked for SVG markup when the image model returns no SVG
    * for `format: "svg"`, a template, or a design/template revise. Each fallback call counts
    * toward `maxGenerationsPerHour`. Without it there is no fallback: 502 `The image model
@@ -514,7 +508,7 @@ export interface GptRouteOptions {
   /**
    * Offer the artifact chat tools (`list_artifacts`, `create_artifact`, `revise_artifact`,
    * `render_template`, `create_character`). `AiApp` sets it when the `/gpt/artifacts` routes are
-   * mounted. With `organizations: true`, `/gpt/prompt` and the headless turn read
+   * mounted. When the app has organizations on, `/gpt/prompt` and the headless turn read
    * `X-Organization-Id`, so the tools work in that workspace.
    */
   artifacts?: ArtifactsOptions;

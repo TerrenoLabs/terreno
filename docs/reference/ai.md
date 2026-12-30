@@ -636,7 +636,7 @@ Call the seeder yourself with `seedBuiltInSkills({dirs, fileStorageService?})` â
 
 ### addArtifactRoutes(router, options)
 
-The artifact library at `/gpt/artifacts`: named artifacts of four kinds, kept as immutable versions in GCS. Why it is built this way: [AI artifacts](../explanation/ai-artifacts.md). Setup with Nano Banana 3: [Manage artifacts and templates](../how-to/manage-artifacts-and-templates.md). `AiApp` calls it when `artifacts` is set and both `fileStorageService` and `gcsBucket` are present; without `artifacts` the routes are not mounted (404). Options: `artifacts` (`{maxGenerationsPerHour?, maxReferences?, organizations?, svgModel?}`), `fileStorageService` (a `FileStorageService` or a getter, like `addFileRoutes`: with a getter the routes stay mounted and in OpenAPI, and every route answers 503 `File storage is not configured` while it returns `undefined`; a body that fails validation is still 400, and PATCH, DELETE, and share check storage before changing anything), `imageGeneration` (the image model; `generate` is 503 `Image generation is not configured` without it), and `openApiOptions`. Every route needs a signed-in user (401). The path runs `orgContextMiddleware({required: false})`: with `artifacts.organizations: true` an `X-Organization-Id` header puts the artifact in that org; otherwise the header is ignored and the artifact is personal.
+The artifact library at `/gpt/artifacts`: named artifacts of four kinds, kept as immutable versions in GCS. Why it is built this way: [AI artifacts](../explanation/ai-artifacts.md). Setup with Nano Banana 3: [Manage artifacts and templates](../how-to/manage-artifacts-and-templates.md). `AiApp` calls it when `artifacts` is set and both `fileStorageService` and `gcsBucket` are present; without `artifacts` the routes are not mounted (404). Options: `artifacts` (`{maxGenerationsPerHour?, maxReferences?, svgModel?}`), `fileStorageService` (a `FileStorageService` or a getter, like `addFileRoutes`: with a getter the routes stay mounted and in OpenAPI, and every route answers 503 `File storage is not configured` while it returns `undefined`; a body that fails validation is still 400, and PATCH, DELETE, and share check storage before changing anything), `imageGeneration` (the image model; `generate` is 503 `Image generation is not configured` without it), and `openApiOptions`. Every route needs a signed-in user (401). The path runs `orgContextMiddleware({required: false})`: with `artifacts.organizations: true` an `X-Organization-Id` header puts the artifact in that org; otherwise the header is ignored and the artifact is personal.
 
 #### Roles
 
@@ -690,7 +690,7 @@ Fields that don't fit the kind are 400 (`svg is only for templates`, `appearance
 
 #### Artifact chat tools
 
-When `AiApp` mounts the artifact routes (`artifacts` with `fileStorageService` and `gcsBucket`), it passes `artifacts` to the chat too (`GptRouteOptions.artifacts`), and tool-capable turns get five built-in tools. They call the same service functions and `resolveArtifactRole` checks as the routes, so tools and routes agree. With `artifacts.organizations: true`, `/gpt/prompt` and `POST /gpt/histories/:id/turn` run `orgContextMiddleware({required: false})`, so `X-Organization-Id` puts the turn, and every tool call in it, in that workspace (D8); otherwise the header is ignored and the tools work on personal artifacts.
+When `AiApp` mounts the artifact routes (`artifacts` with `fileStorageService` and `gcsBucket`), it passes `artifacts` to the chat too (`GptRouteOptions.artifacts`), and tool-capable turns get five built-in tools. They call the same service functions and `resolveArtifactRole` checks as the routes, so tools and routes agree. When the app has organizations on, `/gpt/prompt` and `POST /gpt/histories/:id/turn` run `orgContextMiddleware({required: false})`, so `X-Organization-Id` puts the turn, and every tool call in it, in that workspace (D8); otherwise the header is ignored and the tools work on personal artifacts.
 
 | Tool | Input | Result |
 |------|-------|--------|
@@ -769,7 +769,7 @@ new AiApp({
 | `builtInSkills` | Skill folder paths seeded as global built-in skills on register ([Built-in skills](#built-in-skills)). Runs in the background; failures are logged |
 | `skills` | `true` mounts [`/gpt/skills`](#addskillroutesrouter-options) and offers skills in chat ([Skills in chat](#skills-in-chat)). Default off |
 | `imageGeneration` | `{model, modelId, stylePrompt?, maxCallsPerTurn?}` adds the built-in `generate_image` tool ([Image generation](#image-generation)). Default off |
-| `artifacts` | `{maxGenerationsPerHour?, maxReferences?, organizations?, svgModel?}` mounts the [`/gpt/artifacts`](#addartifactroutesrouter-options) library. Needs `fileStorageService`, `gcsBucket`, and `imageGeneration`. Default off |
+| `artifacts` | `{maxGenerationsPerHour?, maxReferences?, svgModel?}` mounts the [`/gpt/artifacts`](#addartifactroutesrouter-options) library. Needs `fileStorageService`, `gcsBucket`, and `imageGeneration`. Default off |
 
 ## Cost and abuse limits
 

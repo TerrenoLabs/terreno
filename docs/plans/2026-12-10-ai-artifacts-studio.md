@@ -410,7 +410,7 @@ components, and its criteria are written in T15.
 | D5 (durable) | Templates with image or character slots can't pass the blocks SVG allow-list. Viewer-only, or widen the allow-list? | Widen the blocks allow-list | New T17: blocks accept PNG/JPEG/WebP data-URL `<image>`; T4 has no template-only allowance; every template works as an `svg` block |
 | D6 | SVG output: native Nano Banana 3 with a text-model fallback, or text model only? | Native, text-model fallback | T6 as written (`artifacts.svgModel`) |
 | D7 | Who can a personal (no-org) artifact be shared with? | Any registered user by email, one generic error | T2, T11 as written |
-| D8 (build) | How does `AiApp` know orgs are on? | `artifacts.organizations: true` (default `false`) mounts the org middleware; off, the header is dropped. Found in T1: the middleware 404s any header when orgs are off, and `AiApp` can't read `TerrenoApp`'s setting | T2, T7 and T14 set the flag; an org app that forgets it files artifacts as personal |
+| D8 (build) | How does `AiApp` know orgs are on? | `artifacts.organizations: true` (default `false`) mounts the org middleware; off, the header is dropped. Found in T1: the middleware 404s any header when orgs are off, and `AiApp` can't read `TerrenoApp`'s setting | T2, T7 and T14 set the flag; an org app that forgets it files artifacts as personal. **Superseded in review (PR #1815):** the flag is gone; `areOrganizationsEnabled(req.app)` from `@terreno/api` says whether orgs are on |
 
 ## Sign-off
 

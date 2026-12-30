@@ -806,8 +806,7 @@ export const addAiRoutes = (
     );
   }
 
-  // organizations matches TerrenoApp's organizations option in server.ts.
-  const artifacts: ArtifactsOptions = {organizations: true, svgModel: createServerModel()};
+  const artifacts: ArtifactsOptions = {svgModel: createServerModel()};
   const imageGeneration: ImageGenerationOptions = {
     model: resolveImageModel,
     modelId: IMAGE_MODEL_ID,

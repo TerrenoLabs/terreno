@@ -94,15 +94,17 @@ describe("artifact chat tools", () => {
   });
 
   const buildApp = ({
-    artifacts = {organizations: true},
+    artifacts = {},
     asks,
     imageGeneration = {},
     model,
+    organizations = true,
   }: {
     artifacts?: Record<string, unknown> | null;
     asks?: boolean;
     imageGeneration?: Record<string, unknown>;
     model: ScriptedModel;
+    organizations?: boolean;
   }): express.Application => {
     const plugin = new AiApp({
       aiService: new AIService({model: model as unknown as LanguageModel}),
@@ -119,6 +121,7 @@ describe("artifact chat tools", () => {
     } as never);
     return new TerrenoApp({
       configureApp: (router) => plugin.register(router as unknown as express.Application),
+      organizations,
       skipListen: true,
       userModel: terrenoUserModel,
     }).build();
@@ -237,9 +240,9 @@ describe("artifact chat tools", () => {
       expect(String(docs[0].organizationId)).toBe(orgId);
     });
 
-    it("ignores the header when artifacts.organizations is off (personal artifact)", async () => {
+    it("ignores the header when the app has no organizations (personal artifact)", async () => {
       const model = createScriptedModel({steps: createModelSteps("Poster")});
-      await prompt(buildApp({artifacts: {}, model}), "m1", {org: orgId});
+      await prompt(buildApp({model, organizations: false}), "m1", {org: orgId});
       const docs = await artifactDocs({name: "Poster"});
       expect(docs).toHaveLength(1);
       expect(docs[0].organizationId).toBeNull();

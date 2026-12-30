@@ -3,7 +3,7 @@ import {useApiClient} from "@terreno/syncdb/react";
 import {useStoredState} from "@terreno/ui";
 import {useCallback, useEffect, useMemo, useSyncExternalStore} from "react";
 
-import {type UsersWorkspacesRes, useUsersWorkspacesQuery} from "@/store/apiSdk";
+import {type GetOrgsJoinedRes, useGetOrgsJoinedQuery} from "@/store/apiSdk";
 import {
   getActiveWorkspaceId,
   getIsWorkspaceHydrated,
@@ -31,14 +31,9 @@ export interface UseWorkspaceResult {
   workspaceName?: string;
 }
 
-/** The workspaces route answers an array; tolerate a list envelope too. */
-const workspacesOf = (data: unknown): UsersWorkspacesRes => {
-  if (Array.isArray(data)) {
-    return data as UsersWorkspacesRes;
-  }
-  const wrapped = (data as {data?: unknown} | undefined)?.data;
-  return Array.isArray(wrapped) ? (wrapped as UsersWorkspacesRes) : [];
-};
+/** The request client may or may not have unwrapped the route's `{data}`; both shapes are typed. */
+const workspacesOf = (data: GetOrgsJoinedRes | undefined): Extract<GetOrgsJoinedRes, unknown[]> =>
+  Array.isArray(data) ? data : (data?.data ?? []);
 
 /**
  * The workspace the chat and its Studio panel work in. The choice is kept with `useStoredState` and
@@ -62,7 +57,7 @@ export const useWorkspace = (): UseWorkspaceResult => {
     getIsWorkspaceHydrated,
     getIsWorkspaceHydrated
   );
-  const {data, isSuccess} = useUsersWorkspacesQuery(undefined, {skip: !userId});
+  const {data, isSuccess} = useGetOrgsJoinedQuery(undefined, {skip: !userId});
   const workspaces = useMemo(() => workspacesOf(data), [data]);
 
   // Load the stored choice once per app session; later changes go through setWorkspaceId.

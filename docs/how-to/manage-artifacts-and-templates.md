@@ -31,7 +31,6 @@ new AiApp({
   artifacts: {
     maxGenerationsPerHour: 60, // default; paid model calls per user per rolling hour
     maxReferences: 4, // default; characters plus explicit reference images per call
-    organizations: true, // only when TerrenoApp has organizations on
     svgModel: vertex?.languageModel(SVG_MODEL_ID), // SVG fallback when the image model returns none
   },
   builtInSkills: BUILT_IN_ARTIFACT_SKILL_DIRS, // artifact-studio, svg-templates, characters
@@ -54,9 +53,9 @@ new AiApp({
   until it returns a service (the example backend does this).
 - Without `imageGeneration`, generate and revise return 503 `Image generation is not configured`.
   Renders and given template SVG still work.
-- Set `organizations: true` only when `TerrenoApp` has `organizations` on
-  ([Add organizations](add-organizations.md)). Without it, `X-Organization-Id` is ignored and
-  every artifact is personal.
+- When `TerrenoApp` has `organizations` on ([Add organizations](add-organizations.md)), artifacts
+  follow `X-Organization-Id` with no extra setting. Otherwise the header is ignored and every
+  artifact is personal.
 - Without `svgModel`, an SVG request the image model can't answer is 502 `The image model
   returned no SVG`.
 - Do not add `gemini-nano-banana-3` to the chat model picker. An image-output model gets no

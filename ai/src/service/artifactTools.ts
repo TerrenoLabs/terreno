@@ -1,4 +1,5 @@
 import {
+  areOrganizationsEnabled,
   isAPIError,
   logger,
   orgContextMiddleware,
@@ -164,14 +165,24 @@ export interface ArtifactToolEvent {
   versionId: string;
 }
 
+const readOrgContext = orgContextMiddleware({required: false});
+
 /**
- * Middleware that reads `X-Organization-Id` on a chat route when artifacts use organizations
- * (D8), so the artifact tools work in that workspace. Empty otherwise: the header is ignored.
+ * Reads `X-Organization-Id` when the app has organizations on, so artifacts work in that
+ * workspace. Without organizations the header is ignored and every artifact is personal.
  */
+export const artifactOrgMiddleware: express.RequestHandler = (req, res, next) => {
+  if (!areOrganizationsEnabled(req.app)) {
+    next();
+    return;
+  }
+  return readOrgContext(req, res, next);
+};
+
+/** `artifactOrgMiddleware` for a chat route; empty when the chat has no artifact tools. */
 export const artifactChatOrgMiddleware = (
   artifacts: ArtifactsOptions | undefined
-): express.RequestHandler[] =>
-  artifacts?.organizations ? [orgContextMiddleware({required: false})] : [];
+): express.RequestHandler[] => (artifacts ? [artifactOrgMiddleware] : []);
 
 const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

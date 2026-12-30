@@ -87,7 +87,7 @@ const fakeFetch = async (input: string, init?: RequestInit): Promise<Response> =
   const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
   requests.push({body, method, path: url.pathname});
 
-  if (url.pathname === "/users/workspaces") {
+  if (url.pathname === "/orgs/joined") {
     return json(server.workspaces);
   }
   if (url.pathname === "/auth/me") {

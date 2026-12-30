@@ -32,7 +32,7 @@ const WORKSPACES = [
   {_id: "org-globex", name: "Globex"},
 ];
 
-/** What GET /users/workspaces answers in the current test. */
+/** What GET /orgs/joined answers in the current test. */
 const server: {workspacesBody: unknown} = {workspacesBody: WORKSPACES};
 const workspaceRequests: string[] = [];
 const invalidatedTags: string[][] = [];
@@ -41,7 +41,7 @@ const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), {headers: {"Content-Type": "application/json"}, status});
 
 const fakeFetch = async (input: string): Promise<Response> => {
-  if (input.includes("/users/workspaces")) {
+  if (input.includes("/orgs/joined")) {
     workspaceRequests.push(input);
     return json(server.workspacesBody);
   }
@@ -120,7 +120,7 @@ describe("useWorkspace", () => {
       {id: "org-acme", name: "Acme"},
       {id: "org-globex", name: "Globex"},
     ]);
-    expect(workspaceRequests).toEqual(["http://localhost:4000/users/workspaces"]);
+    expect(workspaceRequests).toEqual(["http://localhost:4000/orgs/joined"]);
   });
 
   it("reads organizations from a list envelope too", async () => {

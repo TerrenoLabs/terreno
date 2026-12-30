@@ -1,6 +1,6 @@
 import {randomUUID} from "node:crypto";
 
-import {APIError, getOrgContext, logger} from "@terreno/api";
+import {APIError, areOrganizationsEnabled, getOrgContext, logger} from "@terreno/api";
 import {
   ASK_CANCEL_REASONS,
   ASK_SURFACES,
@@ -2085,7 +2085,7 @@ const runRegisteredTurn = async ({
             outputSink.emit({artifact: {...part, ...(displayUrl ? {displayUrl} : {})}});
           },
           // The org context orgContextMiddleware resolved for this request, or personal.
-          orgContext: options.artifacts.organizations ? (getOrgContext() ?? {}) : {},
+          orgContext: areOrganizationsEnabled(req.app) ? (getOrgContext() ?? {}) : {},
           req,
           user: req.user as ArtifactAccessUser | undefined,
           userId,

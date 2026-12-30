@@ -5,8 +5,6 @@ import {
   type JSONValue,
   logger,
   modelRouter,
-  ORGANIZATION_ID_HEADER,
-  orgContextMiddleware,
   type PermissionMethod,
   Permissions,
   z,
@@ -32,6 +30,7 @@ import {
   reviseArtifact,
   reviseArtifactBodySchema as reviseBodySchema,
 } from "../service/artifactGeneration";
+import {artifactOrgMiddleware} from "../service/artifactTools";
 import type {FileStorageService} from "../service/fileStorage";
 import type {ArtifactsOptions, ImageGenerationOptions} from "../types";
 import {
@@ -325,14 +324,6 @@ export const addArtifactRoutes = (router: express.Router, options: ArtifactRoute
   // Resolved per request, so storage configured at runtime is picked up and its absence is a 503.
   const storage = (): FileStorageService => resolveFileStorageService(options.fileStorageService);
 
-  // Without organizations the header is dropped, so orgContextMiddleware never looks it up.
-  const ignoreOrgHeaderWhenOff: express.RequestHandler = (req, _res, next) => {
-    if (!artifacts.organizations) {
-      delete req.headers[ORGANIZATION_ID_HEADER];
-    }
-    next();
-  };
-
   const registration = modelRouter(ARTIFACTS_PATH, Artifact, {
     ...openApiOptions,
     collectionActions: {
@@ -508,11 +499,6 @@ export const addArtifactRoutes = (router: express.Router, options: ArtifactRoute
     sort: "-created",
   });
 
-  router.use(
-    ARTIFACTS_PATH,
-    authenticateMiddleware(),
-    ignoreOrgHeaderWhenOff,
-    orgContextMiddleware({required: false})
-  );
+  router.use(ARTIFACTS_PATH, authenticateMiddleware(), artifactOrgMiddleware);
   router.use(registration.path, registration.router);
 };

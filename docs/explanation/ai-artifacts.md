@@ -40,12 +40,11 @@ A workspace is an [organization](organizations.md) (D1). An artifact made with a
 active member can view it. An artifact made without one is personal: it belongs to the owner's
 own library and starts `restricted`.
 
-`AiApp` cannot read whether `TerrenoApp` has organizations on, so the app says so with
-`artifacts.organizations: true` (D8). With it, the artifact routes, `/gpt/prompt`, and the
-headless turn run `orgContextMiddleware({required: false})`, and the chat tools work in the same
-workspace as the request. Without it, the header is dropped before the middleware sees it, and
-every artifact is personal. An org app that forgets the flag files every artifact as personal,
-so set it whenever organizations are on.
+Nothing has to be set for this. When the app has organizations on (`TerrenoApp({organizations})`
+or a registered `OrgsApp`), the artifact routes, `/gpt/prompt`, and the headless turn run
+`orgContextMiddleware({required: false})`, and the chat tools work in the same workspace as the
+request. They ask `areOrganizationsEnabled(req.app)` on each request. In an app without
+organizations the header is ignored, and every artifact is personal.
 
 ## Access: one function decides
 

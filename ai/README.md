@@ -35,9 +35,11 @@ This mounts GPT chat (`POST /gpt/prompt`), history CRUD (`/gpt/histories`), proj
 
 - `AIService` — text, streaming, structured JSON, remix, summary, and translation helpers
 - `AiApp` — TerrenoPlugin that registers all AI routes in one call
-- Mongoose models: `AIRequest`, `GptHistory`, `Project`, `FileAttachment`
-- Route registrars: `addGptRoutes`, `addGptHistoryRoutes`, `addProjectRoutes`, `addFileRoutes`, `addMcpRoutes`, `addAiRequestsExplorerRoutes`
+- Mongoose models: `AIRequest`, `GptHistory`, `Project`, `FileAttachment`, `Artifact`, `ArtifactVersion`
+- Route registrars: `addGptRoutes`, `addGptHistoryRoutes`, `addProjectRoutes`, `addFileRoutes`, `addArtifactRoutes`, `addMcpRoutes`, `addAiRequestsExplorerRoutes`
 - Agent UI Asks (opt-in `asks` option on `AiApp` / `addGptRoutes`) — the agent pauses a turn to ask a typed question (`choice`, `confirm`, `markdown`, `form`, `files`), server-enforced approval for tools with `needsApproval`, and headless `pendingAsks` / `turn` endpoints for watches and other small clients. See [Agent UI Asks](https://github.com/TerrenoLabs/terreno/blob/master/docs/reference/agent-ui-asks.md)
+- Artifact library (opt-in `artifacts` option on `AiApp`, needs `fileStorageService` and `gcsBucket`) — versioned images, designs, characters, and fill-in SVG templates that chat can create and revise. See [Manage artifacts and templates](https://github.com/TerrenoLabs/terreno/blob/master/docs/how-to/manage-artifacts-and-templates.md)
+- Built-in chat skills — pass `SKILL.md` folders as `builtInSkills` on `AiApp` to seed them as global skills
 - `ObservabilityApp` — prompt registry, traces, evaluators, datasets, experiments, and review queue
 - `FileStorageService` — GCS uploads with signed URLs
 - `MCPService` — SSE MCP client for tool calling

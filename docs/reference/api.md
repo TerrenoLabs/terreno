@@ -1665,7 +1665,9 @@ re-enable it; `GET /orgs` continues to list disabled organizations.
 
 `true` when `TerrenoApp` has `organizations` on or an `OrgsApp` is registered. A plugin that only
 reads `X-Organization-Id` when the host uses organizations calls it per request with `req.app`,
-because `OrgsApp` can register after it. `AiApp` uses it for artifacts.
+because `OrgsApp` can register after it. `AiApp` uses it for artifacts. `TerrenoApp` and `OrgsApp`
+set it through `enableOrganizations(app)`; call that yourself only when you mount organization
+routes without either.
 
 ### Request organization context
 

@@ -2,19 +2,14 @@
 
 exports[`HeightField snapshots should match snapshot with default props 1`] = `
 {
-  "$$typeof": Symbol(react.test.json),
   "children": [
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     "Select height",
                   ],
@@ -63,16 +58,12 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
       "type": "Pressable",
     },
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "style": undefined,
@@ -94,13 +85,10 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
               "type": "SafeAreaView",
             },
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": null,
                       "props": {
                         "onTouchEnd": [Function],
@@ -119,10 +107,8 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                       "type": "View",
                     },
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
-                          "$$typeof": Symbol(react.test.json),
                           "children": null,
                           "props": {
                             "aria-role": "button",
@@ -150,13 +136,10 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                       "type": "View",
                     },
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
-                          "$$typeof": Symbol(react.test.json),
                           "children": [
                             {
-                              "$$typeof": Symbol(react.test.json),
                               "children": null,
                               "props": {
                                 "style": [
@@ -177,13 +160,10 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                               "type": "View",
                             },
                             {
-                              "$$typeof": Symbol(react.test.json),
                               "children": [
                                 {
-                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
-                                      "$$typeof": Symbol(react.test.json),
                                       "children": null,
                                       "props": {
                                         "onPointerEnter": [Function: AsyncFunction],
@@ -198,19 +178,14 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                       "type": "View",
                                     },
                                     {
-                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
-                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": [
                                                 {
-                                                  "$$typeof": Symbol(react.test.json),
                                                   "children": [
                                                     {
-                                                      "$$typeof": Symbol(react.test.json),
                                                       "children": [
                                                         "Done",
                                                       ],
@@ -296,16 +271,12 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                   "type": "View",
                                 },
                                 {
-                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
-                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
-                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "0 ft",
@@ -314,7 +285,6 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "1 ft",
@@ -323,7 +293,6 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "2 ft",
@@ -332,7 +301,6 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "3 ft",
@@ -341,7 +309,6 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "4 ft",
@@ -350,7 +317,6 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "5 ft",
@@ -359,7 +325,6 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "6 ft",
@@ -368,7 +333,6 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "7 ft",
@@ -404,13 +368,10 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                       "type": "View",
                                     },
                                     {
-                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
-                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "0 in",
@@ -419,7 +380,6 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "1 in",
@@ -428,7 +388,6 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "2 in",
@@ -437,7 +396,6 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "3 in",
@@ -446,7 +404,6 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "4 in",
@@ -455,7 +412,6 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "5 in",
@@ -464,7 +420,6 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "6 in",
@@ -473,7 +428,6 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "7 in",
@@ -482,7 +436,6 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "8 in",
@@ -491,7 +444,6 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "9 in",
@@ -500,7 +452,6 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "10 in",
@@ -509,7 +460,6 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "11 in",
@@ -580,19 +530,19 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                                 {
                                   "translateY": Value {
                                     "_value": 0,
-                                    "addListener": [class Function],
-                                    "animate": [class Function],
-                                    "extractOffset": [class Function],
-                                    "flattenOffset": [class Function],
-                                    "interpolate": [class Function],
-                                    "removeAllListeners": [class Function],
-                                    "removeListener": [class Function],
-                                    "resetAnimation": [class Function],
-                                    "setOffset": [class Function],
-                                    "setValue": [class Function],
-                                    "stopAnimation": [class Function],
-                                    "stopTracking": [class Function],
-                                    "track": [class Function],
+                                    "addListener": [class Mock],
+                                    "animate": [class Mock],
+                                    "extractOffset": [class Mock],
+                                    "flattenOffset": [class Mock],
+                                    "interpolate": [class Mock],
+                                    "removeAllListeners": [class Mock],
+                                    "removeListener": [class Mock],
+                                    "resetAnimation": [class Mock],
+                                    "setOffset": [class Mock],
+                                    "setValue": [class Mock],
+                                    "stopAnimation": [class Mock],
+                                    "stopTracking": [class Mock],
+                                    "track": [class Mock],
                                   },
                                 },
                               ],
@@ -607,10 +557,10 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                         "style": [
                           {
                             "alignSelf": "center",
-                            "backgroundColor": "white",
                             "width": "100%",
                           },
                           {
+                            "backgroundColor": "#FFFFFF",
                             "borderRadius": 10,
                           },
                           undefined,
@@ -620,37 +570,37 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                             "maxHeight": 812,
                             "opacity": Value {
                               "_value": 0,
-                              "addListener": [class Function],
-                              "animate": [class Function],
-                              "extractOffset": [class Function],
-                              "flattenOffset": [class Function],
-                              "interpolate": [class Function],
-                              "removeAllListeners": [class Function],
-                              "removeListener": [class Function],
-                              "resetAnimation": [class Function],
-                              "setOffset": [class Function],
-                              "setValue": [class Function],
-                              "stopAnimation": [class Function],
-                              "stopTracking": [class Function],
-                              "track": [class Function],
+                              "addListener": [class Mock],
+                              "animate": [class Mock],
+                              "extractOffset": [class Mock],
+                              "flattenOffset": [class Mock],
+                              "interpolate": [class Mock],
+                              "removeAllListeners": [class Mock],
+                              "removeListener": [class Mock],
+                              "resetAnimation": [class Mock],
+                              "setOffset": [class Mock],
+                              "setValue": [class Mock],
+                              "stopAnimation": [class Mock],
+                              "stopTracking": [class Mock],
+                              "track": [class Mock],
                             },
                             "transform": [
                               {
                                 "translateY": Value {
                                   "_value": 0,
-                                  "addListener": [class Function],
-                                  "animate": [class Function],
-                                  "extractOffset": [class Function],
-                                  "flattenOffset": [class Function],
-                                  "interpolate": [class Function],
-                                  "removeAllListeners": [class Function],
-                                  "removeListener": [class Function],
-                                  "resetAnimation": [class Function],
-                                  "setOffset": [class Function],
-                                  "setValue": [class Function],
-                                  "stopAnimation": [class Function],
-                                  "stopTracking": [class Function],
-                                  "track": [class Function],
+                                  "addListener": [class Mock],
+                                  "animate": [class Mock],
+                                  "extractOffset": [class Mock],
+                                  "flattenOffset": [class Mock],
+                                  "interpolate": [class Mock],
+                                  "removeAllListeners": [class Mock],
+                                  "removeListener": [class Mock],
+                                  "resetAnimation": [class Mock],
+                                  "setOffset": [class Mock],
+                                  "setValue": [class Mock],
+                                  "stopAnimation": [class Mock],
+                                  "stopTracking": [class Mock],
+                                  "track": [class Mock],
                                 },
                               },
                             ],
@@ -711,19 +661,19 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
               {
                 "opacity": Value {
                   "_value": 0,
-                  "addListener": [class Function],
-                  "animate": [class Function],
-                  "extractOffset": [class Function],
-                  "flattenOffset": [class Function],
-                  "interpolate": [class Function],
-                  "removeAllListeners": [class Function],
-                  "removeListener": [class Function],
-                  "resetAnimation": [class Function],
-                  "setOffset": [class Function],
-                  "setValue": [class Function],
-                  "stopAnimation": [class Function],
-                  "stopTracking": [class Function],
-                  "track": [class Function],
+                  "addListener": [class Mock],
+                  "animate": [class Mock],
+                  "extractOffset": [class Mock],
+                  "flattenOffset": [class Mock],
+                  "interpolate": [class Mock],
+                  "removeAllListeners": [class Mock],
+                  "removeListener": [class Mock],
+                  "resetAnimation": [class Mock],
+                  "setOffset": [class Mock],
+                  "setValue": [class Mock],
+                  "stopAnimation": [class Mock],
+                  "stopTracking": [class Mock],
+                  "track": [class Mock],
                 },
                 "width": 375,
               },
@@ -764,19 +714,14 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
 
 exports[`HeightField snapshots should match snapshot with value 1`] = `
 {
-  "$$typeof": Symbol(react.test.json),
   "children": [
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     "5ft 10in",
                   ],
@@ -825,16 +770,12 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
       "type": "Pressable",
     },
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "style": undefined,
@@ -856,13 +797,10 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
               "type": "SafeAreaView",
             },
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": null,
                       "props": {
                         "onTouchEnd": [Function],
@@ -881,10 +819,8 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                       "type": "View",
                     },
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
-                          "$$typeof": Symbol(react.test.json),
                           "children": null,
                           "props": {
                             "aria-role": "button",
@@ -912,13 +848,10 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                       "type": "View",
                     },
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
-                          "$$typeof": Symbol(react.test.json),
                           "children": [
                             {
-                              "$$typeof": Symbol(react.test.json),
                               "children": null,
                               "props": {
                                 "style": [
@@ -939,13 +872,10 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                               "type": "View",
                             },
                             {
-                              "$$typeof": Symbol(react.test.json),
                               "children": [
                                 {
-                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
-                                      "$$typeof": Symbol(react.test.json),
                                       "children": null,
                                       "props": {
                                         "onPointerEnter": [Function: AsyncFunction],
@@ -960,19 +890,14 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                       "type": "View",
                                     },
                                     {
-                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
-                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": [
                                                 {
-                                                  "$$typeof": Symbol(react.test.json),
                                                   "children": [
                                                     {
-                                                      "$$typeof": Symbol(react.test.json),
                                                       "children": [
                                                         "Done",
                                                       ],
@@ -1058,16 +983,12 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                   "type": "View",
                                 },
                                 {
-                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
-                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
-                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "0 ft",
@@ -1076,7 +997,6 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "1 ft",
@@ -1085,7 +1005,6 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "2 ft",
@@ -1094,7 +1013,6 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "3 ft",
@@ -1103,7 +1021,6 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "4 ft",
@@ -1112,7 +1029,6 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "5 ft",
@@ -1121,7 +1037,6 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "6 ft",
@@ -1130,7 +1045,6 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "7 ft",
@@ -1166,13 +1080,10 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                       "type": "View",
                                     },
                                     {
-                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
-                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "0 in",
@@ -1181,7 +1092,6 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "1 in",
@@ -1190,7 +1100,6 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "2 in",
@@ -1199,7 +1108,6 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "3 in",
@@ -1208,7 +1116,6 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "4 in",
@@ -1217,7 +1124,6 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "5 in",
@@ -1226,7 +1132,6 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "6 in",
@@ -1235,7 +1140,6 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "7 in",
@@ -1244,7 +1148,6 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "8 in",
@@ -1253,7 +1156,6 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "9 in",
@@ -1262,7 +1164,6 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "10 in",
@@ -1271,7 +1172,6 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "11 in",
@@ -1342,19 +1242,19 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                                 {
                                   "translateY": Value {
                                     "_value": 0,
-                                    "addListener": [class Function],
-                                    "animate": [class Function],
-                                    "extractOffset": [class Function],
-                                    "flattenOffset": [class Function],
-                                    "interpolate": [class Function],
-                                    "removeAllListeners": [class Function],
-                                    "removeListener": [class Function],
-                                    "resetAnimation": [class Function],
-                                    "setOffset": [class Function],
-                                    "setValue": [class Function],
-                                    "stopAnimation": [class Function],
-                                    "stopTracking": [class Function],
-                                    "track": [class Function],
+                                    "addListener": [class Mock],
+                                    "animate": [class Mock],
+                                    "extractOffset": [class Mock],
+                                    "flattenOffset": [class Mock],
+                                    "interpolate": [class Mock],
+                                    "removeAllListeners": [class Mock],
+                                    "removeListener": [class Mock],
+                                    "resetAnimation": [class Mock],
+                                    "setOffset": [class Mock],
+                                    "setValue": [class Mock],
+                                    "stopAnimation": [class Mock],
+                                    "stopTracking": [class Mock],
+                                    "track": [class Mock],
                                   },
                                 },
                               ],
@@ -1369,10 +1269,10 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                         "style": [
                           {
                             "alignSelf": "center",
-                            "backgroundColor": "white",
                             "width": "100%",
                           },
                           {
+                            "backgroundColor": "#FFFFFF",
                             "borderRadius": 10,
                           },
                           undefined,
@@ -1382,37 +1282,37 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                             "maxHeight": 812,
                             "opacity": Value {
                               "_value": 0,
-                              "addListener": [class Function],
-                              "animate": [class Function],
-                              "extractOffset": [class Function],
-                              "flattenOffset": [class Function],
-                              "interpolate": [class Function],
-                              "removeAllListeners": [class Function],
-                              "removeListener": [class Function],
-                              "resetAnimation": [class Function],
-                              "setOffset": [class Function],
-                              "setValue": [class Function],
-                              "stopAnimation": [class Function],
-                              "stopTracking": [class Function],
-                              "track": [class Function],
+                              "addListener": [class Mock],
+                              "animate": [class Mock],
+                              "extractOffset": [class Mock],
+                              "flattenOffset": [class Mock],
+                              "interpolate": [class Mock],
+                              "removeAllListeners": [class Mock],
+                              "removeListener": [class Mock],
+                              "resetAnimation": [class Mock],
+                              "setOffset": [class Mock],
+                              "setValue": [class Mock],
+                              "stopAnimation": [class Mock],
+                              "stopTracking": [class Mock],
+                              "track": [class Mock],
                             },
                             "transform": [
                               {
                                 "translateY": Value {
                                   "_value": 0,
-                                  "addListener": [class Function],
-                                  "animate": [class Function],
-                                  "extractOffset": [class Function],
-                                  "flattenOffset": [class Function],
-                                  "interpolate": [class Function],
-                                  "removeAllListeners": [class Function],
-                                  "removeListener": [class Function],
-                                  "resetAnimation": [class Function],
-                                  "setOffset": [class Function],
-                                  "setValue": [class Function],
-                                  "stopAnimation": [class Function],
-                                  "stopTracking": [class Function],
-                                  "track": [class Function],
+                                  "addListener": [class Mock],
+                                  "animate": [class Mock],
+                                  "extractOffset": [class Mock],
+                                  "flattenOffset": [class Mock],
+                                  "interpolate": [class Mock],
+                                  "removeAllListeners": [class Mock],
+                                  "removeListener": [class Mock],
+                                  "resetAnimation": [class Mock],
+                                  "setOffset": [class Mock],
+                                  "setValue": [class Mock],
+                                  "stopAnimation": [class Mock],
+                                  "stopTracking": [class Mock],
+                                  "track": [class Mock],
                                 },
                               },
                             ],
@@ -1473,19 +1373,19 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
               {
                 "opacity": Value {
                   "_value": 0,
-                  "addListener": [class Function],
-                  "animate": [class Function],
-                  "extractOffset": [class Function],
-                  "flattenOffset": [class Function],
-                  "interpolate": [class Function],
-                  "removeAllListeners": [class Function],
-                  "removeListener": [class Function],
-                  "resetAnimation": [class Function],
-                  "setOffset": [class Function],
-                  "setValue": [class Function],
-                  "stopAnimation": [class Function],
-                  "stopTracking": [class Function],
-                  "track": [class Function],
+                  "addListener": [class Mock],
+                  "animate": [class Mock],
+                  "extractOffset": [class Mock],
+                  "flattenOffset": [class Mock],
+                  "interpolate": [class Mock],
+                  "removeAllListeners": [class Mock],
+                  "removeListener": [class Mock],
+                  "resetAnimation": [class Mock],
+                  "setOffset": [class Mock],
+                  "setValue": [class Mock],
+                  "stopAnimation": [class Mock],
+                  "stopTracking": [class Mock],
+                  "track": [class Mock],
                 },
                 "width": 375,
               },
@@ -1526,10 +1426,8 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
 
 exports[`HeightField snapshots should match snapshot with all props 1`] = `
 {
-  "$$typeof": Symbol(react.test.json),
   "children": [
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         "Height",
       ],
@@ -1544,13 +1442,10 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
       "type": "Text",
     },
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 "Error text",
               ],
@@ -1584,16 +1479,12 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
       "type": "View",
     },
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     "5ft 10in",
                   ],
@@ -1642,10 +1533,8 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
       "type": "Pressable",
     },
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             "Helper text",
           ],
@@ -1671,16 +1560,12 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
       "type": "View",
     },
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "style": undefined,
@@ -1702,13 +1587,10 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
               "type": "SafeAreaView",
             },
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": null,
                       "props": {
                         "onTouchEnd": [Function],
@@ -1727,10 +1609,8 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                       "type": "View",
                     },
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
-                          "$$typeof": Symbol(react.test.json),
                           "children": null,
                           "props": {
                             "aria-role": "button",
@@ -1758,13 +1638,10 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                       "type": "View",
                     },
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
-                          "$$typeof": Symbol(react.test.json),
                           "children": [
                             {
-                              "$$typeof": Symbol(react.test.json),
                               "children": null,
                               "props": {
                                 "style": [
@@ -1785,16 +1662,12 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                               "type": "View",
                             },
                             {
-                              "$$typeof": Symbol(react.test.json),
                               "children": [
                                 {
-                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
-                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
-                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             "Height",
                                           ],
@@ -1823,19 +1696,14 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                       "type": "View",
                                     },
                                     {
-                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
-                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": [
                                                 {
-                                                  "$$typeof": Symbol(react.test.json),
                                                   "children": [
                                                     {
-                                                      "$$typeof": Symbol(react.test.json),
                                                       "children": [
                                                         "Done",
                                                       ],
@@ -1921,16 +1789,12 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                   "type": "View",
                                 },
                                 {
-                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
-                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
-                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "0 ft",
@@ -1939,7 +1803,6 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "1 ft",
@@ -1948,7 +1811,6 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "2 ft",
@@ -1957,7 +1819,6 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "3 ft",
@@ -1966,7 +1827,6 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "4 ft",
@@ -1975,7 +1835,6 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "5 ft",
@@ -1984,7 +1843,6 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "6 ft",
@@ -1993,7 +1851,6 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "7 ft",
@@ -2029,13 +1886,10 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                       "type": "View",
                                     },
                                     {
-                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
-                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "0 in",
@@ -2044,7 +1898,6 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "1 in",
@@ -2053,7 +1906,6 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "2 in",
@@ -2062,7 +1914,6 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "3 in",
@@ -2071,7 +1922,6 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "4 in",
@@ -2080,7 +1930,6 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "5 in",
@@ -2089,7 +1938,6 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "6 in",
@@ -2098,7 +1946,6 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "7 in",
@@ -2107,7 +1954,6 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "8 in",
@@ -2116,7 +1962,6 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "9 in",
@@ -2125,7 +1970,6 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "10 in",
@@ -2134,7 +1978,6 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "11 in",
@@ -2205,19 +2048,19 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                                 {
                                   "translateY": Value {
                                     "_value": 0,
-                                    "addListener": [class Function],
-                                    "animate": [class Function],
-                                    "extractOffset": [class Function],
-                                    "flattenOffset": [class Function],
-                                    "interpolate": [class Function],
-                                    "removeAllListeners": [class Function],
-                                    "removeListener": [class Function],
-                                    "resetAnimation": [class Function],
-                                    "setOffset": [class Function],
-                                    "setValue": [class Function],
-                                    "stopAnimation": [class Function],
-                                    "stopTracking": [class Function],
-                                    "track": [class Function],
+                                    "addListener": [class Mock],
+                                    "animate": [class Mock],
+                                    "extractOffset": [class Mock],
+                                    "flattenOffset": [class Mock],
+                                    "interpolate": [class Mock],
+                                    "removeAllListeners": [class Mock],
+                                    "removeListener": [class Mock],
+                                    "resetAnimation": [class Mock],
+                                    "setOffset": [class Mock],
+                                    "setValue": [class Mock],
+                                    "stopAnimation": [class Mock],
+                                    "stopTracking": [class Mock],
+                                    "track": [class Mock],
                                   },
                                 },
                               ],
@@ -2232,10 +2075,10 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                         "style": [
                           {
                             "alignSelf": "center",
-                            "backgroundColor": "white",
                             "width": "100%",
                           },
                           {
+                            "backgroundColor": "#FFFFFF",
                             "borderRadius": 10,
                           },
                           undefined,
@@ -2245,37 +2088,37 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                             "maxHeight": 812,
                             "opacity": Value {
                               "_value": 0,
-                              "addListener": [class Function],
-                              "animate": [class Function],
-                              "extractOffset": [class Function],
-                              "flattenOffset": [class Function],
-                              "interpolate": [class Function],
-                              "removeAllListeners": [class Function],
-                              "removeListener": [class Function],
-                              "resetAnimation": [class Function],
-                              "setOffset": [class Function],
-                              "setValue": [class Function],
-                              "stopAnimation": [class Function],
-                              "stopTracking": [class Function],
-                              "track": [class Function],
+                              "addListener": [class Mock],
+                              "animate": [class Mock],
+                              "extractOffset": [class Mock],
+                              "flattenOffset": [class Mock],
+                              "interpolate": [class Mock],
+                              "removeAllListeners": [class Mock],
+                              "removeListener": [class Mock],
+                              "resetAnimation": [class Mock],
+                              "setOffset": [class Mock],
+                              "setValue": [class Mock],
+                              "stopAnimation": [class Mock],
+                              "stopTracking": [class Mock],
+                              "track": [class Mock],
                             },
                             "transform": [
                               {
                                 "translateY": Value {
                                   "_value": 0,
-                                  "addListener": [class Function],
-                                  "animate": [class Function],
-                                  "extractOffset": [class Function],
-                                  "flattenOffset": [class Function],
-                                  "interpolate": [class Function],
-                                  "removeAllListeners": [class Function],
-                                  "removeListener": [class Function],
-                                  "resetAnimation": [class Function],
-                                  "setOffset": [class Function],
-                                  "setValue": [class Function],
-                                  "stopAnimation": [class Function],
-                                  "stopTracking": [class Function],
-                                  "track": [class Function],
+                                  "addListener": [class Mock],
+                                  "animate": [class Mock],
+                                  "extractOffset": [class Mock],
+                                  "flattenOffset": [class Mock],
+                                  "interpolate": [class Mock],
+                                  "removeAllListeners": [class Mock],
+                                  "removeListener": [class Mock],
+                                  "resetAnimation": [class Mock],
+                                  "setOffset": [class Mock],
+                                  "setValue": [class Mock],
+                                  "stopAnimation": [class Mock],
+                                  "stopTracking": [class Mock],
+                                  "track": [class Mock],
                                 },
                               },
                             ],
@@ -2336,19 +2179,19 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
               {
                 "opacity": Value {
                   "_value": 0,
-                  "addListener": [class Function],
-                  "animate": [class Function],
-                  "extractOffset": [class Function],
-                  "flattenOffset": [class Function],
-                  "interpolate": [class Function],
-                  "removeAllListeners": [class Function],
-                  "removeListener": [class Function],
-                  "resetAnimation": [class Function],
-                  "setOffset": [class Function],
-                  "setValue": [class Function],
-                  "stopAnimation": [class Function],
-                  "stopTracking": [class Function],
-                  "track": [class Function],
+                  "addListener": [class Mock],
+                  "animate": [class Mock],
+                  "extractOffset": [class Mock],
+                  "flattenOffset": [class Mock],
+                  "interpolate": [class Mock],
+                  "removeAllListeners": [class Mock],
+                  "removeListener": [class Mock],
+                  "resetAnimation": [class Mock],
+                  "setOffset": [class Mock],
+                  "setValue": [class Mock],
+                  "stopAnimation": [class Mock],
+                  "stopTracking": [class Mock],
+                  "track": [class Mock],
                 },
                 "width": 375,
               },
@@ -2389,10 +2232,8 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
 
 exports[`HeightField snapshots should match snapshot when disabled 1`] = `
 {
-  "$$typeof": Symbol(react.test.json),
   "children": [
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         "Height",
       ],
@@ -2407,16 +2248,12 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
       "type": "Text",
     },
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     "5ft 10in",
                   ],
@@ -2465,16 +2302,12 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
       "type": "Pressable",
     },
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "style": undefined,
@@ -2496,13 +2329,10 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
               "type": "SafeAreaView",
             },
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": null,
                       "props": {
                         "onTouchEnd": [Function],
@@ -2521,10 +2351,8 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                       "type": "View",
                     },
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
-                          "$$typeof": Symbol(react.test.json),
                           "children": null,
                           "props": {
                             "aria-role": "button",
@@ -2552,13 +2380,10 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                       "type": "View",
                     },
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
-                          "$$typeof": Symbol(react.test.json),
                           "children": [
                             {
-                              "$$typeof": Symbol(react.test.json),
                               "children": null,
                               "props": {
                                 "style": [
@@ -2579,16 +2404,12 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                               "type": "View",
                             },
                             {
-                              "$$typeof": Symbol(react.test.json),
                               "children": [
                                 {
-                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
-                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
-                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             "Height",
                                           ],
@@ -2617,19 +2438,14 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                       "type": "View",
                                     },
                                     {
-                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
-                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": [
                                                 {
-                                                  "$$typeof": Symbol(react.test.json),
                                                   "children": [
                                                     {
-                                                      "$$typeof": Symbol(react.test.json),
                                                       "children": [
                                                         "Done",
                                                       ],
@@ -2715,16 +2531,12 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                   "type": "View",
                                 },
                                 {
-                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
-                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
-                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "0 ft",
@@ -2733,7 +2545,6 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "1 ft",
@@ -2742,7 +2553,6 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "2 ft",
@@ -2751,7 +2561,6 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "3 ft",
@@ -2760,7 +2569,6 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "4 ft",
@@ -2769,7 +2577,6 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "5 ft",
@@ -2778,7 +2585,6 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "6 ft",
@@ -2787,7 +2593,6 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "7 ft",
@@ -2823,13 +2628,10 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                       "type": "View",
                                     },
                                     {
-                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
-                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "0 in",
@@ -2838,7 +2640,6 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "1 in",
@@ -2847,7 +2648,6 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "2 in",
@@ -2856,7 +2656,6 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "3 in",
@@ -2865,7 +2664,6 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "4 in",
@@ -2874,7 +2672,6 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "5 in",
@@ -2883,7 +2680,6 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "6 in",
@@ -2892,7 +2688,6 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "7 in",
@@ -2901,7 +2696,6 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "8 in",
@@ -2910,7 +2704,6 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "9 in",
@@ -2919,7 +2712,6 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "10 in",
@@ -2928,7 +2720,6 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "11 in",
@@ -2999,19 +2790,19 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                                 {
                                   "translateY": Value {
                                     "_value": 0,
-                                    "addListener": [class Function],
-                                    "animate": [class Function],
-                                    "extractOffset": [class Function],
-                                    "flattenOffset": [class Function],
-                                    "interpolate": [class Function],
-                                    "removeAllListeners": [class Function],
-                                    "removeListener": [class Function],
-                                    "resetAnimation": [class Function],
-                                    "setOffset": [class Function],
-                                    "setValue": [class Function],
-                                    "stopAnimation": [class Function],
-                                    "stopTracking": [class Function],
-                                    "track": [class Function],
+                                    "addListener": [class Mock],
+                                    "animate": [class Mock],
+                                    "extractOffset": [class Mock],
+                                    "flattenOffset": [class Mock],
+                                    "interpolate": [class Mock],
+                                    "removeAllListeners": [class Mock],
+                                    "removeListener": [class Mock],
+                                    "resetAnimation": [class Mock],
+                                    "setOffset": [class Mock],
+                                    "setValue": [class Mock],
+                                    "stopAnimation": [class Mock],
+                                    "stopTracking": [class Mock],
+                                    "track": [class Mock],
                                   },
                                 },
                               ],
@@ -3026,10 +2817,10 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                         "style": [
                           {
                             "alignSelf": "center",
-                            "backgroundColor": "white",
                             "width": "100%",
                           },
                           {
+                            "backgroundColor": "#FFFFFF",
                             "borderRadius": 10,
                           },
                           undefined,
@@ -3039,37 +2830,37 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                             "maxHeight": 812,
                             "opacity": Value {
                               "_value": 0,
-                              "addListener": [class Function],
-                              "animate": [class Function],
-                              "extractOffset": [class Function],
-                              "flattenOffset": [class Function],
-                              "interpolate": [class Function],
-                              "removeAllListeners": [class Function],
-                              "removeListener": [class Function],
-                              "resetAnimation": [class Function],
-                              "setOffset": [class Function],
-                              "setValue": [class Function],
-                              "stopAnimation": [class Function],
-                              "stopTracking": [class Function],
-                              "track": [class Function],
+                              "addListener": [class Mock],
+                              "animate": [class Mock],
+                              "extractOffset": [class Mock],
+                              "flattenOffset": [class Mock],
+                              "interpolate": [class Mock],
+                              "removeAllListeners": [class Mock],
+                              "removeListener": [class Mock],
+                              "resetAnimation": [class Mock],
+                              "setOffset": [class Mock],
+                              "setValue": [class Mock],
+                              "stopAnimation": [class Mock],
+                              "stopTracking": [class Mock],
+                              "track": [class Mock],
                             },
                             "transform": [
                               {
                                 "translateY": Value {
                                   "_value": 0,
-                                  "addListener": [class Function],
-                                  "animate": [class Function],
-                                  "extractOffset": [class Function],
-                                  "flattenOffset": [class Function],
-                                  "interpolate": [class Function],
-                                  "removeAllListeners": [class Function],
-                                  "removeListener": [class Function],
-                                  "resetAnimation": [class Function],
-                                  "setOffset": [class Function],
-                                  "setValue": [class Function],
-                                  "stopAnimation": [class Function],
-                                  "stopTracking": [class Function],
-                                  "track": [class Function],
+                                  "addListener": [class Mock],
+                                  "animate": [class Mock],
+                                  "extractOffset": [class Mock],
+                                  "flattenOffset": [class Mock],
+                                  "interpolate": [class Mock],
+                                  "removeAllListeners": [class Mock],
+                                  "removeListener": [class Mock],
+                                  "resetAnimation": [class Mock],
+                                  "setOffset": [class Mock],
+                                  "setValue": [class Mock],
+                                  "stopAnimation": [class Mock],
+                                  "stopTracking": [class Mock],
+                                  "track": [class Mock],
                                 },
                               },
                             ],
@@ -3130,19 +2921,19 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
               {
                 "opacity": Value {
                   "_value": 0,
-                  "addListener": [class Function],
-                  "animate": [class Function],
-                  "extractOffset": [class Function],
-                  "flattenOffset": [class Function],
-                  "interpolate": [class Function],
-                  "removeAllListeners": [class Function],
-                  "removeListener": [class Function],
-                  "resetAnimation": [class Function],
-                  "setOffset": [class Function],
-                  "setValue": [class Function],
-                  "stopAnimation": [class Function],
-                  "stopTracking": [class Function],
-                  "track": [class Function],
+                  "addListener": [class Mock],
+                  "animate": [class Mock],
+                  "extractOffset": [class Mock],
+                  "flattenOffset": [class Mock],
+                  "interpolate": [class Mock],
+                  "removeAllListeners": [class Mock],
+                  "removeListener": [class Mock],
+                  "resetAnimation": [class Mock],
+                  "setOffset": [class Mock],
+                  "setValue": [class Mock],
+                  "stopAnimation": [class Mock],
+                  "stopTracking": [class Mock],
+                  "track": [class Mock],
                 },
                 "width": 375,
               },
@@ -3183,10 +2974,8 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
 
 exports[`HeightField snapshots should match snapshot with error state 1`] = `
 {
-  "$$typeof": Symbol(react.test.json),
   "children": [
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         "Height",
       ],
@@ -3201,13 +2990,10 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
       "type": "Text",
     },
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 "Height is required",
               ],
@@ -3241,16 +3027,12 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
       "type": "View",
     },
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     "Select height",
                   ],
@@ -3299,16 +3081,12 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
       "type": "Pressable",
     },
     {
-      "$$typeof": Symbol(react.test.json),
       "children": [
         {
-          "$$typeof": Symbol(react.test.json),
           "children": [
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": null,
                   "props": {
                     "style": undefined,
@@ -3330,13 +3108,10 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
               "type": "SafeAreaView",
             },
             {
-              "$$typeof": Symbol(react.test.json),
               "children": [
                 {
-                  "$$typeof": Symbol(react.test.json),
                   "children": [
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": null,
                       "props": {
                         "onTouchEnd": [Function],
@@ -3355,10 +3130,8 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                       "type": "View",
                     },
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
-                          "$$typeof": Symbol(react.test.json),
                           "children": null,
                           "props": {
                             "aria-role": "button",
@@ -3386,13 +3159,10 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                       "type": "View",
                     },
                     {
-                      "$$typeof": Symbol(react.test.json),
                       "children": [
                         {
-                          "$$typeof": Symbol(react.test.json),
                           "children": [
                             {
-                              "$$typeof": Symbol(react.test.json),
                               "children": null,
                               "props": {
                                 "style": [
@@ -3413,16 +3183,12 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                               "type": "View",
                             },
                             {
-                              "$$typeof": Symbol(react.test.json),
                               "children": [
                                 {
-                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
-                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
-                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             "Height",
                                           ],
@@ -3451,19 +3217,14 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                       "type": "View",
                                     },
                                     {
-                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
-                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": [
                                                 {
-                                                  "$$typeof": Symbol(react.test.json),
                                                   "children": [
                                                     {
-                                                      "$$typeof": Symbol(react.test.json),
                                                       "children": [
                                                         "Done",
                                                       ],
@@ -3549,16 +3310,12 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                   "type": "View",
                                 },
                                 {
-                                  "$$typeof": Symbol(react.test.json),
                                   "children": [
                                     {
-                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
-                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "0 ft",
@@ -3567,7 +3324,6 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "1 ft",
@@ -3576,7 +3332,6 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "2 ft",
@@ -3585,7 +3340,6 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "3 ft",
@@ -3594,7 +3348,6 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "4 ft",
@@ -3603,7 +3356,6 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "5 ft",
@@ -3612,7 +3364,6 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "6 ft",
@@ -3621,7 +3372,6 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "7 ft",
@@ -3657,13 +3407,10 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                       "type": "View",
                                     },
                                     {
-                                      "$$typeof": Symbol(react.test.json),
                                       "children": [
                                         {
-                                          "$$typeof": Symbol(react.test.json),
                                           "children": [
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "0 in",
@@ -3672,7 +3419,6 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "1 in",
@@ -3681,7 +3427,6 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "2 in",
@@ -3690,7 +3435,6 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "3 in",
@@ -3699,7 +3443,6 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "4 in",
@@ -3708,7 +3451,6 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "5 in",
@@ -3717,7 +3459,6 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "6 in",
@@ -3726,7 +3467,6 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "7 in",
@@ -3735,7 +3475,6 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "8 in",
@@ -3744,7 +3483,6 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "9 in",
@@ -3753,7 +3491,6 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "10 in",
@@ -3762,7 +3499,6 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                               "type": "Picker.Item",
                                             },
                                             {
-                                              "$$typeof": Symbol(react.test.json),
                                               "children": null,
                                               "props": {
                                                 "label": "11 in",
@@ -3833,19 +3569,19 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                                 {
                                   "translateY": Value {
                                     "_value": 0,
-                                    "addListener": [class Function],
-                                    "animate": [class Function],
-                                    "extractOffset": [class Function],
-                                    "flattenOffset": [class Function],
-                                    "interpolate": [class Function],
-                                    "removeAllListeners": [class Function],
-                                    "removeListener": [class Function],
-                                    "resetAnimation": [class Function],
-                                    "setOffset": [class Function],
-                                    "setValue": [class Function],
-                                    "stopAnimation": [class Function],
-                                    "stopTracking": [class Function],
-                                    "track": [class Function],
+                                    "addListener": [class Mock],
+                                    "animate": [class Mock],
+                                    "extractOffset": [class Mock],
+                                    "flattenOffset": [class Mock],
+                                    "interpolate": [class Mock],
+                                    "removeAllListeners": [class Mock],
+                                    "removeListener": [class Mock],
+                                    "resetAnimation": [class Mock],
+                                    "setOffset": [class Mock],
+                                    "setValue": [class Mock],
+                                    "stopAnimation": [class Mock],
+                                    "stopTracking": [class Mock],
+                                    "track": [class Mock],
                                   },
                                 },
                               ],
@@ -3860,10 +3596,10 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                         "style": [
                           {
                             "alignSelf": "center",
-                            "backgroundColor": "white",
                             "width": "100%",
                           },
                           {
+                            "backgroundColor": "#FFFFFF",
                             "borderRadius": 10,
                           },
                           undefined,
@@ -3873,37 +3609,37 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                             "maxHeight": 812,
                             "opacity": Value {
                               "_value": 0,
-                              "addListener": [class Function],
-                              "animate": [class Function],
-                              "extractOffset": [class Function],
-                              "flattenOffset": [class Function],
-                              "interpolate": [class Function],
-                              "removeAllListeners": [class Function],
-                              "removeListener": [class Function],
-                              "resetAnimation": [class Function],
-                              "setOffset": [class Function],
-                              "setValue": [class Function],
-                              "stopAnimation": [class Function],
-                              "stopTracking": [class Function],
-                              "track": [class Function],
+                              "addListener": [class Mock],
+                              "animate": [class Mock],
+                              "extractOffset": [class Mock],
+                              "flattenOffset": [class Mock],
+                              "interpolate": [class Mock],
+                              "removeAllListeners": [class Mock],
+                              "removeListener": [class Mock],
+                              "resetAnimation": [class Mock],
+                              "setOffset": [class Mock],
+                              "setValue": [class Mock],
+                              "stopAnimation": [class Mock],
+                              "stopTracking": [class Mock],
+                              "track": [class Mock],
                             },
                             "transform": [
                               {
                                 "translateY": Value {
                                   "_value": 0,
-                                  "addListener": [class Function],
-                                  "animate": [class Function],
-                                  "extractOffset": [class Function],
-                                  "flattenOffset": [class Function],
-                                  "interpolate": [class Function],
-                                  "removeAllListeners": [class Function],
-                                  "removeListener": [class Function],
-                                  "resetAnimation": [class Function],
-                                  "setOffset": [class Function],
-                                  "setValue": [class Function],
-                                  "stopAnimation": [class Function],
-                                  "stopTracking": [class Function],
-                                  "track": [class Function],
+                                  "addListener": [class Mock],
+                                  "animate": [class Mock],
+                                  "extractOffset": [class Mock],
+                                  "flattenOffset": [class Mock],
+                                  "interpolate": [class Mock],
+                                  "removeAllListeners": [class Mock],
+                                  "removeListener": [class Mock],
+                                  "resetAnimation": [class Mock],
+                                  "setOffset": [class Mock],
+                                  "setValue": [class Mock],
+                                  "stopAnimation": [class Mock],
+                                  "stopTracking": [class Mock],
+                                  "track": [class Mock],
                                 },
                               },
                             ],
@@ -3964,19 +3700,19 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
               {
                 "opacity": Value {
                   "_value": 0,
-                  "addListener": [class Function],
-                  "animate": [class Function],
-                  "extractOffset": [class Function],
-                  "flattenOffset": [class Function],
-                  "interpolate": [class Function],
-                  "removeAllListeners": [class Function],
-                  "removeListener": [class Function],
-                  "resetAnimation": [class Function],
-                  "setOffset": [class Function],
-                  "setValue": [class Function],
-                  "stopAnimation": [class Function],
-                  "stopTracking": [class Function],
-                  "track": [class Function],
+                  "addListener": [class Mock],
+                  "animate": [class Mock],
+                  "extractOffset": [class Mock],
+                  "flattenOffset": [class Mock],
+                  "interpolate": [class Mock],
+                  "removeAllListeners": [class Mock],
+                  "removeListener": [class Mock],
+                  "resetAnimation": [class Mock],
+                  "setOffset": [class Mock],
+                  "setValue": [class Mock],
+                  "stopAnimation": [class Mock],
+                  "stopTracking": [class Mock],
+                  "track": [class Mock],
                 },
                 "width": 375,
               },

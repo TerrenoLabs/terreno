@@ -148,8 +148,6 @@ export class ActionSheet extends Component<Props, State, unknown> {
 
   static defaultProps = defaultProps;
 
-  declare context: React.ContextType<typeof ThemeContext>;
-
   actionSheetHeight = 0;
 
   keyboardDidShowListener: EmitterSubscription | null = null;
@@ -732,6 +730,7 @@ export class ActionSheet extends Component<Props, State, unknown> {
   _keyExtractor = (item: string) => item;
 
   render() {
+    const themeContext = this.context as React.ContextType<typeof ThemeContext>;
     const {scrollable, modalVisible, keyboard} = this.state;
     const {
       onOpen,
@@ -837,7 +836,7 @@ export class ActionSheet extends Component<Props, State, unknown> {
                   style={[
                     styles.container,
                     {
-                      backgroundColor: this.context.theme.surface.base,
+                      backgroundColor: themeContext.theme.surface.base,
                       borderRadius: 10,
                     },
                     containerStyle,

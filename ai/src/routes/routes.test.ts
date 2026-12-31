@@ -2004,7 +2004,16 @@ describe("AI Routes", () => {
           {_id: history._id},
           {
             $set: {
-              "prompts.1.content": [{mimeType: "image/png", type: "image", url: "https://x/i.png"}],
+              "prompts.1.content": [
+                {mimeType: "image/png", type: "image", url: "https://x/i.png"},
+                {
+                  artifactId: "6710c2a4f1a2b3c4d5e6f701",
+                  kind: "template",
+                  name: "Event flyer",
+                  type: "artifact",
+                  versionId: "6710c2a4f1a2b3c4d5e6f702",
+                },
+              ],
               "prompts.1.status": "complete",
               "prompts.1.text": "Hello world",
               title: "Greeting",
@@ -2024,6 +2033,14 @@ describe("AI Routes", () => {
       expect(events[0]).toEqual({historyId: history._id.toString(), resumed: true, streamId: "s1"});
       expect(events.filter((e) => e.text).map((e) => e.text)).toEqual(["Hello", " world"]);
       expect(events).toContainEqual({image: {mimeType: "image/png", url: "https://x/i.png"}});
+      expect(events).toContainEqual({
+        artifact: {
+          artifactId: "6710c2a4f1a2b3c4d5e6f701",
+          kind: "template",
+          name: "Event flyer",
+          versionId: "6710c2a4f1a2b3c4d5e6f702",
+        },
+      });
       expect(events[events.length - 1]).toEqual({
         done: true,
         historyId: history._id.toString(),

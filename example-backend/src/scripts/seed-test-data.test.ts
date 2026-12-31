@@ -57,9 +57,14 @@ describe("seedDefaultData", () => {
       assert.include(charts[0]?.problems ?? [], "Hypertension");
       const alpha = await Organization.findExactlyOne({name: "Alpha Workspace"});
       const beta = await Organization.findExactlyOne({name: "Beta Workspace"});
+      const team = await Organization.findExactlyOne({name: "Team Workspace"});
       assert.isTrue(await Membership.isOrgAdmin(alphaAdmin._id, alpha._id));
       assert.isTrue(await Membership.isOrgAdmin(betaAdmin._id, beta._id));
       assert.isTrue(await Membership.isMember(user._id, alpha._id));
+      assert.isTrue(await Membership.isOrgAdmin(admin._id, team._id));
+      for (const member of [user, alphaAdmin, betaAdmin, operator, superadmin]) {
+        assert.isTrue(await Membership.isMember(member._id, team._id));
+      }
       assert.equal(
         await User.countDocuments({
           email: {

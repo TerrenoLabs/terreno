@@ -293,12 +293,16 @@ const mapIssue = (issue: z.core.$ZodIssue, root: unknown): BlockError[] => {
   }
   if (issue.code === "invalid_format") {
     const isRefId = /^datasets\.[^.]+\.id$/.test(path);
+    const isArtifactRef = /(^|\.)ref$/.test(path);
+    const fix = isArtifactRef
+      ? "Use the 24-character artifact id a tool returned, optionally followed by @ and a version of 1 or more."
+      : isRefId
+        ? "Use 1 to 80 letters, digits, underscores, or hyphens."
+        : "Use a lowercase id starting with a letter, then letters, digits, or underscores.";
     return [
       error({
         code: "INVALID_FORMAT",
-        fix: isRefId
-          ? "Use 1 to 80 letters, digits, underscores, or hyphens."
-          : "Use a lowercase id starting with a letter, then letters, digits, or underscores.",
+        fix,
         message: `${subject(path)} does not match the required format.`,
         path,
       }),
@@ -322,7 +326,7 @@ const mapIssue = (issue: z.core.$ZodIssue, root: unknown): BlockError[] => {
     return [
       error({
         code: "INVALID_ENUM",
-        fix: "Set type to heading, text, metric, badge, divider, context, chart, table, actions, columns, card, callout, image, svg, details, stepper, checklist, gallery, list, or html.",
+        fix: "Set type to heading, text, metric, badge, divider, context, chart, table, actions, columns, card, callout, image, svg, artifact, details, stepper, checklist, gallery, list, or html.",
         message: `${subject(path)} is not a supported block.`,
         path: path === "" ? "type" : `${path}.type`,
       }),

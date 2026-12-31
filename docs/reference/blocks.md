@@ -62,11 +62,16 @@ a browser frame. The prompt offers it only with `blocksPromptSection({svg: true}
 - Over 100,000 bytes (`BLOCK_LIMITS.svgMaxBytes`) is `SVG_TOO_LARGE`.
 - Markup that does not start with `<svg` and end with `</svg>` is `SVG_INVALID`.
 - Each of these is one `SVG_UNSAFE` error, with a `fix` naming the element or attribute:
-  - an element outside `SVG_ALLOWED_ELEMENTS` (shapes, text, gradients, `defs`, `use`, `symbol`, `marker`, `mask`, `pattern`, `clipPath`);
+  - an element outside `SVG_ALLOWED_ELEMENTS` (shapes, text, gradients, `defs`, `use`, `symbol`, `marker`, `mask`, `pattern`, `clipPath`, `image`);
   - an attribute outside `SVG_ALLOWED_ATTRIBUTES`, such as `style` or `class`;
   - an element or attribute in the wrong case, such as `lineargradient` or `viewbox` (names are case-sensitive; the `fix` gives the right spelling);
   - an `on…` event handler;
-  - an `href` or `xlink:href` that does not start with `#`;
+  - an `href` or `xlink:href` that does not start with `#`, except on `<image>`;
+  - an `<image>` `href` or `xlink:href` that is not a base64 PNG, JPEG, or WebP data URL
+    (`data:image/png;base64,...`, `image/jpeg`, `image/webp`). An `https` URL, a relative path,
+    `#id`, `javascript:`, a `data:image/svg+xml` URL, or any other data URL is refused, so an svg
+    block never fetches from the network and never nests a second SVG document. The data URL counts
+    toward the 100,000-byte limit;
   - a `url(...)` that is not `url(#id)`;
   - a DOCTYPE, ENTITY, or CDATA section.
 
@@ -91,6 +96,31 @@ While a reply streams, the block shows a placeholder until the reply finishes.
       <circle cx="90" cy="22" r="10" fill="#e0a526"/>
       <path d="M10 70 L50 20 L90 70 Z" fill="#2b6072"/>
     </svg>
+```
+
+## Artifact
+
+An `artifact` block shows a saved `@terreno/ai` artifact (an image, design, template, or
+character) by reference, so the reply carries an id instead of the picture. The model sets `ref`
+to the id an artifact tool returned. Artifacts are opt-in: the prompt offers the
+block only with `blocksPromptSection({artifacts: true})`, which `AiApp({artifacts})` passes.
+Validation accepts it either way.
+
+| Block | Required | Optional |
+| --- | --- | --- |
+| `artifact` | `ref`, `alt` (1–200) | `id` |
+
+`ref` is a 24-character lowercase hex artifact id, optionally followed by `@` and a version of 1
+or more to pin that version (`6710c2a4f1a2b3c4d5e6f708@3`). Without a version the renderer shows
+the current one. Anything else (`@0`, `@v1`, `@x`, a 23- or 25-character id, upper-case or
+non-hex characters) is `INVALID_FORMAT`; `ARTIFACT_REF_PATTERN` is the exported regex. An empty
+or whitespace `alt` is `TOO_SHORT`. Validation does not look the id up: the renderer loads the
+artifact and checks access. `blockPlainText` returns `alt`.
+
+```yaml
+- type: artifact
+  ref: "6710c2a4f1a2b3c4d5e6f708@2"
+  alt: The Acme logo, second draft
 ```
 
 ## Callout, image, and details
@@ -125,6 +155,7 @@ Warnings do not block rendering:
 | `checklist` | see [Checklist](#checklist) | | `CheckBox` rows, `Text`, `Heading` |
 | `gallery` | see [Gallery](#gallery) | | `Image` tiles in a row or grid, `Text` captions |
 | `svg` | see [SVG](#svg) | | `<img>` data URL on web, `SvgXml` on native |
+| `artifact` | see [Artifact](#artifact) | | Artifact viewer card |
 | `list` | see [List](#list) | | `Image` thumbnails beside `Text` title, text, and meta |
 | `columns` | `children`: 2–4 blocks | `id` | `Box` row |
 | `card` | `children`: at least 1 block | `title` (1–120), `eyebrow` (1–60), `id` | `Card` |
@@ -341,6 +372,7 @@ are joined with `\n`, with no trailing newline.
 | `list` | One `- <title>: <text>` line per item, or `- <title>` when the item has no text |
 | `table` | A header row of column names (the table's `columns` in order, or every dataset column) with each `_` shown as a space, as the table on screen shows them (`lamb_kg` is `lamb kg`), then one row per dataset row, tab-separated. A `null` cell is empty. The table's dataset must be inline in `datasets`; a missing dataset or an unresolved `ref` returns an empty string, so resolve refs first |
 | `text` | The `markdown` as written |
+| `artifact` | The `alt` |
 
 Any other block returns an empty string. Pass the block as it is shown, with a host's
 replacement block applied, so a stepper at 6 copies the scaled amounts.
@@ -444,7 +476,7 @@ heuristics and does not fail `ok`.
 | `wrapAsTextDocument(text)` | Display fallback for a non-document |
 | `blocksSchema` | Zod schema |
 | `blocksJsonSchema` | JSON Schema for the same structure |
-| `blocksPromptSection({hostActions, allowHtml, imageHosts, richBlocks, stepperActions, checklistActions, svg})` | System-prompt section. Limits come from `BLOCK_LIMITS`. `allowHtml` adds the `html` block. `svg` (default `false`) adds the `svg` block with its byte limit and drawing rules, and tells the model never to put SVG markup in a text block; it is independent of `richBlocks`. `richBlocks` (default `true`) offers the rich blocks; `false` returns the prompt as it was before them, whatever the other lists hold. With `richBlocks` on and a non-empty `stepperActions`, the prompt adds `stepper`, its rules and limits, and names those actions as its callbacks; without one it never mentions `stepper`. With `richBlocks` on, the prompt adds `checklist`, `gallery`, and `list` with their limits, plus the `card` `eyebrow` and its limit; gallery tile and list item image srcs follow the same image src line as `image`, so `https` is offered only with `imageHosts`. The word `list` appears in the prompt only as this block's name. A non-empty `checklistActions` is named as the callback to set; without one the prompt says to leave `callback` out, so ticks stay local. With `richBlocks` on, one line offers the `copy` action with its text limit and its target block types, naming `stepper` only when the stepper is offered. |
+| `blocksPromptSection({hostActions, allowHtml, artifacts, imageHosts, richBlocks, stepperActions, checklistActions, svg})` | System-prompt section. Limits come from `BLOCK_LIMITS`. `allowHtml` adds the `html` block. `artifacts` (default `false`) adds the `artifact` block and one line telling the model to set `ref` to the id an artifact tool returned; it is independent of `richBlocks`. `svg` (default `false`) adds the `svg` block with its byte limit and drawing rules, and tells the model never to put SVG markup in a text block; it is independent of `richBlocks`. `richBlocks` (default `true`) offers the rich blocks; `false` returns the prompt as it was before them, whatever the other lists hold. With `richBlocks` on and a non-empty `stepperActions`, the prompt adds `stepper`, its rules and limits, and names those actions as its callbacks; without one it never mentions `stepper`. With `richBlocks` on, the prompt adds `checklist`, `gallery`, and `list` with their limits, plus the `card` `eyebrow` and its limit; gallery tile and list item image srcs follow the same image src line as `image`, so `https` is offered only with `imageHosts`. The word `list` appears in the prompt only as this block's name. A non-empty `checklistActions` is named as the callback to set; without one the prompt says to leave `callback` out, so ticks stay local. With `richBlocks` on, one line offers the `copy` action with its text limit and its target block types, naming `stepper` only when the stepper is offered. |
 | `BLOCK_LIMITS` | The numbers in the table above |
 | `BLOCK_ERROR_CODES` | The codes in the table above |
 | `BLOCK_WARNING_CODES` | `BAR_TOO_MANY_CATEGORIES`, `DONUT_TOO_MANY_SLICES`, `LINE_SINGLE_POINT` |
@@ -459,7 +491,8 @@ heuristics and does not fail `ok`.
 | `GalleryBlock`, `GalleryImage` | Type exports for the `gallery` block and its tiles |
 | `ListBlock`, `ListItem`, `ListItemImage` | Type exports for the `list` block, its items, and their thumbnails |
 | `STEPPER_ROUNDING` | `nearest`, `up`. `StepperBlock`, `StepperItem`, and `StepperCallback` are type exports. |
+| `ARTIFACT_REF_PATTERN` | The regex an `artifact` block's `ref` must match. `ArtifactBlock` is a type export |
 | `SVG_ALLOWED_ELEMENTS`, `SVG_ALLOWED_ATTRIBUTES` | The drawing allowlist the lint and host sanitizers share. `SvgBlock` is a type export |
 | `svgMarkupIssues(svg, path)` | The `SVG_TOO_LARGE`, `SVG_INVALID`, and `SVG_UNSAFE` errors for one svg field |
-| `isSafeSvgAttributeValue(name, value)` | `false` for an `href` or `xlink:href` not starting with `#`, or a `url(...)` that is not `url(#id)` |
+| `isSafeSvgAttributeValue(name, value, element?)` | True when an attribute value passes the svg rules. Pass the owning `element`; on `image`, `href` must be a raster data URL. Without it, `href` must be `#id` |
 | `HTML_HEIGHTS`, `CALLOUT_STATUSES` | Allowed `html` heights and `callout` statuses. `HtmlBlock`, `CalloutBlock`, `ImageBlock`, and `DetailsBlock` are type exports. |

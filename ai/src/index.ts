@@ -15,6 +15,8 @@ export {AiApp} from "./aiApp";
 export {aiConfigurationSchema, configurationPromptGetter} from "./configuration";
 export {AIDataset} from "./models/aiDataset";
 export {AIRequest} from "./models/aiRequest";
+export {Artifact} from "./models/artifact";
+export {ArtifactVersion} from "./models/artifactVersion";
 export {FileAttachment} from "./models/fileAttachment";
 export {GptHistory} from "./models/gptHistory";
 export {GptSkill, setSkillFileStorage} from "./models/gptSkill";
@@ -104,6 +106,7 @@ export {
   validateObservabilityConfig,
 } from "./observability/types";
 export {addAiRequestsExplorerRoutes} from "./routes/aiRequestsExplorer";
+export {type ArtifactRouteOptions, addArtifactRoutes} from "./routes/artifacts";
 export {addFileRoutes, type FileStorageServiceSource} from "./routes/files";
 export {addGptRoutes} from "./routes/gpt";
 export {addGptHistoryRoutes} from "./routes/gptHistories";
@@ -114,7 +117,17 @@ export {findAgentBlock} from "./service/agentBlocks";
 export type {RegisteredDataset} from "./service/aiDatasets";
 export {configureAiDatasets, registerAiDataset} from "./service/aiDatasets";
 export {AIService, createTraceId, TemperaturePresets} from "./service/aiService";
+export {
+  DEFAULT_MAX_REFERENCES,
+  parseCharacterMentions,
+  type ResolveCharactersOptions,
+  type ResolveCharactersResult,
+  type ResolvedCharacter,
+  resolveCharacters,
+} from "./service/artifactCharacters";
 export {createAskTools} from "./service/asks";
+export type {SeedBuiltInSkillsOptions, SeedBuiltInSkillsResult} from "./service/builtInSkills";
+export {BUILT_IN_ARTIFACT_SKILL_DIRS, seedBuiltInSkills} from "./service/builtInSkills";
 export {runBufferedChatTurn} from "./service/chatTurn";
 export {FileStorageService} from "./service/fileStorage";
 export type {ListGeminiApiModelsOptions} from "./service/gemini";
@@ -143,7 +156,19 @@ export {
 } from "./service/prompts";
 export {scaleStepperHostAction} from "./service/scaleStepper";
 export type {SkillPackage, SkillPackageFile} from "./service/skillPackage";
-export {parseSkillPackage} from "./service/skillPackage";
+export {parseSkillDirectory, parseSkillPackage} from "./service/skillPackage";
+export type {
+  ParseSvgTemplateResult,
+  RenderSvgTemplateOptions,
+  SvgTemplateVariable,
+  SvgTemplateVariableKind,
+} from "./service/svgTemplates";
+export {
+  parseSvgTemplate,
+  renderSvgTemplate,
+  SVG_TEMPLATE_VARIABLE_KINDS,
+  TemplateError,
+} from "./service/svgTemplates";
 export {toggleChecklistHostAction} from "./service/toggleChecklist";
 export type {
   CreateVertexProviderOptions,
@@ -165,8 +190,20 @@ export {
 export type {WebSearchProvider, WebSearchResult} from "./service/webSearchTool";
 export * from "./types";
 export type {
+  ArtifactDocument,
+  ArtifactKind,
+  ArtifactModel,
+  ArtifactResponse,
+  ArtifactVersionDocument,
+  ArtifactVersionModel,
+  ArtifactVersionResponse,
+  ArtifactVisibility,
+} from "./types/artifacts";
+export {ARTIFACT_KINDS, ARTIFACT_VISIBILITIES} from "./types/artifacts";
+export type {
   GptSkillDocument,
   GptSkillFile,
   GptSkillModel,
   GptSkillScope,
+  GptSkillSource,
 } from "./types/skills";

@@ -15,6 +15,20 @@ export const ORGANIZATION_DISABLED_TITLE = "Organization is disabled";
 
 export const PLATFORM_ORG_ROLE_NAMES = ["operator", "superadmin"] as const;
 
+const ORGANIZATIONS_SETTING = "terreno organizations";
+
+/** Records on the Express app that organizations are on. `TerrenoApp` and `OrgsApp` call it. */
+export const enableOrganizations = (app: express.Application): void => {
+  app.enable(ORGANIZATIONS_SETTING);
+};
+
+/**
+ * Whether this app has organizations on (`TerrenoApp({organizations})` or a registered `OrgsApp`).
+ * Read it per request with `req.app`: `OrgsApp` can register after the plugin that asks.
+ */
+export const areOrganizationsEnabled = (app: express.Application): boolean =>
+  app.enabled(ORGANIZATIONS_SETTING);
+
 export interface ResolvedOrgContext {
   membership?: MembershipDocument;
   organization?: OrganizationDocument;

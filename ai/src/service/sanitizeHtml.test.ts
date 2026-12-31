@@ -21,16 +21,53 @@ const HOSTILE_SVG =
 describe("sanitizeHtmlFragment with inline svg", () => {
   it("keeps the drawing and drops handlers, outside references, and non-drawing elements", () => {
     expect(sanitizeHtmlFragment(`<div>${HOSTILE_SVG}</div>`)).toBe(
-      '<div><svg viewbox="0 0 10 10"><linearGradient id="g"><stop offset="0" stop-color="red"></stop></linearGradient><circle cx="5" cy="5" r="4" fill="url(#g)"></circle><use href="#g"></use><use></use><text x="1">Hi</text></svg></div>'
+      '<div><svg viewbox="0 0 10 10"><linearGradient id="g"><stop offset="0" stop-color="red"></stop></linearGradient><circle cx="5" cy="5" r="4" fill="url(#g)"></circle><use href="#g"></use><use></use><image href="data:image/png;base64,AA"></image><text x="1">Hi</text></svg></div>'
     );
   });
 });
 
+// D5 (ai-artifacts-studio): a PNG data-URL <image> is now part of the drawing allowlist.
 describe("sanitizeSvgMarkup", () => {
   it("keeps the drawing with its casing and drops everything else", () => {
     expect(sanitizeSvgMarkup(HOSTILE_SVG)).toBe(
-      '<svg viewBox="0 0 10 10"><linearGradient id="g"><stop offset="0" stop-color="red"></stop></linearGradient><circle cx="5" cy="5" r="4" fill="url(#g)"></circle><use href="#g"></use><use></use><text x="1">Hi</text></svg>'
+      '<svg viewBox="0 0 10 10"><linearGradient id="g"><stop offset="0" stop-color="red"></stop></linearGradient><circle cx="5" cy="5" r="4" fill="url(#g)"></circle><use href="#g"></use><use></use><image href="data:image/png;base64,AA"></image><text x="1">Hi</text></svg>'
     );
+  });
+});
+
+describe("sanitizeSvgMarkup with raster data-URL images", () => {
+  const png = "data:image/png;base64,iVBORw0KGgo=";
+
+  it("keeps an <image> whose href is a PNG, JPEG or WebP base64 data URL", () => {
+    for (const href of [
+      png,
+      "data:image/jpeg;base64,/9j/4AAQ",
+      "data:image/webp;base64,UklGRg==",
+    ]) {
+      const svg = `<svg viewBox="0 0 10 10"><image href="${href}" width="10" height="10"></image></svg>`;
+      expect(sanitizeSvgMarkup(svg)).toBe(svg);
+    }
+  });
+
+  it("keeps an xlink:href data URL", () => {
+    const svg = `<svg viewBox="0 0 10 10"><image xlink:href="${png}" width="10" height="10"></image></svg>`;
+    expect(sanitizeSvgMarkup(svg)).toBe(svg);
+  });
+
+  it("drops every other <image> href", () => {
+    for (const href of [
+      "https://example.com/a.png",
+      "data:image/svg+xml;base64,PHN2Zz4=",
+      "data:text/html,<b>x</b>",
+      "javascript:alert(1)",
+      "a.png",
+    ]) {
+      expect(
+        sanitizeSvgMarkup(
+          `<svg viewBox="0 0 10 10"><image href="${href}" width="10"></image></svg>`
+        )
+      ).toBe('<svg viewBox="0 0 10 10"><image width="10"></image></svg>');
+    }
   });
 });
 

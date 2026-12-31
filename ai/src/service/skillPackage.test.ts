@@ -138,6 +138,17 @@ describe("parseSkillPackage", () => {
     expect(error.title).toBe("A skill's files may total at most 10 MB");
   });
 
+  it("accepts an SVG file and stores it as text/plain", async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>';
+    const result = await parseSkillPackage({
+      buffer: zipOf({"poster.svg": strToU8(svg), "SKILL.md": SKILL_MD}),
+      filename: "s.zip",
+    });
+    expect(result.files.map((file) => [file.filename, file.mimeType])).toEqual([
+      ["poster.svg", "text/plain"],
+    ]);
+  });
+
   it("rejects an unsupported file type", async () => {
     const error = await parseError({
       buffer: zipOf({"SKILL.md": SKILL_MD, "x.exe": new Uint8Array([1, 2, 3])}),

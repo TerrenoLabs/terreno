@@ -64,6 +64,7 @@ import {runStartupMigrations, type StartupMigrationsOption} from "./migrations/r
 import {checkMongoDeployment, describeStandaloneMongo} from "./mongoDiagnosis";
 import {openApiCompatMiddleware, patchAppUse} from "./openApiCompat";
 import {openApiEtagMiddleware} from "./openApiEtag";
+import {enableOrganizations} from "./orgs/orgContext";
 import {OrgsApp, type OrgsAppOptions} from "./orgs/orgsApp";
 import {checkPermissions, type PermissionMethod, Permissions} from "./permissions";
 import {findUnsafePopulatePaths} from "./populateDefaults";
@@ -533,6 +534,9 @@ export class TerrenoApp {
       mode: resolveSecureDefaultsMode(options.secureDefaults),
     });
     app.locals.secureDefaults = secureDefaults;
+    if (options.organizations) {
+      enableOrganizations(app);
+    }
     checkSecretStrength(secureDefaults);
     // A registration fact, not a production one, so it runs in every NODE_ENV.
     for (const registration of this.registrations) {

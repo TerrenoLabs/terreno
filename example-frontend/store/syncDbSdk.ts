@@ -25,12 +25,16 @@ export interface GptHistory {
       status: "pending" | "answered" | "cancelled";
     };
     content?: {
+      artifactId?: string;
       filename?: string;
       gcsKey?: string;
+      kind?: string;
       mimeType?: string;
+      name?: string;
       text?: string;
-      type: "text" | "image" | "file";
+      type: "text" | "image" | "file" | "artifact";
       url?: string;
+      versionId?: string;
     }[];
     interruptRequested?: boolean;
     model?: string;
@@ -75,12 +79,16 @@ export interface CreateGptHistoryBody {
       status: "pending" | "answered" | "cancelled";
     };
     content?: {
+      artifactId?: string;
       filename?: string;
       gcsKey?: string;
+      kind?: string;
       mimeType?: string;
+      name?: string;
       text?: string;
-      type: "text" | "image" | "file";
+      type: "text" | "image" | "file" | "artifact";
       url?: string;
+      versionId?: string;
     }[];
     interruptRequested?: boolean;
     model?: string;
@@ -125,12 +133,16 @@ export interface UpdateGptHistoryBody {
       status: "pending" | "answered" | "cancelled";
     };
     content?: {
+      artifactId?: string;
       filename?: string;
       gcsKey?: string;
+      kind?: string;
       mimeType?: string;
+      name?: string;
       text?: string;
-      type: "text" | "image" | "file";
+      type: "text" | "image" | "file" | "artifact";
       url?: string;
+      versionId?: string;
     }[];
     interruptRequested?: boolean;
     model?: string;

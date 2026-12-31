@@ -188,9 +188,10 @@ const TEST_USERS: SeedUser[] = [
 ];
 
 const SEED_PROJECT_TITLES = ["Example Project", "Sync Rollout"];
-const SEED_ORGANIZATIONS = [
+const SEED_ORGANIZATIONS: {adminEmail: string; allUsers?: boolean; name: string}[] = [
   {adminEmail: "orgadmin-alpha@example.com", name: "Alpha Workspace"},
   {adminEmail: "orgadmin-beta@example.com", name: "Beta Workspace"},
+  {adminEmail: "admin@example.com", allUsers: true, name: "Team Workspace"},
 ];
 
 const SEED_TODOS = ["Try offline mode", "Review the sync status banner"];
@@ -536,6 +537,18 @@ const seedOrganizations = async (context: SeedContext): Promise<void> => {
         {organizationId: organization._id, userId: testUser._id},
         {organizationId: organization._id, roleName: "member", userId: testUser._id}
       );
+    }
+    if (definition.allUsers) {
+      for (const seededUser of seededUsers) {
+        if (String(seededUser._id) === String(orgAdmin._id)) {
+          continue;
+        }
+        await context.upsert(
+          Membership,
+          {organizationId: organization._id, userId: seededUser._id},
+          {organizationId: organization._id, roleName: "member", userId: seededUser._id}
+        );
+      }
     }
   }
 };

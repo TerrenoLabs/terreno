@@ -61,7 +61,7 @@ const tableText = (block: TableBlock, datasets: Record<string, Dataset> | undefi
  * The text a copy action writes to the clipboard for its target block. Pass the block as it is
  * shown now (a host override applied) and the current checklist ticks in `checked`. Blocks a
  * copy action cannot target return an empty string, as does a table whose dataset is missing or
- * an unresolved ref.
+ * an unresolved ref. An artifact block returns its alt.
  */
 export const blockPlainText = (block: Block, options: BlockPlainTextOptions = {}): string => {
   switch (block.type) {
@@ -75,6 +75,8 @@ export const blockPlainText = (block: Block, options: BlockPlainTextOptions = {}
       return tableText(block, options.datasets);
     case "text":
       return block.markdown;
+    case "artifact":
+      return block.alt;
     default:
       return "";
   }

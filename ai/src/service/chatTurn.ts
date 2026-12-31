@@ -1,6 +1,6 @@
 import {randomUUID} from "node:crypto";
 
-import {APIError, logger} from "@terreno/api";
+import {APIError, areOrganizationsEnabled, getOrgContext, logger} from "@terreno/api";
 import {
   ASK_CANCEL_REASONS,
   ASK_SURFACES,
@@ -32,6 +32,7 @@ import {getObservabilityApp} from "../observability/observabilityAppRegistry";
 import {normalizeSessionId} from "../observability/sessionId";
 import type {PromptVersionRef, SpanRecord} from "../observability/types";
 import type {
+  ArtifactContentPart,
   AskOrigin,
   GptHistoryAskStatus,
   GptHistoryDocument,
@@ -43,6 +44,8 @@ import type {
   UiBlocksOptions,
 } from "../types";
 import {AIService, createTraceId} from "./aiService";
+import type {ArtifactAccessUser} from "./artifactAccess";
+import {type ArtifactToolEvent, createArtifactTools} from "./artifactTools";
 import {
   askFilesModelOutput,
   invalidAskResponseError,
@@ -67,11 +70,14 @@ import {assertFileUploadsEnabled} from "./fileUploadsGate";
 import {fillMissingActionIds} from "./fillActionIds";
 import {
   createGenerateImageTool,
+  createTurnImageBudget,
   GENERATE_IMAGE_TOOL_NAME,
   IMAGE_OUTPUT_PROVIDER_OPTIONS,
   isImageOutputModel,
 } from "./generateImageTool";
 import {
+  ARTIFACT_BLOCKS_SYSTEM_PROMPT,
+  ARTIFACT_TOOLS_SYSTEM_PROMPT,
   COMPACT_SURFACE_SYSTEM_PROMPT,
   TITLE_GENERATION_PROMPT,
   UI_BLOCKS_REPAIR_SYSTEM_PROMPT,
@@ -113,6 +119,11 @@ interface ChatTurnImageEvent {
   image: {mimeType: string; url: string};
 }
 
+/** An artifact a chat tool made or changed; `displayUrl` is signed for an hour and never stored. */
+interface ChatTurnArtifactEvent {
+  artifact: ArtifactToolEvent;
+}
+
 interface ChatTurnBlocksEvent {
   blocks: {errors: BlockError[]; ok: boolean; warnings: BlockError[]};
 }
@@ -146,6 +157,7 @@ interface ChatTurnInterruptedEvent {
 }
 
 type ChatTurnEvent =
+  | ChatTurnArtifactEvent
   | ChatTurnAskEvent
   | ChatTurnInterruptedEvent
   | ChatTurnAskResolvedEvent
@@ -242,6 +254,8 @@ interface TurnStart {
 
 /** What the turn streamed so far. The rows are appended together when the turn ends or fails. */
 interface TurnRecord {
+  /** Artifacts the artifact tools made or changed, saved as content parts on the reply. */
+  artifactParts: ArtifactContentPart[];
   askCalls: AskCall[];
   fullResponse: string;
   generatedImages: GeneratedImage[];
@@ -959,19 +973,23 @@ export const resolveStoredAttachmentUrls = async (
   }
   const storedKeys = prompts.flatMap((prompt) =>
     (prompt.content ?? []).flatMap((part) =>
-      part.type !== "text" && part.gcsKey ? [part.gcsKey] : []
+      (part.type === "image" || part.type === "file") && part.gcsKey ? [part.gcsKey] : []
     )
   );
   const ownedKeys = await ownedUploadKeys(storedKeys, ownerId);
   return Promise.all(
     prompts.map(async (prompt) => {
-      if (!prompt.content?.some((part) => part.type !== "text" && part.gcsKey)) {
+      if (
+        !prompt.content?.some(
+          (part) => (part.type === "image" || part.type === "file") && part.gcsKey
+        )
+      ) {
         return prompt;
       }
       const plain = toPlainPrompt(prompt);
       const content = await Promise.all(
         (plain.content ?? []).map(async (part) => {
-          if (part.type === "text" || !part.gcsKey) {
+          if ((part.type !== "image" && part.type !== "file") || !part.gcsKey) {
             return part;
           }
           if (!ownedKeys.has(part.gcsKey)) {
@@ -1361,11 +1379,13 @@ const resolveUiBlocks = (uiBlocks: GptRouteOptions["uiBlocks"]): UiBlocksOptions
  * when those options are on. With none of them, it is the request's system prompt unchanged.
  */
 const withTurnSystemPrompt = ({
+  artifactsPrompt,
   askKinds,
   blocksPrompt,
   surface,
   systemPrompt,
 }: {
+  artifactsPrompt?: string;
   askKinds: AskKind[];
   blocksPrompt?: string;
   surface: AskSurface;
@@ -1374,6 +1394,7 @@ const withTurnSystemPrompt = ({
   const sections = [
     ...(askKinds.length > 0 ? [buildAsksSystemPrompt({kinds: askKinds, surface})] : []),
     ...(blocksPrompt ? [blocksPrompt] : []),
+    ...(artifactsPrompt ? [artifactsPrompt] : []),
     ...(surface === "compact" ? [COMPACT_SURFACE_SYSTEM_PROMPT] : []),
   ];
   if (sections.length === 0) {
@@ -1767,23 +1788,28 @@ const consumeStream = async ({
 
 /** The assistant's reply row, or none when the turn produced no text or images. */
 const assistantRows = ({
+  artifactParts = [],
   fullResponse,
   generatedImages,
   modelId,
 }: {
+  artifactParts?: ArtifactContentPart[];
   fullResponse: string;
   generatedImages: GeneratedImage[];
   modelId: string | undefined;
 }): GptHistoryPrompt[] => {
-  if (!fullResponse && generatedImages.length === 0) {
+  if (!fullResponse && generatedImages.length === 0 && artifactParts.length === 0) {
     return [];
   }
-  const contentParts: MessageContentPart[] = generatedImages.map((img) => ({
-    mimeType: img.mimeType,
-    type: "image" as const,
-    url: img.url,
-    ...(img.gcsKey ? {gcsKey: img.gcsKey} : {}),
-  }));
+  const contentParts: MessageContentPart[] = [
+    ...generatedImages.map((img) => ({
+      mimeType: img.mimeType,
+      type: "image" as const,
+      url: img.url,
+      ...(img.gcsKey ? {gcsKey: img.gcsKey} : {}),
+    })),
+    ...artifactParts,
+  ];
   return [
     {
       model: modelId,
@@ -2009,6 +2035,7 @@ const runRegisteredTurn = async ({
   effectiveSystemPrompt = observability.systemPrompt;
 
   const record: TurnRecord = {
+    artifactParts: [],
     askCalls: [],
     fullResponse: "",
     generatedImages: [],
@@ -2026,8 +2053,11 @@ const runRegisteredTurn = async ({
     },
     open: sink.open,
   };
+  // generate_image and the artifact tools share one image limit per turn.
+  const imageBudget = createTurnImageBudget(options.imageGeneration);
   const generateImageTool = supportsTools
     ? createGenerateImageTool({
+        budget: imageBudget,
         fileStorageService: options.fileStorageService,
         imageGeneration: options.imageGeneration,
         onImage: ({displayUrl, ...image}) => {
@@ -2038,9 +2068,35 @@ const runRegisteredTurn = async ({
         userId,
       })
     : undefined;
-  const builtInTools = generateImageTool
-    ? {...turnSkills.tools, [GENERATE_IMAGE_TOOL_NAME]: generateImageTool}
-    : turnSkills.tools;
+  const artifactStorage = options.fileStorageService;
+  const artifactTools =
+    supportsTools &&
+    options.artifacts &&
+    userId &&
+    artifactStorage &&
+    "storeObject" in artifactStorage
+      ? createArtifactTools({
+          artifacts: options.artifacts,
+          budget: imageBudget,
+          fileStorageService: artifactStorage,
+          imageGeneration: options.imageGeneration,
+          onArtifact: ({displayUrl, ...part}) => {
+            record.artifactParts.push({...part, type: "artifact"});
+            outputSink.emit({artifact: {...part, ...(displayUrl ? {displayUrl} : {})}});
+          },
+          // The org context orgContextMiddleware resolved for this request, or personal.
+          orgContext: areOrganizationsEnabled(req.app) ? (getOrgContext() ?? {}) : {},
+          req,
+          user: req.user as ArtifactAccessUser | undefined,
+          userId,
+        })
+      : undefined;
+  const turnBuiltInTools: Record<string, Tool> = {
+    ...turnSkills.tools,
+    ...(generateImageTool ? {[GENERATE_IMAGE_TOOL_NAME]: generateImageTool} : {}),
+    ...artifactTools,
+  };
+  const builtInTools = Object.keys(turnBuiltInTools).length > 0 ? turnBuiltInTools : undefined;
 
   const offeredAskKinds = supportsTools ? askKindsForSurface({kinds: askKinds, surface}) : [];
   const allTools = await collectTools({
@@ -2054,10 +2110,16 @@ const runRegisteredTurn = async ({
   const uiBlocks = resolveUiBlocks(options.uiBlocks);
   const callbackNames = blockCallbackNames(uiBlocks);
   const system = withTurnSystemPrompt({
+    artifactsPrompt: artifactTools
+      ? [ARTIFACT_TOOLS_SYSTEM_PROMPT, ...(uiBlocks ? [ARTIFACT_BLOCKS_SYSTEM_PROMPT] : [])].join(
+          " "
+        )
+      : undefined,
     askKinds: offeredAskKinds,
     blocksPrompt: uiBlocks
       ? uiBlocksSystemPrompt({
           allowHtml: uiBlocks.html === true,
+          artifacts: Boolean(artifactTools),
           checklistActions: callbackNames.checklistActions,
           hostActions: callbackNames.hostActions ?? [],
           imageHosts: uiBlocks.imageHosts ?? [],
@@ -2276,6 +2338,7 @@ const runRegisteredTurn = async ({
         const partial = record.streamingText;
         // Images the tool already sent stay with the reply, as the client showed them.
         const [imageRow] = assistantRows({
+          artifactParts: record.artifactParts,
           fullResponse: "",
           generatedImages: record.generatedImages,
           modelId: aiService.modelId,
@@ -2305,6 +2368,7 @@ const runRegisteredTurn = async ({
         await saveRows([
           ...record.rows,
           ...assistantRows({
+            artifactParts: record.artifactParts,
             fullResponse: record.fullResponse,
             generatedImages: record.generatedImages,
             modelId: aiService.modelId,
@@ -2518,6 +2582,7 @@ const runRegisteredTurn = async ({
     const finalRows = [
       ...record.rows,
       ...assistantRows({
+        artifactParts: record.artifactParts,
         fullResponse: storedResponse,
         generatedImages,
         modelId: aiService.modelId,

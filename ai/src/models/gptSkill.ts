@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 
 import {type OwnedObjectStorageSource, resolveOwnedObjectStorage} from "../service/fileStorage";
 import {SKILL_MAX_INSTRUCTIONS_LENGTH} from "../service/skillPackage";
-import type {GptSkillDocument, GptSkillFile, GptSkillModel} from "../types/skills";
+import type {GptSkillDocument, GptSkillFile, GptSkillModel, GptSkillSource} from "../types/skills";
 
 const SKILL_NAME_PATTERN = /^[a-z0-9-]{1,64}$/;
 const SKILL_FILE_MIME_TYPES = [
@@ -59,8 +59,16 @@ const skillFileSchema = new mongoose.Schema<GptSkillFile>(
   {_id: false, strict: "throw"}
 );
 
+// Rows saved before `source` existed read by scope, so they need no backfill.
+const defaultSource = (scope: string | undefined): GptSkillSource =>
+  scope === "user" ? "user" : "admin";
+
 const gptSkillSchema = new mongoose.Schema<GptSkillDocument, GptSkillModel>(
   {
+    builtInVersion: {
+      description: "Frontmatter version of the built-in skill last seeded; unset for other skills",
+      type: String,
+    },
     description: {
       description: "When to use the skill; listed in the chat's skill catalog",
       maxlength: 1024,
@@ -107,6 +115,16 @@ const gptSkillSchema = new mongoose.Schema<GptSkillDocument, GptSkillModel>(
       // Always required, but as a function so request validation lets clients omit it: the
       // pre("validate") hook and the /gpt/skills preCreate fill it in.
       required: (): boolean => true,
+      type: String,
+    },
+    source: {
+      // Applied on reads too: Mongoose fills defaults for missing paths when hydrating.
+      default: function (this: GptSkillDocument): GptSkillSource {
+        return defaultSource(this.scope);
+      },
+      description:
+        "Who made the skill: builtIn (seeded from the app's skill folders), admin, or user; defaults by scope",
+      enum: ["builtIn", "admin", "user"],
       type: String,
     },
     userId: {

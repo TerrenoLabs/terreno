@@ -62,7 +62,7 @@ stop, but operators can still manage the organization record itself:
 | Surface | Disabled org behavior |
 | --- | --- |
 | `orgContextMiddleware` / inferred org context | 403 `Organization is disabled` |
-| `GET /orgs/mine` | Disabled orgs omitted from the switcher list |
+| `GET /orgs/mine`, `GET /orgs/joined` | Disabled orgs omitted |
 | `GET /orgs` (operator directory) | Disabled orgs still listed |
 | `GET` / `PATCH /orgs/:id` | Allowed (operators use `PATCH` with `disabled: false` to re-enable) |
 | `POST` / `PATCH` / `DELETE /orgs/:id/members` | 403 while disabled |

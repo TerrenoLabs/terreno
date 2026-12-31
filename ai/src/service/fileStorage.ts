@@ -13,6 +13,16 @@ export interface UploadFileParams {
   userId: import("mongoose").Types.ObjectId;
 }
 
+/** `storeObject` params: `userId` is optional so system writes (built-in skills) need no owner. */
+export interface StoreObjectParams extends Omit<UploadFileParams, "userId"> {
+  /** `Content-Disposition` for the object, such as `attachment` for SVG that must never render inline. */
+  contentDisposition?: string;
+  /** Exact storage key; overrides `keyPrefix`. */
+  gcsKey?: string;
+  /** Owner recorded in the key and object metadata; omitted for system-owned objects. */
+  userId?: import("mongoose").Types.ObjectId;
+}
+
 export interface StoreObjectResult {
   gcsKey: string;
 }
@@ -54,22 +64,31 @@ export class FileStorageService {
   }
 
   /**
-   * Saves bytes under `<keyPrefix>/<userId>/<timestamp>-<filename>` without a `FileAttachment`.
-   * Use it for objects whose lifetime another record controls (skill files).
+   * Saves bytes under `<keyPrefix>/<userId>/<timestamp>-<filename>` (or
+   * `<keyPrefix>/<timestamp>-<filename>` without a `userId`) without a `FileAttachment`.
+   * Use it for objects whose lifetime another record controls (skill files). Pass `gcsKey` to
+   * store under an exact key instead (artifact versions use `artifacts/<id>/v<n>.<ext>`).
    */
   async storeObject({
     buffer,
+    contentDisposition,
     filename,
+    gcsKey: exactKey,
     keyPrefix = "uploads",
     mimeType,
     userId,
-  }: UploadFileParams): Promise<StoreObjectResult> {
+  }: StoreObjectParams): Promise<StoreObjectResult> {
     const timestamp = DateTime.now().toMillis();
     const sanitizedFilename = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const gcsKey = `${keyPrefix}/${userId.toString()}/${timestamp}-${sanitizedFilename}`;
+    const ownerSegment = userId ? `${userId.toString()}/` : "";
+    const gcsKey = exactKey ?? `${keyPrefix}/${ownerSegment}${timestamp}-${sanitizedFilename}`;
+    const metadata = {
+      ...(contentDisposition ? {contentDisposition} : {}),
+      ...(userId ? {userId: userId.toString()} : {}),
+    };
     await this.bucket.file(gcsKey).save(buffer, {
       contentType: mimeType,
-      metadata: {userId: userId.toString()},
+      ...(Object.keys(metadata).length > 0 ? {metadata} : {}),
     });
     return {gcsKey};
   }

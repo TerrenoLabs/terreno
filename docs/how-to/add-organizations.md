@@ -186,6 +186,11 @@ including a slug still held by a **soft-deleted** organization, returns **409**
 `Organization name already in use`. `OrgSwitcher` hides itself
 when `/orgs/mine` returns **403** for callers without org-admin memberships.
 
+`/orgs/mine` lists only orgs the caller administers. To let any member pick a workspace, use
+`GET /orgs/joined`: the enabled orgs the caller has an active membership in, in any role, as
+`[{_id, name}]`. The example app's workspace picker above the **AI** chat uses it, and the picked
+id is sent as `X-Organization-Id` by the request client and the `/gpt/prompt` stream.
+
 ## Example app accounts
 
 After `bun run backend:seed`, all accounts use password `testpassword123`:
@@ -198,8 +203,9 @@ After `bun run backend:seed`, all accounts use password `testpassword123`:
 | `test@example.com` | Member of Alpha Workspace |
 | `admin@example.com` / `superadmin@example.com` | Existing example superadmin accounts |
 
-The seed creates Alpha Workspace and Beta Workspace plus two projects in Alpha
-Workspace. Membership rows, not fields on User, are the source of tenant access.
+The seed creates Alpha Workspace, Beta Workspace, and a team-wide Team Workspace
+(all seeded users are members, with `admin@example.com` as org admin), plus two
+projects in Alpha Workspace. Membership rows, not fields on User, are the source of tenant access.
 In-process Better Auth seeding sets `disableRateLimit: true` so production
 preview smoke tests can create all six accounts without hitting Better Auth's
 sign-up limiter.

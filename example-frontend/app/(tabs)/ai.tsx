@@ -10,9 +10,13 @@ import {
   Box,
   Button,
   GPTChat,
+  type GPTChatArtifactRef,
+  type GPTChatArtifactShare,
   type GPTChatHistory,
   type GPTChatMessage,
   type GPTChatProps,
+  type GPTChatResolvedArtifact,
+  type GPTChatSidePanelHelpers,
   Heading,
   isSupportedDesktopWidth,
   type MCPToolDetail,
@@ -25,7 +29,7 @@ import {
   useStoredState,
 } from "@terreno/ui";
 import type {Href} from "expo-router";
-import {router} from "expo-router";
+import {router, useIsFocused} from "expo-router";
 import type React from "react";
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {
@@ -36,12 +40,19 @@ import {
   useWindowDimensions,
 } from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
+import {ArtifactDetails} from "@/components/ArtifactDetails";
+import {StudioPanel} from "@/components/StudioPanel";
+import {WorkspacePicker} from "@/components/WorkspacePicker";
 import {useSyncDbReady} from "@/hooks/useSyncDbReady";
+import {useWorkspace} from "@/hooks/useWorkspace";
+import {type ArtifactResponse, toResolvedArtifact} from "@/lib/artifacts";
 import {bearerAuthHeaders} from "@/lib/authHeaders";
 import {type ChatTurn, createChatTurn} from "@/lib/chatTurn";
 import {fileUploadsEnabledFromFlags} from "@/lib/fileUploads";
 import {
+  type ArtifactStreamEvent,
   answerHistoryId,
+  artifactPartOf,
   askErrorsFromBody,
   askMessage,
   createAskFilesResolver,
@@ -50,6 +61,7 @@ import {
   readJson,
   withInterruptedReply,
   withoutEmptyAssistant,
+  withReplyPart,
   withResolvedAsk,
   withToolResult,
 } from "@/lib/gptAsks";
@@ -58,6 +70,10 @@ import {selectGptMascotIndex} from "@/lib/gptMascot";
 import {createPhotoImageResolver} from "@/lib/photoLibraryImages";
 import {
   useAiModelsQuery,
+  useArtifactsShareMutation,
+  useGetAuthMeQuery,
+  useLazyArtifactsVersionsQuery,
+  useLazyGetGptArtifactsByIdQuery,
   useLazyGetGptDatasetsByIdQuery,
   useLazyPhotoLibraryUrlQuery,
   usePatchGptHistoriesByIdRatingMutation,
@@ -66,6 +82,7 @@ import {
   usePostGptActionsMutation,
 } from "@/store/apiSdk";
 import {authProvider, GPT_HISTORIES_COLLECTION} from "@/store/syncdb";
+import {getActiveWorkspaceId, workspaceHeaders} from "@/store/workspace";
 import type {GptHistory} from "@/types/gptHistory";
 
 type AskErrors = NonNullable<GPTChatProps["askErrors"]>;
@@ -98,6 +115,9 @@ const toolLabel = ({args, result, toolName}: ToolLabelInput): string | undefined
     typeof result.error === "string";
   return hasError ? "Image not generated" : "Generated image";
 };
+
+/** Cached artifact requests (the Studio list and open artifacts) to reload after a tool saves one. */
+const ARTIFACT_TAGS = ["artifacts"];
 
 interface TurnRequest {
   body: Record<string, unknown>;
@@ -154,6 +174,8 @@ const uploadFormData = async (file: SelectedFile): Promise<FormData> => {
 
 /** One `data:` event from POST /gpt/prompt or GET /gpt/histories/:id/stream. */
 interface GptStreamEvent {
+  /** An artifact a chat tool made or changed. */
+  artifact?: ArtifactStreamEvent;
   done?: boolean;
   error?: string;
   file?: {filename?: string; mimeType?: string; url: string};
@@ -227,6 +249,7 @@ const FALLBACK_MODELS = [
   {label: "Gemini 4 Argon", value: "gemini-4-argon"},
   {label: "Gemini 3.5 Flash Lite", value: "gemini-3.5-flash-lite"},
   {label: "Gemini 3.1 Pro", value: "gemini-3.1-pro-preview"},
+  {label: "Gemini Nano Banana 3", value: "gemini-nano-banana-3"},
   {label: "Gemini Nano Banana 2.1", value: "gemini-nano-banana-2.1"},
 ];
 
@@ -278,6 +301,10 @@ const AiScreen: React.FC = () => {
   const [mascotIndex] = useState<number>(() => selectGptMascotIndex(Math.random()));
   const [postFilesUpload] = usePostFilesUploadMutation();
   const [postGptActions] = usePostGptActionsMutation();
+  const [fetchArtifact] = useLazyGetGptArtifactsByIdQuery();
+  const [fetchArtifactVersions] = useLazyArtifactsVersionsQuery();
+  const [shareArtifact] = useArtifactsShareMutation();
+  const workspace = useWorkspace();
   const [fetchDataset] = useLazyGetGptDatasetsByIdQuery();
   const [fetchPhotoUrl] = useLazyPhotoLibraryUrlQuery();
   // `file:<id>` image sources are photo library ids from the agent's `findPhotos` tool.
@@ -317,6 +344,7 @@ const AiScreen: React.FC = () => {
 
   const apiClient = useApiClient();
   const {userId} = useSession();
+  const {data: me} = useGetAuthMeQuery(undefined, {skip: !userId});
   const {flags, isLoading: isFlagsLoading} = useFeatureFlags({
     // The root OpenFeatureBridge refetches the shared flag query on socket pushes.
     skip: !userId,
@@ -363,93 +391,94 @@ const AiScreen: React.FC = () => {
   );
 
   /** Build a handler that applies stream events to the open chat, starting from `initialText`. */
-  const createStreamEventHandler = useCallback((initialText: string) => {
-    let assistantText = initialText;
-    const setAssistantText = (text: string): void => {
-      assistantText = text;
-      setCurrentMessages((prev) => {
-        const updated = [...prev];
-        const lastIdx = updated.length - 1;
-        // Update existing assistant message or create one
-        if (lastIdx >= 0 && updated[lastIdx].role === "assistant") {
-          updated[lastIdx] = {...updated[lastIdx], content: text};
-        } else {
-          updated.push({content: text, role: "assistant"});
-        }
-        return updated;
-      });
-    };
-
-    return (data: GptStreamEvent): void => {
-      if (data.interrupted) {
-        setCurrentMessages(withInterruptedReply);
-      } else if (data.started && data.historyId) {
-        // The backend saved the turn before streaming; a reload can now resume it
-        setCurrentHistoryId(data.historyId);
-      } else if (data.replace && typeof data.text === "string") {
-        setAssistantText(data.text);
-      } else if (data.text) {
-        setAssistantText(assistantText + data.text);
-      } else if (data.toolCall) {
-        const toolCall = data.toolCall;
-        setCurrentMessages((prev) => [
-          ...prev,
-          {content: `Tool call: ${toolCall.toolName}`, role: "tool-call", toolCall},
-        ]);
-        // Add a new empty assistant message for continued text after tool results
-        assistantText = "";
-        setCurrentMessages((prev) => [...prev, {content: "", role: "assistant"}]);
-      } else if (data.toolResult) {
-        const toolResult = data.toolResult;
-        // Insert tool result before the last empty assistant message
+  const createStreamEventHandler = useCallback(
+    (initialText: string) => {
+      let assistantText = initialText;
+      const setAssistantText = (text: string): void => {
+        assistantText = text;
         setCurrentMessages((prev) => {
           const updated = [...prev];
           const lastIdx = updated.length - 1;
-          if (lastIdx >= 0 && updated[lastIdx].role === "assistant" && !updated[lastIdx].content) {
-            updated.splice(lastIdx, 0, {
-              content: `Tool result: ${toolResult.toolName}`,
-              role: "tool-result",
-              toolResult,
-            });
-          }
-          return updated;
-        });
-      } else if (data.image || data.file) {
-        const part: MessageContentPart = data.image
-          ? {mimeType: data.image.mimeType, type: "image", url: data.image.url}
-          : {
-              filename: data.file?.filename,
-              mimeType: data.file?.mimeType ?? "",
-              type: data.file?.mimeType?.startsWith("image/") ? "image" : "file",
-              url: data.file?.url ?? "",
-            };
-        setCurrentMessages((prev) => {
-          const updated = [...prev];
-          const lastIdx = updated.length - 1;
+          // Update existing assistant message or create one
           if (lastIdx >= 0 && updated[lastIdx].role === "assistant") {
-            const existing = updated[lastIdx].contentParts ?? [];
-            updated[lastIdx] = {...updated[lastIdx], contentParts: [...existing, part]};
+            updated[lastIdx] = {...updated[lastIdx], content: text};
           } else {
-            updated.push({content: "", contentParts: [part], role: "assistant"});
+            updated.push({content: text, role: "assistant"});
           }
           return updated;
         });
-      } else if (data.done) {
-        // Clean up trailing empty assistant messages
-        setCurrentMessages(withoutEmptyAssistant);
-        if (data.historyId) {
+      };
+
+      return (data: GptStreamEvent): void => {
+        if (data.interrupted) {
+          setCurrentMessages(withInterruptedReply);
+        } else if (data.started && data.historyId) {
+          // The backend saved the turn before streaming; a reload can now resume it
           setCurrentHistoryId(data.historyId);
+        } else if (data.replace && typeof data.text === "string") {
+          setAssistantText(data.text);
+        } else if (data.text) {
+          setAssistantText(assistantText + data.text);
+        } else if (data.toolCall) {
+          const toolCall = data.toolCall;
+          setCurrentMessages((prev) => [
+            ...prev,
+            {content: `Tool call: ${toolCall.toolName}`, role: "tool-call", toolCall},
+          ]);
+          // Add a new empty assistant message for continued text after tool results
+          assistantText = "";
+          setCurrentMessages((prev) => [...prev, {content: "", role: "assistant"}]);
+        } else if (data.toolResult) {
+          const toolResult = data.toolResult;
+          // Insert tool result before the last empty assistant message
+          setCurrentMessages((prev) => {
+            const updated = [...prev];
+            const lastIdx = updated.length - 1;
+            if (
+              lastIdx >= 0 &&
+              updated[lastIdx].role === "assistant" &&
+              !updated[lastIdx].content
+            ) {
+              updated.splice(lastIdx, 0, {
+                content: `Tool result: ${toolResult.toolName}`,
+                role: "tool-result",
+                toolResult,
+              });
+            }
+            return updated;
+          });
+        } else if (data.artifact) {
+          const part = artifactPartOf(data.artifact);
+          apiClient.invalidateTags(ARTIFACT_TAGS);
+          setCurrentMessages((prev) => withReplyPart({messages: prev, part}));
+        } else if (data.image || data.file) {
+          const part: MessageContentPart = data.image
+            ? {mimeType: data.image.mimeType, type: "image", url: data.image.url}
+            : {
+                filename: data.file?.filename,
+                mimeType: data.file?.mimeType ?? "",
+                type: data.file?.mimeType?.startsWith("image/") ? "image" : "file",
+                url: data.file?.url ?? "",
+              };
+          setCurrentMessages((prev) => withReplyPart({messages: prev, part}));
+        } else if (data.done) {
+          // Clean up trailing empty assistant messages
+          setCurrentMessages(withoutEmptyAssistant);
+          if (data.historyId) {
+            setCurrentHistoryId(data.historyId);
+          }
+        } else if (data.error) {
+          console.error("SSE error:", data.error);
+          setLastTurnFailed(true);
+          setCurrentMessages((prev) => [
+            ...withoutEmptyAssistant(prev),
+            {content: `Error: ${data.error}`, role: "assistant"},
+          ]);
         }
-      } else if (data.error) {
-        console.error("SSE error:", data.error);
-        setLastTurnFailed(true);
-        setCurrentMessages((prev) => [
-          ...withoutEmptyAssistant(prev),
-          {content: `Error: ${data.error}`, role: "assistant"},
-        ]);
-      }
-    };
-  }, []);
+      };
+    },
+    [apiClient]
+  );
 
   const stopResume = useCallback(() => {
     resumeAbortRef.current?.abort();
@@ -537,6 +566,8 @@ const AiScreen: React.FC = () => {
   const {width: windowWidth} = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const isDesktopLayout = isSupportedDesktopWidth({width: windowWidth});
+  const isFocused = useIsFocused();
+  const [isStudioOpen, setIsStudioOpen] = useState(false);
   const [isHistorySheetOpen, setIsHistorySheetOpen] = useState(false);
 
   const handleOpenHistorySheet = useCallback((): void => {
@@ -757,6 +788,8 @@ const AiScreen: React.FC = () => {
     }: TurnRequest): Promise<TurnOutcome> => {
       const headers: Record<string, string> = {
         ...(await sessionAuthHeaders()),
+        // Artifacts the chat tools make land in the workspace picked above the chat.
+        ...workspaceHeaders(getActiveWorkspaceId()),
         "Content-Type": "application/json",
       };
       if (geminiApiKey) {
@@ -898,6 +931,12 @@ const AiScreen: React.FC = () => {
               setCurrentMessages((prev) =>
                 withResolvedAsk({action, messages: prev, submitted, toolCallId})
               );
+            } else if (data.artifact) {
+              // An artifact a chat tool made or changed shows as a card on the reply, and in Studio.
+              hasVisibleEvents = true;
+              apiClient.invalidateTags(ARTIFACT_TAGS);
+              const part = artifactPartOf(data.artifact);
+              setCurrentMessages((prev) => withReplyPart({messages: prev, part}));
             } else if (data.image || data.file) {
               hasVisibleEvents = true;
               const part = data.image
@@ -911,20 +950,7 @@ const AiScreen: React.FC = () => {
                       : "file") as "image" | "file",
                     url: data.file.url,
                   };
-              setCurrentMessages((prev) => {
-                const updated = [...prev];
-                const lastIdx = updated.length - 1;
-                if (lastIdx >= 0 && updated[lastIdx].role === "assistant") {
-                  const existing = updated[lastIdx].contentParts ?? [];
-                  updated[lastIdx] = {
-                    ...updated[lastIdx],
-                    contentParts: [...existing, part],
-                  };
-                } else {
-                  updated.push({content: "", contentParts: [part], role: "assistant"});
-                }
-                return updated;
-              });
+              setCurrentMessages((prev) => withReplyPart({messages: prev, part}));
             } else if (data.blocks) {
               hasVisibleEvents = true;
               const note = data.blocks.ok ? componentCaption(assistantText) : undefined;
@@ -975,7 +1001,7 @@ const AiScreen: React.FC = () => {
       }
       return {kind: "streamed"};
     },
-    [geminiApiKey, syncConversation]
+    [apiClient, geminiApiKey, syncConversation]
   );
 
   /** Starts a turn. The newest turn owns the streaming state; Send now aborts the one before. */
@@ -1241,13 +1267,89 @@ const AiScreen: React.FC = () => {
     [fetchDataset]
   );
 
+  const resolveArtifact = useCallback(
+    async (ref: GPTChatArtifactRef): Promise<GPTChatResolvedArtifact> => {
+      const [artifact, versions] = await Promise.all([
+        fetchArtifact(ref.artifactId).unwrap(),
+        fetchArtifactVersions(ref.artifactId).unwrap(),
+      ]);
+      // The read route serializes the artifact with its current version and access emails.
+      const serialized = artifact as unknown as ArtifactResponse;
+      return toResolvedArtifact({
+        artifact: serialized,
+        userId: me?._id,
+        versions,
+        workspaceName:
+          serialized.organizationId === workspace.workspaceId ? workspace.workspaceName : undefined,
+      });
+    },
+    [fetchArtifact, fetchArtifactVersions, me?._id, workspace.workspaceId, workspace.workspaceName]
+  );
+
+  const handleArtifactShare = useCallback(
+    async ({access, artifactId, visibility}: GPTChatArtifactShare): Promise<void> => {
+      const {data: artifact} = await fetchArtifact(artifactId);
+      await shareArtifact({
+        body: {
+          access,
+          // Personal artifacts have no workspace to be visible in.
+          ...(artifact?.organizationId ? {visibility} : {}),
+        },
+        id: artifactId,
+      }).unwrap();
+    },
+    [fetchArtifact, shareArtifact]
+  );
+
+  // GPTChat puts `Revise "<name>": ` in the composer; the next turn's tools do the revision.
+  const handleArtifactRevise = useCallback((ref: GPTChatArtifactRef): void => {
+    console.debug("Revising artifact from chat", ref.artifactId);
+  }, []);
+
   const handleOpenSkills = useCallback((): void => {
     router.push("/settings/skills");
   }, []);
 
+  const handleToggleStudio = useCallback((): void => {
+    setIsStudioOpen((isOpen) => !isOpen);
+  }, []);
+
+  const handleCloseStudio = useCallback((): void => {
+    setIsStudioOpen(false);
+  }, []);
+
+  const renderStudio = useCallback(
+    ({openArtifact}: GPTChatSidePanelHelpers): React.ReactElement => (
+      <StudioPanel
+        isActive={isFocused}
+        onClose={isDesktopLayout ? handleCloseStudio : undefined}
+        onOpen={openArtifact}
+      />
+    ),
+    [handleCloseStudio, isDesktopLayout, isFocused]
+  );
+
+  const renderArtifactDetails = useCallback(
+    ({
+      artifact,
+      openArtifact,
+    }: GPTChatSidePanelHelpers & {artifact: GPTChatArtifactRef}): React.ReactElement => (
+      <ArtifactDetails artifactId={artifact.artifactId} onOpen={openArtifact} />
+    ),
+    []
+  );
+
   const chat = (
     <Box flex="grow">
-      <Box direction="row" justifyContent="end" paddingX={3} paddingY={1}>
+      <Box alignItems="end" direction="row" gap={3} justifyContent="end" paddingX={3} paddingY={1}>
+        <Box flex="shrink" maxWidth={260} width="100%">
+          <WorkspacePicker
+            onChange={workspace.setWorkspaceId}
+            options={workspace.options}
+            testID="ai-workspace-picker"
+            value={workspace.workspaceId}
+          />
+        </Box>
         <Button
           iconName="wand-magic-sparkles"
           onClick={handleOpenSkills}
@@ -1255,9 +1357,18 @@ const AiScreen: React.FC = () => {
           text="Skills"
           variant="muted"
         />
+        <Button
+          accessibilityLabel={isStudioOpen ? "Close Studio" : "Open Studio"}
+          iconName="palette"
+          onClick={handleToggleStudio}
+          testID="ai-studio-button"
+          text="Studio"
+          variant={isStudioOpen ? "secondary" : "muted"}
+        />
       </Box>
       <GPTChat
         allowHtml
+        artifactScope={workspace.workspaceId ?? undefined}
         askErrors={askErrors}
         attachments={fileUploadsEnabled ? attachments : []}
         availableModels={availableModels}
@@ -1270,10 +1381,13 @@ const AiScreen: React.FC = () => {
         lastTurnFailed={lastTurnFailed}
         mascot={mascot}
         mcpTools={mcpTools}
+        onArtifactRevise={handleArtifactRevise}
+        onArtifactShare={handleArtifactShare}
         onAskSubmit={handleAskSubmit}
         onAttachFiles={fileUploadsEnabled ? handleAttachFiles : undefined}
         onBlockAction={handleBlockAction}
         onBlockCallback={handleBlockCallback}
+        onCloseSidePanel={handleCloseStudio}
         onCreateHistory={handleCreateHistory}
         onDeleteHistory={handleDeleteHistory}
         onGeminiApiKeyChange={setGeminiApiKey}
@@ -1286,6 +1400,9 @@ const AiScreen: React.FC = () => {
         onSendNow={handleSendNow}
         onSubmit={handleSubmit}
         onUpdateTitle={handleUpdateTitle}
+        renderArtifactDetails={renderArtifactDetails}
+        renderSidePanel={isStudioOpen ? renderStudio : undefined}
+        resolveArtifact={resolveArtifact}
         resolveAskFiles={resolveAskFiles}
         resolveDataset={resolveDataset}
         resolveImage={resolveImage}

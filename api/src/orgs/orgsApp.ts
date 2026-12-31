@@ -26,7 +26,12 @@ import {
   organizationSlugFromName,
 } from "./organizationModel";
 import {registerOrganizationSettings} from "./organizationSettings";
-import {assertOrganizationEnabled, isPlatformOrgActor, runWithOrgContext} from "./orgContext";
+import {
+  assertOrganizationEnabled,
+  enableOrganizations,
+  isPlatformOrgActor,
+  runWithOrgContext,
+} from "./orgContext";
 
 const escapeRegularExpression = (value: string): string => {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -191,6 +196,7 @@ export class OrgsApp implements TerrenoPlugin {
 
   register(app: Application, openApi?: unknown, terrenoApp?: TerrenoApp): void {
     this.assertAccountSecurityRegistered(terrenoApp);
+    enableOrganizations(app);
     const router = Router();
     const openApiMiddleware = openApi as OpenApiMiddleware | undefined;
     const docs = (
@@ -274,6 +280,42 @@ export class OrgsApp implements TerrenoPlugin {
           disabled: {$ne: true},
         }).sort({name: 1});
         return res.json({data: organizations});
+      })
+    );
+
+    router.get(
+      "/joined",
+      authenticateMiddleware(),
+      createOpenApiBuilder({openApi: openApiMiddleware})
+        .withTags(["organizations"])
+        .withSummary("List organizations the caller is a member of")
+        .withDescription(
+          "The enabled organizations the caller has an active membership in, in any role, sorted " +
+            "by name. Clients offer them as workspaces and send the id as X-Organization-Id. " +
+            "Empty for a caller with no memberships, operators included."
+        )
+        .withResponse(200, {
+          data: {
+            items: {
+              properties: {
+                _id: {description: "Organization id", type: "string"},
+                name: {description: "Organization name", type: "string"},
+              },
+              required: ["_id", "name"],
+              type: "object",
+            },
+            type: "array",
+          },
+        })
+        .build(),
+      asyncHandler(async (req, res) => {
+        const memberships = await Membership.findActiveForUser(userIdOf(requireUser(req)));
+        const organizations = await Organization.find({
+          _id: {$in: memberships.map((membership) => membership.organizationId)},
+          disabled: {$ne: true},
+        }).sort({name: 1});
+        // Only id and name: members must not see the app-defined settings.
+        return res.json({data: organizations.map(({_id, name}) => ({_id: String(_id), name}))});
       })
     );
 

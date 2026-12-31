@@ -1,8 +1,9 @@
-import type {TerrenoPlugin} from "@terreno/api";
+import {logger, type TerrenoPlugin} from "@terreno/api";
 import type {LanguageModel, Tool} from "ai";
 import type express from "express";
 
 import {addAiRequestsExplorerRoutes} from "./routes/aiRequestsExplorer";
+import {addArtifactRoutes} from "./routes/artifacts";
 import {addFileRoutes} from "./routes/files";
 import {addGptRoutes} from "./routes/gpt";
 import {addGptHistoryRoutes} from "./routes/gptHistories";
@@ -10,18 +11,34 @@ import {addMcpRoutes} from "./routes/mcp";
 import {addProjectRoutes} from "./routes/projects";
 import {addSkillRoutes} from "./routes/skills";
 import type {AIService} from "./service/aiService";
+import {seedBuiltInSkills} from "./service/builtInSkills";
 import type {FileStorageService} from "./service/fileStorage";
 import type {MCPService} from "./service/mcpService";
-import type {AsksOptions, DefaultSystemPrompt, ImageGenerationOptions} from "./types";
+import type {
+  ArtifactsOptions,
+  AsksOptions,
+  DefaultSystemPrompt,
+  ImageGenerationOptions,
+} from "./types";
 
 export interface AiAppOptions {
   /** Pre-configured AIService instance. Optional when using per-request keys or demo mode. */
   aiService?: AIService;
   /**
+   * Mount the `/gpt/artifacts` library (named, versioned images stored in GCS). Needs
+   * `fileStorageService` and `gcsBucket`, and `imageGeneration` to generate. Off by default.
+   */
+  artifacts?: ArtifactsOptions;
+  /**
    * Let the model ask the user typed questions in chat. Passed through to `addGptRoutes`, and adds
    * the headless `pendingAsks` and `turn` actions to `/gpt/histories`.
    */
   asks?: boolean | AsksOptions;
+  /**
+   * Skill folders (each a `SKILL.md` with a frontmatter `version`, plus reference files) seeded as
+   * global built-in skills on register. Seeding runs in the background; failures are logged.
+   */
+  builtInSkills?: string[];
   /** Factory function to create a LanguageModel from a per-request API key (sent via x-ai-api-key header). */
   createModelFn?: (apiKey: string, modelId?: string) => LanguageModel;
   /** Factory function to create a LanguageModel on the server side without a per-request key (e.g. Vertex AI with ADC). Returns undefined if no provider is configured. */
@@ -111,7 +128,9 @@ export class AiApp implements TerrenoPlugin {
     const router = app;
     const {
       aiService,
+      artifacts,
       asks,
+      builtInSkills,
       createModelFn,
       createServerModelFn,
       defaultSystemPrompt,
@@ -133,6 +152,8 @@ export class AiApp implements TerrenoPlugin {
     const hasFileRoutes = Boolean(fileStorageService && gcsBucket);
     const chat = {
       aiService,
+      // The artifact chat tools are offered only when the artifact routes are mounted too.
+      artifacts: hasFileRoutes ? artifacts : undefined,
       asks,
       createModelFn,
       createServerModelFn,
@@ -163,6 +184,20 @@ export class AiApp implements TerrenoPlugin {
       });
     }
 
+    if (builtInSkills?.length) {
+      // register is synchronous, so seeding runs in the background and never crashes the app.
+      seedBuiltInSkills({
+        dirs: builtInSkills,
+        fileStorageService: hasFileRoutes ? fileStorageService : undefined,
+      })
+        .then((result) => {
+          logger.info("Built-in skills seeded", result);
+        })
+        .catch((error: unknown) => {
+          logger.error(`Failed to seed built-in skills: ${String(error)}`);
+        });
+    }
+
     if (fileStorageService && gcsBucket) {
       addFileRoutes(router, {
         fileStorageService,
@@ -173,6 +208,17 @@ export class AiApp implements TerrenoPlugin {
           : {}),
         openApiOptions,
       });
+    }
+
+    if (artifacts && fileStorageService && gcsBucket) {
+      addArtifactRoutes(router, {
+        artifacts,
+        fileStorageService,
+        imageGeneration,
+        openApiOptions,
+      });
+    } else if (artifacts) {
+      logger.warn("AiApp artifacts needs fileStorageService and gcsBucket; routes not mounted");
     }
 
     if (mcpService) {

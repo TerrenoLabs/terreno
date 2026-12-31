@@ -138,6 +138,7 @@ export {blockPlainText} from "./plainText";
 export {blocksPromptSection} from "./prompt";
 export type {
   ActionsBlock,
+  ArtifactBlock,
   BadgeBlock,
   Block,
   BlockAction,
@@ -181,6 +182,7 @@ export type {
   TextBlock,
 } from "./schema";
 export {
+  ARTIFACT_REF_PATTERN,
   BADGE_STATUSES,
   BUTTON_VARIANTS,
   blocksSchema,

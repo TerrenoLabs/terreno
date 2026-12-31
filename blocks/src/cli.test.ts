@@ -132,3 +132,25 @@ describe("terreno-blocks validate", () => {
     expect(result.stderr).toContain("Usage: terreno-blocks validate");
   });
 });
+
+describe("terreno-blocks validate svg images", () => {
+  const pngSvg =
+    '<svg viewBox="0 0 10 10"><image href="data:image/png;base64,iVBORw0KGgo=" width="10" height="10"/></svg>';
+  const run = (svg: string): {code: number; stderr: string; stdout: string} =>
+    runBlocksCli(["validate", "-"], {
+      readFile: () => "",
+      readStdin: () => `v: 1\nblocks:\n  - type: svg\n    alt: A picture\n    svg: '${svg}'\n`,
+    });
+
+  it("exits 0 for an svg block with a PNG data-URL image", () => {
+    expect(run(pngSvg)).toEqual({code: 0, stderr: "", stdout: ""});
+  });
+
+  it("exits 1 for an svg block whose image loads over https", () => {
+    const result = run(
+      '<svg viewBox="0 0 10 10"><image href="https://example.com/a.png" width="10" height="10"/></svg>'
+    );
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain("SVG_UNSAFE");
+  });
+});

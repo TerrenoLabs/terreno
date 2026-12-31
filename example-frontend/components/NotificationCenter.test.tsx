@@ -1,4 +1,4 @@
-import {beforeEach, describe, it, mock} from "bun:test";
+import {afterAll, beforeEach, describe, it, mock} from "bun:test";
 import {createApiClient} from "@terreno/syncdb/api";
 import type {NotificationInboxItem} from "@terreno/ui";
 import {assert} from "chai";
@@ -116,6 +116,13 @@ mock.module("@terreno/syncdb/react", () => ({
     return options?.filter ? preferenceRows.filter(options.filter) : preferenceRows;
   },
 }));
+
+// This file's UI stand-ins would otherwise replace the preload's for every later suite.
+const sharedUi = {...(await import("@terreno/ui"))};
+afterAll(() => {
+  // isolation-safe: puts back the preload's own mock, unchanged.
+  mock.module("@terreno/ui", () => sharedUi);
+});
 
 mock.module("@terreno/ui", () => ({
   AreaChart: createHostComponent("AreaChart"),

@@ -1,7 +1,9 @@
 import {describe, expect, it} from "bun:test";
-import {blocksPromptSection} from "@terreno/blocks";
+import {blocksPromptSection, SVG_ALLOWED_ELEMENTS} from "@terreno/blocks";
 
 import {
+  ARTIFACT_SVG_OUTPUT_INSTRUCTION,
+  ARTIFACT_TEMPLATE_INSTRUCTION,
   askFileHeading,
   CONTENT_SUMMARY_PROMPT,
   DEFAULT_GPT_MEMORY,
@@ -60,6 +62,13 @@ describe("AI prompt constants", () => {
     expect(section).toContain("svg requires");
   });
 
+  it("offers the artifact block only when the host has artifacts on", () => {
+    expect(TERRENO_UI_BLOCKS_SYSTEM_PROMPT).toBe(blocksPromptSection());
+    const section = uiBlocksSystemPrompt({artifacts: true, hostActions: []});
+    expect(section).toBe(blocksPromptSection({artifacts: true}));
+    expect(section).not.toBe(TERRENO_UI_BLOCKS_SYSTEM_PROMPT);
+  });
+
   it("names the checklist action in the prompt when the host registers one", () => {
     const section = uiBlocksSystemPrompt({
       checklistActions: ["toggleChecklist"],
@@ -67,5 +76,19 @@ describe("AI prompt constants", () => {
     });
     expect(section).toContain("Set a checklist callback name to one of: toggleChecklist.");
     expect(uiBlocksSystemPrompt({hostActions: []})).toContain("Leave callback out of a checklist");
+  });
+});
+
+describe("artifact SVG prompts", () => {
+  it("lists the exact allow-listed elements so the prompt and the validator cannot drift", () => {
+    for (const element of SVG_ALLOWED_ELEMENTS) {
+      expect(ARTIFACT_SVG_OUTPUT_INSTRUCTION).toContain(element);
+    }
+  });
+
+  it("exempts template metadata and data-var from the element/attribute rule", () => {
+    expect(ARTIFACT_SVG_OUTPUT_INSTRUCTION).toContain("metadata");
+    expect(ARTIFACT_SVG_OUTPUT_INSTRUCTION).toContain("data-var");
+    expect(ARTIFACT_TEMPLATE_INSTRUCTION).toContain("data-var");
   });
 });

@@ -57,6 +57,9 @@ or a model call fails.
 
 ## Models in the example chat
 
-The example's chat model picker lists Gemini 4 Neon, Gemini 4 Argon and Nano Banana 2.1 in
-its fallback set; that set is used when the backend cannot reach Google's live model list. The
-chat's `generate_image` tool is unchanged: it draws with `gemini-3-pro-image` (Nano Banana Pro).
+The example's chat model picker lists Gemini 4 Neon, Gemini 4 Argon, Nano Banana 3 and Nano
+Banana 2.1 in its fallback set; that set is used when the backend cannot reach Google's live model
+list. The chat's `generate_image` tool and the artifact library draw with `gemini-nano-banana-3`
+(Nano Banana 3) whichever text model is picked. Pick a Nano Banana model only for direct image
+replies: an image-output chat model gets no tools, so that chat has no skills or artifact tools.
+This script keeps Nano Banana 2.1 as its default.

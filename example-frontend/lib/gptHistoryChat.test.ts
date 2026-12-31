@@ -84,6 +84,40 @@ describe("mapHistoryToChat content", () => {
     ]);
   });
 
+  it("maps a stored artifact part to an artifact card part", () => {
+    const chat = mapHistoryToChat(
+      historyWith([
+        {
+          content: [
+            {
+              artifactId: "6650f1c2a1b2c3d4e5f60720",
+              kind: "design",
+              mimeType: "image/svg+xml",
+              name: "Bake sale poster",
+              type: "artifact",
+              version: 2,
+              versionId: "6650f1c2a1b2c3d4e5f60721",
+            },
+          ],
+          text: "Here is your poster.",
+          type: "assistant",
+        },
+      ] as unknown as GptHistory["prompts"])
+    );
+
+    expect(chat.prompts[0]?.contentParts).toEqual([
+      {
+        artifactId: "6650f1c2a1b2c3d4e5f60720",
+        kind: "design",
+        mimeType: "image/svg+xml",
+        name: "Bake sale poster",
+        type: "artifact",
+        version: 2,
+        versionId: "6650f1c2a1b2c3d4e5f60721",
+      },
+    ]);
+  });
+
   it("captions a block reply and keeps tool calls, tool results, and trace ids", () => {
     const chat = mapHistoryToChat(
       historyWith([

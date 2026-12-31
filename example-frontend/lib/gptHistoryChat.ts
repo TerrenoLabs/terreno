@@ -43,6 +43,19 @@ export const mapHistoryToChat = (history: GptHistory): GPTChatHistory => ({
         if (c.type === "image") {
           return {mimeType: c.mimeType, type: "image", url: c.url ?? ""};
         }
+        if (c.type === "artifact" && c.artifactId) {
+          // Stored parts carry no signed URL; the card resolves the artifact when opened.
+          const {version} = c as {version?: unknown};
+          return {
+            artifactId: c.artifactId,
+            kind: c.kind ?? "artifact",
+            ...(c.mimeType ? {mimeType: c.mimeType} : {}),
+            name: c.name ?? "Artifact",
+            type: "artifact",
+            ...(typeof version === "number" ? {version} : {}),
+            ...(c.versionId ? {versionId: c.versionId} : {}),
+          };
+        }
         return {filename: c.filename, mimeType: c.mimeType ?? "", type: "file", url: c.url ?? ""};
       }),
       ...(p.type === "assistant" && p.status === "interrupted" ? {isInterrupted: true} : {}),

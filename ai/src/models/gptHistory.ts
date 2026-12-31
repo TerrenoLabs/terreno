@@ -90,20 +90,33 @@ const pendingAskSchema = new mongoose.Schema(
 
 const contentPartSchema = new mongoose.Schema(
   {
+    artifactId: {
+      description: "artifact parts: the artifact a chat tool made or changed",
+      type: String,
+    },
     filename: {description: "Original filename of the attached file", type: String},
     gcsKey: {
       description: "Durable storage key for an attachment uploaded through FileStorageService",
       type: String,
     },
+    kind: {
+      description: "artifact parts: the artifact's kind (image, design, template, or character)",
+      type: String,
+    },
     mimeType: {description: "MIME type of the content part", type: String},
+    name: {description: "artifact parts: the artifact's name when the tool ran", type: String},
     text: {description: "Text content of this part", type: String},
     type: {
       description: "The kind of content this part represents",
-      enum: ["text", "image", "file"],
+      enum: ["text", "image", "file", "artifact"],
       required: true,
       type: String,
     },
     url: {description: "URL pointing to the content resource", type: String},
+    versionId: {
+      description: "artifact parts: the version the tool made; never a signed URL",
+      type: String,
+    },
   },
   {_id: false, strict: "throw"}
 );

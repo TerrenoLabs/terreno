@@ -245,6 +245,287 @@ export const useApproveMcpOAuthRequestMutation = (
     {invalidatesTags: ["mcp"], ...options}
   );
 
+export type ArtifactsGenerateArgs = {
+  appearance?: string;
+  characters?: string[];
+  description?: string;
+  format?: "png" | "svg";
+  kind: "image" | "design" | "template" | "character";
+  name: string;
+  prompt?: string;
+  svg?: string;
+  templateId?: string;
+  values?: Record<string, string>;
+};
+
+export type ArtifactsGenerateRes = {
+  _id: string;
+  access: {
+    email: string;
+    role: "viewer" | "editor";
+    userId: string;
+  }[];
+  appearance?: string;
+  currentVersion: {
+    _id: string;
+    characterIds?: string[];
+    displayUrl?: string;
+    mimeType: string;
+    model: string;
+    prompt: string;
+    sourceTemplateId?: string;
+    svg?: string;
+    version: number;
+  } | null;
+  description: string;
+  kind: "image" | "design" | "template" | "character";
+  name: string;
+  organizationId: string | null;
+  ownerId: string;
+  sourceTemplateId?: string;
+  values?: Record<string, string>;
+  variables?: {
+    default?: string;
+    kind: "text" | "color" | "image" | "character";
+    label: string;
+    name: string;
+  }[];
+  visibility: "workspace" | "restricted";
+};
+
+export const artifactsGenerateRequest = (arg: ArtifactsGenerateArgs): ApiRequestArgs => ({
+  body: arg,
+  method: "POST",
+  url: `/gpt/artifacts/generate`,
+});
+
+/** Generate a named artifact from a prompt */
+export const useArtifactsGenerateMutation = (
+  options: UseApiMutationOptions<ArtifactsGenerateArgs, ArtifactsGenerateRes> = {}
+): UseApiMutationResult<ArtifactsGenerateArgs, ArtifactsGenerateRes> =>
+  useApiMutation<ArtifactsGenerateArgs, ArtifactsGenerateRes>(artifactsGenerateRequest, {
+    invalidatesTags: ["artifacts"],
+    ...options,
+  });
+
+export type ArtifactsRenderArgs = {
+  id: string;
+  body: {
+    description?: string;
+    name: string;
+    values?: Record<string, string>;
+  };
+};
+
+export type ArtifactsRenderRes = {
+  _id: string;
+  access: {
+    email: string;
+    role: "viewer" | "editor";
+    userId: string;
+  }[];
+  appearance?: string;
+  currentVersion: {
+    _id: string;
+    characterIds?: string[];
+    displayUrl?: string;
+    mimeType: string;
+    model: string;
+    prompt: string;
+    sourceTemplateId?: string;
+    svg?: string;
+    version: number;
+  } | null;
+  description: string;
+  kind: "image" | "design" | "template" | "character";
+  name: string;
+  organizationId: string | null;
+  ownerId: string;
+  sourceTemplateId?: string;
+  values?: Record<string, string>;
+  variables?: {
+    default?: string;
+    kind: "text" | "color" | "image" | "character";
+    label: string;
+    name: string;
+  }[];
+  visibility: "workspace" | "restricted";
+};
+
+export const artifactsRenderRequest = (arg: ArtifactsRenderArgs): ApiRequestArgs => ({
+  body: arg.body,
+  method: "POST",
+  url: `/gpt/artifacts/${encodeURIComponent(String(arg.id))}/render`,
+});
+
+/** Render a template into a new design */
+export const useArtifactsRenderMutation = (
+  options: UseApiMutationOptions<ArtifactsRenderArgs, ArtifactsRenderRes> = {}
+): UseApiMutationResult<ArtifactsRenderArgs, ArtifactsRenderRes> =>
+  useApiMutation<ArtifactsRenderArgs, ArtifactsRenderRes>(artifactsRenderRequest, {
+    invalidatesTags: ["artifacts"],
+    ...options,
+  });
+
+export type ArtifactsReviseArgs = {
+  id: string;
+  body: {
+    appearance?: string;
+    prompt: string;
+  };
+};
+
+export type ArtifactsReviseRes = {
+  _id: string;
+  access: {
+    email: string;
+    role: "viewer" | "editor";
+    userId: string;
+  }[];
+  appearance?: string;
+  currentVersion: {
+    _id: string;
+    characterIds?: string[];
+    displayUrl?: string;
+    mimeType: string;
+    model: string;
+    prompt: string;
+    sourceTemplateId?: string;
+    svg?: string;
+    version: number;
+  } | null;
+  description: string;
+  kind: "image" | "design" | "template" | "character";
+  name: string;
+  organizationId: string | null;
+  ownerId: string;
+  sourceTemplateId?: string;
+  values?: Record<string, string>;
+  variables?: {
+    default?: string;
+    kind: "text" | "color" | "image" | "character";
+    label: string;
+    name: string;
+  }[];
+  visibility: "workspace" | "restricted";
+};
+
+export const artifactsReviseRequest = (arg: ArtifactsReviseArgs): ApiRequestArgs => ({
+  body: arg.body,
+  method: "POST",
+  url: `/gpt/artifacts/${encodeURIComponent(String(arg.id))}/revise`,
+});
+
+/** Revise an artifact with a prompt */
+export const useArtifactsReviseMutation = (
+  options: UseApiMutationOptions<ArtifactsReviseArgs, ArtifactsReviseRes> = {}
+): UseApiMutationResult<ArtifactsReviseArgs, ArtifactsReviseRes> =>
+  useApiMutation<ArtifactsReviseArgs, ArtifactsReviseRes>(artifactsReviseRequest, {
+    invalidatesTags: ["artifacts"],
+    ...options,
+  });
+
+export type ArtifactsShareArgs = {
+  id: string;
+  body: {
+    access: {
+      email: string;
+      role: "viewer" | "editor";
+    }[];
+    visibility?: "workspace" | "restricted";
+  };
+};
+
+export type ArtifactsShareRes = {
+  _id: string;
+  access: {
+    email: string;
+    role: "viewer" | "editor";
+    userId: string;
+  }[];
+  appearance?: string;
+  currentVersion: {
+    _id: string;
+    characterIds?: string[];
+    displayUrl?: string;
+    mimeType: string;
+    model: string;
+    prompt: string;
+    sourceTemplateId?: string;
+    svg?: string;
+    version: number;
+  } | null;
+  description: string;
+  kind: "image" | "design" | "template" | "character";
+  name: string;
+  organizationId: string | null;
+  ownerId: string;
+  sourceTemplateId?: string;
+  values?: Record<string, string>;
+  variables?: {
+    default?: string;
+    kind: "text" | "color" | "image" | "character";
+    label: string;
+    name: string;
+  }[];
+  visibility: "workspace" | "restricted";
+};
+
+export const artifactsShareRequest = (arg: ArtifactsShareArgs): ApiRequestArgs => ({
+  body: arg.body,
+  method: "POST",
+  url: `/gpt/artifacts/${encodeURIComponent(String(arg.id))}/share`,
+});
+
+/** Share an artifact by email */
+export const useArtifactsShareMutation = (
+  options: UseApiMutationOptions<ArtifactsShareArgs, ArtifactsShareRes> = {}
+): UseApiMutationResult<ArtifactsShareArgs, ArtifactsShareRes> =>
+  useApiMutation<ArtifactsShareArgs, ArtifactsShareRes>(artifactsShareRequest, {
+    invalidatesTags: ["artifacts"],
+    ...options,
+  });
+
+export type ArtifactsVersionsArgs = string;
+
+export type ArtifactsVersionsRes = {
+  _id: string;
+  characterIds?: string[];
+  displayUrl?: string;
+  mimeType: string;
+  model: string;
+  prompt: string;
+  sourceTemplateId?: string;
+  svg?: string;
+  version: number;
+  created: string;
+  createdBy: string;
+}[];
+
+export const artifactsVersionsRequest = (arg: ArtifactsVersionsArgs): ApiRequestArgs => ({
+  method: "GET",
+  url: `/gpt/artifacts/${encodeURIComponent(String(arg))}/versions`,
+});
+
+/** List an artifact's versions */
+export const useArtifactsVersionsQuery = (
+  arg: ArtifactsVersionsArgs,
+  options: ApiSdkQueryOptions<ArtifactsVersionsRes> = {}
+): UseApiQueryResult<ArtifactsVersionsRes> =>
+  useApiQuery<ArtifactsVersionsRes>(artifactsVersionsRequest(arg), {
+    ...options,
+    providesTags: ["artifacts"],
+  });
+
+export const useLazyArtifactsVersionsQuery = (
+  options: ApiSdkLazyOptions<ArtifactsVersionsRes> = {}
+): UseLazyApiQueryResult<ArtifactsVersionsRes, ArtifactsVersionsArgs> =>
+  useLazyApiQuery<ArtifactsVersionsRes, ArtifactsVersionsArgs>({
+    ...options,
+    providesTags: ["artifacts"],
+    toRequest: artifactsVersionsRequest,
+  });
+
 export type CommsTestPushArgs = {
   body?: string;
   title?: string;
@@ -780,6 +1061,23 @@ export const useDeleteFilesByGcsKeyMutation = (
     invalidatesTags: ["files"],
     ...options,
   });
+
+export type DeleteGptArtifactsByIdArgs = string;
+
+export type DeleteGptArtifactsByIdRes = null;
+
+export const deleteGptArtifactsByIdRequest = (arg: DeleteGptArtifactsByIdArgs): ApiRequestArgs => ({
+  method: "DELETE",
+  url: `/gpt/artifacts/${encodeURIComponent(String(arg))}`,
+});
+
+export const useDeleteGptArtifactsByIdMutation = (
+  options: UseApiMutationOptions<DeleteGptArtifactsByIdArgs, DeleteGptArtifactsByIdRes> = {}
+): UseApiMutationResult<DeleteGptArtifactsByIdArgs, DeleteGptArtifactsByIdRes> =>
+  useApiMutation<DeleteGptArtifactsByIdArgs, DeleteGptArtifactsByIdRes>(
+    deleteGptArtifactsByIdRequest,
+    {invalidatesTags: ["artifacts"], ...options}
+  );
 
 export type DeleteGptSkillsByIdArgs = string;
 
@@ -2499,10 +2797,14 @@ export type GetAdminGptSkillsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetAdminGptSkillsRes = {
   data?: {
+    builtInVersion?: string;
     description: string;
     enabled?: boolean;
     files?: {
@@ -2523,6 +2825,7 @@ export type GetAdminGptSkillsRes = {
     instructions: string;
     name: string;
     scope?: "user" | "global";
+    source?: "builtIn" | "admin" | "user";
     userId?: string;
     _id: string;
     updated: string;
@@ -2532,22 +2835,27 @@ export type GetAdminGptSkillsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getAdminGptSkillsRequest = (arg: GetAdminGptSkillsArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     description: arg.description,
     enabled: arg.enabled,
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
+    pagination: arg.pagination,
     q: arg.q,
     scope: arg.scope,
     sort: arg.sort,
+    totalMode: arg.totalMode,
     updated: arg.updated,
   },
   url: `/admin/gpt/skills/`,
@@ -2574,6 +2882,7 @@ export const useLazyGetAdminGptSkillsQuery = (
 export type GetAdminGptSkillsByIdArgs = string;
 
 export type GetAdminGptSkillsByIdRes = {
+  builtInVersion?: string;
   description: string;
   enabled?: boolean;
   files?: {
@@ -2594,6 +2903,7 @@ export type GetAdminGptSkillsByIdRes = {
   instructions: string;
   name: string;
   scope?: "user" | "global";
+  source?: "builtIn" | "admin" | "user";
   userId?: string;
   _id: string;
   updated: string;
@@ -4414,6 +4724,14 @@ export type GetAiObservabilityTracesArgs = {
   thumbs?: "up" | "down";
   signal?: "accepted" | "dismissed" | "copied" | "edited" | "regenerated";
   hasComment?: boolean;
+  costMin?: number;
+  costMax?: number;
+  latencyMsMin?: number;
+  latencyMsMax?: number;
+  inputTokensMin?: number;
+  inputTokensMax?: number;
+  outputTokensMin?: number;
+  outputTokensMax?: number;
   sort?:
     | "cost"
     | "-cost"
@@ -4444,7 +4762,15 @@ export const getAiObservabilityTracesRequest = (
 ): ApiRequestArgs => ({
   method: "GET",
   params: {
+    costMax: arg.costMax,
+    costMin: arg.costMin,
     hasComment: arg.hasComment,
+    inputTokensMax: arg.inputTokensMax,
+    inputTokensMin: arg.inputTokensMin,
+    latencyMsMax: arg.latencyMsMax,
+    latencyMsMin: arg.latencyMsMin,
+    outputTokensMax: arg.outputTokensMax,
+    outputTokensMin: arg.outputTokensMin,
     prompt: arg.prompt,
     promptVersion: arg.promptVersion,
     scope: arg.scope,
@@ -5581,6 +5907,145 @@ export const useLazyGetFilesByGcsKeyQuery = (
     toRequest: getFilesByGcsKeyRequest,
   });
 
+export type GetGptArtifactsArgs = {
+  _id?: {
+    $in?: string[];
+  };
+  kind?:
+    | ("image" | "design" | "template" | "character")
+    | {
+        $in?: string[];
+      };
+  page?: number;
+  sort?: string;
+  limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
+};
+
+export type GetGptArtifactsRes = {
+  data?: {
+    access?: {
+      role: "viewer" | "editor";
+      userId: string;
+    }[];
+    appearance?: string;
+    currentVersionId?: string;
+    description?: string;
+    kind: "image" | "design" | "template" | "character";
+    name: string;
+    organizationId?: string;
+    ownerId: string;
+    scopeKey?: string;
+    sourceTemplateId?: string;
+    values?: Record<string, string>;
+    variables?: {
+      default?: string;
+      kind: "text" | "color" | "image" | "character";
+      label: string;
+      name: string;
+    }[];
+    visibility?: "workspace" | "restricted";
+    _id: string;
+    updated: string;
+    created: string;
+    deleted?: boolean;
+  }[];
+  limit?: number;
+  more?: boolean;
+  nextCursor?: string | null;
+  page?: number;
+  total?: number;
+  totalCapped?: boolean;
+};
+
+export const getGptArtifactsRequest = (arg: GetGptArtifactsArgs): ApiRequestArgs => ({
+  method: "GET",
+  params: {
+    _id: arg._id,
+    after: arg.after,
+    kind: arg.kind,
+    limit: arg.limit,
+    page: arg.page,
+    pagination: arg.pagination,
+    sort: arg.sort,
+    totalMode: arg.totalMode,
+  },
+  url: `/gpt/artifacts/`,
+});
+
+export const useGetGptArtifactsQuery = (
+  arg: GetGptArtifactsArgs,
+  options: ApiSdkQueryOptions<GetGptArtifactsRes> = {}
+): UseApiQueryResult<GetGptArtifactsRes> =>
+  useApiQuery<GetGptArtifactsRes>(getGptArtifactsRequest(arg), {
+    ...options,
+    providesTags: ["artifacts"],
+  });
+
+export const useLazyGetGptArtifactsQuery = (
+  options: ApiSdkLazyOptions<GetGptArtifactsRes> = {}
+): UseLazyApiQueryResult<GetGptArtifactsRes, GetGptArtifactsArgs> =>
+  useLazyApiQuery<GetGptArtifactsRes, GetGptArtifactsArgs>({
+    ...options,
+    providesTags: ["artifacts"],
+    toRequest: getGptArtifactsRequest,
+  });
+
+export type GetGptArtifactsByIdArgs = string;
+
+export type GetGptArtifactsByIdRes = {
+  access?: {
+    role: "viewer" | "editor";
+    userId: string;
+  }[];
+  appearance?: string;
+  currentVersionId?: string;
+  description?: string;
+  kind: "image" | "design" | "template" | "character";
+  name: string;
+  organizationId?: string;
+  ownerId: string;
+  scopeKey?: string;
+  sourceTemplateId?: string;
+  values?: Record<string, string>;
+  variables?: {
+    default?: string;
+    kind: "text" | "color" | "image" | "character";
+    label: string;
+    name: string;
+  }[];
+  visibility?: "workspace" | "restricted";
+  _id: string;
+  updated: string;
+  created: string;
+  deleted?: boolean;
+};
+
+export const getGptArtifactsByIdRequest = (arg: GetGptArtifactsByIdArgs): ApiRequestArgs => ({
+  method: "GET",
+  url: `/gpt/artifacts/${encodeURIComponent(String(arg))}`,
+});
+
+export const useGetGptArtifactsByIdQuery = (
+  arg: GetGptArtifactsByIdArgs,
+  options: ApiSdkQueryOptions<GetGptArtifactsByIdRes> = {}
+): UseApiQueryResult<GetGptArtifactsByIdRes> =>
+  useApiQuery<GetGptArtifactsByIdRes>(getGptArtifactsByIdRequest(arg), {
+    ...options,
+    providesTags: ["artifacts"],
+  });
+
+export const useLazyGetGptArtifactsByIdQuery = (
+  options: ApiSdkLazyOptions<GetGptArtifactsByIdRes> = {}
+): UseLazyApiQueryResult<GetGptArtifactsByIdRes, GetGptArtifactsByIdArgs> =>
+  useLazyApiQuery<GetGptArtifactsByIdRes, GetGptArtifactsByIdArgs>({
+    ...options,
+    providesTags: ["artifacts"],
+    toRequest: getGptArtifactsByIdRequest,
+  });
+
 export type GetGptDatasetsByIdArgs = {
   id: string;
   grain?: "hour" | "day" | "week" | "month";
@@ -5643,10 +6108,14 @@ export type GetGptSkillsArgs = {
   page?: number;
   sort?: string;
   limit?: number;
+  totalMode?: "exact" | "capped" | "none";
+  pagination?: "cursor";
+  after?: string;
 };
 
 export type GetGptSkillsRes = {
   data?: {
+    builtInVersion?: string;
     description: string;
     enabled?: boolean;
     files?: {
@@ -5667,6 +6136,7 @@ export type GetGptSkillsRes = {
     instructions: string;
     name: string;
     scope?: "user" | "global";
+    source?: "builtIn" | "admin" | "user";
     userId?: string;
     _id: string;
     updated: string;
@@ -5676,20 +6146,25 @@ export type GetGptSkillsRes = {
   }[];
   limit?: number;
   more?: boolean;
+  nextCursor?: string | null;
   page?: number;
   total?: number;
+  totalCapped?: boolean;
 };
 
 export const getGptSkillsRequest = (arg: GetGptSkillsArgs): ApiRequestArgs => ({
   method: "GET",
   params: {
     _id: arg._id,
+    after: arg.after,
     enabled: arg.enabled,
     limit: arg.limit,
     name: arg.name,
     page: arg.page,
+    pagination: arg.pagination,
     scope: arg.scope,
     sort: arg.sort,
+    totalMode: arg.totalMode,
   },
   url: `/gpt/skills/`,
 });
@@ -5712,6 +6187,7 @@ export const useLazyGetGptSkillsQuery = (
 export type GetGptSkillsByIdArgs = string;
 
 export type GetGptSkillsByIdRes = {
+  builtInVersion?: string;
   description: string;
   enabled?: boolean;
   files?: {
@@ -5732,6 +6208,7 @@ export type GetGptSkillsByIdRes = {
   instructions: string;
   name: string;
   scope?: "user" | "global";
+  source?: "builtIn" | "admin" | "user";
   userId?: string;
   _id: string;
   updated: string;
@@ -5966,10 +6443,15 @@ export type GetHarnessConversationsRes = {
       outputSchema?: string;
       tools?: string[];
     };
+    compactionTaskId?: string;
     ownerKey?: string;
     ownership?: {
       id?: string;
       kind?: "root" | "task";
+    };
+    parent?: {
+      conversationId?: string;
+      seq?: number;
     };
     queued?: {
       content?: unknown;
@@ -6047,10 +6529,15 @@ export type GetHarnessConversationsByIdRes = {
     outputSchema?: string;
     tools?: string[];
   };
+  compactionTaskId?: string;
   ownerKey?: string;
   ownership?: {
     id?: string;
     kind?: "root" | "task";
+  };
+  parent?: {
+    conversationId?: string;
+    seq?: number;
   };
   queued?: {
     content?: unknown;
@@ -6145,6 +6632,7 @@ export type GetHarnessTasksRes = {
     };
     phase: string;
     requestId?: string;
+    requestIdAliases?: string[];
     retry?: {
       backoffMs?: number;
       maxAttempts?: number;
@@ -6242,6 +6730,7 @@ export type GetHarnessTasksByIdRes = {
   };
   phase: string;
   requestId?: string;
+  requestIdAliases?: string[];
   retry?: {
     backoffMs?: number;
     maxAttempts?: number;
@@ -6647,6 +7136,44 @@ export const useLazyGetOrgsByOrgIdMembersByUserIdSecurityQuery = (
     ...options,
     providesTags: ["account-security"],
     toRequest: getOrgsByOrgIdMembersByUserIdSecurityRequest,
+  });
+
+export type GetOrgsJoinedArgs = void;
+
+export type GetOrgsJoinedRes =
+  | {
+      _id: string;
+      name: string;
+    }[]
+  | {
+      data?: {
+        _id: string;
+        name: string;
+      }[];
+    };
+
+export const getOrgsJoinedRequest = (): ApiRequestArgs => ({
+  method: "GET",
+  url: `/orgs/joined`,
+});
+
+/** List organizations the caller is a member of */
+export const useGetOrgsJoinedQuery = (
+  _arg?: GetOrgsJoinedArgs,
+  options: ApiSdkQueryOptions<GetOrgsJoinedRes> = {}
+): UseApiQueryResult<GetOrgsJoinedRes> =>
+  useApiQuery<GetOrgsJoinedRes>(getOrgsJoinedRequest(), {
+    ...options,
+    providesTags: ["organizations"],
+  });
+
+export const useLazyGetOrgsJoinedQuery = (
+  options: ApiSdkLazyOptions<GetOrgsJoinedRes> = {}
+): UseLazyApiQueryResult<GetOrgsJoinedRes, GetOrgsJoinedArgs> =>
+  useLazyApiQuery<GetOrgsJoinedRes, GetOrgsJoinedArgs>({
+    ...options,
+    providesTags: ["organizations"],
+    toRequest: (): ApiRequestArgs => getOrgsJoinedRequest(),
   });
 
 export type GetOrgsMineArgs = void;
@@ -7655,6 +8182,7 @@ export const usePatchAdminFeatureFlagsByIdMutation = (
 export type PatchAdminGptSkillsByIdArgs = {
   id: string;
   body: {
+    builtInVersion?: string;
     description?: string;
     enabled?: boolean;
     files?: {
@@ -7675,6 +8203,7 @@ export type PatchAdminGptSkillsByIdArgs = {
     instructions?: string;
     name?: string;
     scope?: "user" | "global";
+    source?: "builtIn" | "admin" | "user";
     userId?: string;
     _id?: string;
     updated?: string;
@@ -7685,6 +8214,7 @@ export type PatchAdminGptSkillsByIdArgs = {
 };
 
 export type PatchAdminGptSkillsByIdRes = {
+  builtInVersion?: string;
   description: string;
   enabled?: boolean;
   files?: {
@@ -7705,6 +8235,7 @@ export type PatchAdminGptSkillsByIdRes = {
   instructions: string;
   name: string;
   scope?: "user" | "global";
+  source?: "builtIn" | "admin" | "user";
   userId?: string;
   _id: string;
   updated: string;
@@ -8159,6 +8690,79 @@ export const usePatchFeatureFlagsFlagsByIdMutation = (
     {invalidatesTags: ["featureflags"], ...options}
   );
 
+export type PatchGptArtifactsByIdArgs = {
+  id: string;
+  body: {
+    access?: {
+      role: "viewer" | "editor";
+      userId: string;
+    }[];
+    appearance?: string;
+    currentVersionId?: string;
+    description?: string;
+    kind?: "image" | "design" | "template" | "character";
+    name?: string;
+    organizationId?: string;
+    ownerId?: string;
+    scopeKey?: string;
+    sourceTemplateId?: string;
+    values?: Record<string, string>;
+    variables?: {
+      default?: string;
+      kind: "text" | "color" | "image" | "character";
+      label: string;
+      name: string;
+    }[];
+    visibility?: "workspace" | "restricted";
+    _id?: string;
+    updated?: string;
+    created?: string;
+    deleted?: boolean;
+  };
+};
+
+export type PatchGptArtifactsByIdRes = {
+  access?: {
+    role: "viewer" | "editor";
+    userId: string;
+  }[];
+  appearance?: string;
+  currentVersionId?: string;
+  description?: string;
+  kind: "image" | "design" | "template" | "character";
+  name: string;
+  organizationId?: string;
+  ownerId: string;
+  scopeKey?: string;
+  sourceTemplateId?: string;
+  values?: Record<string, string>;
+  variables?: {
+    default?: string;
+    kind: "text" | "color" | "image" | "character";
+    label: string;
+    name: string;
+  }[];
+  visibility?: "workspace" | "restricted";
+  _id: string;
+  updated: string;
+  created: string;
+  deleted?: boolean;
+};
+
+export const patchGptArtifactsByIdRequest = (arg: PatchGptArtifactsByIdArgs): ApiRequestArgs => ({
+  body: arg.body,
+  method: "PATCH",
+  url: `/gpt/artifacts/${encodeURIComponent(String(arg.id))}`,
+});
+
+export const usePatchGptArtifactsByIdMutation = (
+  options: UseApiMutationOptions<PatchGptArtifactsByIdArgs, PatchGptArtifactsByIdRes> = {}
+): UseApiMutationResult<PatchGptArtifactsByIdArgs, PatchGptArtifactsByIdRes> =>
+  useApiMutation<PatchGptArtifactsByIdArgs, PatchGptArtifactsByIdRes>(
+    patchGptArtifactsByIdRequest,
+    {invalidatesTags: ["artifacts"], ...options}
+  );
+
 export type PatchGptHistoriesByIdRatingArgs = {
   id: string;
   body: {
@@ -8197,6 +8801,7 @@ export const usePatchGptHistoriesByIdRatingMutation = (
 export type PatchGptSkillsByIdArgs = {
   id: string;
   body: {
+    builtInVersion?: string;
     description?: string;
     enabled?: boolean;
     files?: {
@@ -8217,6 +8822,7 @@ export type PatchGptSkillsByIdArgs = {
     instructions?: string;
     name?: string;
     scope?: "user" | "global";
+    source?: "builtIn" | "admin" | "user";
     userId?: string;
     _id?: string;
     updated?: string;
@@ -8227,6 +8833,7 @@ export type PatchGptSkillsByIdArgs = {
 };
 
 export type PatchGptSkillsByIdRes = {
+  builtInVersion?: string;
   description: string;
   enabled?: boolean;
   files?: {
@@ -8247,6 +8854,7 @@ export type PatchGptSkillsByIdRes = {
   instructions: string;
   name: string;
   scope?: "user" | "global";
+  source?: "builtIn" | "admin" | "user";
   userId?: string;
   _id: string;
   updated: string;
@@ -8915,6 +9523,7 @@ export const usePostAdminFeatureFlagsBulkPatchMutation = (
   );
 
 export type PostAdminGptSkillsArgs = {
+  builtInVersion?: string;
   description?: string;
   enabled?: boolean;
   files?: {
@@ -8935,6 +9544,7 @@ export type PostAdminGptSkillsArgs = {
   instructions?: string;
   name?: string;
   scope?: "user" | "global";
+  source?: "builtIn" | "admin" | "user";
   userId?: string;
   _id?: string;
   updated?: string;
@@ -8944,6 +9554,7 @@ export type PostAdminGptSkillsArgs = {
 };
 
 export type PostAdminGptSkillsRes = {
+  builtInVersion?: string;
   description: string;
   enabled?: boolean;
   files?: {
@@ -8964,6 +9575,7 @@ export type PostAdminGptSkillsRes = {
   instructions: string;
   name: string;
   scope?: "user" | "global";
+  source?: "builtIn" | "admin" | "user";
   userId?: string;
   _id: string;
   updated: string;
@@ -10543,6 +11155,7 @@ export const usePostGptRemixMutation = (
   });
 
 export type PostGptSkillsArgs = {
+  builtInVersion?: string;
   description?: string;
   enabled?: boolean;
   files?: {
@@ -10563,6 +11176,7 @@ export type PostGptSkillsArgs = {
   instructions?: string;
   name?: string;
   scope?: "user" | "global";
+  source?: "builtIn" | "admin" | "user";
   userId?: string;
   _id?: string;
   updated?: string;
@@ -10572,6 +11186,7 @@ export type PostGptSkillsArgs = {
 };
 
 export type PostGptSkillsRes = {
+  builtInVersion?: string;
   description: string;
   enabled?: boolean;
   files?: {
@@ -10592,6 +11207,7 @@ export type PostGptSkillsRes = {
   instructions: string;
   name: string;
   scope?: "user" | "global";
+  source?: "builtIn" | "admin" | "user";
   userId?: string;
   _id: string;
   updated: string;

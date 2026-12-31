@@ -41,7 +41,7 @@ const PLACEHOLDER_PATTERN = /\{\{\s*([A-Za-z_][\w-]*)\s*\}\}/g;
 const TRANSFORM_PATTERN = /([a-zA-Z]+)\s*\(([^)]*)\)/g;
 /** Their children are drawn elsewhere or not at all, so they say nothing about free space. */
 const UNDRAWN_ELEMENTS = new Set(["defs", "clipPath", "mask", "marker", "pattern", "symbol"]);
-const POSITION_ATTRIBUTES = ["x", "y", "dx", "dy", "rotate", "textLength", "lengthAdjust"];
+const POSITION_ATTRIBUTES = ["x", "y", "dx", "dy"];
 
 type Attributes = Map<string, string>;
 
@@ -164,6 +164,10 @@ const formatAttributes = (attributes: Attributes): string =>
 const withoutPosition = (attributes: Attributes): Attributes =>
   new Map([...attributes].filter(([name]) => !POSITION_ATTRIBUTES.includes(name)));
 
+/** Text that stretches to a length or turns each character was placed by hand, so it never wraps. */
+const hasOwnGlyphLayout = (attributes: Attributes): boolean =>
+  attributes.has("textLength") || attributes.has("rotate");
+
 const formatNumber = (value: number): string => String(Number(value.toFixed(2)));
 
 /** A single SVG length in user units, or undefined for a list or a unit we can't resolve. */
@@ -234,7 +238,7 @@ const isWideChar = (char: string): boolean => {
 };
 
 const glyphWidth = (char: string, style: TextStyle): number => {
-  let em = 0.6;
+  let em: number;
   if (isWideChar(char)) {
     em = 1;
   } else if (style.isMonospace) {
@@ -430,7 +434,7 @@ const readTextLines = ({
     };
   };
   const start = lengths(attributes, frame.style.fontSize);
-  if (Object.values(start).includes(null) || attributes.has("textLength")) {
+  if (Object.values(start).includes(null) || hasOwnGlyphLayout(attributes)) {
     return undefined;
   }
   const lines: TextLine[] = [];
@@ -476,7 +480,7 @@ const readTextLines = ({
     const own = parseAttributes(source);
     const style = inheritStyle(frame.style, own);
     const {dx, dy, x, y} = lengths(own, style.fontSize);
-    if ([dx, dy, x, y].includes(null) || own.has("textLength")) {
+    if ([dx, dy, x, y].includes(null) || hasOwnGlyphLayout(own)) {
       return undefined;
     }
     if ([dx, dy, x, y].every((value) => value === undefined)) {
@@ -844,7 +848,7 @@ const formatGlyphs = ({
 
 const formatElement = (element: TextElement, layouts: Map<TextLine, LineLayout>): string => {
   const attributes = new Map(element.attributes);
-  for (const name of ["dx", "dy", "rotate"]) {
+  for (const name of ["dx", "dy"]) {
     attributes.delete(name);
   }
   const lines = element.lines.flatMap((line) => {

@@ -151,6 +151,8 @@ describe("fillTemplateText", () => {
       wrap(`<defs>${text}</defs>`),
       wrap(`<text x="20 30" y="40">{{t}}</text>`),
       wrap(`<text x="20" y="40" textLength="90">{{t}}</text>`),
+      wrap(`<text x="20" y="40" rotate="15">{{t}}</text>`),
+      wrap(`<text x="20" y="40"><tspan rotate="15">{{t}}</tspan></text>`),
     ]) {
       expect(fill(svg, {t: LONG})).toBe(svg.replace("{{t}}", LONG));
     }

@@ -120,7 +120,8 @@ line. When the lines would reach what is above or below, the type shrinks, to ha
 past that, the text runs over. Text that fits is not touched. Widths are estimated from Arial's
 metrics because the server has no fonts, so a much wider font can still run a little over. Text
 that is rotated or skewed, or that uses `textLength`, stays on one line, and paths and polygons do
-not count as shapes.
+not count as shapes. Fixed text is not wrapped either. A saved design does not change; render the
+template again to lay its text out again.
 
 Validation happens twice. When a template is stored, `parseSvgTemplate` rejects undeclared or
 misused variables (a `color` in `{{}}`, an `image` slot on a `<rect>`) and runs the

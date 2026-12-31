@@ -319,7 +319,7 @@ export const ARTIFACT_TEMPLATE_INSTRUCTION =
   'data-var="name" (fill or stroke for colors, href on an <image> for images and characters). ' +
   "Never put {{name}} in an attribute. Put each text variable in its own <text>: long values wrap " +
   "inside the shape behind them, so leave free space below, and never split one value across " +
-  "lines or variables. The metadata element and data-var are allowed in templates. " +
+  "lines or variables. Fixed text does not wrap: break it into <tspan> lines with x and dy. The metadata element and data-var are allowed in templates. " +
   "Declare every variable you use. Example: " +
   '<metadata data-terreno-template>{"variables": [{"name": "title", "label": "Title", "kind": ' +
   '"text", "default": "Summer sale"}, {"name": "accent", "label": "Accent color", "kind": ' +

@@ -113,6 +113,15 @@ show a broken image without them.
 Rendering is a pure function with no model call, so the same template and values always give the
 same SVG, and a render costs nothing. The output has the metadata and `data-var` markers removed.
 
+SVG text never wraps by itself, so the render wraps it. Each `<text>` with a `{{name}}` gets the
+room inside the shape it sits on (or the whole artwork), up to the text, images, and shapes beside
+it. A value wider than that becomes `<tspan>` lines, and a line break in the value starts a new
+line. When the lines would reach what is above or below, the type shrinks, to half size at most;
+past that, the text runs over. Text that fits is not touched. Widths are estimated from Arial's
+metrics because the server has no fonts, so a much wider font can still run a little over. Text
+that is rotated or skewed, or that uses `textLength`, stays on one line, and paths and polygons do
+not count as shapes.
+
 Validation happens twice. When a template is stored, `parseSvgTemplate` rejects undeclared or
 misused variables (a `color` in `{{}}`, an `image` slot on a `<rect>`) and runs the
 `@terreno/blocks` SVG allow-list with stand-in values in every slot. When it is rendered, every

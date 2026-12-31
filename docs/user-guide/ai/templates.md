@@ -36,7 +36,7 @@ It then appears in **Studio** under **Templates**.
 ## Intended use
 
 Use templates for designs you make again and again with different words, colors, or
-characters. Filling in a template does not use the image allowance. To change the layout
+characters. Long text wraps onto more lines and gets smaller if it needs to. Filling in a template does not use the image allowance. To change the layout
 itself, open the template's card in the **AI** chat and tap **Revise**. Each name can be used once per workspace, so
 give each design its own name.
 

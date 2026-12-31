@@ -1,7 +1,7 @@
 ---
 name: svg-templates
 description: Use when writing, storing, or filling an SVG template, a reusable design whose text, colors, and images are variables.
-version: 1.1.0
+version: 1.2.0
 ---
 
 # SVG templates
@@ -42,7 +42,9 @@ Follow every rule; a template that breaks one is rejected.
    - `kind`: `text`, `color`, `image`, or `character`.
    - `default` is optional and a string.
 2. **Text**: write `{{name}}` inside a text node, such as `<text>{{title}}</text>`. Never in an
-   attribute. Values are escaped.
+   attribute. Values are escaped. Give each variable its own `<text>` and leave free space below
+   it: a long value wraps inside the shape behind it, and shrinks to at most half size when the
+   lines would reach the next element. Never split one value across lines or variables.
 3. **Color**: add `data-var="name"` to the element. The value replaces `fill`, and also `stroke`
    when the element has one. Use hex colors only (`#1d4ed8`).
 4. **Image and character**: add `data-var="name"` to an `<image>` element; the value fills its
@@ -56,7 +58,7 @@ Follow every rule; a template that breaks one is rejected.
 
 ## Values
 
-- Text: plain text; keep it short enough to fit the layout.
+- Text: plain text. Long text wraps, and a line break in the value starts a new line.
 - Color: `#rgb`, `#rrggbb`, or `#rrggbbaa`. Convert color names to hex.
 - Image: a data URL from the conversation; never a web URL.
 - Character: the character's name, never image data.

@@ -19,7 +19,7 @@ const PNG =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
 const buildTemplate = ({body, variables}: {body: string; variables: TemplateVariable[]}): string =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">` +
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200">` +
   `<metadata data-terreno-template>${JSON.stringify({variables})}</metadata>` +
   `${body}</svg>`;
 

@@ -1200,7 +1200,7 @@ describe("artifact kinds: templates, renders, characters, and SVG output", () =>
   let svgModel: ReturnType<typeof createSvgModel>;
 
   const wrapSvg = (body: string): string =>
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${body}</svg>`;
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200">${body}</svg>`;
   const plainSvg = (marker: string): string =>
     wrapSvg(`<rect width="50" height="50"/><text x="1" y="9">${marker}</text>`);
   const buildTemplate = (
@@ -1501,6 +1501,17 @@ describe("artifact kinds: templates, renders, characters, and SVG output", () =>
       expect(doc?.values).toEqual({title: "Bake Sale 2026"});
       const [v1] = await versionDocs(res.body.data._id);
       expect(String(v1.sourceTemplateId)).toBe(templateId);
+    });
+
+    it("a title too long for the artwork is saved wrapped", async () => {
+      const app = buildApp();
+      const templateId = await createTemplate(app, TITLE_TEMPLATE);
+      const res = await render(app, "m1", templateId, {
+        name: "Long flyer",
+        values: {title: "Community picnic and bake sale for the new school playground"},
+      });
+      expect(res.status).toBe(201);
+      expect(res.body.data.currentVersion.svg.match(/<tspan /g).length).toBeGreaterThan(1);
     });
 
     it("the same template and values render the same SVG (deterministic)", async () => {

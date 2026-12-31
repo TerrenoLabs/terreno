@@ -11,7 +11,7 @@ category: Added
   viewers, and lives in an organization workspace (when the app has organizations on) or in
   personal scope. Routes under `/gpt/artifacts` generate, revise,
   render, share and list versions, and five chat tools let the agent do the same. Templates are
-  SVG with declared variables, so a render is reproducible; characters are referenced by `@Name`
+  SVG with declared variables, so a render is reproducible, and long text wraps; characters are referenced by `@Name`
   and kept consistent across artifacts. Image generation supports Nano Banana 3
   (`gemini-nano-banana-3`), with `artifacts.svgModel` as the SVG fallback. Three built-in skills
   (`artifact-studio`, `svg-templates`, `characters`) are also opt-in via `builtInSkills`.

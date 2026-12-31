@@ -1,5 +1,7 @@
 import {isSafeSvgAttributeValue, svgMarkupIssues} from "@terreno/blocks";
 
+import {fillTemplateText} from "./svgTextLayout";
+
 /**
  * SVG templates: an SVG with a `<metadata data-terreno-template>` JSON block declaring variables.
  * `text` variables fill `{{name}}` in text nodes, `color` variables fill `fill`/`stroke` on
@@ -200,14 +202,6 @@ const rewriteDataVarTags = ({
     const stripped = (attributes as string).replace(DATA_VAR_PATTERN, "");
     return `<${element}${fill({attributes: stripped, element, name})}${selfClose}>`;
   });
-
-/** Replaces `{{name}}` placeholders in text nodes in one pass, so values are never re-expanded. */
-const fillTextNodes = ({svg, replace}: {svg: string; replace: (name: string) => string}): string =>
-  svg.replace(
-    TEXT_NODE_PATTERN,
-    (_whole, text: string) =>
-      `>${text.replace(PLACEHOLDER_PATTERN, (_placeholder, name: string) => replace(name))}<`
-  );
 
 /** Checks placeholders and `data-var` markers against the declared variables. */
 const usageIssues = ({
@@ -432,7 +426,7 @@ const resolveValues = ({
 
 /**
  * Fills a template with values and returns the rendered SVG, with metadata and `data-var`
- * markers removed. Throws `TemplateError` when the template or any value is invalid.
+ * markers removed. Text too long for its place wraps (see `svgTextLayout`). Throws `TemplateError` when the template or any value is invalid.
  */
 export const renderSvgTemplate = ({
   svg,
@@ -453,9 +447,9 @@ export const renderSvgTemplate = ({
     valueFor: (variable) => resolved.get(variable.name) ?? "",
     variables,
   });
-  const rendered = fillTextNodes({
-    replace: (name) => escapeXml(resolved.get(name) ?? ""),
+  const rendered = fillTemplateText({
     svg: withAttributes,
+    valueFor: (name) => resolved.get(name) ?? "",
   });
   const markupIssues = svgMarkupIssues(rendered, "svg");
   if (markupIssues.length > 0) {

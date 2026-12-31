@@ -317,7 +317,9 @@ export const ARTIFACT_TEMPLATE_INSTRUCTION =
   'JSON {"variables": [{"name", "label", "kind", "default"?}]} with kind text, color, image or ' +
   "character. Fill text variables with {{name}} inside text. Mark color and image slots with " +
   'data-var="name" (fill or stroke for colors, href on an <image> for images and characters). ' +
-  "Never put {{name}} in an attribute. The metadata element and data-var are allowed in templates. " +
+  "Never put {{name}} in an attribute. Put each text variable in its own <text>: long values wrap " +
+  "inside the shape behind them, so leave free space below, and never split one value across " +
+  "lines or variables. The metadata element and data-var are allowed in templates. " +
   "Declare every variable you use. Example: " +
   '<metadata data-terreno-template>{"variables": [{"name": "title", "label": "Title", "kind": ' +
   '"text", "default": "Summer sale"}, {"name": "accent", "label": "Accent color", "kind": ' +

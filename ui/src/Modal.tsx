@@ -290,6 +290,7 @@ export const Modal: FC<ModalProps> = ({
     return (
       <ActionSheet
         closeOnTouchBackdrop={!persistOnBackgroundClick}
+        containerStyle={{backgroundColor: theme.surface.base}}
         gestureEnabled={false}
         // Disable ActionSheet's built-in gestures to avoid conflicts with scrolling
         onClose={handleDismiss}

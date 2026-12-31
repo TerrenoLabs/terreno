@@ -1184,10 +1184,10 @@ exports[`NumberPickerActionSheet renders correctly 1`] = `
                     "style": [
                       {
                         "alignSelf": "center",
-                        "backgroundColor": "white",
                         "width": "100%",
                       },
                       {
+                        "backgroundColor": "#FFFFFF",
                         "borderRadius": 10,
                       },
                       undefined,
@@ -5213,10 +5213,10 @@ exports[`NumberPickerActionSheet renders with different range 1`] = `
                     "style": [
                       {
                         "alignSelf": "center",
-                        "backgroundColor": "white",
                         "width": "100%",
                       },
                       {
+                        "backgroundColor": "#FFFFFF",
                         "borderRadius": 10,
                       },
                       undefined,

@@ -607,10 +607,10 @@ exports[`HeightField snapshots should match snapshot with default props 1`] = `
                         "style": [
                           {
                             "alignSelf": "center",
-                            "backgroundColor": "white",
                             "width": "100%",
                           },
                           {
+                            "backgroundColor": "#FFFFFF",
                             "borderRadius": 10,
                           },
                           undefined,
@@ -1369,10 +1369,10 @@ exports[`HeightField snapshots should match snapshot with value 1`] = `
                         "style": [
                           {
                             "alignSelf": "center",
-                            "backgroundColor": "white",
                             "width": "100%",
                           },
                           {
+                            "backgroundColor": "#FFFFFF",
                             "borderRadius": 10,
                           },
                           undefined,
@@ -2232,10 +2232,10 @@ exports[`HeightField snapshots should match snapshot with all props 1`] = `
                         "style": [
                           {
                             "alignSelf": "center",
-                            "backgroundColor": "white",
                             "width": "100%",
                           },
                           {
+                            "backgroundColor": "#FFFFFF",
                             "borderRadius": 10,
                           },
                           undefined,
@@ -3026,10 +3026,10 @@ exports[`HeightField snapshots should match snapshot when disabled 1`] = `
                         "style": [
                           {
                             "alignSelf": "center",
-                            "backgroundColor": "white",
                             "width": "100%",
                           },
                           {
+                            "backgroundColor": "#FFFFFF",
                             "borderRadius": 10,
                           },
                           undefined,
@@ -3860,10 +3860,10 @@ exports[`HeightField snapshots should match snapshot with error state 1`] = `
                         "style": [
                           {
                             "alignSelf": "center",
-                            "backgroundColor": "white",
                             "width": "100%",
                           },
                           {
+                            "backgroundColor": "#FFFFFF",
                             "borderRadius": 10,
                           },
                           undefined,

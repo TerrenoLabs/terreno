@@ -179,7 +179,11 @@ exports[`Modal renders correctly when visible 1`] = `
       "type": "View",
     },
   ],
-  "props": {},
+  "props": {
+    "containerStyle": {
+      "backgroundColor": "#FFFFFF",
+    },
+  },
   "type": "ActionSheetMock",
 }
 `;
@@ -516,7 +520,11 @@ exports[`Modal renders with both buttons 1`] = `
       "type": "View",
     },
   ],
-  "props": {},
+  "props": {
+    "containerStyle": {
+      "backgroundColor": "#FFFFFF",
+    },
+  },
   "type": "ActionSheetMock",
 }
 `;
@@ -770,7 +778,11 @@ exports[`Modal renders with disabled primary button 1`] = `
       "type": "View",
     },
   ],
-  "props": {},
+  "props": {
+    "containerStyle": {
+      "backgroundColor": "#FFFFFF",
+    },
+  },
   "type": "ActionSheetMock",
 }
 `;
@@ -954,7 +966,11 @@ exports[`Modal renders with small size 1`] = `
       "type": "View",
     },
   ],
-  "props": {},
+  "props": {
+    "containerStyle": {
+      "backgroundColor": "#FFFFFF",
+    },
+  },
   "type": "ActionSheetMock",
 }
 `;
@@ -1138,7 +1154,11 @@ exports[`Modal renders with medium size 1`] = `
       "type": "View",
     },
   ],
-  "props": {},
+  "props": {
+    "containerStyle": {
+      "backgroundColor": "#FFFFFF",
+    },
+  },
   "type": "ActionSheetMock",
 }
 `;
@@ -1322,7 +1342,11 @@ exports[`Modal renders with large size 1`] = `
       "type": "View",
     },
   ],
-  "props": {},
+  "props": {
+    "containerStyle": {
+      "backgroundColor": "#FFFFFF",
+    },
+  },
   "type": "ActionSheetMock",
 }
 `;
@@ -1506,7 +1530,11 @@ exports[`Modal renders with persistOnBackgroundClick 1`] = `
       "type": "View",
     },
   ],
-  "props": {},
+  "props": {
+    "containerStyle": {
+      "backgroundColor": "#FFFFFF",
+    },
+  },
   "type": "ActionSheetMock",
 }
 `;

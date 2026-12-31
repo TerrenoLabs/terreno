@@ -140,10 +140,10 @@ exports[`ActionSheet renders correctly 1`] = `
                     "style": [
                       {
                         "alignSelf": "center",
-                        "backgroundColor": "white",
                         "width": "100%",
                       },
                       {
+                        "backgroundColor": "#FFFFFF",
                         "borderRadius": 10,
                       },
                       undefined,
@@ -425,10 +425,10 @@ exports[`ActionSheet renders with custom overlay color 1`] = `
                     "style": [
                       {
                         "alignSelf": "center",
-                        "backgroundColor": "white",
                         "width": "100%",
                       },
                       {
+                        "backgroundColor": "#FFFFFF",
                         "borderRadius": 10,
                       },
                       undefined,
@@ -731,10 +731,10 @@ exports[`ActionSheet renders with gesture enabled 1`] = `
                     "style": [
                       {
                         "alignSelf": "center",
-                        "backgroundColor": "white",
                         "width": "100%",
                       },
                       {
+                        "backgroundColor": "#FFFFFF",
                         "borderRadius": 10,
                       },
                       undefined,
@@ -1016,10 +1016,10 @@ exports[`ActionSheet renders with elevation prop 1`] = `
                     "style": [
                       {
                         "alignSelf": "center",
-                        "backgroundColor": "white",
                         "width": "100%",
                       },
                       {
+                        "backgroundColor": "#FFFFFF",
                         "borderRadius": 10,
                       },
                       undefined,
@@ -1301,10 +1301,10 @@ exports[`ActionSheet renders with indicator color 1`] = `
                     "style": [
                       {
                         "alignSelf": "center",
-                        "backgroundColor": "white",
                         "width": "100%",
                       },
                       {
+                        "backgroundColor": "#FFFFFF",
                         "borderRadius": 10,
                       },
                       undefined,
@@ -1586,10 +1586,10 @@ exports[`ActionSheet renders with initialOffsetFromBottom 1`] = `
                     "style": [
                       {
                         "alignSelf": "center",
-                        "backgroundColor": "white",
                         "width": "100%",
                       },
                       {
+                        "backgroundColor": "#FFFFFF",
                         "borderRadius": 10,
                       },
                       undefined,
@@ -1871,10 +1871,10 @@ exports[`ActionSheet renders with bottomOffset 1`] = `
                     "style": [
                       {
                         "alignSelf": "center",
-                        "backgroundColor": "white",
                         "width": "100%",
                       },
                       {
+                        "backgroundColor": "#FFFFFF",
                         "borderRadius": 10,
                       },
                       undefined,
@@ -2156,10 +2156,10 @@ exports[`ActionSheet renders with closable=false and persistent 1`] = `
                     "style": [
                       {
                         "alignSelf": "center",
-                        "backgroundColor": "white",
                         "width": "100%",
                       },
                       {
+                        "backgroundColor": "#FFFFFF",
                         "borderRadius": 10,
                       },
                       undefined,
@@ -2441,10 +2441,10 @@ exports[`ActionSheet renders with custom containerStyle 1`] = `
                     "style": [
                       {
                         "alignSelf": "center",
-                        "backgroundColor": "white",
                         "width": "100%",
                       },
                       {
+                        "backgroundColor": "#FFFFFF",
                         "borderRadius": 10,
                       },
                       {

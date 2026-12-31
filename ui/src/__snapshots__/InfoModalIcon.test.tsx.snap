@@ -369,7 +369,11 @@ exports[`InfoModalIcon opens modal when pressed 1`] = `
         "type": "View",
       },
     ],
-    "props": {},
+    "props": {
+      "containerStyle": {
+        "backgroundColor": "#FFFFFF",
+      },
+    },
     "type": "ActionSheetMock",
   },
   {

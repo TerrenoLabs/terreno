@@ -24,11 +24,11 @@ import {
 } from "react-native";
 
 import type {ActionSheetProps} from "./Common";
+import {ThemeContext} from "./Theme";
 
 export const styles = StyleSheet.create({
   container: {
     alignSelf: "center",
-    backgroundColor: "white",
     width: "100%",
   },
   indicator: {
@@ -144,6 +144,8 @@ const defaultProps = {
 type Props = Partial<typeof defaultProps> & ActionSheetProps;
 
 export class ActionSheet extends Component<Props, State, unknown> {
+  static contextType = ThemeContext;
+
   static defaultProps = defaultProps;
 
   actionSheetHeight = 0;
@@ -728,6 +730,7 @@ export class ActionSheet extends Component<Props, State, unknown> {
   _keyExtractor = (item: string) => item;
 
   render() {
+    const themeContext = this.context as React.ContextType<typeof ThemeContext>;
     const {scrollable, modalVisible, keyboard} = this.state;
     const {
       onOpen,
@@ -833,6 +836,7 @@ export class ActionSheet extends Component<Props, State, unknown> {
                   style={[
                     styles.container,
                     {
+                      backgroundColor: themeContext.theme.surface.base,
                       borderRadius: 10,
                     },
                     containerStyle,

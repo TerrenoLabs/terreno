@@ -19,7 +19,7 @@ import {
   resetActionSheetDeviceHeightCacheForTests,
   waitAsync,
 } from "./ActionSheet";
-import {ThemeProvider} from "./Theme";
+import {defaultThemePrimitives, ThemeProvider} from "./Theme";
 
 const scrollEvent = (y: number): NativeSyntheticEvent<NativeScrollEvent> =>
   ({nativeEvent: {contentOffset: {x: 0, y}}}) as NativeSyntheticEvent<NativeScrollEvent>;
@@ -225,6 +225,19 @@ describe("ActionSheet", () => {
       </ThemeProvider>
     );
     expect(toJSON()).toMatchSnapshot();
+  });
+
+  it("uses dark theme surface.base for the container background in dark mode", () => {
+    const ref = createRef<ActionSheet>();
+    const {toJSON} = render(
+      <ThemeProvider colorScheme="dark">
+        <ActionSheet ref={ref}>
+          <Text>Dark content</Text>
+        </ActionSheet>
+      </ThemeProvider>
+    );
+    const tree = JSON.stringify(toJSON());
+    expect(tree).toContain(defaultThemePrimitives.neutral800);
   });
 
   it("invokes onOpen when modal is shown", () => {

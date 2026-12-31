@@ -339,9 +339,9 @@ components, and its criteria are written in T15.
 - [x] **T14** — Example backend on Nano Banana 3 with artifacts on; regenerate the SDK
   - Depends on: T7, T13
   - Files: example-backend/src/api/ai.ts, example-backend/src/server.ts, example-backend/src/api/ai.test.ts, example-frontend/store/apiSdk.ts, example-frontend/store/syncDbSdk.ts
-  - Criteria: the example uses `gemini-nano-banana-3` as `imageGeneration.modelId` and the artifacts image model, and sets `artifacts.svgModel` to the chat Gemini model. It is **not** added to the chat model picker, because an image-output model turns off chat tools (`chatTurn.ts` `supportsTools`), which would hide the artifact tools. It enables `artifacts` and seeds the built-in skills. `bun run sdk` and `bun run sync-sdk` are both rerun.
+  - Criteria: the example uses `gemini-nano-banana-3` as `imageGeneration.modelId` and the artifacts image model, and sets `artifacts.svgModel` to the chat Gemini model. It is **not** added to the chat model picker, because an image-output model turns off chat tools (`chatTurn.ts` `supportsTools`), which would hide the artifact tools (**superseded in review, D9:** it is in the picker). It enables `artifacts` and seeds the built-in skills. `bun run sdk` and `bun run sync-sdk` are both rerun.
   - Seam: example-backend HTTP (existing ai tests)
-  - Cases: model picker list does not include `gemini-nano-banana-3`; `imageGeneration.modelId` is `gemini-nano-banana-3`; `POST /gpt/artifacts/generate` is mounted (no longer 404); the generated SDK exports `usePostGptArtifactsGenerateMutation` (or the generator's name for it) and the share/revise/render/versions hooks
+  - Cases: model picker list includes `gemini-nano-banana-3` (D9); `imageGeneration.modelId` is `gemini-nano-banana-3`; `POST /gpt/artifacts/generate` is mounted (no longer 404); the generated SDK exports `usePostGptArtifactsGenerateMutation` (or the generator's name for it) and the share/revise/render/versions hooks
   - Blast radius: none beyond the example; the `generate-graphic` dev script and skill keep Nano Banana 2.1 (X8)
   - Test skills: terreno-backend-tests, generate-sdk
 
@@ -411,6 +411,7 @@ components, and its criteria are written in T15.
 | D6 | SVG output: native Nano Banana 3 with a text-model fallback, or text model only? | Native, text-model fallback | T6 as written (`artifacts.svgModel`) |
 | D7 | Who can a personal (no-org) artifact be shared with? | Any registered user by email, one generic error | T2, T11 as written |
 | D8 (build) | How does `AiApp` know orgs are on? | `artifacts.organizations: true` (default `false`) mounts the org middleware; off, the header is dropped. Found in T1: the middleware 404s any header when orgs are off, and `AiApp` can't read `TerrenoApp`'s setting | T2, T7 and T14 set the flag; an org app that forgets it files artifacts as personal. **Superseded in review (PR #1815):** the flag is gone; `areOrganizationsEnabled(req.app)` from `@terreno/api` says whether orgs are on |
+| D9 (review) | Should Nano Banana 3 be in the example's chat model picker? | Yes, for direct image replies; the default stays a text model | T14's "not in the picker" criterion is dropped. Skills and artifact tools are off while an image-output model is picked; the docs say so |
 
 ## Sign-off
 

@@ -106,8 +106,9 @@ new AiApp({
   (`createVertexProvider({allowedModels})`), add the model id to it.
 - `maxCallsPerTurn` (default 4) caps image calls per turn. Each call makes one image and costs money.
   The artifact tools share this limit.
-- For Nano Banana 3, set `IMAGE_MODEL_ID` to `gemini-nano-banana-3`. Keep image-output models out
-  of the chat model picker: they take no tools, so skills and artifact tools disappear.
+- For Nano Banana 3, set `IMAGE_MODEL_ID` to `gemini-nano-banana-3`. An
+  image-output model in the chat model picker answers with images directly, but takes no tools, so
+  skills and artifact tools are off while it is picked. Keep a text model as the default.
 - With both `fileStorageService` and `gcsBucket`, images are stored under `generated/<userId>/` and survive reload.
   Without them, they are saved as `data:` URLs in the chat history.
 

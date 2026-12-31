@@ -58,8 +58,9 @@ new AiApp({
   artifact is personal.
 - Without `svgModel`, an SVG request the image model can't answer is 502 `The image model
   returned no SVG`.
-- Do not add `gemini-nano-banana-3` to the chat model picker. An image-output model gets no
-  tools, so the artifact tools would disappear from that chat.
+- Artifact tools need a text model as the chat model. `gemini-nano-banana-3` can be in the chat model
+  picker for direct image replies, as in the example app, but an image-output model gets no tools,
+  so chat can't save or revise artifacts while it is picked.
 - Built-in skills are seeded in the background on register. Check the log line
   `Built-in skills seeded`.
 

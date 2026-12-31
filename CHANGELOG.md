@@ -23,6 +23,97 @@ Upgrade notes for consumer action live in [`mcp-server/src/docs/upgrades/`](mcp-
 
 Unreleased changes live in [`changelog/unreleased/`](changelog/unreleased/). Add one Markdown file per feature (see that directory's README) instead of editing this section.
 
+## [58.5.0] - 2026-12-31
+
+Upgrade note: [`mcp-server/src/docs/upgrades/58.5.0.md`](mcp-server/src/docs/upgrades/58.5.0.md).
+
+### Breaking
+
+- In production, `TerrenoApp` with `corsOrigin` unset, `true` or `"*"` logs a `cors-wildcard` warning at `build()`, and throws with `secureDefaults: "enforce"`. Set `corsOrigin` to an explicit origin, array or RegExp.
+- `TerrenoApp` JSON bodies are bounded by `bodyParser.jsonLimit` (default `1mb` with `secureDefaults: "enforce"`). In `warn` mode the limit stays `50mb` and the first JSON body over 1 MB under each path logs a `json-limit` warning. Raise a single route with `bodyParser.routeJsonLimits`, for example `{"/uploads": "10mb"}`.
+- `modelRouter` scopes `list` to the caller's own rows when `permissions.list` contains `Permissions.IsOwner` and the router has no `queryFilter` or `access`. Admins still see every row. Set `ownerScopedList: false` to keep the old behavior. A model with no `ownerId` path stays unscoped with a warning, and a router whose `read`, `update` or `delete` is owner-gated but whose `list` is open logs a warning naming `queryFilter`.
+- `TerrenoApp.build()` flags a `populatePaths` entry with no `fields`, or with only `-` blocklist fields, because a populated document skips the referenced model's permissions. It warns under `secureDefaults: "warn"` and throws under `"enforce"`. Add a `fields` allowlist such as `fields: ["name"]`.
+- Request log lines no longer include the request body. They end with ` Body: <n> bytes` instead. Set `loggingOptions.logRequestBodies: true` to log the redacted JSON body as before.
+- `create-terreno-app` now generates backends with `secureDefaults: "enforce"`, a non-empty `profileWritableFields` allowlist, and frontends with `wipeOnSignOut: true`. The example backend runs under `TERRENO_SECURE_DEFAULTS=enforce` in Playwright.
+- `TerrenoApp` accepts `signupEnabled` to open or close registration across Better Auth, Passport and GitHub together. Unknown GitHub identities are refused while signup is closed, and GitHub login no longer links to an existing account by email. `openApiAccess` also accepts an array of permission checks.
+- Public signup starts without roles or organization memberships, even when the schema sets defaults. Grant access explicitly after approval.
+- REST and MCP list filters now require per-field `queryOperators` for structured filters. Generated routes default to admin access unless you configure ownership or permissions.
+- Public registration now requires an explicit opt-in. Use Better Auth `signUp: {mode: "open"}` or a runtime policy, and `authOptions.allowSignup: true` for legacy Passport. Check existing `SIGNUP_DISABLED=false` overrides. Generated apps default to `AUTH_SIGN_UP=closed`. Open registration explicitly on private seed instances that create users.
+- Better Auth session cookie caching defaults to off. MCP requires credentials unless `mcpRequireAuth: false` is set. OpenAPI and Swagger require a signed-in user in every environment. Set `openApiAccess: "admin"` to require an administrator. SDK generators that previously fetched the spec anonymously can use a local JSON file.
+- Ordinary account writes discard privilege and credential fields even without RBAC. Move privilege changes to authorized server actions. Anonymous users no longer pass owner, membership or authenticated write checks.
+- List queries reject unsupported operators, nonpositive or fractional pagination and offsets above 1,000,000. Use escaped literal searches and cursor pagination.
+- Secure defaults: check these when upgrading (the release's upgrade note carries this list):
+
+  1. Find routers that use `list: [Permissions.IsOwner]` with no `queryFilter`: `rg "list: \[Permissions.IsOwner\]"`. Confirm each should be owner-scoped, or set `ownerScopedList: false`.
+  2. Start the app with `NODE_ENV=production` and read the first boot log for `[secure-defaults]` lines. Each one names the option that fixes it. The codes are `weak-secret`, `json-limit`, `raw-body`, `profile-writable-fields`, `cors-wildcard`, `rate-limit-memory-store` and `populate-without-fields`. On 58.x they are warnings; under `secureDefaults: "enforce"` they are errors.
+  3. Check `rateLimit.skip` functions that read `req.body`. The limiter now runs before body parsing, so `req.body` is `undefined` there.
+  4. Check for backend-served pages that another origin frames. `X-Frame-Options: SAMEORIGIN` is now sent. Set `securityHeaders: {frameOptions: false}` or `securityHeaders: false` to change it.
+  5. On Cloud Run and Vercel, check code that reads `req.ip`, `req.protocol`, `req.secure` or `req.hostname`. When `rateLimit.trustProxy` is unset, Express `trust proxy` is now `1` on those platforms, so these values follow the forwarded headers. Build links from a configured base URL, not `req.hostname`.
+- `TerrenoApp` sends `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `X-Frame-Options: SAMEORIGIN` on every response, plus `Strict-Transport-Security: max-age=15552000` in production, and never sends `X-Powered-By`. Pages the backend serves can no longer be framed cross-origin. Tune with `securityHeaders: {frameOptions, referrerPolicy, hsts, contentTypeOptions}` or turn off with `securityHeaders: false`.
+
+### Added
+
+- **`@terreno/ai` — AI Artifacts Studio (opt-in, off by default):** named artifacts (images,
+  designs, templates and characters) saved to Google Cloud Storage. **Existing apps are
+  unaffected unless you opt in** by passing `artifacts` (alongside `fileStorageService`,
+  `gcsBucket`, and `imageGeneration`) to `AiApp`; without `artifacts`, no `/gpt/artifacts`
+  routes, artifact chat tools, or artifact system-prompt instructions are mounted. When enabled,
+  each artifact keeps its versions, has an owner plus a per-artifact access list of editors and
+  viewers, and lives in an organization workspace (when the app has organizations on) or in
+  personal scope. Routes under `/gpt/artifacts` generate, revise,
+  render, share and list versions, and five chat tools let the agent do the same. Templates are
+  SVG with declared variables, so a render is reproducible, and long text wraps; characters are referenced by `@Name`
+  and kept consistent across artifacts. Image generation supports Nano Banana 3
+  (`gemini-nano-banana-3`), with `artifacts.svgModel` as the SVG fallback. Three built-in skills
+  (`artifact-studio`, `svg-templates`, `characters`) are also opt-in via `builtInSkills`.
+- **`@terreno/ui` (opt-in):** `ArtifactViewer` (standalone or in `GPTChat`'s side panel, a sheet
+  below the desktop width), `ArtifactCard`, and `ShareArtifactModal`. `GPTChat` takes optional
+  `resolveArtifact`, `onArtifactShare`, `onArtifactRevise`, `artifactViewer` and
+  `onOpenArtifact` props; omitting them leaves `GPTChat` unchanged. `renderSidePanel`,
+  `onCloseSidePanel` and `renderArtifactDetails` put your own list and details in that panel.
+- **`@terreno/blocks` (opt-in):** the `svg` block and `svgMarkupIssues` accept `<image>` with a
+  base64 PNG, JPEG or WebP data URL (every other `href` is still refused). `blocksPromptSection`
+  takes `{artifacts: true}` (default `false`) to describe the artifact block.
+- **`@terreno/api`:** `GET /orgs/joined` lists the enabled organizations the caller belongs to in any
+  role (`[{_id, name}]`), for workspace pickers. `areOrganizationsEnabled(app)` tells a plugin
+  whether the host app has organizations on.
+- AI observability groups traces into sessions. `@terreno/ai` adds `GET /ai/observability/sessions` and `GET /ai/observability/sessions/:id`, and chat threads now become sessions by default (harness tasks owned by a conversation set `sessionId` too). A `sessionId` that fails validation is dropped with a warning. `@terreno/admin-frontend` adds the Sessions list and Session timeline admin screens, a session link on trace detail, and a session filter on Traces.
+- **MCP gateway admins can add MCP servers from the console by default.** **MCP Gateway → Connections → Add MCP server** takes a URL and credential, lists the server's tools, and stores the credential encrypted with `MCP_GATEWAY_CREDENTIAL_KEY`. Admins can edit, refresh and remove these servers, and every gateway instance picks up changes without a restart. `createManagedGateway` no longer requires `grants` in this mode.
+
+  **Lock it down on sensitive gateways:** set `MCP_GATEWAY_CONNECTIONS=config` (or `connections: "config"`) to serve only servers declared in deployment code, as before. The console then refuses to add or change servers. See [Choose who manages connections](docs/reference/mcp-gateway.md#choose-who-manages-connections) for the reasons to lock and setup steps for each mode.
+
+  `@terreno/api`: `mcpOAuth.grants` accepts a live source, `() => McpOAuthGrant[]`, read on every request, so OAuth scopes can change at runtime.
+- **The MCP gateway prefixes a server's tools with its name when a tool name is already taken.** When an admin adds a server from **MCP Gateway → Connections** and leaves **Tool prefix** blank, the gateway compares the server's tools with every tool already served. If any name clashes, every tool on that server is served under a prefix made from the server name, such as `linear_search`, and the server's card names the clashing tools and servers. A typed prefix still wins. The gateway keeps the prefix it chose, and **Refresh tools** never renames a running server's tools: a refresh that finds a new clash is refused and names the tools. `GET /mcp-gateway/policy` adds `toolPrefix` and `prefixClashes` to each connection.
+- **MCP gateway admins can sign in to an upstream MCP server instead of pasting a token.** In **MCP Gateway → Connections → Add MCP server**, **Sign in to the server** (the default) discovers the server's OAuth metadata, registers the gateway as a client, and opens the server's sign-in page. After the admin approves, the gateway stores the tokens encrypted with `MCP_GATEWAY_CREDENTIAL_KEY` and refreshes them on its own, one instance at a time so rotating refresh tokens survive. MCP servers from the create-terreno-app MCP scaffold support this with no changes. When the server ends the grant, the connection shows **Sign in again**. See [Sign in to an upstream server with OAuth](docs/reference/mcp-gateway.md#sign-in-to-an-upstream-server-with-oauth).
+- New `@terreno/mcp-gateway` package: a scoped MCP proxy for `TerrenoApp` with upstream discovery, write permissions and a **Pass all tools** action. Owners, OAuth apps and service tokens each get a limited set of upstream tools, managed from new MCP Gateway admin screens in `@terreno/admin-frontend`. `@terreno/api` gains `mcpOAuth.consent.scopesFor` for per-client scope selection and `mcpToolProvider` for per-request tool catalogs.
+
+  Connections lists each MCP server once. Edit a server to select individual tools or all current tools. The standalone admin SPA supports gateway setup and per-connection OAuth scope selection. Discovery supports bounded retries and tool exclusions.
+- **The built-in MCP OAuth consent page lets the approver choose each permission.** With `mcpOAuth.consent.mode: "builtin"` (or while Claude identity routes approvals there), `/oauth/consent/:request` shows a checkbox per requested grant, all checked to start. The token carries only the grants left checked, the same narrowing the app-hosted consent screens already offer. An MCP gateway's consent screen already shows one checkbox per tool.
+- **MCP OAuth can ask for consent tool by tool.** `mcpOAuth.grants: "perTool"` makes every MCP tool its own permission (scope `mcp:tool:<name>`, or the tool's declared `scope`), so the consent screen shows one checkbox per tool and a token can use only the tools it was granted. The list follows the registered tools at runtime. Tokens issued under `"readOnly"` / `"readWrite"` keep their `mcp:read` / `mcp:write` reach until they lapse. New MCP servers from `create-terreno-app` use `"perTool"`, so an admin signing an MCP gateway in to one picks which tools the gateway may use. See [Choose grants](docs/how-to/enable-mcp-oauth.md#choose-grants).
+- `AuthOptions.profileWritableFields` and `signupWritableFields` allowlist the user fields `PATCH /auth/me` and `POST /auth/signup` may write. Unset, `secureDefaults: "warn"` keeps today's behaviour and warns once per field outside `name` and `email`; `"enforce"` applies that list.
+- `TerrenoApp` takes a `secureDefaults` option (`"warn"` or `"enforce"`), also read from `TERRENO_SECURE_DEFAULTS`. In production, `build()` reports any `TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, `SESSION_SECRET` or `BETTER_AUTH_SECRET` that is under 32 characters or a known example value. `warn` logs once per variable; `enforce` throws. The default becomes `enforce` in Terreno 59.
+
+### Changed
+
+- Admin tables fit the screen. On web at the default row height, `DataTable` (`@terreno/ui`) shrinks auto-sized columns before it scrolls sideways, and its toolbar now defaults to `toolbarAlign="end"`. Column `contentWidth` and cell `text` give custom cells a measurable size. In `@terreno/admin-frontend`, list screens put their create button in the page header (`Page` gains `rightButtonVariant` and `rightButtonTestID`), boolean admin list filters accept `defaultValue`, and Feature Flags hides archived flags until you change the **Archived** filter under **More filters**.
+- The example backend no longer tracks `.env`. `bun run dev` and `bun run seed` create it from `.env.example` on first run and never overwrite an existing one.
+- The local MCP `database_query` tool now refuses a Mongo URI with a non-loopback host or a `mongodb+srv://` URI unless `TERRENO_MCP_ALLOW_REMOTE_DB=1`. It refuses collections named like sessions, accounts, tokens, verifications or API keys (including through `$lookup`, `$graphLookup` and `$unionWith`) and redacts string values of credential-like keys as `<REDACTED>`, unless `TERRENO_MCP_ALLOW_SENSITIVE_DATA=1`. `$where`, `$function`, `$accumulator`, `$out` and `$merge` are refused in filters and pipelines at any depth.
+- `@terreno/api` no longer includes `/mcp` request bodies in debug request logs for an app that sets `mcpToolProvider`, because tool arguments can hold sensitive searches. The request line is still logged. A denied tool call from a per-request tool provider now logs one `[mcp] Tool denied` warning with the user ID only. Denying a pending MCP OAuth request now applies the same `scopesFor` policy as approving it.
+- `SimpleContent` (`ModalSheet`) on iOS and Android now presents a native sheet from `@expo/ui` (a SwiftUI sheet on iOS, a Material 3 `ModalBottomSheet` on Android) instead of `react-native-modalize`. The sheet sizes to its content, can be dismissed by swiping down or tapping the backdrop, and keeps the same `open()` / `close()` ref handle. Web still uses `Modal`. `@expo/ui` is a native module, so apps need a new native build (the Expo fingerprint changes) before an OTA update that carries this version. Content no longer sits in a scroll view: a sheet whose content is taller than the screen should wrap it in a `ScrollView`. `react-native-modalize` and its patch are removed.
+- Agent hooks no longer run lint, compile and static analysis every time an agent stops. `bun run prepush` now runs once, before a PR is opened (`gh pr create` or `brewery forge pr create`), and blocks the command if it fails.
+- `TerrenoApp` now runs the HTTP rate limiter before the JSON and urlencoded body parsers, so requests with oversized or malformed bodies count against the limit. `setupAuth` takes a third `{skipUrlencodedParser}` argument that `TerrenoApp` uses to mount the urlencoded parser after the limiter.
+- In production with `rateLimit.store` unset, `TerrenoApp` reports `rate-limit-memory-store` under `secureDefaults: "warn"` and uses the Mongo store under `"enforce"`. An explicit `store` is used as given. A `WebhooksApp` with `idempotency.store` unset now logs one warning at `register()` in production, in both modes; its store does not change. The Mongo store now waits up to 10 seconds for the mongoose connection to open, then answers `503`. Before, it answered `500` immediately.
+- The rate limiter now trusts one proxy hop by default on Cloud Run (`K_SERVICE`) and Vercel (`VERCEL`), so clients get separate buckets without `rateLimit.trustProxy: 1`. `req.protocol`, `req.secure` and `req.hostname` follow the forwarded headers there. An explicit `trustProxy`, including `false`, still wins. When trust proxy is off and a request carries `X-Forwarded-For`, the limiter logs one error naming `rateLimit.trustProxy`.
+- `req.rawBody` is captured only for `WebhooksApp` routes and paths in `bodyParser.rawBodyPaths`. In `warn` mode it is still set everywhere, and reading it on any other path logs a `raw-body` warning once per first path segment. In `enforce` mode it is `undefined` elsewhere. The default becomes `enforce` in Terreno 59.
+- **@terreno/api** now accepts up to 64 distinct SyncDB collection subscriptions per socket, up from 50.
+- **@terreno/syncdb:** `client.signOut()` with a signed-in user and `wipeOnSignOut` unset still keeps local data, but now logs one `console.warn` per client saying so. `wipeOnSignOut` defaults to `true` in Terreno 59; set it explicitly to silence the warning. The docs now state that native local data is not encrypted by the library.
+
+### Fixed
+
+- `Modal` and `ActionSheet` on iOS and Android use the theme's `surface.base` as the sheet background, so dark mode no longer shows a white border around the content.
+- `HtmlFrame` no longer crashes the app on Android. It passed the iOS-only `dataDetectorTypes` prop to the WebView, which Android's native props parser rejects with an abort; the prop is now sent on iOS only. `SimpleContent` (`ModalSheet`) content is also capped at 640 and centered on Android tablets and in landscape, where the Material sheet is narrower than the window and clipped the content.
+- **@terreno/syncdb** now generates the correct TypeScript type for arrays of enum values. Regenerate your collection SDK to pick up the fix.
+
 ## [58.4.3] - 2026-12-10
 
 Upgrade note: [`mcp-server/src/docs/upgrades/58.4.3.md`](mcp-server/src/docs/upgrades/58.4.3.md).

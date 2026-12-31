@@ -16,9 +16,13 @@ test.describe("Admin AI sessions", () => {
   });
 
   test("admin opens a chat conversation as a session and reads its timeline", async ({page}) => {
+    // With only this conversation listed, the one cell reading exactly "2" is its trace count. The
+    // row's testID covers the id alone, and a random id often contains a "2".
+    await page.getByTestId("ai-sessions-filter-session").fill(historyId);
+    await expect(page.getByTestId("ai-sessions-pagination")).toHaveText("1 session");
     const row = page.getByTestId(`ai-sessions-row-${historyId}`);
     await row.waitFor({state: "visible", timeout: 15_000});
-    await expect(row).toContainText("2");
+    await expect(page.getByTestId("ai-sessions-table").getByText("2", {exact: true})).toBeVisible();
 
     await row.click();
     await page.getByTestId("ai-session-detail-screen").waitFor({state: "visible"});

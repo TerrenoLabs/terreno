@@ -54,6 +54,29 @@ describe("entityRepair", () => {
     expect(store.hasNeedsRepair({collection: "todos", entityId: "t1"})).toBe(false);
   });
 
+  it("keeps a row that is newer than the repair read, and clears its mark", () => {
+    const store = makeStore();
+    store.upsertEntity({
+      collection: "todos",
+      data: {title: "Newest"},
+      id: "t1",
+      seq: 5,
+      stream: STREAM,
+    });
+    store.markNeedsRepair({collection: "todos", entityId: "t1", missedSeq: 4, stream: STREAM});
+
+    const isApplied = applyRepairedEntity({
+      collection: "todos",
+      entity: {data: {title: "Older read"}, deleted: false, id: "t1", seq: 4},
+      store,
+      stream: STREAM,
+    });
+
+    expect(isApplied).toBe(false);
+    expect(store.getEntity({collection: "todos", id: "t1"})?.data).toEqual({title: "Newest"});
+    expect(store.hasNeedsRepair({collection: "todos", entityId: "t1"})).toBe(false);
+  });
+
   it("does not overwrite entities that still have a pendingMutationId", async () => {
     const store = makeStore();
     store.upsertEntity({

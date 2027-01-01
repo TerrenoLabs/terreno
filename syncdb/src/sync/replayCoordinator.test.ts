@@ -570,7 +570,7 @@ describe("createReplayCoordinator", () => {
     const transport = createFakeTransport();
     const markedWhenNotified: boolean[] = [];
     const coordinator = createReplayCoordinator({
-      onEntityReleasedWithoutServerAck: (mutation) => {
+      onEntityNeedsRepair: (mutation) => {
         markedWhenNotified.push(
           store.hasNeedsRepair({collection: mutation.collection, entityId: mutation.entityId})
         );

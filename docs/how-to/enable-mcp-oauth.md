@@ -386,7 +386,7 @@ Refresh tokens rotate on every use. If an old refresh token comes back, Terreno 
 
 ## Security notes
 
-- Public clients use PKCE `S256` only. `plain` PKCE is rejected. Confidential clients use `client_credentials` with `client_secret_basic` or `client_secret_post`. `private_key_jwt` is not supported. Dynamic registration cannot create a confidential client.
+- All authorization-code clients must use PKCE `S256`. Dynamic registration defaults to `none`. Connectors requesting `client_secret_basic` or `client_secret_post` receive a secret once and must use that method for code exchange and refresh. Only provisioned service accounts can use `client_credentials`. `private_key_jwt` is unsupported.
 - Tokens, codes, and refresh tokens are stored as SHA-256 hashes.
 - Registration, authorize, the built-in consent page, token, and revoke count against the `auth` [rate-limit](rate-limiting.md) bucket. Turn rate limiting on in production, since registration is unauthenticated.
 - If a browser-based client (such as the MCP Inspector) runs discovery from another origin, allow that origin in `corsOrigin`.

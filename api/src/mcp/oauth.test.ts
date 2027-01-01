@@ -134,8 +134,12 @@ interface Flow {
 }
 
 /** Register, authorize, and approve; returns an authorization code ready to exchange. */
-const approvedCode = async (app: express.Application, agent: TestAgent): Promise<Flow> => {
-  const clientId = await registerClient(app);
+const approvedCode = async (
+  app: express.Application,
+  agent: TestAgent,
+  registeredId?: string
+): Promise<Flow> => {
+  const clientId = registeredId ?? (await registerClient(app));
   const {challenge, verifier} = createPkce();
   const authorize = await startAuthorization(app, {
     client_id: clientId,
@@ -348,8 +352,8 @@ describe("MCP OAuth authorization server", () => {
       await McpOAuthToken.collection.insertOne({
         accessTokenHash: "h",
         clientId: "old-live",
-        expiresAt: new Date(Date.now() + 3600_000),
         familyId: "f",
+        refreshExpiresAt: new Date(Date.now() + 3600_000),
       });
 
       const res = await supertest(small)
@@ -405,17 +409,58 @@ describe("MCP OAuth authorization server", () => {
       expect(bare.body.error).toBe("invalid_redirect_uri");
     });
 
-    it("rejects confidential clients", async () => {
+    it("rejects unsupported token authentication methods", async () => {
       const res = await supertest(app)
         .post("/oauth/register")
         .send({
           redirect_uris: [REDIRECT_URI],
-          token_endpoint_auth_method: "client_secret_basic",
+          token_endpoint_auth_method: "private_key_jwt",
         });
 
       expect(res.status).toBe(400);
       expect(res.body.error).toBe("invalid_client_metadata");
     });
+
+    for (const method of ["client_secret_basic", "client_secret_post"]) {
+      it(`registers a ${method} connector and requires its secret for code and refresh grants`, async () => {
+        const res = await supertest(app)
+          .post("/oauth/register")
+          .send({
+            redirect_uris: [REDIRECT_URI],
+            token_endpoint_auth_method: method,
+          });
+        expect(res.status).toBe(201);
+        expect(res.body).toMatchObject({
+          client_secret_expires_at: 0,
+          grant_types: ["authorization_code", "refresh_token"],
+          token_endpoint_auth_method: method,
+        });
+        const {client_id: id, client_secret: secret} = res.body;
+        expect(secret).toStartWith("mcpcs_");
+        const stored = await McpOAuthClient.findOne({clientId: id});
+        expect(stored?.clientSecretHash).toBe(createHash("sha256").update(secret).digest("hex"));
+        expect(stored?.userId).toBeUndefined();
+        const flow = await approvedCode(app, agent, id);
+        expect((await exchangeCode(app, flow)).status).toBe(401);
+        const authenticated = (request: supertest.Test) =>
+          method === "client_secret_basic"
+            ? request.auth(id, secret)
+            : request.send({client_secret: secret});
+        const token = await authenticated(exchangeCode(app, flow));
+        expect(token.status).toBe(200);
+        const rotate = () => refresh(app, id, token.body.refresh_token);
+        expect((await rotate()).status).toBe(401);
+        expect((await authenticated(rotate())).status).toBe(200);
+        const machine = await supertest(app)
+          .post("/oauth/register")
+          .send({
+            grant_types: ["authorization_code", "client_credentials"],
+            redirect_uris: [REDIRECT_URI],
+            token_endpoint_auth_method: method,
+          });
+        expect(machine.body.error).toBe("invalid_client_metadata");
+      });
+    }
 
     it("registers a public client", async () => {
       const res = await supertest(app)
@@ -430,6 +475,7 @@ describe("MCP OAuth authorization server", () => {
         token_endpoint_auth_method: "none",
       });
       expect(res.body.client_id).toBeString();
+      expect(res.body).not.toHaveProperty("client_secret");
     });
   });
 

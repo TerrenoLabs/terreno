@@ -181,10 +181,10 @@ export interface CreateReplayCoordinatorArgs {
    */
   shouldDrain?: () => boolean;
   /**
-   * Called when a mutation is terminal and the entity's `pendingMutationId` was
-   * released without a server ack seq — skipped server deltas may need repair.
+   * Called when a mutation has settled and its entity is marked needs-repair: it
+   * failed for good, or it was acked after a server delta for the row was skipped.
    */
-  onEntityReleasedWithoutServerAck?: (mutation: OutboxMutation) => void;
+  onEntityNeedsRepair?: (mutation: OutboxMutation) => void;
 }
 
 const entityKey = (collection: string, entityId: string): string => `${collection}:${entityId}`;
@@ -252,7 +252,7 @@ export const createReplayCoordinator = ({
   onDrainPass,
   onAuthPause,
   onProgress,
-  onEntityReleasedWithoutServerAck,
+  onEntityNeedsRepair,
   shouldDrain = () => true,
 }: CreateReplayCoordinatorArgs): ReplayCoordinator => {
   const inFlightReplays = new Map<string, Promise<ReplayResult>>();
@@ -426,6 +426,11 @@ export const createReplayCoordinator = ({
     retryAt.delete(mutation.mutationId);
     transportFailures.delete(mutation.mutationId);
     releaseEntity(mutation, ack.seq);
+    // A delta that landed before this ack was skipped and marked. The cursor has moved past it, so
+    // the server will not send it again.
+    if (store.hasNeedsRepair({collection: mutation.collection, entityId: mutation.entityId})) {
+      onEntityNeedsRepair?.(mutation);
+    }
     debug?.record({
       collection: mutation.collection,
       detail: {data: debugBody(mutation)},
@@ -504,7 +509,7 @@ export const createReplayCoordinator = ({
     // A failed mutation never replays; leaving pendingMutationId set would
     // block server deltas for this entity forever.
     releaseEntity(mutation);
-    onEntityReleasedWithoutServerAck?.(mutation);
+    onEntityNeedsRepair?.(mutation);
     debug?.record({
       collection: mutation.collection,
       detail: {data: debugBody(mutation), reason},

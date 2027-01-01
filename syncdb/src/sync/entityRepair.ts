@@ -6,9 +6,9 @@ import type {HttpChannel} from "./httpChannel";
 export const MAX_REPAIR_FETCH_IDS = 100;
 
 /**
- * Apply canonical server state after a pending mutation resolved without a
- * server ack. Bypasses pending-protection — the outbox row is terminal and
- * `pendingMutationId` was cleared before repair runs. No-ops (and keeps the
+ * Apply canonical server state after a pending mutation settled. Bypasses
+ * pending-protection — the outbox row is settled and `pendingMutationId` was
+ * cleared before repair runs. Keeps a row that is already newer than the read. No-ops (and keeps the
  * needs-repair mark) when the entity is still pending or conflicted so a
  * reconcile-time repair pass cannot clobber optimistic local state.
  */
@@ -34,6 +34,11 @@ export const applyRepairedEntity = ({
   // optimistic row must stay until the user resolves. Leave the needs-repair
   // mark so a later pass (after release) can apply canonical server state.
   if (existing?.pendingMutationId) {
+    return false;
+  }
+  // A delta newer than this read landed while it was in flight.
+  if (existing && existing.seq > entity.seq) {
+    store.clearNeedsRepair({collection, entityId: entity.id});
     return false;
   }
   store.upsertEntity({

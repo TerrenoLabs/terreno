@@ -2212,6 +2212,83 @@ describe("createSyncDb", () => {
     });
   });
 
+  // A row skips server deltas while its own write waits for its ack. The server never resends a
+  // skipped delta, so the ack has to start the repair read itself.
+  describe("server updates that arrive before the ack", () => {
+    const setUp = async ({deltaSeqs}: {deltaSeqs: number[]}) => {
+      const harness = makeHarness();
+      const fetches: string[][] = [];
+      const hooks: {onFetch?: () => void} = {};
+      harness.http.channel.fetchEntities = async ({ids}) => {
+        fetches.push(ids);
+        hooks.onFetch?.();
+        return {
+          entities: [{data: {title: "server outcome"}, deleted: false, id: "t1", seq: 2}],
+        };
+      };
+      const client = createSyncDb(harness.config);
+      await client.start();
+      // Let the reconcile that follows connect finish: it repairs marked rows too, and would hide
+      // a missing repair here.
+      await flush();
+      fetches.length = 0;
+      harness.transport.setDefaultResponder((request) => {
+        for (const seq of deltaSeqs) {
+          harness.transport.deliverDelta(
+            makeDelta({
+              data: {title: seq === 1 ? "mine" : "server outcome"},
+              id: "t1",
+              method: seq === 1 ? "create" : "update",
+              seq,
+            })
+          );
+        }
+        return {
+          ack: {id: "t1", mutationId: request.mutationId, seq: 1},
+          type: "ack",
+        };
+      });
+      client.mutate({collection: "todos", data: {title: "mine"}, id: "t1", operation: "create"});
+      return {client, fetches, harness, hooks};
+    };
+
+    it("reads the row back once the ack lands", async () => {
+      const {client, fetches} = await setUp({deltaSeqs: [1, 2]});
+      await flush();
+
+      expect(fetches).toEqual([["t1"]]);
+      const entity = client.store.getEntity({collection: "todos", id: "t1"});
+      expect(entity?.data).toEqual({title: "server outcome"});
+      expect(entity?.seq).toBe(2);
+      expect(client.store.hasNeedsRepair({collection: "todos", entityId: "t1"})).toBe(false);
+      await client.stop();
+    });
+
+    it("keeps a newer delta that lands while the row is being read back", async () => {
+      const {client, fetches, harness, hooks} = await setUp({deltaSeqs: [1, 2]});
+      hooks.onFetch = () => {
+        harness.transport.deliverDelta(
+          makeDelta({data: {title: "newest"}, id: "t1", method: "update", seq: 3})
+        );
+      };
+      await flush();
+
+      expect(fetches).toEqual([["t1"]]);
+      const entity = client.store.getEntity({collection: "todos", id: "t1"});
+      expect(entity?.data).toEqual({title: "newest"});
+      expect(entity?.seq).toBe(3);
+      await client.stop();
+    });
+
+    it("does not read the row back when no delta was skipped", async () => {
+      const {client, fetches} = await setUp({deltaSeqs: []});
+      await flush();
+
+      expect(fetches).toEqual([]);
+      await client.stop();
+    });
+  });
+
   // Task 9.11a: a terminal nack leaves optimistic data the server never
   // accepted. With no concurrent server write the entity's seq never moves, so
   // snapshot reconcile skips it — the terminal path must mark needs-repair so

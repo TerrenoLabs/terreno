@@ -817,7 +817,7 @@ export const createSyncDb = (config: SyncDbConfig): SyncDb => {
     onDrainPass: ({userId}) => {
       outbox.prune({userId});
     },
-    onEntityReleasedWithoutServerAck: (mutation) => {
+    onEntityNeedsRepair: (mutation) => {
       if (!httpChannel) {
         return;
       }
